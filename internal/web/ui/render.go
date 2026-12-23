@@ -32,6 +32,22 @@ const (
 // iconFiles are the files of a set (docs/brand.md).
 var iconFiles = []string{"icon.svg", "icon-32.png", "icon-180.png"}
 
+// AppIcon is an icon of the user page as an installed application.
+type AppIcon struct {
+	File, Sizes string
+	// Purpose is "maskable" for the icon a system cuts to its own shape;
+	// empty for a usual one.
+	Purpose string
+}
+
+// AppIcons are the icons of the user page as an installed application
+// (docs/brand.md); the console has none.
+var AppIcons = []AppIcon{
+	{File: "icon-192.png", Sizes: "192x192"},
+	{File: "icon-512.png", Sizes: "512x512"},
+	{File: "icon-maskable-512.png", Sizes: "512x512", Purpose: "maskable"},
+}
+
 // PrefsPath receives the form of the language and theme menu.
 const PrefsPath = "/preferences"
 
@@ -62,6 +78,9 @@ type Page struct {
 	JS   string
 	// Icons is the path the icons of the tab are under.
 	Icons string
+	// Manifest is the address of the description of the page as an
+	// application; empty = the page has none.
+	Manifest string
 	// FormToken is the hidden field of the forms that need no session.
 	FormToken string
 	// Back is where the menu form returns to.
@@ -117,6 +136,11 @@ func NewRenderer(bundle *Bundle, pages fs.FS, icons string, log *slog.Logger) (*
 	for _, name := range iconFiles {
 		names = append(names, path.Join(icons, name))
 	}
+	if icons == IconsPortal {
+		for _, icon := range AppIcons {
+			names = append(names, path.Join(icons, icon.File))
+		}
+	}
 	for _, name := range names {
 		data, err := fs.ReadFile(files, "static/"+name)
 		if err != nil {
@@ -152,6 +176,9 @@ func NewRenderer(bundle *Bundle, pages fs.FS, icons string, log *slog.Logger) (*
 	}
 	return r, nil
 }
+
+// Asset is the address of a file the renderer serves.
+func (r *Renderer) Asset(name string) string { return AssetsPrefix + r.hash + "/" + name }
 
 // SetClock replaces the clock of the pages (tests).
 func (r *Renderer) SetClock(now func() time.Time) { r.now = now }

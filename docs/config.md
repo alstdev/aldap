@@ -349,6 +349,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.portal.subtitle` | table |  | Line under the name of the organization in the header of the user page, by language; a language without one gets the line of the mode. |
 | `web.portal.subtitle.uk` | string |  | Ukrainian line (at most 128 characters). |
 | `web.portal.subtitle.en` | string |  | English line (at most 128 characters). |
+| `web.portal.install` | bool | `false` | Offer a signed-in person to install the user page as an application of a phone or a computer: it opens from its own icon in a window of its own. The sign-in and the sessions are the same. |
 | `privacy` | table |  | Personal data (server.mode = vault or standalone, or proxy with a profile that checks a 2FA code before the password of the directory): the controller and the contact of the data processing notice, the terms of keeping and deleting data and the guard of mass actions. An administrator may change them in the console; a value kept in the store takes precedence. |
 | `privacy.controller_name` | string |  | Name of the organization that processes the data of people, shown in the data processing notice (at most 128 characters). Empty: the organization name of the user page. |
 | `privacy.contact` | string |  | E-mail address or phone for the requests and questions of people about their data, shown in the notice (at most 256 characters). |

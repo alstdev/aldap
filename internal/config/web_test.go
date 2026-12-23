@@ -223,3 +223,20 @@ func TestPortalUsernameHint(t *testing.T) {
 		t.Errorf("a name without another directory: %v", rep.Warnings)
 	}
 }
+
+// TestLoad_PortalInstall is a part of TESTING.md 440: the user page offers
+// to install itself only when the file says true, and nothing but true and
+// false is taken.
+func TestLoad_PortalInstall(t *testing.T) {
+	t.Parallel()
+	for body, want := range map[string]bool{"": false, "[web.portal]\ninstall = false\n": false, "[web.portal]\ninstall = true\n": true} {
+		if got := mustLoad(t, body).Web.Portal.Install; got != want {
+			t.Errorf("%q: %v", body, got)
+		}
+	}
+	for _, v := range []string{`"true"`, `"yes"`, "1", `""`, "[true]"} {
+		if _, err := loadString(t, "[web.portal]\ninstall = "+v+"\n"); err == nil {
+			t.Errorf("install = %s is taken", v)
+		}
+	}
+}

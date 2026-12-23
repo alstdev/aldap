@@ -24,6 +24,11 @@ var domJS []byte
 //	{"get", selector, what}    adds a property of the first element
 //	{"all", selector, what}    adds the property of every element
 //	{"location"}               adds the address of the page
+//	{"window", type}           an event the browser tells the window; adds
+//	                           whether the script kept the browser from
+//	                           acting on its own
+//	{"prompts"}                adds how often the script asked the browser
+//	                           to install the page, per event told
 //	{"copied"}                 adds the texts put on the clipboard
 //	{"html"}                   adds the page as it stands, as HTML
 //
@@ -39,9 +44,13 @@ type ScriptCase struct {
 	URL  string `json:"url"`
 	// NoCrypto takes the source of random numbers away; Clipboard gives
 	// the page a clipboard.
-	NoCrypto  bool   `json:"noCrypto"`
-	Clipboard bool   `json:"clipboard"`
-	Steps     []Step `json:"steps"`
+	NoCrypto  bool `json:"noCrypto"`
+	Clipboard bool `json:"clipboard"`
+	// Navigator adds properties of the browser ("userAgent"); Display is
+	// how the page is opened ("standalone"), empty for a tab.
+	Navigator map[string]any `json:"navigator"`
+	Display   string         `json:"display"`
+	Steps     []Step         `json:"steps"`
 }
 
 // RunScript runs the script of the web containers against each page, as a

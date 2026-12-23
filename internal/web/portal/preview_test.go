@@ -31,7 +31,8 @@ import (
 // to the connection of the app; =approvals shows two requests to confirm a
 // sign-in, behind the 2FA code; =ahead shows two applications whose
 // sign-in the person opens; =systems shows the systems that show the
-// requests, and a request answered in one of them.
+// requests, and a request answered in one of them; =install offers to
+// install the page.
 func TestPreview(t *testing.T) {
 	addr := os.Getenv("ALDAP_WEB_PREVIEW")
 	if addr == "" {
@@ -64,6 +65,8 @@ func TestPreview(t *testing.T) {
 		withWindows(&env{core: fc})
 	case "systems":
 		withSystems(&env{core: fc})
+	case "install":
+		fc.info.Install = true
 	case "window":
 		fc.info.DirectoryCode, fc.info.OwnPasswords, fc.info.SelfEnroll = true, false, true
 		fc.account.DirectoryPassword = true

@@ -196,6 +196,7 @@ func New(o Options) (*Handler, error) {
 	h.render.SetClock(o.Now)
 	h.mux = http.NewServeMux()
 	h.mux.Handle("GET "+ui.AssetsPrefix, h.render.Assets())
+	h.mux.HandleFunc("GET "+pathManifest, h.manifest)
 	h.mux.HandleFunc("POST "+ui.PrefsPath, h.prefs)
 	h.mux.HandleFunc("GET "+pathSignIn, h.signInPage)
 	h.mux.HandleFunc("POST "+pathSignIn, h.signIn)
@@ -425,6 +426,9 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request, titleKey string)
 		p.NoticeLink = info.Notice > 0
 		p.Sub = subtitle(p.Page, info)
 		p.Look = lookOf(info)
+		if info.Install {
+			p.offerInstall(w)
+		}
 	}
 	p.setTitle(p.T(titleKey))
 	return p

@@ -85,6 +85,7 @@ const (
 	setPasswordName = "web.portal.directory_password_name" //nolint:gosec // G101: a key of the configuration, no credential
 	setUsernameHint = "web.portal.username_hint"
 	setHintText     = config.KeyUsernameHintText + "."
+	setPageInstall  = "web.portal.install"
 )
 
 // hintTextRisk is shown before an own hint under the user name is saved
@@ -221,7 +222,7 @@ func pageInt(o *vault.PageOverride, p *vault.Page, key string) (**int, int) {
 var pageKeys = []string{setGen + "kind", setGen + "words", setGen + "length", setPagePassword,
 	setPortal + "org_name", setPortal + "subtitle.uk", setPortal + "subtitle.en", setPortal + "support_contacts", setPortal + "terms_url",
 	setPortal + "style", setPortal + "color", setPortal + "background",
-	setPasswordName, setUsernameHint, setHintText + "uk", setHintText + "en"}
+	setPasswordName, setUsernameHint, setHintText + "uk", setHintText + "en", setPageInstall}
 
 // rows lists the keys of the settings in force.
 func (v settingsView) rows() []settingRow {
@@ -249,6 +250,10 @@ func (v settingsView) rows() []settingRow {
 			}
 			if ptr, eff := pageInt(&p.Stored, &p.Effective, k); ptr != nil {
 				out = append(out, settingRow{key: k, value: strconv.Itoa(eff), stored: *ptr != nil})
+				continue
+			}
+			if k == setPageInstall {
+				out = append(out, settingRow{key: k, value: strconv.FormatBool(p.Effective.Install), stored: p.Stored.Install != nil})
 				continue
 			}
 			ptr, eff := pageText(&p.Stored, &p.Effective, k)
@@ -367,37 +372,61 @@ func (v settingsView) apply(r *settingsRequest, key, value string) error {
 			return nil
 		}
 		ptr, _ := policyBool(r.Policy, &vault.Policy{}, k)
-		*ptr = nil
-		if value != "" {
-			b, err := strconv.ParseBool(value)
-			if err != nil {
-				return usagef("--set %s: true or false is expected", key)
-			}
-			*ptr = &b
+		b, err := yesNoValue(key, value)
+		if err != nil {
+			return err
 		}
+		*ptr = b
 	case slices.Contains(pageKeys, key):
-		if r.Page == nil {
-			r.Page = &vault.PageOverride{}
-		}
-		if ptr, _ := pageInt(r.Page, &vault.Page{}, key); ptr != nil {
-			n, err := num()
-			if err != nil {
-				return err
-			}
-			*ptr = n
-			return nil
-		}
-		ptr, _ := pageText(r.Page, &vault.Page{}, key)
-		*ptr = nil
-		if value != "" {
-			*ptr = &value
-		}
+		return r.applyPage(key, value, num)
 	case strings.HasPrefix(key, setPrivacy) && v.Privacy != nil:
 		return v.applyPrivacy(r, strings.TrimPrefix(key, setPrivacy), value)
 	default:
 		return usagef("--set %s: not a key of aldapctl settings", key)
 	}
 	return nil
+}
+
+// applyPage sets one key of the user page.
+func (r *settingsRequest) applyPage(key, value string, num func() (*int, error)) error {
+	if r.Page == nil {
+		r.Page = &vault.PageOverride{}
+	}
+	if ptr, _ := pageInt(r.Page, &vault.Page{}, key); ptr != nil {
+		n, err := num()
+		if err != nil {
+			return err
+		}
+		*ptr = n
+		return nil
+	}
+	if key == setPageInstall {
+		b, err := yesNoValue(key, value)
+		if err != nil {
+			return err
+		}
+		r.Page.Install = b
+		return nil
+	}
+	ptr, _ := pageText(r.Page, &vault.Page{}, key)
+	*ptr = nil
+	if value != "" {
+		*ptr = &value
+	}
+	return nil
+}
+
+// yesNoValue reads true or false; nil for an empty value, which goes back
+// to the configuration.
+func yesNoValue(key, value string) (*bool, error) {
+	if value == "" {
+		return nil, nil
+	}
+	b, err := strconv.ParseBool(value)
+	if err != nil {
+		return nil, usagef("--set %s: true or false is expected", key)
+	}
+	return &b, nil
 }
 
 func (v settingsView) applyPrivacy(r *settingsRequest, key, value string) error {

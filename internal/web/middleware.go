@@ -20,6 +20,13 @@ const ContentSecurityPolicy = "default-src 'none'; style-src 'self'; script-src 
 // with the key of the browser (SPEC §33.7).
 const ConsoleContentSecurityPolicy = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
+// AllowManifest lets the page of the answer load a description of an
+// application from its own server (SPEC §41.5): only the user page does it,
+// and only when it offers to install itself.
+func AllowManifest(h http.Header) {
+	h.Set("Content-Security-Policy", ContentSecurityPolicy+"; manifest-src 'self'")
+}
+
 // SecurityHeaders sets the headers of every answer with the policy of
 // the user page. Pages are never stored; the handler of the static files
 // replaces Cache-Control.

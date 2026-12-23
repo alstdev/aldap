@@ -983,6 +983,7 @@ const (
 	keyUsernameHint    = "web.portal.username_hint"
 	keyUsernameHintUK  = config.KeyUsernameHintText + ".uk"
 	keyUsernameHintEN  = config.KeyUsernameHintText + ".en"
+	keyPageInstall     = "web.portal.install"
 	keyPrivacyPrefix   = "privacy."
 )
 
@@ -1318,6 +1319,7 @@ func pageDiff(a, b vault.PageOverride) []string {
 	differ(keyUsernameHint, text(a.UsernameHint, b.UsernameHint))
 	differ(keyUsernameHintUK, text(a.UsernameHintUK, b.UsernameHintUK))
 	differ(keyUsernameHintEN, text(a.UsernameHintEN, b.UsernameHintEN))
+	differ(keyPageInstall, (a.Install == nil) != (b.Install == nil) || (a.Install != nil && *a.Install != *b.Install))
 	return out
 }
 

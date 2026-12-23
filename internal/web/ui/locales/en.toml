@@ -1404,6 +1404,10 @@ unused = "For this text to apply, choose «Own text» above, or remove it."
 names = "The text has user names: {names}. Everybody sees it before the sign-in. Change the text or confirm that you keep it."
 confirm = "Keep these names in the text"
 
+[settings.page_install]
+label = "Offer installing as an application"
+hint = "After sign-in the user page offers to install it on a phone or a computer. It opens from its own icon in a window of its own; sign-in and protection do not change."
+
 [settings.page_password]
 label = "Password for signing in"
 hint = "Which password opens the user page. Administrators of the console sign in to it only with the Insigno password and a 2FA code."
@@ -1660,6 +1664,12 @@ work = "This is your {password}. Choose another one."
 [portal.new.error.max_length]
 one = "The password is too long: at most {n} character."
 other = "The password is too long: at most {n} characters."
+[portal.install]
+title = "Install Insigno on this device"
+text = "The page opens from its own icon, in a window of its own. You sign in the same way as now."
+button = "Install"
+share = "Tap Share, then Add to Home Screen."
+
 [portal.account]
 title = "Your account"
 [portal.account.access]
@@ -3839,6 +3849,7 @@ read_only = "The configuration file does not allow the console to change the con
 "web.portal.terms_url" = "Address of the terms of use, linked at the bottom of the user page (https only, up to 2048 characters). Empty: no such link."
 "web.portal.subtitle.uk" = "Header subtitle of the user page in Ukrainian (up to 128 characters)."
 "web.portal.subtitle.en" = "Header subtitle of the user page in English (up to 128 characters)."
+"web.portal.install" = "Offer a signed-in person to install the user page as an application of a phone or a computer: true or false. It opens from its own icon in a window of its own; sign-in and sessions stay the same."
 "privacy" = "Personal data in vault and standalone modes: controller and contact for the data notice, retention and deletion terms, the mass action guard."
 "privacy.controller_name" = "Name of the organization that processes people's data, shown in the data notice (up to 128 characters). Empty: the user page organization name."
 "privacy.contact" = "Email address or phone for people's requests and questions about their data, shown in the data notice (up to 256 characters)."

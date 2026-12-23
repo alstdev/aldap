@@ -948,7 +948,7 @@ func TestSettings_States(t *testing.T) {
 			t.Errorf("the page lacks %s", want)
 		}
 	}
-	if yes, no := strings.Count(r.body, "<dd>Yes</dd>"), strings.Count(r.body, "<dd>No</dd>"); yes != 1 || no != 5 {
+	if yes, no := strings.Count(r.body, "<dd>Yes</dd>"), strings.Count(r.body, "<dd>No</dd>"); yes != 1 || no != 6 {
 		t.Errorf("%d switches on and %d off", yes, no)
 	}
 	e.has(r, "settings.policy.title", "settings.links.title", "settings.generator.title", "settings.page.title")
@@ -976,7 +976,7 @@ func TestSettings_States(t *testing.T) {
 			t.Errorf("the page lacks %s", want)
 		}
 	}
-	if yes, no := strings.Count(r.body, "<dd>Yes</dd>"), strings.Count(r.body, "<dd>No</dd>"); yes != 5 || no != 1 {
+	if yes, no := strings.Count(r.body, "<dd>Yes</dd>"), strings.Count(r.body, "<dd>No</dd>"); yes != 5 || no != 2 {
 		t.Errorf("%d switches on and %d off", yes, no)
 	}
 	if strings.Contains(r.body, "something new") || strings.Contains(r.body, "15 characters<") {

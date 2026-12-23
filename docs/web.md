@@ -108,7 +108,7 @@ The core limits sign-ins per address of the browser, so the web container must k
 | Header | Value |
 |---|---|
 | `Strict-Transport-Security` | `max-age=31536000` |
-| `Content-Security-Policy` | user page: `default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`; administrator panel: the same with `connect-src 'self'` (the script keeps the session, see «Session of the console») |
+| `Content-Security-Policy` | user page: `default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`; administrator panel: the same with `connect-src 'self'` (the script keeps the session, see «Session of the console»). With `[web.portal] install = true` the pages of the user page also have `manifest-src 'self'` |
 | `Referrer-Policy` | `same-origin` |
 | `X-Content-Type-Options` | `nosniff` |
 | `Cross-Origin-Opener-Policy` | `same-origin` |
@@ -116,8 +116,10 @@ The core limits sign-ins per address of the browser, so the web container must k
 
 The pages have one stylesheet, one script and the icons of the tab, all served by the container
 itself under `/assets/<hash>/` without a sign-in; there is no inline script or style and no resource
-of another site. The icon of the user page is always blue and the one of the panel always black: the
-settings of the look and the theme do not change them (`docs/brand.md`).
+of another site. With `[web.portal] install = true` the user page also serves the description of the
+application, `/manifest.webmanifest`, without a sign-in («Installing the user page»). The icon of the
+user page is always blue and the one of the panel always black: the settings of the look and the
+theme do not change them (`docs/brand.md`).
 
 ## Cookies
 
@@ -559,12 +561,13 @@ profile that checks a 2FA code before the password of the directory (SPEC §35.5
 sign-in, the connection of the app and its state, and the pages of Insigno passwords, passwords of
 applications and password links are «not found». The calls behind it are in
 `docs/web-api.md`. The pages show the name of the organisation and the contacts of the IT support
-from the settings of the panel, and never the name of the product.
+from the settings of the panel, and the name of the product, Insigno.
 
-The top line holds the name of the organisation with a line under it: «Sign-in for work
-applications» in `vault`, «Work account» in `standalone`, or the text of `[web.portal] subtitle`
-(`uk`, `en`; a language without a text takes the one of the mode). The name leads to the account
-page, and on the steps of the sign-in to the sign-in page.
+The top line holds the lettering «Insigno» with the name of the organisation under it; both lead to
+the account page. On the steps of the sign-in it holds the name of the organisation alone, which
+leads to the sign-in page, and the card begins with the lettering and a line under it: «Sign-in for
+work applications» in `vault`, «Work account» in `standalone`, or the text of `[web.portal] subtitle`
+(`uk`, `en`; a language without a text takes the one of the mode).
 
 ### Look of the user page
 
@@ -593,6 +596,34 @@ The default is `plain`, `blue`, `soft`.
   mark stands beside them, in the colours of the main button.
 - Own colours, images, fonts, CSS and HTML are not settings.
 - The rules of the look are in the style sheet of the site under classes the panel does not have.
+
+### Installing the user page
+
+`[web.portal] install = true` offers a signed-in person to install the user page as an application of
+a phone or a computer (SPEC §41.5). It is `false` by default; an administrator changes it in the
+settings of the panel («Offer installing as an application», group `portal` of
+`[web.admin] console_edit`) or with `aldapctl settings set`. The page follows within half a minute,
+without a restart.
+
+- **What a person sees.** The account page has the row «Install Insigno on this device» at its end.
+  The script shows it when the browser says that it is ready to install; the button «Install» opens
+  the question of the browser itself. On an iPhone or an iPad the row says what to tap instead. There
+  is no row without scripts, in a browser that cannot install a page and in the window of the
+  application itself. No other page offers anything, and nothing pops up.
+- **What the installed page is.** The same page in a window of its own, with its own icon. The
+  sign-in, the sessions, 2FA and the trusted browsers are the same. A system may give the application
+  a store of its own: then it is a separate sign-in and, for «Trusted browsers», a separate browser.
+- **What it is not.** The page has no program that runs in the background (a service worker): it does
+  not open without a network, keeps nothing more in the browser and tells nothing while it is closed.
+- **The description of the application**, `/manifest.webmanifest`, is open without a sign-in, as the
+  browser reads it. It holds the name «Insigno», the addresses, the look of the window and the icons,
+  and nothing of the settings. With `install = false`, and while the core does not answer, it is
+  «not found».
+- The browser may offer the installation in its own menu on every page of the user page, before the
+  sign-in too: that belongs to the browser.
+- The panel cannot be installed: it has no description of an application.
+- After `install = false` the applications people have installed go on working: each is a window with
+  the same address. They are removed on the device.
 
 ### Pages of the user page
 
@@ -835,6 +866,8 @@ release: connect a system with a code, see the system listed with today's date, 
 Each of these is in the page hidden and appears only when the script runs, so a page without the
 script offers nothing that cannot work.
 
+- **Installing the page** («Installing the user page»). The script keeps the browser from offering it
+  on its own, on every page, and shows the row on the account page when the browser is ready.
 - **Code of a password link.** The code after `#` in the address is put into its field, unless
   the person has typed one, and removed from the address and from the history of the browser. The
   page says «Code received from the link» until the field is changed. The part after `#` is never
@@ -886,7 +919,8 @@ browser without IndexedDB, and the request for the server permission signed by t
 scripts, refused as unsigned. `TestBrowser_Page*` run the user page: every page replaces the cookie,
 a password for an application is signed once by a key that cannot be exported, a cookie carried to
 another profile cannot create one, and the sign-in works without scripts and without a store for
-the key.
+the key. `TestBrowser_Install` reads what Chromium says about the description of the application and
+gives the page its readiness to install.
 `ALDAP_CHROMIUM` names the browser when it is not on `PATH` as `chromium`, `chromium-browser` or
 `google-chrome`. It is not a step of `make ci`; it runs before every change of the script or of the
 sign-in pages.
@@ -1240,6 +1274,23 @@ themes:
 | G7 | On a slow computer scroll the account page and open the menu. | No jerks; the open menu is opaque. |
 | G8 | Repeat G1 and G3 with the style `plain`. | Flat cards on the chosen background; the labels stand above the fields. |
 
+Installing the user page (`[web.portal] install = true`) is checked by hand on an iPhone and an iPad in
+Safari, on an Android phone in Chrome and on a computer in Chrome or Edge, in English and in
+Ukrainian:
+
+| № | Step | Expected |
+|---|---|---|
+| I1 | Open the sign-in page. | The page offers nothing. |
+| I2 | Sign in and open the account page to its end. | The row «Install Insigno on this device»: on a computer and on Android with the button «Install», on an iPhone and an iPad with the text about «Share». |
+| I3 | On an iPhone compare the words of the row with the ones of the system: «Share» and «Add to Home Screen», in Ukrainian «Поділитися» and «На початковий екран». | The words are the same. Other words are a mistake of the text `portal.install.share`: it is corrected. |
+| I4 | Press «Install» and refuse, then once more and agree; on an iPhone do what the row says. | The question of the browser each time. After the installation the row is gone. |
+| I5 | Look at the icon and the name on the home screen, in the list of applications and in the switcher. | The name «Insigno» and the blue icon; on Android the figure is not cut by the shape of the icon. |
+| I6 | Open the application from its icon. | A window without an address bar; the page is the same, and the account page has no row. |
+| I7 | Write down whether a sign-in was needed in I6 though the browser was signed in. | The answer for each system: whether the application has a store of its own. |
+| I8 | With «Trusted browsers» on, sign in in the application and look at the list of browsers. | The application is the same browser or one more, as I7 says; the page explains the next step in both cases. |
+| I9 | Set a password for an application with a 2FA code in the installed application. | The password is shown: the key of the page works there. |
+| I10 | Set `install = false`, wait half a minute, open the account page in the browser and the application. | No row in the browser; the application opens as before. |
+
 State of the checks:
 
 | Browser | How | Result |
@@ -1256,11 +1307,13 @@ State of the checks:
 | current Chromium, look of the user page | `make browser`: the contrast of every text inside a card and on a button, the size of the buttons and fields and no horizontal scrolling on every page; five looks, both themes, widths 1440 and 390; names of the organisation of 128 characters at 320; the strap on both steps of the sign-in only; the dark theme of the system and of the person are the same; with forced colours the borders stay. The contrast of every colour with every background is counted from the style sheet in every test run | passed |
 | current Chromium, style `glass` of the user page | `make browser`: the place of the label in an empty, focused, filled and autofilled field and after a refused sign-in; the opaque card with less transparency, more contrast, forced colours and without `backdrop-filter`; the wall under a scrolled page with ten applications at 390; the open menu; the same order of Tab, names and hints as in `plain`; a focused field in sight with its hint in a low window. The contrast of every colour is counted layer by layer from the style sheet in every test run | passed |
 | current Chromium, mark and lettering of the user page | `make browser`: the mark has the colours of the main button in every colour, both styles and both themes; with forced colours the mark and the lettering are visible; the lettering, the name of the organisation of up to 128 characters and the menu do not overlap at 320, 390 and 1440 | passed |
+| current Chromium, installing the user page | `make browser`: Chromium takes the description of the application and says that it is ready to install; no page offers it on its own; the row after that and not before, two presses ask once, the words for an iPhone by the name the browser gives, no scripts, widths 320, 390 and 1440 | passed |
 | current Chromium, requests to confirm a sign-in | `make browser`: a request that appears on the open page, the three answers, a second tab, a press right after a renewal, an expired request, the link with the identifier, notifications, no scripts | passed |
 | Chrome 109 | by hand | not checked: this version is not available where the project is built |
 | Firefox 115 | by hand | not checked: this version is not available where the project is built |
 | Safari 16 | by hand | not checked |
 | style `glass`, steps G1–G8: Safari on an iPhone and on a Mac, Firefox, Chrome 109, a slow computer | by hand | not checked: none of them is available where the project is built |
+| installing the user page, steps I1–I10: an iPhone, an iPad, an Android phone, a computer | by hand | not checked: none of them is available where the project is built |
 
 Chrome 109, Firefox 115 and Safari 16 keep a key that cannot be exported in IndexedDB according
 to the bug trackers of the browsers, without a check by hand (`docs/DECISIONS.md`,

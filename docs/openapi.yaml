@@ -1593,6 +1593,7 @@ components:
         username_hint: { $ref: "#/components/schemas/UsernameHint" }
         username_hint_uk: { type: string, maxLength: 128, description: "own hint in Ukrainian; only with username_hint = custom" }
         username_hint_en: { type: string, maxLength: 128, description: "own hint in English; only with username_hint = custom" }
+        install: { type: boolean, description: "web.portal.install: the page offers a signed-in person to install it as an application (SPEC §41.5)" }
     PasswordName:
       type: string
       enum: [work, computer, mail, computer_mail, remote_desktop, vpn, wifi]
@@ -1636,9 +1637,10 @@ components:
         username_hint: { $ref: "#/components/schemas/UsernameHint" }
         username_hint_uk: { type: string, maxLength: 128, description: "only with username_hint = custom, then in both languages; 400 otherwise" }
         username_hint_en: { type: string, maxLength: 128 }
+        install: { type: boolean }
     PortalInfo:
       type: object
-      required: [org_name, support_contacts, terms_url, own_passwords, directory_code, self_enroll, policy, symbols, breached_check, generator, transition, style, color, background, username_hint]
+      required: [org_name, support_contacts, terms_url, own_passwords, directory_code, self_enroll, policy, symbols, breached_check, generator, transition, style, color, background, username_hint, install]
       description: What the user page shows before a session exists.
       properties:
         org_name: { type: string }
@@ -1667,6 +1669,7 @@ components:
           type: object
           additionalProperties: { type: string }
           description: "with username_hint = custom: the own text by language (uk, en)"
+        install: { type: boolean, description: "web.portal.install: the page offers a signed-in person to install it as an application (SPEC §41.5)" }
         browser_days: { type: integer, description: "days a trusted browser without sign-ins is kept (SPEC §39.2): the page keeps the key of the browser once a session names it in trusted; absent when no browser is recorded" }
     TrustedBrowser:
       type: object

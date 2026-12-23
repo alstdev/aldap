@@ -79,6 +79,9 @@ type Page struct {
 	UsernameHint   string `json:"username_hint"`
 	UsernameHintUK string `json:"username_hint_uk"`
 	UsernameHintEN string `json:"username_hint_en"`
+	// Install offers a signed-in person to install the page as an
+	// application (SPEC §41.5).
+	Install bool `json:"install"`
 }
 
 // GeneratorOverride holds the generator values kept in the store.
@@ -113,6 +116,8 @@ type PageOverride struct {
 	UsernameHint   *string `json:"username_hint,omitempty"`
 	UsernameHintUK *string `json:"username_hint_uk,omitempty"`
 	UsernameHintEN *string `json:"username_hint_en,omitempty"`
+	// Install offers to install the page as an application.
+	Install *bool `json:"install,omitempty"`
 }
 
 // pageText reports why s cannot be shown on the page: too long, not
@@ -303,6 +308,9 @@ func (o PageOverride) Apply(base Page) Page {
 	if v := o.DirectoryPasswordName; v != nil && base.DirectoryPasswordName != "" {
 		base.DirectoryPasswordName = *v
 	}
+	if v := o.Install; v != nil {
+		base.Install = *v
+	}
 	return o.applyHint(base)
 }
 
@@ -363,6 +371,7 @@ func (o PageOverride) Only(generator, portal bool) PageOverride {
 		out.OrgName, out.SupportContacts, out.TermsURL, out.SubtitleUK, out.SubtitleEN = o.OrgName, o.SupportContacts, o.TermsURL, o.SubtitleUK, o.SubtitleEN
 		out.Password, out.Style, out.Color, out.Background = o.Password, o.Style, o.Color, o.Background
 		out.DirectoryPasswordName, out.UsernameHint, out.UsernameHintUK, out.UsernameHintEN = o.DirectoryPasswordName, o.UsernameHint, o.UsernameHintUK, o.UsernameHintEN
+		out.Install = o.Install
 	}
 	return out
 }
@@ -376,7 +385,8 @@ func (o PageOverride) GeneratorSet() bool {
 func (o PageOverride) PortalSet() bool {
 	return o.OrgName != nil || o.SupportContacts != nil || o.TermsURL != nil || o.SubtitleUK != nil || o.SubtitleEN != nil || o.Password != nil ||
 		o.Style != nil || o.Color != nil || o.Background != nil ||
-		o.DirectoryPasswordName != nil || o.UsernameHint != nil || o.UsernameHintUK != nil || o.UsernameHintEN != nil
+		o.DirectoryPasswordName != nil || o.UsernameHint != nil || o.UsernameHintUK != nil || o.UsernameHintEN != nil ||
+		o.Install != nil
 }
 
 // Empty reports an override that changes nothing.

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.79.0]
+- Stage 37g, part 3: the user page can be installed as an application of a phone or a computer (SPEC §41.5, `docs/web.md`, «Installing the user page»). `[web.portal] install = true` turns it on; the default is `false`, and without it the pages, their headers and their addresses are the same as before.
+- After the sign-in the account page has the row «Install Insigno on this device», shown only when the browser is ready to install the page; its button opens the question of the browser itself. On an iPhone or an iPad the row says what to tap. There is no row without scripts, in a browser that cannot install a page and in the window of the application.
+- The installed page opens from its own icon in a window of its own. The sign-in, the sessions, 2FA and the trusted browsers are the same. It has no program in the background: it does not work without a network and tells nothing while it is closed.
+- With the setting on the user page serves `/manifest.webmanifest` without a sign-in, with the name «Insigno», the addresses, the look of the window and the icons, and nothing of the settings; its policy gains `manifest-src 'self'`. The console cannot be installed.
+- The setting is in the console («Offer installing as an application», group `portal`) and in `aldapctl settings set --set web.portal.install=true`; it applies without a restart.
+- API: `page` of the settings and `portal/info` have `install`.
+
 ## [0.78.0]
 - Stage 37g, part 2: the lettering, the mark and the icons of the tab (SPEC §41.2–§41.4, `docs/brand.md`). On both steps of the sign-in to the user page the card begins with the lettering «Insigno» and the line under it (`[web.portal] subtitle`), and the header has the name of the organization; on the other pages the header has the lettering and the organization under it.
 - After the sign-in the header also has the mark: a person in a doorway. On the user page it has the colours of the main button, so it follows the style, the colour and the theme; in the console it has the colours of the text and the surface. Before the sign-in no page shows it.

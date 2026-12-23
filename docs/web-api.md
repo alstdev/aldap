@@ -427,14 +427,14 @@ back to the configuration. Everything is checked before anything is written.
 | password policy (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`, `require_symbol`, `ascii_only`, `deny_username`, `history`) | `policy` | `vault` |
 | lifetime of new links, seconds (5 minutes to 72 hours) | `link_ttl_s` | both, with `[store]` |
 | end of the transition period of a profile | `PUT`/`DELETE apps/{profile}/transition` | `vault` |
-| user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), the line under it by language (`subtitle_uk`, `subtitle_en`), support contacts (`support_contacts`), address of the terms of use (`terms_url`), the password that opens the page (`password`: `aldap` or `directory`, absent outside `vault`; SPEC §35.7), its look (`style`, `color`, `background`; SPEC §40.3), what the texts call the password of the directory (`directory_password_name`, absent in `standalone`; SPEC §40.4), the hint under the user name (`username_hint` with the own text `username_hint_uk`, `username_hint_en`; SPEC §40.5) | `page` | `vault`, `standalone`, `proxy` with a user page; in `proxy` without the generator |
+| user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), the line under it by language (`subtitle_uk`, `subtitle_en`), support contacts (`support_contacts`), address of the terms of use (`terms_url`), the password that opens the page (`password`: `aldap` or `directory`, absent outside `vault`; SPEC §35.7), its look (`style`, `color`, `background`; SPEC §40.3), what the texts call the password of the directory (`directory_password_name`, absent in `standalone`; SPEC §40.4), the hint under the user name (`username_hint` with the own text `username_hint_uk`, `username_hint_en`; SPEC §40.5), the offer to install it as an application (`install`; SPEC §41.5) | `page` | `vault`, `standalone`, `proxy` with a user page; in `proxy` without the generator |
 | personal data: name of the data controller (`controller_name`), contact for questions about personal data (`contact`), the terms in days and `mass_guard` (`days`, keyed as in `[privacy]`) | `privacy` | `vault`, `standalone`, `proxy` with the personal data section |
 
 - Stored values are kept in the store and survive a restart. They take precedence over the
   configuration file only while their group is in `[web.admin] console_edit` and
   `console_read_only` is off (SPEC §32.11): `portal` (organization name, subtitle, contacts,
-  terms of use, the password of the page, its look, the name of the password of the directory and the
-  hint under the user name), `policy`, `generator`, `link` and `privacy`. `editable` lists the groups that
+  terms of use, the password of the page, its look, the name of the password of the directory, the
+  hint under the user name and the offer to install the page), `policy`, `generator`, `link` and `privacy`. `editable` lists the groups that
   apply now. A `PUT settings` that changes a value of another group answers `403 not_allowed`
   and names the setting; the stored values of the other groups are kept as they are.
 - A change emits `settings_changed` with the names of the changed values (`vault.policy.<name>`,
@@ -442,7 +442,7 @@ back to the configuration. Everything is checked before anything is written.
   `web.portal.subtitle.en`, `web.portal.support_contacts`, `web.portal.terms_url`,
   `web.portal.password`, `web.portal.style`, `web.portal.color`, `web.portal.background`,
   `web.portal.directory_password_name`, `web.portal.username_hint`,
-  `web.portal.username_hint_text.uk`, `web.portal.username_hint_text.en`) and the administrator; the values themselves are not in the event.
+  `web.portal.username_hint_text.uk`, `web.portal.username_hint_text.en`, `web.portal.install`) and the administrator; the values themselves are not in the event.
 - The texts of the page are plain text: `org_name`, `subtitle_uk` and `subtitle_en` at most 128
   characters on one line,
   `support_contacts` at most 512 characters, line breaks allowed. An empty stored text hides the

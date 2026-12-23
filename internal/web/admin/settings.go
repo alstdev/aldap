@@ -178,7 +178,9 @@ type settingsForm struct {
 	// usernameHint the hint under the user name with its own text.
 	passwordName, usernameHint     string
 	usernameHintUK, usernameHintEN string
-	controller, contact            string
+	// pageInstall offers to install the user page as an application.
+	pageInstall         bool
+	controller, contact string
 	// days holds the numbers of personal data by their key.
 	days map[string]string
 	// The lists of breached passwords by link: the field of links as it
@@ -222,6 +224,7 @@ func formOf(s core.Settings) settingsForm {
 		f.subtitleUK, f.subtitleEN = e.SubtitleUK, e.SubtitleEN
 		f.pagePassword, f.pageStyle, f.pageColor, f.pageBackground = e.Password, e.Style, e.Color, e.Background
 		f.passwordName, f.usernameHint, f.usernameHintUK, f.usernameHintEN = e.DirectoryPasswordName, e.UsernameHint, e.UsernameHintUK, e.UsernameHintEN
+		f.pageInstall = e.Install
 	}
 	if pr := s.Privacy; pr != nil {
 		e := pr.Effective
@@ -251,7 +254,7 @@ func formFrom(r *http.Request) settingsForm {
 		terms: get("terms_url"), subtitleUK: get("subtitle_uk"), subtitleEN: get("subtitle_en"),
 		pagePassword: get(fieldPagePassword), pageStyle: get(fieldPageStyle), pageColor: get(fieldPageColor), pageBackground: get(fieldPageBackground),
 		passwordName: get(fieldPasswordName), usernameHint: get(fieldUsernameHint),
-		usernameHintUK: get(fieldUsernameHintUK), usernameHintEN: get(fieldUsernameHintEN),
+		usernameHintUK: get(fieldUsernameHintUK), usernameHintEN: get(fieldUsernameHintEN), pageInstall: on(fieldPageInstall),
 		controller: get(fieldController), contact: get(fieldContact), days: days,
 		breachedLinks: strings.ReplaceAll(r.PostForm.Get(fieldBreachedURLs), "\r\n", "\n"),
 		breachedHours: get(fieldBreachedRefresh), breachedMax: get(fieldBreachedMax),
@@ -314,7 +317,8 @@ var fieldKeys = map[string]string{ //nolint:gosec // G101: keys of the configura
 	fieldPageStyle: "web.portal.style", fieldPageColor: "web.portal.color", fieldPageBackground: "web.portal.background",
 	fieldPasswordName: "web.portal.directory_password_name", fieldUsernameHint: "web.portal.username_hint",
 	fieldUsernameHintUK: "web.portal.username_hint_text.uk", fieldUsernameHintEN: "web.portal.username_hint_text.en",
-	fieldController: "privacy.controller_name", fieldContact: "privacy.contact",
+	fieldPageInstall: "web.portal.install",
+	fieldController:  "privacy.controller_name", fieldContact: "privacy.contact",
 	"grace_days": "privacy.grace_days", "anonymise_after_days": "privacy.anonymise_after_days",
 	"copy_available_days": "privacy.copy_available_days", "postpone_max_days": "privacy.postpone_max_days",
 	"mass_guard": "privacy.mass_guard", "breach_log_days": "privacy.breach_log_days", "change_notice_days": "privacy.change_notice_days",
@@ -424,6 +428,7 @@ func (p *settingsPage) fill(s core.Settings, form settingsForm, refused map[stri
 			f.look("settings.page_style.", fieldPageStyle, sampleStyle, core.PageStyles, e.Style, form.pageStyle, e),
 			f.look("settings.page_color.", fieldPageColor, sampleColor, core.PageColors, e.Color, form.pageColor, e),
 			f.look("settings.page_background.", fieldPageBackground, sampleBackground, core.PageBackgrounds, e.Background, form.pageBackground, e),
+			f.check("settings.page_install.", fieldPageInstall, e.Install, form.pageInstall),
 		)
 		if e.DirectoryPasswordName != "" {
 			p.Page = append([]settingView{f.passwordName(e.DirectoryPasswordName, form.passwordName)}, p.Page...)
@@ -515,6 +520,7 @@ func pageWith(c core.UserPageSettings, o core.UserPageOverride) core.UserPageSet
 	setString(&c.UsernameHint, o.UsernameHint)
 	setString(&c.UsernameHintUK, o.UsernameHintUK)
 	setString(&c.UsernameHintEN, o.UsernameHintEN)
+	setBool(&c.Install, o.Install)
 	if c.DirectoryPasswordName != "" {
 		setString(&c.DirectoryPasswordName, o.DirectoryPasswordName)
 	}
@@ -885,6 +891,7 @@ func (f settingsForm) portal(pg *core.PageSettings, out *core.UserPageOverride, 
 	out.Style = pick(f.pageStyle, e.Style, c.Style, st.Style)
 	out.Color = pick(f.pageColor, e.Color, c.Color, st.Color)
 	out.Background = pick(f.pageBackground, e.Background, c.Background, st.Background)
+	out.Install = pick(f.pageInstall, e.Install, c.Install, st.Install)
 	out.OrgName = pick(f.orgName, e.OrgName, c.OrgName, st.OrgName)
 	out.SupportContacts = pick(f.support, e.SupportContacts, c.SupportContacts, st.SupportContacts)
 	out.TermsURL = pick(f.terms, e.TermsURL, c.TermsURL, st.TermsURL)

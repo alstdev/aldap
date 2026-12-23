@@ -279,12 +279,16 @@ function run(source, c) {
       (windowListeners[type] = windowListeners[type] || []).push(fn);
     },
   };
+  if (c.display) {
+    window.matchMedia = function (query) { return { matches: query.indexOf('(display-mode: ' + c.display + ')') >= 0 }; };
+  }
+  const prompts = [];
   if (!c.noCrypto) {
     window.crypto = {
       getRandomValues: function (buffer) { return nodeCrypto.webcrypto.getRandomValues(buffer); },
     };
   }
-  const navigator = {};
+  const navigator = Object.assign({}, c.navigator);
   if (c.clipboard) {
     navigator.clipboard = {
       writeText: function (text) {
@@ -361,6 +365,18 @@ function run(source, c) {
         for (const fn of windowListeners.pageshow || []) {
           fn({ type: 'pageshow' });
         }
+        break;
+      case 'window': {
+        const told = prompts.push(0) - 1;
+        let kept = false;
+        for (const fn of windowListeners[step[1]] || []) {
+          fn({ type: step[1], preventDefault: function () { kept = true; }, prompt: function () { prompts[told]++; } });
+        }
+        values.push(kept);
+        break;
+      }
+      case 'prompts':
+        values.push(prompts.slice());
         break;
       case 'get':
         values.push(read(one(step[1]), step[2]));

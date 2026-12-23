@@ -412,6 +412,9 @@ type WebPortal struct {
 	UsernameHint     string   `toml:"username_hint" doc:"Hint under the user name on the user page: computer (the same as for the work computer), support (the name IT support gave), apps (the same as in other work applications), none, or custom (username_hint_text). Empty: computer when every [[upstream]] has kind = ad, otherwise support."`
 	UsernameHintText HintText `toml:"username_hint_text" doc:"Own hint under the user name, by language; both languages, only with username_hint = custom. Everybody sees it before the sign-in, programs that guess names included: better not to show what a user name looks like."`
 	Subtitle         Subtitle `toml:"subtitle" doc:"Line under the name of the organization in the header of the user page, by language; a language without one gets the line of the mode."`
+	// Install offers a signed-in person to install the page as an
+	// application (SPEC §41.5).
+	Install bool `toml:"install" doc:"Offer a signed-in person to install the user page as an application of a phone or a computer: it opens from its own icon in a window of its own. The sign-in and the sessions are the same."`
 }
 
 // HintText holds [web.portal] username_hint_text = { uk = "…", en = "…" }.

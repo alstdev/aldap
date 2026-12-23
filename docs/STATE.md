@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 37g, частина 3: встановлення сторінки користувача, версія 0.79.0 (2026-12-23); етап 37g завершено
+- `[web.portal] install` (дефолт `false`) іде тим самим шляхом, що й решта налаштувань сторінки: `internal/vault/page.go`, `cmd/aldap/webportal.go`, `portal/info`, консоль, `aldapctl settings`.
+- `internal/web/portal/install.go` — опис застосунку `/manifest.webmanifest`; `offerInstall` разом ставить посилання на нього й `manifest-src 'self'`. Консоль цього не викликає (`TestConsole_NoManifest`).
+- Рядок — остання частина сторінки облікового запису, прихований; показує його скрипт (`beforeinstallprompt`, для iPhone й iPad — за назвою браузера).
+- Іконки 192, 512 і `maskable` — `ui.AppIcons`, лише в наборі сторінки користувача; `TestAppIcons_FollowDocument`.
+- `webtest`: кроки `window` і `prompts`, поля `Navigator` і `Display`. У `make browser` Chromium сам повідомляє про готовність встановити сторінку.
+- Не перевірено: iPhone, iPad, Android, справжнє вікно застосунку — кроки I1–I10 у `docs/web.md`; українські назви пунктів меню iPhone звіряє крок I3.
+- Далі: Stage 38 — аудит безпеки перед 1.0, окрема сесія.
+
 ## Stage 37g, частина 2: напис, знак, іконки вкладки, версія 0.78.0 (2026-12-23)
 - Малюнки — частини `logo`, `logo-console`, `mark` у `internal/web/ui/templates/brand.html`; розміри й кольори — у таблиці стилів. З `docs/brand.md` їх звіряє `TestBrand_FollowsDocument`.
 - Де що стоїть, вирішують `page.SignInStep` (клас сторінки входу) і `page.SignedIn` (є токен форми сеансу, і шапка веде на обліковий запис) у `internal/web/portal/portal.go`. Нова сторінка після входу має задати `CSRF`, інакше знака в шапці не буде.

@@ -337,3 +337,40 @@ func settingRowOf(out, key string) string {
 	}
 	return ""
 }
+
+// TestSettings_PageInstall is a part of TESTING.md 440: the offer to
+// install the user page is set by its key as true or false and goes back
+// to the configuration; another value is refused before anything is sent.
+func TestSettings_PageInstall(t *testing.T) {
+	t.Parallel()
+	const key = "web.portal.install"
+	f := &cliSettings{}
+	r := newRealAPIWith(t, func(o *api.Options) { o.Settings = f })
+	conn := r.conns(t)["ipc"]
+	run := func(code int, args ...string) cliResult {
+		t.Helper()
+		out := runApp(t, "", false, append(append([]string{}, conn...), args...)...)
+		if out.code != code {
+			t.Fatalf("%v: exit %d, want %d\n%s%s", args, out.code, code, out.stdout, out.stderr)
+		}
+		return out
+	}
+	if got := settingRowOf(run(0, "settings").stdout, key); got != "false configuration -" {
+		t.Errorf("without a value: %q", got)
+	}
+	run(0, "settings", "set", "--set", key+"=true", "--yes")
+	if o := f.last.Page; o == nil || o.Install == nil || !*o.Install || o.Style != nil {
+		t.Fatalf("request: %+v", f.last)
+	}
+	if got := settingRowOf(run(0, "settings").stdout, key); got != "true store -" {
+		t.Errorf("stored: %q", got)
+	}
+	sent := f.last
+	if out := run(exitUsage, "settings", "set", "--set", key+"=yes", "--yes"); !strings.Contains(out.stderr, "true or false is expected") || f.last != sent {
+		t.Errorf("a refused value: %s", out.stderr)
+	}
+	run(0, "settings", "set", "--set", key+"=", "--yes")
+	if f.last.Page != nil {
+		t.Errorf("back to the configuration: %+v", f.last.Page)
+	}
+}

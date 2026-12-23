@@ -214,9 +214,14 @@ func TestRenderer_Assets(t *testing.T) {
 	if w := get(http.MethodPost, p.CSS); w.Code != http.StatusNotFound {
 		t.Errorf("POST: %d", w.Code)
 	}
-	// One stylesheet, one script and the icons of the tab, nothing else is
-	// served (SPEC §20.6, §41.4).
-	if len(r.static) != 2+len(iconFiles) {
-		t.Fatalf("%d static files", len(r.static))
+	// One stylesheet, one script, the icons of the tab and, of the user
+	// page, the icons of the installed application; nothing else is served
+	// (SPEC §20.6, §41.4, §41.5).
+	console, err := NewRenderer(bundle(t), testPages, IconsConsole, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.static) != 2+len(iconFiles)+len(AppIcons) || len(console.static) != 2+len(iconFiles) {
+		t.Fatalf("%d and %d static files", len(r.static), len(console.static))
 	}
 }

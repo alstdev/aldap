@@ -786,6 +786,47 @@
     setUpRequests();
   }
 
+  // The row that installs the page as an application (SPEC §41.5). The
+  // browser says when it is ready to install and asks the person itself;
+  // the page keeps it from asking on its own, on every page. Safari of a
+  // phone or a tablet never says it, so there the row tells what to tap.
+  var install = document.querySelector('[data-install]');
+  var installNow = install && install.querySelector('[data-install-now]');
+  var installShare = install && install.querySelector('[data-install-share]');
+  var installReady = null;
+  var inApplication = navigator.standalone === true ||
+    !!window.matchMedia && window.matchMedia('(display-mode: standalone), (display-mode: minimal-ui)').matches;
+  function hideInstall() {
+    installReady = null;
+    if (install) {
+      install.hidden = installNow.hidden = true;
+    }
+  }
+  window.addEventListener('beforeinstallprompt', function (event) {
+    event.preventDefault();
+    if (install && !inApplication) {
+      installReady = event;
+      install.hidden = installNow.hidden = false;
+    }
+  });
+  window.addEventListener('appinstalled', hideInstall);
+  if (installNow) {
+    installNow.addEventListener('click', function () {
+      // The browser takes one question for one readiness, and says again
+      // when it is ready for the next.
+      var ready = installReady;
+      hideInstall();
+      if (ready) {
+        ready.prompt();
+      }
+    });
+    // A tablet of Apple calls itself a Mac, which has no touch screen.
+    if (!inApplication && (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+        navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+      install.hidden = installShare.hidden = false;
+    }
+  }
+
   // The proof of the session: the sign-out form of the header carries
   // the seconds until the next one and the token of the session. One tab
   // proves at a time; the others learn from the core that the session is

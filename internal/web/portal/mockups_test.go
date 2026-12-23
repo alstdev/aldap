@@ -104,6 +104,9 @@ var (
 		"uk": {"Для цієї дії потрібен JavaScript. Увімкніть його в браузері для цієї сторінки й спробуйте ще раз.",
 			"Цей браузер не може підтвердити дію. Увійдіть ще раз; якщо не допоможе, скористайтеся іншим браузером.", "Увійти ще раз"},
 	}
+	// The row of the installation tells an iPhone what to tap instead of
+	// the button the mockup shows; the script chooses.
+	installShare = texts{"en": {"Tap Share, then Add to Home Screen."}, "uk": {"Натисніть «Поділитися», потім «На початковий екран»."}}
 	// A generated password of an application is new every time: the
 	// mockup shows a sample of 24 characters, the page what the fake core
 	// generates.
@@ -161,6 +164,11 @@ func TestPages_MatchMockups(t *testing.T) {
 			e.signIn()
 			return e.get(pathHome)
 		}, menuOpen: true},
+		{mockup: "portal-account-install.html", open: func(e *env) resp {
+			e.core.info.Install = true
+			e.signIn()
+			return e.get(pathHome)
+		}, onlyPage: installShare},
 		{mockup: "portal-sign-in-code.html", open: func(e *env) resp {
 			e.core.account.TOTP = true
 			e.post(pathSignIn, signInForm(testUser, testPassword))

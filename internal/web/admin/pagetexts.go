@@ -19,6 +19,7 @@ const (
 	fieldUsernameHint   = "username_hint"
 	fieldUsernameHintUK = "username_hint_uk"
 	fieldUsernameHintEN = "username_hint_en"
+	fieldPageInstall    = "install"
 	// fieldHintName repeats every user name the administrator was shown in
 	// the text; fieldHintNamesOK confirms that they stay.
 	fieldHintName    = "hint_name"

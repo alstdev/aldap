@@ -199,6 +199,60 @@ func TestIcons_FollowDocument(t *testing.T) {
 	}
 }
 
+// TestAppIcons_FollowDocument: the icons of the installed application are
+// the ones of docs/brand.md: the tile with round corners, and the maskable
+// one with the tile to the edges and the figure in the middle 80 %.
+func TestAppIcons_FollowDocument(t *testing.T) {
+	t.Parallel()
+	doc, _ := brandDoc(t)
+	for _, row := range []string{
+		"| PNG | 192 × 192 and 512 × 512 | simplified, tile with round corners | installed application (user page only, SPEC §41.5) |",
+		"| PNG | 512 × 512, `maskable` | the tile fills the whole square; the figure is scaled to the middle 80 % | installed application on Android (user page only) |",
+	} {
+		if !strings.Contains(doc, row) {
+			t.Errorf("the document does not say %s", row)
+		}
+	}
+	tile, white := hexColor(iconColors[IconsPortal]), hexColor("#ffffff")
+	for _, icon := range AppIcons {
+		data, err := files.ReadFile("static/" + IconsPortal + "/" + icon.File)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := png.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("%s: %v", icon.File, err)
+		}
+		if b := img.Bounds(); fmt.Sprintf("%dx%d", b.Dx(), b.Dy()) != icon.Sizes {
+			t.Errorf("%s is %v, want %s", icon.File, b, icon.Sizes)
+		}
+		scale := 1.0
+		if icon.Purpose == "maskable" {
+			scale = 0.8
+		}
+		// The tile beside the arch, the arch, the head and the shoulders.
+		for _, at := range []struct {
+			x, y float64
+			want color.NRGBA
+		}{{6, 32, tile}, {58, 32, tile}, {32, 14, white}, {32, 28, tile}, {32, 40, white}, {32, 56, tile}} {
+			x, y := 32+(at.x-32)*scale, 32+(at.y-32)*scale
+			if got := iconAt(img, x, y); got != at.want {
+				t.Errorf("%s at %v,%v is %v, want %v", icon.File, x, y, got, at.want)
+			}
+		}
+		if corner := iconAt(img, 0, 0); icon.Purpose == "" && corner.A != 0 || icon.Purpose != "" && corner != tile {
+			t.Errorf("the corner of %s is %v", icon.File, corner)
+		}
+		// Between the shoulders the tile goes on to the edge, without a line
+		// where the scaled figure ends.
+		for y := 32 + 24*scale; y < 64; y += 0.1 {
+			if got := iconAt(img, 32, y); got != tile {
+				t.Errorf("%s at 32,%.1f is %v", icon.File, y, got)
+			}
+		}
+	}
+}
+
 // TestIcons_OnEveryPage: each web container links its own set, and no
 // page has an empty icon.
 func TestIcons_OnEveryPage(t *testing.T) {

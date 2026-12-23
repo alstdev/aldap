@@ -125,6 +125,9 @@ type PortalInfo struct {
 	// language with config.UsernameHintCustom only.
 	UsernameHint     string            `json:"username_hint"`
 	UsernameHintText map[string]string `json:"username_hint_text,omitempty"`
+	// Install offers a signed-in person to install the page as an
+	// application (SPEC §41.5).
+	Install bool `json:"install"`
 	// BrowserDays is how long a browser without sign-ins is kept as a
 	// trusted one (SPEC §39.2); 0 where no browser is recorded.
 	BrowserDays int `json:"browser_days,omitempty"`

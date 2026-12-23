@@ -408,6 +408,9 @@ type UserPageSettings struct {
 	UsernameHint   string `json:"username_hint"`
 	UsernameHintUK string `json:"username_hint_uk"`
 	UsernameHintEN string `json:"username_hint_en"`
+	// Install offers a signed-in person to install the page as an
+	// application (SPEC §41.5).
+	Install bool `json:"install"`
 }
 
 // The passwords that open the user page (UserPageSettings.Password).
@@ -455,6 +458,7 @@ type UserPageOverride struct {
 	UsernameHint          *string `json:"username_hint,omitempty"`
 	UsernameHintUK        *string `json:"username_hint_uk,omitempty"`
 	UsernameHintEN        *string `json:"username_hint_en,omitempty"`
+	Install               *bool   `json:"install,omitempty"`
 }
 
 // PageSettings is the settings of the user page: the configuration, the

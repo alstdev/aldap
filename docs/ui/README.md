@@ -35,6 +35,7 @@ addresses of its forms are left out. The values of the look are in `docs/portal-
 | `portal-new-password-chars.html` | Generator result, kind «random characters» |
 | `portal-account.html` | Account page after sign-in |
 | `portal-account-menu.html` | The language and theme menu, open |
+| `portal-account-install.html` | Account page with `[web.portal] install`, in a browser that is ready to install it |
 | `portal-sign-in-code.html` | Sign-in, second step: the 2FA code of an account with a connected authenticator app |
 | `portal-change-password.html` | Change of the password: the current password, the 2FA code, the new password |
 | `portal-connect-app.html` | Connecting an authenticator app: QR code, key, confirmation with the password and a 2FA code |

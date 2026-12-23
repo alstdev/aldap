@@ -121,6 +121,14 @@
 {{range .Changes}}<li><div class="key"><span class="small muted">{{.Day}}</span><span>{{.Text}}</span></div></li>
 {{end}}</ul>{{else}}<div class="rows"><div class="row"><span>{{.None}}</span></div></div>
 {{end}}</section>
+{{end}}{{if .Install}}<section class="part" aria-labelledby="in-h" data-install hidden>
+<h2 id="in-h">{{.T "portal.install.title"}}</h2>
+<div class="rows">
+<div class="row"><div class="key"><span class="muted">{{.T "portal.install.text"}}</span></div>
+<span class="row-text" data-install-share hidden>{{.T "portal.install.share"}}</span>
+<button class="btn-plain" type="button" data-install-now hidden>{{.T "portal.install.button"}}</button></div>
+</div>
+</section>
 {{end}}<form class="single-form" method="post" action="/sign-out">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <button class="btn-outline" type="submit">{{.T "top.signout"}}</button>
