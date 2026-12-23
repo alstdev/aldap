@@ -1,7 +1,13 @@
 # Changelog
 
 ## [0.79.1]
-- User page: on both steps of the sign-in the lettering «Insigno» and the line under it stand in the middle of the card, in both styles (SPEC §40.2, §41.2). The fields, the hints and the other pages have not changed.
+- User page: on both steps of the sign-in the lettering «Insigno» and the line under it stand in the middle of the card, in both styles (SPEC §40.2, §41.2). The fields and the hints have not moved.
+- A sentence that ends with a short Ukrainian month has one full stop, not two («до 7 груд.»).
+- User page: in the form of a new data request the marks of the choices are round and the choices are evenly spaced when a name takes two lines; in the style `glass` a field of several lines is as wide as the others; the sections of the page of sign-in requests are as far from each other as on the account page; the link under the QR code stays in the middle when it takes two lines.
+- Console: the text of a button that takes two lines keeps its distance from the border and stands in the middle; two buttons of one cell of a table no longer touch.
+- Console: names, addresses, times and values of the settings in tables are not broken in the middle of a word while the table has room.
+- Console: on the page of a configuration key the names stand over their own values. The card of the protection mode has no empty place under its button. On the settings page the buttons stand level with their texts at the end of the row. The filter of the users keeps its button beside the field. The list of units takes the whole width of a phone. The deletion card of a field is as wide as the cards above it.
+- Console: in the forms of a user, a group and a field the inputs of one row stand level when their hints have different lengths; a description takes a row of its own.
 
 ## [0.79.0]
 - Stage 37g, part 3: the user page can be installed as an application of a phone or a computer (SPEC §41.5, `docs/web.md`, «Installing the user page»). `[web.portal] install = true` turns it on; the default is `false`, and without it the pages, their headers and their addresses are the same as before.

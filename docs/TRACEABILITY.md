@@ -890,7 +890,7 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 20.5-1 | Еталон — макети; у продукті одна таблиця стилів із класами | `internal/web/ui/static/aldap.css` | `scripts/check-web-compat.sh` (один файл стилів і скрипта), mockup-тести 20.4-5 | виконано |
 | 20.5-2 | Теми: системна (дефолт), світла, темна; cookie; атрибут теми на `<html>`; змінні CSS і `prefers-color-scheme` | `internal/web/ui/render.go`, `aldap.css` | `TestApplyPrefs_KnownValuesOnly`, `TestPreferences`, `TestPrefs`, `TestRenderer_Page` | виконано |
 | 20.5-3 | Мова й тема — в одному меню «три крапки» (`<details>`), без скриптів, на кожній сторінці | `internal/web/admin/templates/_frame.html`, шаблони сторінки | `TestOverview_MatchesMockup` (меню закрите й відкрите), `TestPreferences`, `TestPrefs` | виконано |
-| 20.5-4 | Адаптивність від 320 px | `aldap.css` (медіазапити) | — (скрипт у Chromium сесії, DECISIONS 2026-12-10) | частково · GAP |
+| 20.5-4 | Адаптивність від 320 px | `aldap.css` (медіазапити) | `TestBrowser_ConsoleLook`, `TestBrowser_FormsEven` (решта — скрипт у Chromium сесії, DECISIONS 2026-12-10) | частково · GAP |
 | 20.5-5 | Доступність: `label`, видимий фокус, контраст ≥ 4.5:1, цілі ≥ 44 px, клавіатура | `aldap.css` (`:focus-visible`, `min-height: 44px`), шаблони | `TestOverview_SkipLink` (лише посилання пропуску) | частково · GAP |
 | 20.6-1 | Підтримка Chrome/Edge 109+, Firefox 115+, Safari 16+ | `aldap.css`, `aldap.js` | — (BLOCKED; DECISIONS 2026-12-10 OPEN) | частково · GAP |
 | 20.6-2 | Заборонені можливості CSS/JS; `scripts/check-web-compat.sh` у CI | `scripts/check-web-compat.sh` (`--self-test`), `.github/workflows/ci.yml` | `make web-compat`, `TestCheckNoInline_Cases` | виконано |
