@@ -18,7 +18,7 @@
 {{end}}{{range .Sections}}<section class="form-part" aria-labelledby="{{.ID}}-h">
 <h2 id="{{.ID}}-h">{{.Title}}</h2>
 {{if .Note}}<span class="small muted">{{.Note}}</span>
-{{end}}<div class="form-grid">
+{{end}}<div class="form-grid{{if not .Refused}} form-grid-even{{end}}">
 {{if .Access}}<fieldset class="set grid-full">
 <legend>{{$.T "dir.form.state"}}</legend>
 <div class="choices">
@@ -44,7 +44,7 @@
 <label for="{{.ID}}">{{.Label}}</label>
 {{if .Error}}<span class="field-error" id="{{.ID}}-error">{{.Error}}</span>{{end}}
 </div>
-</div>{{else}}<div class="field{{if eq .Type "select"}} grid-full{{end}}">
+</div>{{else}}<div class="field{{if or .Wide (eq .Type "select")}} grid-full{{end}}">
 <label for="{{.ID}}">{{.Label}}</label>
 {{if .Hint}}<span class="hint" id="{{.ID}}-hint">{{.Hint}}</span>
 {{end}}{{if eq .Type "select"}}<select class="input" id="{{.ID}}" name="{{.ID}}"{{with .Described}} aria-describedby="{{.}}"{{end}}{{if .Error}} aria-invalid="true"{{end}}{{if .Focus}} autofocus{{end}}>{{range .Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Text}}</option>{{end}}</select>{{else if eq .Type "area"}}<textarea class="input input-area" id="{{.ID}}" name="{{.ID}}" rows="{{.Rows}}" spellcheck="false"{{with .Described}} aria-describedby="{{.}}"{{end}}{{if .Error}} aria-invalid="true"{{end}}{{if .Focus}} autofocus{{end}}>{{.Value}}</textarea>{{else}}<input class="input{{if eq .ID "uid"}} mono{{end}}{{if eq .Type "date"}} input-date{{end}}" id="{{.ID}}" name="{{.ID}}" type="{{.Type}}" value="{{.Value}}" autocomplete="off"{{if or (eq .ID "uid") (eq .Type "email") (eq .Type "url")}} autocapitalize="none" spellcheck="false"{{end}}{{if .Max}} maxlength="{{.Max}}"{{end}}{{with .Described}} aria-describedby="{{.}}"{{end}}{{if .Error}} aria-invalid="true"{{end}}{{if .Focus}} autofocus{{end}}>{{end}}

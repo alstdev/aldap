@@ -165,7 +165,7 @@ func (h *Handler) groupForm(w http.ResponseWriter, r *http.Request, base *panelP
 	unit := f("unit", p.T("dir.form.required", "label", p.T("dir.form.unit")), unitHint, "select")
 	unit.Options = t.places(v["unit"], "", t.info.BaseDN)
 	descr := f("descr", p.T("dir.form.descr"), "", "area")
-	descr.Rows = 2
+	descr.Rows, descr.Wide = 2, true
 	p.Sections = []formSectionView{{ID: "gn", Title: p.T("groups.form.group"), Fields: []formFieldView{
 		unit, f("cn", p.T("dir.form.required", "label", p.T("groups.form.name")), nameHint, "text"),
 		f("gidn", p.T("groups.gid"), p.T("dir.form.uidn_hint"), "number"), descr,

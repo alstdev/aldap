@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -255,7 +256,9 @@ type formFieldView struct {
 	ID, Label, Hint, Value, Error, Type string
 	Rows, Max                           int
 	Checked, Focus                      bool
-	Options                             []option
+	// Wide gives the field a row of its own.
+	Wide    bool
+	Options []option
 }
 
 // Described lists the elements that describe the field: its hint and its
@@ -277,6 +280,12 @@ type formSectionView struct {
 	// Access marks the part with the state of the user.
 	Access bool
 	Fields []formFieldView
+}
+
+// Refused reports a field of the section with an error under it. The fields
+// of a row then keep their labels level; otherwise their inputs are level.
+func (s formSectionView) Refused() bool {
+	return slices.ContainsFunc(s.Fields, func(f formFieldView) bool { return f.Error != "" })
 }
 
 // dirFormPage is the data of the form of a user (SPEC §25.8).
@@ -348,6 +357,8 @@ func (h *Handler) userForm(w http.ResponseWriter, r *http.Request, base *panelPa
 	unit := f("unit", required("dir.form.unit"), pick("dir.form.unit_hint"), "select")
 	unit.Options = t.places(v["unit"], "", t.info.BaseDN)
 	area := func(field formFieldView) formFieldView { field.Rows = 2; return field }
+	descr := area(f("descr", label("dir.form.descr"), "", "area"))
+	descr.Wide = true
 	p.Sections = []formSectionView{
 		{ID: "acc", Title: label("dir.form.account"), Fields: []formFieldView{
 			unit, f("uid", required("dir.form.uid"), pick("dir.form.uid_hint"), "text"),
@@ -363,7 +374,7 @@ func (h *Handler) userForm(w http.ResponseWriter, r *http.Request, base *panelPa
 		{ID: "wk", Title: label("dir.form.work"), Fields: []formFieldView{
 			f("title", label("dir.form.title"), "", "text"), f("dept", label("dir.form.dept"), "", "text"),
 			f("org", label("dir.form.org"), "", "text"), f("emp", label("dir.form.emp"), "", "text"),
-			f("lang", label("dir.form.lang"), p.T("dir.form.lang_hint"), "text"), area(f("descr", label("dir.form.descr"), "", "area")),
+			f("lang", label("dir.form.lang"), p.T("dir.form.lang_hint"), "text"), descr,
 		}},
 		{ID: "ax", Title: label("dir.form.access"), Access: true, Fields: []formFieldView{
 			f("until", p.T("dir.form.optional", "label", p.T("dir.form.until")), p.T("dir.form.until_hint"), "date"),
@@ -409,9 +420,9 @@ func (p *dirFormPage) customField(f *core.DirField, v, errs map[string]string) f
 	case view.Type == "check":
 		view.Checked, view.Value = v[name] == "TRUE", ""
 	case f.Multi:
-		view.Type, view.Rows, view.Hint = "area", 2, p.T("dir.form.values_hint")
+		view.Type, view.Rows, view.Hint, view.Wide = "area", 2, p.T("dir.form.values_hint"), true
 	case view.Type == "area":
-		view.Rows = 3
+		view.Rows, view.Wide = 3, true
 	}
 	return view
 }

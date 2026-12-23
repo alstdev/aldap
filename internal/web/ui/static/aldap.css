@@ -178,6 +178,7 @@ td>.link{margin:-10px 0}
 .crumbs{font-size:.875rem}
 .title-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .cards-wide{align-items:flex-start}
+.cards-form{max-width:880px}
 .section>.card{flex:none}
 .cards-wide .card{flex-basis:420px;padding:20px;gap:10px}
 .cards-wide .card h2{font-size:1.125rem}
@@ -351,6 +352,7 @@ td>.link{margin:-10px 0}
 .form-part{padding:20px;background:var(--surface);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;gap:16px}
 .form-part h2{font-size:1.125rem}
 .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px 24px}
+.form-grid-even>.field>.input{margin-top:auto}
 .grid-full{grid-column:1/-1}
 .check-field{display:flex;align-items:flex-start;gap:12px}
 .check-field .check{flex:none}

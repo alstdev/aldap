@@ -15,7 +15,7 @@
 <input type="hidden" name="version" value="{{.Rev}}">
 {{end}}<section class="form-part" aria-labelledby="fd-h">
 <h2 id="fd-h">{{.T "fields.field"}}</h2>
-<div class="form-grid">
+<div class="form-grid{{if not .Errors}} form-grid-even{{end}}">
 {{if .New}}<fieldset class="set grid-full">
 <legend>{{.T "fields.for"}}</legend>
 <div class="choices">
@@ -44,7 +44,7 @@
 </section>
 <section class="form-part" aria-labelledby="pr-h">
 <h2 id="pr-h">{{.T "fields.props"}}</h2>
-<div class="form-grid">
+<div class="form-grid{{if not .Errors}} form-grid-even{{end}}">
 <div class="field grid-full">
 <label for="max">{{.T "dir.form.optional" "label" (.T "fields.max")}}</label>
 <span class="hint" id="max-hint">{{.T "fields.max_hint"}}</span>
@@ -66,7 +66,7 @@
 <a class="btn-plain btn-quiet" href="{{.Cancel}}">{{.T "action.cancel"}}</a>
 </div>
 </form>
-{{if not .New}}<div class="cards cards-wide">
+{{if not .New}}<div class="cards cards-wide cards-form">
 <section class="card" aria-labelledby="dl-h">
 <h2 id="dl-h">{{.T "dir.card.deletion"}}</h2>
 <span class="small muted">{{.DeleteText}}</span>
