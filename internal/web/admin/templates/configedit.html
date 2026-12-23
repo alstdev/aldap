@@ -39,8 +39,8 @@
 {{with .Info}}<section class="form-part" aria-labelledby="cr-h">
 <h2 id="cr-h">{{$.T "draft.edit.current_part"}}</h2>
 <dl class="values">
-<dt>{{$.T "apps.settings.value"}}</dt><dd>{{if .Secret}}<span class="muted">{{$.T "draft.edit.secret_hidden"}}</span>{{else if $.Current}}<code class="code-cell">{{$.Current}}</code>{{else}}<span class="muted">{{$.T "draft.edit.empty"}}</span>{{end}}</dd>
-<dt>{{$.T "apps.logins.origin"}}</dt><dd>{{$.Origin}}</dd>
+<div><dt>{{$.T "apps.settings.value"}}</dt><dd>{{if .Secret}}<span class="muted">{{$.T "draft.edit.secret_hidden"}}</span>{{else if $.Current}}<code class="code-cell">{{$.Current}}</code>{{else}}<span class="muted">{{$.T "draft.edit.empty"}}</span>{{end}}</dd></div>
+<div><dt>{{$.T "apps.logins.origin"}}</dt><dd>{{$.Origin}}</dd></div>
 </dl>
 </section>
 {{end}}<div class="actions">

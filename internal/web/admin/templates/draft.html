@@ -10,7 +10,7 @@
 </div>
 {{if .Notice}}{{template "notice" .Notice}}
 {{end}}{{template "draft-asked" .}}{{if .Error}}{{template "alert" .Error}}
-{{else if not .Draft.Exists}}<div class="empty">{{.T "draft.empty"}}</div>
+{{else if not .Draft.Exists}}<div class="table-box"><div class="empty">{{.T "draft.empty"}}</div></div>
 <div class="actions"><a class="btn-plain" href="/settings/config">{{.T "draft.to_config"}}</a></div>
 {{else if .Summary}}<section class="section" aria-labelledby="sm-h">
 <h2 id="sm-h">{{.T "draft.summary.title"}}</h2>

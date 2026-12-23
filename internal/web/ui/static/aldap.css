@@ -113,6 +113,7 @@ button.link{padding:0;font:inherit;font-weight:600;text-decoration:underline;bac
 .head{display:flex;flex-direction:column;gap:4px}
 .section{display:flex;flex-direction:column;gap:8px}
 .section-head{display:flex;flex-direction:column}
+.section>.table-box+.pager,.section>form+.cards,.section>.tools+.table-box{margin-top:8px}
 
 /* Banner, cards, chips */
 .banner{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:16px 20px;background:var(--warn-bg);border:1px solid var(--warn);border-radius:12px}
@@ -155,6 +156,7 @@ td>.link{margin:-10px 0}
 
 /* Lists: search, filters, pages */
 .tools{display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px 24px}
+.tools>.tools{flex:1 1 600px}
 .search{flex:1 1 280px;max-width:420px}
 .pills{display:flex;flex-wrap:wrap;gap:8px}
 .pill-link{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;font-size:.875rem;text-decoration:none;color:var(--text);border:1px solid var(--field);border-radius:999px}
@@ -176,6 +178,7 @@ td>.link{margin:-10px 0}
 .crumbs{font-size:.875rem}
 .title-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .cards-wide{align-items:flex-start}
+.section>.card{flex:none}
 .cards-wide .card{flex-basis:420px;padding:20px;gap:10px}
 .cards-wide .card h2{font-size:1.125rem}
 
@@ -303,9 +306,11 @@ td>.link{margin:-10px 0}
 .licenses-box{width:100%;max-width:640px;display:flex;flex-direction:column;gap:20px}
 /* Own directory (standalone) */
 .head-row{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px}
+.head-row>.muted{flex:1 1 320px;align-self:center}
 .timer-time{font-variant-numeric:tabular-nums}
 .split{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px}
-.tree-box{flex:1 1 220px;max-width:300px;padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;gap:6px}
+.tree-box{flex:1 1 220px;padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;gap:6px}
+@media (min-width:640px){.tree-box{max-width:300px}}
 .tree-box h2{font-size:1rem}
 .tree{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
 .tree .tree{padding-left:14px}
