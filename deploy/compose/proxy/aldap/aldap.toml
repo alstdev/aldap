@@ -1,4 +1,4 @@
-# ALDAP in proxy mode, the core alone (deploy/compose/proxy.yml, docs/web.md
+# Insigno in proxy mode, the core alone (deploy/compose/proxy.yml, docs/web.md
 # "Running in containers"). Edit the lines marked EDIT for your directory.
 # Every key: docs/config.md; a full example: aldap.toml.example.
 

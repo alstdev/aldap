@@ -76,6 +76,10 @@ func DecodeSecret(text string) ([]byte, error) {
 	return b, nil
 }
 
+// Issuer names the entries of new enrolments in the authenticator
+// application (SPEC §41.1). An entry connected earlier keeps its name.
+const Issuer = "Insigno"
+
 // KeyURI returns the otpauth key URI of a secret given in its text form:
 // what an authenticator application reads from a QR code. The parameters
 // state the defaults this package uses (SHA-1, 6 digits, 30 seconds).

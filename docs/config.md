@@ -10,14 +10,14 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `server` | table |  | Process-wide settings. |
-| `server.mode` | string | `"proxy"` | proxy (passwords are checked by the upstream only), vault (own passwords, needs [store]) or standalone (ALDAP is the directory: users and groups live in the store, no upstream; needs [store] and [directory.local]); vault and standalone only when set explicitly. Changing it needs a restart. |
+| `server.mode` | string | `"proxy"` | proxy (passwords are checked by the upstream only), vault (Insigno passwords, needs [store]) or standalone (Insigno is the directory: users and groups live in the store, no upstream; needs [store] and [directory.local]); vault and standalone only when set explicitly. Changing it needs a restart. |
 | `server.log_level` | string | `"info"` | Log verbosity: debug, info, warn, error. |
 | `server.log_format` | string | `"text"` | Log output format: text or json. |
 | `server.ipc_socket` | string | `"/run/aldap/aldap.sock"` | Local control channel for aldapctl without a token (unix socket 0600, named pipe on Windows). |
 | `server.shutdown_timeout` | duration | `30s` | Graceful drain timeout on stop or reload. |
 | `server.max_connections` | int | `1024` | Global limit of concurrent client connections. |
 | `server.include` | []string | `[]` | Glob patterns of additional TOML files (profiles, upstreams). Duplicate names are an error. |
-| `store` | table |  | Encrypted store of ALDAP's own data (blocks; own passwords in vault mode). Without store.dir nothing is created or opened. |
+| `store` | table |  | Encrypted store of Insigno's own data (blocks; Insigno passwords in vault mode). Without store.dir nothing is created or opened. |
 | `store.dir` | string |  | Store directory on a local disk (not a network share), mode 0700, files 0600; created by aldapctl store init. Required in vault and standalone modes; empty = no store. Changing it needs a restart. |
 | `store.key` | table |  | The two halves of the store key. |
 | `store.key.half1_file` | string |  | Secret file with the first key half (base64, at least 32 bytes). |
@@ -33,7 +33,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `store.backup` | table |  | Scheduled copies of the store; a change of the section needs a restart. |
 | `store.backup.dir` | string |  | Directory the copies are written to: its own mounted directory, not the store directory. Empty (default) = no scheduled copies. |
 | `store.backup.every` | duration | `24h0m0s` | Interval between two copies; at least 1h. |
-| `store.backup.keep` | int | `14` | Copies kept (1-365): older copies of ALDAP in dir are removed, other files never. |
+| `store.backup.keep` | int | `14` | Copies kept (1-365): older copies of Insigno in dir are removed, other files never. |
 | `tls` | table |  | Global TLS defaults for listeners; a profile may override any key. |
 | `tls.mode` | string | `"builtin-ca"` | builtin-ca (certificates issued by the built-in CA) or external (cert and key given). |
 | `tls.ca_dir` | string | `"/var/lib/aldap/ca"` | Directory of the built-in CA (ca.crt, ca.key 0600). |
@@ -240,13 +240,13 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `directory` | table |  | Directory copy on disk, access state and the sync guard (server.mode = vault); the own directory (server.mode = standalone). |
 | `directory.guard_percent` | int | `20` | A sync that removes or disables more than this percentage of the accounts of the current copy is held for review (0-100; 100 never holds). |
 | `directory.guard_min_users` | int | `20` | The guard applies only when the current copy has at least this many accounts. |
-| `directory.respect_lockout` | bool | `false` | Refuse accounts that the directory has temporarily locked out (lockoutTime set at the last sync). Off: password guessing against the directory does not block own passwords. |
+| `directory.respect_lockout` | bool | `false` | Refuse accounts that the directory has temporarily locked out (lockoutTime set at the last sync). Off: password guessing against the directory does not block Insigno passwords. |
 | `directory.on_service_refusal` | string | `"stop"` | While the directory answers the bind of the service account of an upstream with anything but success: stop (nobody signs in through that upstream; only the emergency administrator signs in to the console) or use_copy (server.mode = vault: the profiles with auth = local, the user page and the console keep working from the copy). A network failure is not a refusal: the copy is used then anyway. |
 | `directory.local` | table |  | Own directory (server.mode = standalone): organizational units, users and groups kept in the store. |
 | `directory.local.base_dn` | string |  | Root of the own directory, e.g. dc=example,dc=org; required in server.mode = standalone. Entries are kept relative to it, so changing it moves the whole tree. |
 | `directory.local.unique_mail` | bool | `true` | Two users cannot have the same mail address (case is ignored). |
 | `directory.local.member_of` | string | `"nested"` | memberOf of users and groups: nested (the direct groups and the groups they are members of) or direct (the direct groups only). |
-| `directory.local.ldap_password_change` | bool | `false` | An account may change its own password over LDAP: Password Modify (RFC 3062) or a replace of userPassword in its own entry, over TLS only, with the password policy and history. Profiles with second_factor = totp refuse it; every other LDAP write stays refused. |
+| `directory.local.ldap_password_change` | bool | `false` | An account may change its Insigno password over LDAP: Password Modify (RFC 3062) or a replace of userPassword in its own entry, over TLS only, with the password policy and history. Profiles with second_factor = totp refuse it; every other LDAP write stays refused. |
 | `directory.posix` | table |  | Linux fields of the own directory (server.mode = standalone): uidNumber, gidNumber, home directory, shell and SSH keys. |
 | `directory.posix.enabled` | bool | `true` | Users get posixAccount (and ldapPublicKey when they have SSH keys), groups posixGroup. |
 | `directory.posix.uid_min` | int | `10000` | First uidNumber given automatically (1000-2147483647). A number is never given twice, even after its entry is gone. |
@@ -255,8 +255,8 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `directory.posix.home` | string | `"/home/{uid}"` | homeDirectory of a user unless set for the account: an absolute path in which {uid} stands for the login. |
 | `directory.posix.shell` | string | `"/bin/bash"` | loginShell of a user unless set for the account: an absolute path. |
 | `directory.posix.self_service_keys` | bool | `false` | A user adds and removes the own SSH keys on the user page, confirming with the password and the 2FA code when it is connected. Otherwise only administrators change keys. |
-| `vault` | table |  | Own passwords (server.mode = vault): hash costs, password policy, links for setting a password. |
-| `vault.hash` | table |  | Costs of the argon2id hash of an own password. |
+| `vault` | table |  | Insigno passwords (server.mode = vault): hash costs, password policy, links for setting a password. |
+| `vault.hash` | table |  | Costs of the argon2id hash of an Insigno password. |
 | `vault.hash.memory` | size | `64MiB` | Memory of one hash computation (19MiB-1GiB). A hash stored with other costs is recomputed after the next sign-in. |
 | `vault.hash.time` | int | `3` | Passes over the memory (2-16). |
 | `vault.hash.threads` | int | `1` | Threads of one hash computation (1-16). |
@@ -278,11 +278,11 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `vault.policy.breached_max_entries` | int | `0` | Take only the first N entries of every list of breached_urls (0 = all); lists usually begin with the most frequent passwords. breached_file is always read whole. |
 | `vault.policy.breached_ca_file` | string |  | PEM file of the certificate authorities that sign the servers of breached_urls; empty: the system ones. Certificate verification cannot be turned off. |
 | `vault.policy.breached_allow_private` | bool | `false` | Allow breached_urls to reach internal addresses (loopback, private, link-local, shared, reserved, cloud metadata). Only in this file, never from the console; the configuration check warns. |
-| `vault.policy.max_age` | duration | `0s` | Age after which the own password is no longer accepted (24h-87600h; 0s = no limit, the default). NIST SP 800-63B-4 asks not to require periodic changes, only a change on evidence of compromise; the configuration check warns about a limit. |
+| `vault.policy.max_age` | duration | `0s` | Age after which the Insigno password is no longer accepted (24h-87600h; 0s = no limit, the default). NIST SP 800-63B-4 asks not to require periodic changes, only a change on evidence of compromise; the configuration check warns about a limit. |
 | `vault.policy.console_max_age` | duration | `0s` | Age after which a password of the console is no longer accepted (24h-87600h; 0s = no limit, the default); after it the console lets the administrator in only to change it. |
 | `vault.policy.expire_warning` | duration | `336h0m0s` | How long before the end of the age the user page, the console and the attributes shadow* warn (24h-2160h). A limit turned on or shortened ends no password earlier than this after the change. |
 | `vault.policy.breached_on_sign_in` | string | `"warn"` | What a successful sign-in with a password of the list of breached passwords does: warn (default: the password is marked once, the person sees a banner and the console shows it, the sign-in is accepted), must_change (the password must be changed before anything else; only from this file, and the console cannot change it then) or off (no check). The console sets warn or off (group policy). |
-| `vault.policy.inactive_lock_after` | duration | `0s` | Lock the account in ALDAP (every application and the user page) after this long without any action of the person (24h-87600h; 0s = off, the default; server.mode = vault or standalone). Nothing is written to the directory. An operator or administrator gives access back. |
+| `vault.policy.inactive_lock_after` | duration | `0s` | Lock the account in Insigno (every application and the user page) after this long without any action of the person (24h-87600h; 0s = off, the default; server.mode = vault or standalone). Nothing is written to the directory. An operator or administrator gives access back. |
 | `vault.policy.app_inactive_after` | duration | `0s` | Take away access to one application after this long without a sign-in to it (24h-87600h; 0s = off, the default; server.mode = vault or standalone). profile.<name>.inactive_after overrides it for one application. A profile with mode = proxy under the rule needs cache.mode = replica or inactive_after = off. |
 | `vault.policy.inactive_warning` | string |  | How long before a lock for inactivity the person and the console are warned (24h-2160h; empty = 336h) or off (no warning, only the event). A limit turned on or shortened locks nobody earlier than this after the change. |
 | `vault.link` | table |  | Links for setting a password and for connecting 2FA. |
@@ -292,8 +292,8 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `vault.generator.kind` | string | `"words"` | Kind offered first: words (words of a list, a separator, two digits) or chars (random characters). |
 | `vault.generator.words` | int | `4` | Number of words of a words password (3-8). |
 | `vault.generator.length` | int | `20` | Number of characters of a chars password (8-128); the page uses at least the min_length in force. |
-| `vault.nt_hash` | table |  | NT hash of the own passwords of the members of one group. |
-| `vault.nt_hash.enabled` | bool | `false` | Keep the NT hash of the own password of the members of group, sealed in the store, whenever a password is set, changed or kept. It is equivalent to the password; nothing reads it yet and the configuration check warns. Off deletes every NT hash. |
+| `vault.nt_hash` | table |  | NT hash of the Insigno passwords of the members of one group. |
+| `vault.nt_hash.enabled` | bool | `false` | Keep the NT hash of the Insigno password of the members of group, sealed in the store, whenever a password is set, changed or kept. It is equivalent to the password; nothing reads it yet and the configuration check warns. Off deletes every NT hash. |
 | `vault.nt_hash.group` | string |  | DN of the group whose members (nested groups included) get an NT hash; required with enabled. It lies under the base_dn of exactly one upstream (vault) or under directory.local.base_dn (standalone). An account that leaves the group loses its NT hash at the next read of the members. |
 | `web` | table |  | Administrator panel and user page. |
 | `web.listen` | string |  | Listen address of the API for the web containers (administrator panel, user page); empty: off. Served over TLS only. |
@@ -335,7 +335,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `web.portal.support_contacts` | string |  | Whom a user asks for help, shown on the user page (at most 512 characters; line breaks allowed). |
 | `web.portal.base_url` | string |  | Address of the user page as people open it: https://host or https://host:port. When set, a created link for setting a password or connecting 2FA is given as a full address; without it, as its code alone. |
 | `web.portal.terms_url` | string |  | Address of the terms of use, linked at the bottom of the user page (https:// only, at most 2048 characters). Without it the page has no such link. |
-| `web.portal.password` | string | `"aldap"` | Password people sign in to the user page with: aldap (their own ALDAP password; the directory password opens the page in a transition period only) or directory (a person without an own ALDAP password signs in with the directory password and a 2FA code, and an own password is optional). directory needs server.mode = vault. |
+| `web.portal.password` | string | `"aldap"` | Password people sign in to the user page with: aldap (their Insigno password; the directory password opens the page in a transition period only) or directory (a person without an Insigno password signs in with the directory password and a 2FA code, and an Insigno password is optional). directory needs server.mode = vault. |
 | `web.portal.self_enroll_until` | string |  | End of the window (RFC 3339, e.g. 2027-03-01T00:00:00Z) in which a person who signs in to the user page with the password of the directory and a 2FA code (a profile that checks a code before that password, or web.portal.password = directory) connects 2FA after signing in to the user page with that password alone. Empty: 2FA is connected with a link only. |
 | `web.portal.self_enroll_cidrs` | []string | `[]` | Networks the browsers of these people come from; required with self_enroll_until, never every address. |
 | `web.portal.style` | string | `"plain"` | Look of the user page: plain (flat cards on a soft background) or glass (cards of frosted glass on a wall of the chosen color). |
@@ -385,7 +385,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `migration.keep_tree` | bool | `true` | Repeat the units of the server under base_dn; false puts every user and group into target_ou. |
 | `migration.target_ou` | string |  | DN of a unit of the own directory that every user and group goes into; required with keep_tree = false. |
 | `migration.map` | table of string | `{}` | source_attribute = "field": an attribute of the server moved into a field of the own directory, built-in or custom. |
-| `migration.capture_until` | string |  | RFC 3339 time. Until then a moved user without an own password is checked by the server at sign-in, and a password it accepts becomes the own password. Empty: never. |
+| `migration.capture_until` | string |  | RFC 3339 time. Until then a moved user without an Insigno password is checked by the server at sign-in, and a password it accepts becomes the Insigno password. Empty: never. |
 | `upstream.<name>` | table |  | Upstream LDAP directories, one table per name. |
 | `upstream.<name>.servers` | []string | `[]` | Server URLs in priority order: ldap://host:389 or ldaps://host:636. |
 | `upstream.<name>.kind` | string | `"ad"` | ad (Active Directory specifics enabled) or generic. |
@@ -440,12 +440,12 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.tls.client_ca` | string | `inherit` | See tls.client_ca. |
 | `profile.<name>.upstream` | string |  | Name of the upstream to use; not set in server.mode = standalone (the profile reads the own directory). |
 | `profile.<name>.mode` | string | `"proxy"` | proxy, honeypot (every request is a honeytoken hit) or mock (answers from mock.file, no upstream). |
-| `profile.<name>.auth` | string | `"upstream"` | Who checks user passwords: upstream (the directory) or local (own passwords; needs server.mode = vault or standalone, cache.mode = replica and mode = proxy). In standalone local is the only value and the default. |
+| `profile.<name>.auth` | string | `"upstream"` | Who checks user passwords: upstream (the directory) or local (Insigno passwords; needs server.mode = vault or standalone, cache.mode = replica and mode = proxy). In standalone local is the only value and the default. |
 | `profile.<name>.on_service_refusal` | string |  | While the directory refuses the service account of the upstream of the profile: stop or use_copy (needs server.mode = vault and auth = local). Empty: as [directory] on_service_refusal. |
 | `profile.<name>.include_disabled` | bool | `false` | Keep in the copy of the profile the accounts that are disabled in the directory or whose end has passed (needs server.mode = vault). Default false: the copy neither reads nor keeps them, and the application does not see them. |
 | `profile.<name>.console` | string | `"read"` | read or edit: with edit the console changes the title, the directory group, the second factor and the end of the transition period of the application; its values apply on top of the file. Default read. |
-| `profile.<name>.password` | string | `"main"` | Which passwords a bind accepts (needs auth = local): main (the own password), per_profile (only the password of this application; the own password is refused) or main_or_per_profile (either; every bind computes two hashes). Default main. A value set in the console takes precedence while console = "edit". |
-| `profile.<name>.app_password` | string | `"generated"` | Who sets the password of the application: generated (the core draws 24 random characters and shows them once) or own (the person chooses one under [vault.policy], different from the own password). Default generated. A value set in the console takes precedence while console = "edit". |
+| `profile.<name>.password` | string | `"main"` | Which passwords a bind accepts (needs auth = local): main (the Insigno password), per_profile (only the password of this application; the Insigno password is refused) or main_or_per_profile (either; every bind computes two hashes). Default main. A value set in the console takes precedence while console = "edit". |
+| `profile.<name>.app_password` | string | `"generated"` | Who sets the password of the application: generated (the core draws 24 random characters and shows them once) or own (the person chooses one under [vault.policy], different from the Insigno password). Default generated. A value set in the console takes precedence while console = "edit". |
 | `profile.<name>.app_password_max_age` | duration | `0s` | Age after which a password of this application is no longer accepted (24h-87600h; 0s = no limit, the default; needs password = per_profile or main_or_per_profile). A value set in the console takes precedence while console = "edit". |
 | `profile.<name>.inactive_after` | string |  | Take away access to this application after this long without a sign-in to it (24h-87600h) or off (no rule for this application; server.mode = vault or standalone, mode = proxy). Empty: [vault.policy] app_inactive_after. A limit in force needs cache.mode = replica: the copy lists who has access. The lock of the whole account still applies. A value set in the console takes precedence while console = "edit". |
 | `profile.<name>.inactive_warning` | string |  | How long before access to this application is taken away for inactivity the person and the console are warned (24h-2160h) or off. Empty: [vault.policy] inactive_warning. A value set in the console takes precedence while console = "edit". |
@@ -456,7 +456,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.approve_ahead` | duration | `2m0s` | With approve_mode = ahead: how long a sign-in the person opened stays open (30s-15m); the person can close it earlier. |
 | `profile.<name>.approve_timeout` | duration | `0s` | With second_factor = approve or totp_or_approve: how long a sign-in to this application waits for the person (10s-5m). 0s: [approve] timeout. Not with approve_mode = ahead, where nothing waits. |
 | `profile.<name>.totp_reuse_window` | duration | `0s` | With second_factor = totp or totp_or_approve: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h; auth = local only). 0s: every bind needs a fresh code. |
-| `profile.<name>.transition_until` | string |  | End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an own password is checked by the directory. Empty: no transition period. A date set in the console takes precedence while console = "edit". |
+| `profile.<name>.transition_until` | string |  | End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an Insigno password is checked by the directory. Empty: no transition period. A date set in the console takes precedence while console = "edit". |
 | `profile.<name>.mock` | table |  | Mock mode source. |
 | `profile.<name>.mock.file` | string |  | TOML or CSV file with the entries served in mock mode. |
 | `profile.<name>.virtual_base` | string |  | DN the client sees; all DNs are rewritten under it and bases outside it get noSuchObject. |

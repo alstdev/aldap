@@ -29,8 +29,8 @@ Choices that keep the containers small:
   every capability except the ones Samba needs to switch users and bind ports.
 - **No NetBIOS, no DNS self-registration** (`disable netbios`, `dns update command = /bin/true`):
   two DCs of one domain on one bridge would fight over the names; the tests use LDAPS only.
-- **AD lockout threshold 5** (`samba-tool domain passwordsettings`), above ALDAP's
-  `account.max_failures = 3`, so the tests can show that ALDAP locks before AD does.
+- **AD lockout threshold 5** (`samba-tool domain passwordsettings`), above Insigno's
+  `account.max_failures = 3`, so the tests can show that Insigno locks before AD does.
 
 ### Limitation: two independent DCs
 
@@ -81,7 +81,7 @@ Behind a TLS-intercepting proxy the image build can use a CA bundle for apt:
 |---|---|
 | `TestSamba_AppDirectory` | docs/app-stack.md: two bases merged; computers, disabled accounts and `CN=Users` not exported (also for client filters on `userAccountControl`); DN rewrite, allowlist, map, computed `mail`; virtual group `app-users` from nested `Staff` with `member`/`memberOf`/`(memberOf=)`; paged results 17 users / 4 pages; the primary DC serves |
 | `TestSamba_UserBind` | UPN, `sAMAccountName`, `TEST\user` (both bound by the account DN), virtual DN; wrong password → `invalid_password`; disabled account with its right password → `invalidCredentials`, event reason `disabled` (AD data 533); account outside the profile refused |
-| `TestSamba_UPNConfusion` | `svc-aldap` (outside the profile) gets the UPN `kim.king@corp.example`, the suffix of the profile `default_domain`; the DC binds that UPN as `svc-aldap`; through ALDAP `TEST\kim.king` and `kim.king` with the password of `svc-aldap` are refused, with the password of `kim.king` bound by its DN; the UPN itself is refused by `require_membership`. Samba refuses an explicit UPN equal to the one another account's `sAMAccountName` implies (`kim.king@test.aldap`); AD accepts it (audit Stage 16, F2) |
+| `TestSamba_UPNConfusion` | `svc-aldap` (outside the profile) gets the UPN `kim.king@corp.example`, the suffix of the profile `default_domain`; the DC binds that UPN as `svc-aldap`; through Insigno `TEST\kim.king` and `kim.king` with the password of `svc-aldap` are refused, with the password of `kim.king` bound by its DN; the UPN itself is refused by `require_membership`. Samba refuses an explicit UPN equal to the one another account's `sAMAccountName` implies (`kim.king@test.aldap`); AD accepts it (audit Stage 16, F2) |
 | `TestSamba_AccountLock` | 3 failures → `lock{account}`; 6 more attempts (right password included) → `bind_blocked{account_locked}`; **Samba `badPwdCount` stays 3, no `lockoutTime`**; other accounts work; negative cache (same wrong pair twice → `badPwdCount` +1); after `lock_duration` the right password works and Samba resets the counter |
 | `TestSamba_ReconAndHoneytoken` | `nTSecurityDescriptor` dump → `recon{sd_dump}`; honeytoken bind → `honeytoken{high}` + IP lock, the right password from that IP is refused; honeytoken search |
 | `TestSamba_ProxyProtocol` | PROXY v1 and v2 from the trusted address: `bind_ok`/`bind_fail` carry the header's client address; a header from an untrusted address → connection cut + `insecure_config{proxy_protocol_untrusted}` |

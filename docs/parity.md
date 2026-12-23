@@ -53,28 +53,28 @@ or adds a row with the reason.
 | Pass the answer of a person on from a trusted system: confirm, decline, open sign-in ahead (SPEC §36.3, §36.7) | — | `POST /v1/approvals/{id}/approve`, `POST /v1/approvals/{id}/deny`, `POST /v1/approval-windows` | — | — | Not an action of an administrator: only the person decides, and only a token with `approvals:decide` passes the answer on. The scope `admin` and the IPC socket are refused |
 | Connect a trusted system to a person with the code of the user page (SPEC §36.7) | — | `POST /v1/pairings` | — | — | The system itself enters the code the person got; an administrator has no code to enter |
 | Suspicious addresses and accounts (indicators) | 1 | `GET /v1/indicators`, `GET /v1/web/admin/indicators` | `GET /locks` | `indicators` | — |
-| List the ALDAP blocks | 1 | `GET /v1/blocks`, `GET /v1/web/admin/blocks` | `GET /users` | `blocks` | — |
+| List the Insigno blocks | 1 | `GET /v1/blocks`, `GET /v1/web/admin/blocks` | `GET /users` | `blocks` | — |
 | Block an account here | 2 | `POST /v1/blocks`, `POST /v1/web/admin/users/{account}/block` | `POST /users/block` | `user block` | — |
-| Remove an ALDAP block | 2 | `DELETE /v1/blocks/{account}`, `DELETE /v1/web/admin/users/{account}/block` | `POST /users/unblock` | `user unblock` | — |
+| Remove an Insigno block | 2 | `DELETE /v1/blocks/{account}`, `DELETE /v1/web/admin/users/{account}/block` | `POST /users/unblock` | `user unblock` | — |
 | Accounts and accesses to applications locked for inactivity or that lose access soon, by kind and state; every coming lock of one account (SPEC §34.3) | 1 | `GET /v1/inactivity`, `GET /v1/web/admin/inactivity` | `GET /users/inactivity` | `inactivity` | — |
 | Give back an account locked for inactivity or its access to one application (of an account with a role in the console: in the console by the role `admin` only; SPEC §34.4) | 2 | `POST /v1/users/{account}/restore-access`, `POST /v1/web/admin/users/{account}/restore-access` | `POST /users/restore-access` | `user restore-access` | — |
 
-## Accounts, own passwords and 2FA
+## Accounts, Insigno passwords and 2FA
 
 | Action | Level | API | Console | CLI | Exception |
 |---|---|---|---|---|---|
 | List the accounts of the directory copies | 1 | `GET /v1/users`, `GET /v1/web/admin/users` | `GET /users` | `user list` | — |
 | Show one account | 1 | `GET /v1/users/{account}`, `GET /v1/web/admin/users/{account}` | `GET /users/card` | `user show` | — |
 | Log of actions with the personal data of a person | 1 | `GET /v1/privacy/log`, `GET /v1/web/admin/users/{account}/log` | `GET /users/card` | `privacy log` | — |
-| Create the link for setting an own password | 2 | `POST /v1/users/{account}/link`, `POST /v1/web/admin/users/{account}/link` | `POST /users/link` | `user link` | — |
+| Create the link for setting an Insigno password | 2 | `POST /v1/users/{account}/link`, `POST /v1/web/admin/users/{account}/link` | `POST /users/link` | `user link` | — |
 | Revoke the link | 2 | `DELETE /v1/users/{account}/link`, `DELETE /v1/web/admin/users/{account}/link` | `POST /users/link/revoke` | `user link-revoke` | — |
 | Create the link for connecting 2FA to an account that signs in with the password of the directory | 2 | `POST /v1/users/{account}/totp-link`, `POST /v1/web/admin/users/{account}/totp-link` | `POST /users/app/link` | `user totp-link` | — |
 | Revoke the link for connecting 2FA | 2 | `DELETE /v1/users/{account}/totp-link`, `DELETE /v1/web/admin/users/{account}/totp-link` | `POST /users/app/link/revoke` | `user totp-link-revoke` | — |
-| Remove the own password of an account while the user page takes the password of the directory: the person signs in to the page with that password and a 2FA code again (SPEC §35.7) | 2 | `DELETE /v1/users/{account}/password`, `DELETE /v1/web/admin/users/{account}/password` | `POST /users/password/remove` | `user password-remove` | — |
+| Remove the Insigno password of an account while the user page takes the password of the directory: the person signs in to the page with that password and a 2FA code again (SPEC §35.7) | 2 | `DELETE /v1/users/{account}/password`, `DELETE /v1/web/admin/users/{account}/password` | `POST /users/password/remove` | `user password-remove` | — |
 | Disconnect the 2FA of an account (of an account with a role in the console: in the console by the role `admin` only, SPEC §32.1) | 2 | `DELETE /v1/users/{account}/totp`, `DELETE /v1/web/admin/users/{account}/totp` | `POST /users/app/disconnect` | `user totp-reset` | — |
 | Passwords of the applications of an account: application, how set, when set and last used (SPEC §31.5) | 1 | `GET /v1/users/{account}/app-passwords`, `GET /v1/web/admin/users/{account}` | `GET /users/card` | `user app-passwords` | — |
 | Revoke the password of one application of an account, or of all (SPEC §31.5) | 2 | `DELETE /v1/users/{account}/app-passwords/{profile}`, `DELETE /v1/users/{account}/app-passwords`, `DELETE /v1/web/admin/users/{account}/app-passwords/{profile}`, `DELETE /v1/web/admin/users/{account}/app-passwords` | `POST /users/app-passwords/revoke` | `user app-password-revoke` | — |
-| Require a new password before its next use: the password of the user page, the console password or the password of one application (of an account with a role in the console: in the console by the role `admin` only; SPEC §31.9) | 2 | `POST /v1/users/{account}/require-change`, `POST /v1/web/admin/users/{account}/require-change` | `POST /users/require-change` | `user require-change` | — |
+| Require a new password before its next use: the Insigno password, the console password or the password of one application (of an account with a role in the console: in the console by the role `admin` only; SPEC §31.9) | 2 | `POST /v1/users/{account}/require-change`, `POST /v1/web/admin/users/{account}/require-change` | `POST /users/require-change` | `user require-change` | — |
 | Passwords whose age ends soon or ended and those that must be changed, by kind and state; every password of one account (SPEC §31.9) | 1 | `GET /v1/passwords/expiry`, `GET /v1/web/admin/passwords/expiry` | `GET /users/password-age` | `passwords expiry` | — |
 
 ## Applications, administrators and settings

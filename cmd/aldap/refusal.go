@@ -20,7 +20,7 @@ const checkGap = 10 * time.Second
 // In vault and standalone mode the console answers api.ErrServiceRefused
 // after a right console password and code, and the user page answers it
 // to every name.
-var errServiceRefused = fmt.Errorf("%w: the directory refuses the service account of ALDAP", api.ErrUnavailable)
+var errServiceRefused = fmt.Errorf("%w: the directory refuses the service account of Insigno", api.ErrUnavailable)
 
 // globalUseCopy reports [directory] on_service_refusal = "use_copy" in
 // server.mode = vault: the user page and the console keep working from

@@ -1,9 +1,9 @@
-# An application and ALDAP in one stack (README.md, docs/app-stack.md).
+# An application and Insigno in one stack (README.md, docs/app-stack.md).
 #  - The application connects to ldaps://aldap:636 on the network "stack"; that
 #    port is not published on the host.
 #  - The application has a fixed address, the profile's ratelimit.allow_cidrs.
-#  - The ALDAP certificate carries "aldap" (tls.san); the application trusts the
-#    ALDAP CA (./trust/aldap-ca.crt, copied out after the first start of aldap).
+#  - The Insigno certificate carries "aldap" (tls.san); the application trusts the
+#    Insigno CA (./trust/aldap-ca.crt, copied out after the first start of aldap).
 # Secrets: files in ./secrets owned by uid 65532 (Compose ignores uid/mode
 # outside Swarm).
 name: aldap-app
@@ -20,13 +20,13 @@ services:
     tmpfs:
       - /tmp:size=16m,mode=1777
     # Resource limits (raise for large replica caches) and no core dumps:
-    # a core dump of ALDAP would hold passwords and keys.
+    # a core dump of Insigno would hold passwords and keys.
     mem_limit: 512m
     cpus: 2
     pids_limit: 256
     ulimits:
       core: 0
-    # ALDAP listens on the profile ports (636) inside the container without
+    # Insigno listens on the profile ports (636) inside the container without
     # capabilities; this lowers the limit in the container's own network
     # namespace only (rootless podman keeps 1024 otherwise, docs/podman.md).
     sysctls:
@@ -71,7 +71,7 @@ services:
     ports:
       - "${APP_PORT:-8443}:${APP_CONTAINER_PORT:-8443}/tcp"
     volumes:
-      # The ALDAP CA for the application's LDAPS trust, in the operating system
+      # The Insigno CA for the application's LDAPS trust, in the operating system
       # store of a Debian-based image; an application with its own CA setting
       # takes the same file there (docs/app-stack.md).
       - ./trust/aldap-ca.crt:/usr/local/share/ca-certificates/aldap-ca.crt:ro

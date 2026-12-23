@@ -1,14 +1,14 @@
-# ALDAP — rootless Podman Quadlet unit with systemd socket activation
+# Insigno — rootless Podman Quadlet unit with systemd socket activation
 # (docs/podman.md "Socket activation"). Started by aldap-app.socket,
 # which holds the LDAPS port on the host; Podman passes the socket into the
 # container ($LISTEN_FDS, $LISTEN_FDNAMES, $LISTEN_PID forced to 1) and
-# ALDAP serves it as listen = ["systemd:app"].
+# Insigno serves it as listen = ["systemd:app"].
 #
-# ALDAP must be PID 1 of the container for $LISTEN_PID=1 to match: keep
+# Insigno must be PID 1 of the container for $LISTEN_PID=1 to match: keep
 # the image entrypoint, do not add RunInit=.
 
 [Unit]
-Description=ALDAP LDAP proxy (rootless Podman, socket activation)
+Description=Insigno LDAP proxy (rootless Podman, socket activation)
 Requires=aldap-app.socket
 After=aldap-app.socket
 Wants=network-online.target
@@ -19,7 +19,7 @@ ContainerName=aldap-app
 Image=localhost/aldap/aldap:latest
 
 # The activated socket does not depend on the container network; pasta is
-# only used for the connections ALDAP makes itself (upstream AD, webhooks,
+# only used for the connections Insigno makes itself (upstream AD, webhooks,
 # notifications). No PublishPort= for the LDAPS profile: the socket unit owns
 # the port.
 Network=pasta
@@ -45,7 +45,7 @@ Environment=ALDAP_CONFIG=/etc/aldap/aldap.toml
 # PodmanArgs, not StopTimeout=: Quadlet of Podman 4.x rejects that key
 # ("unsupported key"); --stop-timeout works on Podman 4 and 5.
 PodmanArgs=--stop-timeout=40
-# Optional: Notify=true lets ALDAP report READY=1 itself (sd_notify).
+# Optional: Notify=true lets Insigno report READY=1 itself (sd_notify).
 
 [Service]
 # A reload keeps the inherited socket (hot reload, SPEC §3.6).

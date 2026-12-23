@@ -1,6 +1,6 @@
 # Installing from a source archive
 
-ALDAP is installed from the source code of the `main` branch. No release and no image is
+Insigno is installed from the source code of the `main` branch. No release and no image is
 published (SPEC §24.6): the archive is copied to the server and the images are built there.
 `main` holds the tested `proxy` and `vault` line; work in progress lives in the `develop` branch
 and reaches `main` only after its security audit (SPEC §24.7).

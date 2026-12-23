@@ -1,4 +1,4 @@
-# ALDAP in proxy mode with a store and the administrator panel
+# Insigno in proxy mode with a store and the administrator panel
 # (deploy/compose/proxy-admin.yml, docs/web.md "Running in containers").
 # Edit the lines marked EDIT for your directory.
 # Every key: docs/config.md; a full example: aldap.toml.example.
@@ -80,6 +80,6 @@ emergency_user                    = "rescue"              # EDIT: the sign-in na
 emergency_password_hash_file      = "/run/secrets/web_admin_password_hash"
 emergency_totp_secret_file        = "/run/secrets/web_admin_totp_secret"
 # Administrators from the directory: members of these groups, nested included.
-# admin_group    = "CN=ALDAP Admins,CN=Users,DC=corp,DC=example"      # EDIT
-# operator_group = "CN=ALDAP Operators,CN=Users,DC=corp,DC=example"   # EDIT
-# viewer_group   = "CN=ALDAP Viewers,CN=Users,DC=corp,DC=example"     # EDIT
+# admin_group    = "CN=Insigno Admins,CN=Users,DC=corp,DC=example"      # EDIT
+# operator_group = "CN=Insigno Operators,CN=Users,DC=corp,DC=example"   # EDIT
+# viewer_group   = "CN=Insigno Viewers,CN=Users,DC=corp,DC=example"     # EDIT

@@ -25,7 +25,7 @@ func fileTimeAt(t time.Time) string {
 // disabled or past its end is not kept; include_disabled keeps both.
 func TestAdmins_LeavesOutDisabled(t *testing.T) {
 	t.Parallel()
-	const ga = "CN=ALDAP Admins,OU=Groups,DC=example,DC=org"
+	const ga = "CN=Insigno Admins,OU=Groups,DC=example,DC=org"
 	now := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
 	alice := adEntry("CN=Alice,OU=Users,DC=example,DC=org", "alice", aliceGUID, "512")
 	bob := adEntry("CN=Bob,OU=Users,DC=example,DC=org", "bob", "guid-bob-0000000", "514")

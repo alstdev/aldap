@@ -129,7 +129,7 @@ func virolaChannel(url string) config.Channel {
 func emailChannel(port int, mode string) config.Channel {
 	c := config.DefaultChannel()
 	c.Name, c.Type, c.SMTPHost, c.SMTPPort, c.TLSMode = "mail", "email", "127.0.0.1", port, mode
-	c.Username, c.Password, c.From, c.To = "aldap", secret.Inline(smtpPW), "ALDAP <aldap@example.test>", []string{"sec@example.test", "ops@example.test"}
+	c.Username, c.Password, c.From, c.To = "aldap", secret.Inline(smtpPW), "Insigno <aldap@example.test>", []string{"sec@example.test", "ops@example.test"}
 	return c
 }
 
@@ -244,7 +244,7 @@ func TestScenario39_CooldownAndDigest(t *testing.T) {
 		t.Errorf("virola request: %s %v", vir.paths[0], vir.hdrs[0])
 	}
 	msg := smtp.msg(0)
-	for _, want := range []string{"Subject: [ALDAP] high attack_start on aldap-test", "To: sec@example.test, ops@example.test", "Content-Transfer-Encoding: quoted-printable"} {
+	for _, want := range []string{"Subject: [Insigno] high attack_start on aldap-test", "To: sec@example.test, ops@example.test", "Content-Transfer-Encoding: quoted-printable"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("email lacks %q:\n%s", want, msg)
 		}
@@ -610,12 +610,12 @@ func TestEmail_Modes(t *testing.T) {
 		e := newEnv(t, nil)
 		c := emailChannel(s.port(), "none")
 		c.Username = ""
-		c.SubjectTemplate = `ALDAP {{upper .Event}}`
+		c.SubjectTemplate = `Insigno {{upper .Event}}`
 		e.configure(t, c)
 		e.n.Handle(e.record(attack("spray", "a", events.AttackStart, events.LevelHigh)))
 		e.n.Handle(e.record(attack("spray", "b", events.AttackStart, events.LevelHigh)))
 		e.n.Close()
-		if s.n() != 1 || e.count("mail", ResultError) != 1 || !strings.Contains(s.msg(0), "Subject: ALDAP ATTACK_START") {
+		if s.n() != 1 || e.count("mail", ResultError) != 1 || !strings.Contains(s.msg(0), "Subject: Insigno ATTACK_START") {
 			t.Errorf("sent=%d errors=%v", s.n(), e.count("mail", ResultError))
 		}
 	})

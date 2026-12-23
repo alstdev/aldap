@@ -1,4 +1,4 @@
-# ALDAP in standalone mode, the directory itself, with the administrator
+# Insigno in standalone mode, the directory itself, with the administrator
 # panel and the user page (docs/web.md, "Running in containers";
 # docs/standalone.md).
 #  - aldap: the core. LDAPS for the applications on host port ALDAP_LDAPS_PORT.
@@ -28,7 +28,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     tmpfs:
       - /tmp:size=16m,mode=1777
-    # Resource limits and no core dumps: a core dump of ALDAP would hold
+    # Resource limits and no core dumps: a core dump of Insigno would hold
     # passwords and keys. A password check takes vault.hash.memory (64 MiB),
     # and vault.hash.max_parallel (4) of them run at once: keep the limit
     # above their product plus the directory and the copies of the profiles.
@@ -37,7 +37,7 @@ services:
     pids_limit: 256
     ulimits:
       core: 0
-    # ALDAP listens on the profile ports (636) inside the container without
+    # Insigno listens on the profile ports (636) inside the container without
     # capabilities; this lowers the limit in the container's own network
     # namespace only (rootless podman keeps 1024 otherwise, docs/podman.md).
     sysctls:

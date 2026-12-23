@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.77.0]
+- Stage 37g, part 1: the product is called **Insigno** (SPEC §41.1). The name stands on the user page and in the console, in the data processing notice and the register of processing, in notifications, in the messages of `aldap`, `aldapctl` and the logs, and in the documents. The administrator console is called **Insigno ALDAP** on its sign-in page, in its header and in its bottom line.
+- Nothing that programs read or an administrator types has changed: commands, containers and images, settings keys and `ALDAP_*` variables, the headers `X-ALDAP-Signature` and `ALDAP-Events-Source`, events, metrics, LDAP answers and the name of the service. Only the display name of the service is Insigno.
+- **The subject of notifications begins with `[Insigno]`, before `[ALDAP]`, and their text names Insigno: check the mail rules that look for the old subject.** Rules that look for texts of the logs need the same check; the names and the fields of events are the same.
+- The password Insigno keeps has one name, «Insigno password», on the user page, in the console, in `aldapctl` and in the documents; before, the texts said «the password you created here» and «password of the user page». The hint under the password at the sign-in uses it too.
+- A new entry in an authenticator application is named «Insigno»; before, the user page named it by the organization. Entries connected earlier keep their name and work on.
+- A data processing notice that is already published keeps its text; the new name is in the next version. The name alone is no reason for one: the console publishes a version when the settings or your own texts have changed.
+- The copyright line of the licence names the Insigno contributors.
+- `scripts/check-docs.sh` finds the old name of the product in the current documents.
+- **Update the core and the web containers together:** with different versions some texts have the old names.
+
 ## [0.76.0]
 - Stage 37f, part 3: a second style of the user page (SPEC §40.2, §40.3, `docs/portal-look.md`). `[web.portal] style = "glass"` gives cards of frosted glass on a wall of the chosen colour, with the label inside the field; `plain` stays the default. The style is chosen in the settings of the console, where each value has a sample, or with `aldapctl settings set`, and applies without a restart. The pages, the texts, the order of the fields and the work without scripts are the same in both styles.
 - With `glass` every colour has one wall of its own, so `background` has no effect; it is kept and works again after the return to `plain`.

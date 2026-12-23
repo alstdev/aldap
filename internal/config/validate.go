@@ -579,7 +579,7 @@ func validateDisabledFilters(c *Config, rep *Report) {
 	}
 	for _, name := range sortedKeys(c.Upstreams) {
 		if u := c.Upstreams[name]; u != nil && u.Kind == "generic" && u.DisabledFilter == "" {
-			rep.warnf("upstream."+name+".disabled_filter", "empty: ALDAP does not know which accounts the directory has disabled, so such an account keeps signing in with an own password and to the user page; set the filter the directory marks them with, such as (nsAccountLock=TRUE)")
+			rep.warnf("upstream."+name+".disabled_filter", "empty: Insigno does not know which accounts the directory has disabled, so such an account keeps signing in with an Insigno password and to the user page; set the filter the directory marks them with, such as (nsAccountLock=TRUE)")
 		}
 	}
 }
@@ -597,7 +597,7 @@ func validateIDAttributes(c *Config, rep *Report) {
 		path := "upstream." + name + ".id_attribute"
 		switch {
 		case c.Server.Mode == "vault" && u.IDAttribute == "":
-			rep.warnf(path, "empty: the records of an account (own password, 2FA, block) are keyed by its DN, so an account created again with the DN of a former one takes them; set an attribute with a stable unique value, such as entryUUID")
+			rep.warnf(path, "empty: the records of an account (Insigno password, 2FA, block) are keyed by its DN, so an account created again with the DN of a former one takes them; set an attribute with a stable unique value, such as entryUUID")
 		case c.Server.Mode != "vault" && u.IDAttribute != "":
 			rep.warnf(path, "has effect only with server.mode = vault: the records stay keyed by DN")
 		}
@@ -2239,7 +2239,7 @@ func validateProfilePassword(path string, p *Profile, c *Config, rep *Report) {
 		rep.errorf(path+".password", "%s needs auth = local (server.mode = vault or standalone)", p.Password)
 	}
 	if p.Password == PasswordPerProfile && p.TransitionUntil != "" && (c == nil || !c.Web.Portal.DirectoryPassword()) {
-		rep.errorf(path+".transition_until", "the transition period concerns the own password, which password = per_profile refuses; it applies there only with web.portal.password = directory")
+		rep.errorf(path+".transition_until", "the transition period concerns the Insigno password, which password = per_profile refuses; it applies there only with web.portal.password = directory")
 	}
 }
 
@@ -2330,7 +2330,7 @@ func (v Validator) validateDirectoryCodes(c *Config, rep *Report) {
 	if !c.portalServed() {
 		rep.errorf("web.client", "a second_factor with auth = upstream needs a [[web.client]] with role = \"portal\": people connect 2FA on the user page")
 	}
-	rep.warnf("privacy", "ALDAP keeps the 2FA of the people who connect it: before you ask them to, tell them how their data are processed and publish the notice in the admin console")
+	rep.warnf("privacy", "Insigno keeps the 2FA of the people who connect it: before you ask them to, tell them how their data are processed and publish the notice in the admin console")
 }
 
 // portalServed reports a web container of the user page.
@@ -2342,13 +2342,13 @@ func (c *Config) portalServed() bool {
 // §35.7) with the whole configuration.
 func validateDirectoryPage(c *Config, rep *Report) {
 	if c.Server.Mode != "vault" {
-		rep.errorf(KeyPortalPassword, "directory needs server.mode = vault: only there people have both an own password and the password of the directory")
+		rep.errorf(KeyPortalPassword, "directory needs server.mode = vault: only there people have both an Insigno password and the password of the directory")
 		return
 	}
 	if !c.portalServed() {
 		rep.warnf(KeyPortalPassword, "directory has no effect without a [[web.client]] with role = \"portal\"")
 	}
-	rep.warnf(KeyPortalPassword, "whoever knows the directory password of a person without an own ALDAP password and has the 2FA of that person creates a password for an application on the user page")
+	rep.warnf(KeyPortalPassword, "whoever knows the directory password of a person without an Insigno password and has the 2FA of that person creates a password for an application on the user page")
 }
 
 // KeyPortalPassword is the key of the password the user page takes.
@@ -2500,7 +2500,7 @@ func validateProfileSecondFactor(path string, p *Profile, c *Config, rep *Report
 		rep.errorf(path+".transition_until", "needs auth = local")
 	}
 	if p.AsksSecondFactor() && (c == nil || !c.Web.Portal.DirectoryPassword()) {
-		rep.warnf(path+".transition_until", "with second_factor = %s an account without an own password is refused in the transition period too: a bind without a second factor is never accepted", p.SecondFactor)
+		rep.warnf(path+".transition_until", "with second_factor = %s an account without an Insigno password is refused in the transition period too: a bind without a second factor is never accepted", p.SecondFactor)
 	}
 }
 
@@ -3379,7 +3379,7 @@ func validateOwnProfile(path string, p *Profile, base *ldapfilter.DN, rep *Repor
 		rep.errorf(path+".upstream", "not allowed with server.mode = standalone: the profile reads the own directory; remove the key")
 	}
 	if p.Auth != "local" {
-		rep.errorf(path+".auth", "must be local with server.mode = standalone: the own directory checks its own passwords; remove the key")
+		rep.errorf(path+".auth", "must be local with server.mode = standalone: Insigno itself checks the passwords; remove the key")
 	}
 	if p.Cache.Mode != "replica" {
 		rep.errorf(path+".cache.mode", "must be replica with server.mode = standalone: the profile reads the own directory from memory; remove the key")

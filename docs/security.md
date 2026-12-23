@@ -199,7 +199,7 @@ findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e
 - **Local binds (`auth = "local"`)** pass the same `Guard.PreBind` as upstream binds. An unknown name,
   and a refusal before the password check, costs one placeholder argon2id computation, with the costs
   of the slowest stored hash while they exceed the costs in force, so that it takes as long as a wrong
-  password; the exceptions are in `limitations.md`. Wrong own passwords enter the negative cache.
+  password; the exceptions are in `limitations.md`. Wrong Insigno passwords enter the negative cache.
 - **The hash queue** runs at most `vault.hash.max_parallel` computations at once; the calls of the API
   for web containers take at most half of them (at least one), so a flood of sign-ins on the pages
   leaves room for the binds of applications.

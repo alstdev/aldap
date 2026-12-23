@@ -1,10 +1,10 @@
 # PROXY protocol (Stage 12b)
 
-When a TCP proxy (Traefik, HAProxy, a cloud load balancer) sits in front of ALDAP, every
+When a TCP proxy (Traefik, HAProxy, a cloud load balancer) sits in front of Insigno, every
 connection arrives from the proxy's address: per-IP rate limits, IP locks, `allow_cidrs`, the
 IDS and every event's `client_ip` would see one client. The PROXY protocol
 ([haproxy proxy-protocol.txt][spec], versions 1 and 2) lets the proxy send the client's address
-in a short header before the client's own bytes. ALDAP reads it per profile; it is **disabled by
+in a short header before the client's own bytes. Insigno reads it per profile; it is **disabled by
 default**.
 
 ```toml
@@ -16,9 +16,9 @@ proxy_protocol = { enabled = true, trusted_cidrs = ["10.89.0.2/32"] }   # the pr
 
 `trusted_cidrs` is required when `enabled = true` (`aldap check` fails without it), and a prefix
 of length 0 (`0.0.0.0/0`, `::/0`) is refused: whoever may send a header chooses the client
-address ALDAP believes.
+address Insigno believes.
 
-## What ALDAP does with a connection
+## What Insigno does with a connection
 
 | Peer (TCP source) | First bytes | Result |
 |---|---|---|
@@ -28,7 +28,7 @@ address ALDAP believes.
 | elsewhere | a PROXY header (v1 or v2 signature) | **closed**; WARN log and `insecure_config{what=proxy_protocol_untrusted, peer}` (once a minute per address) |
 | elsewhere | LDAP or a TLS ClientHello | served under its own address, as without `proxy_protocol` |
 
-- The header is read before TLS (`ldaps`: the proxy passes TLS through; ALDAP terminates it),
+- The header is read before TLS (`ldaps`: the proxy passes TLS through; Insigno terminates it),
   within the first-packet deadline (5 s), off the accept loop. TLVs (v2) are skipped; the header
   block is limited to 4096 bytes.
 - The per-IP connection limit (`limits.max_conns_per_ip`), the rate limiter, IP locks, the
@@ -42,13 +42,13 @@ address ALDAP believes.
 
 ## Traefik ≥ 3.5.2
 
-Traefik routes LDAP as TCP. With TLS passthrough Traefik does not decrypt: ALDAP keeps
+Traefik routes LDAP as TCP. With TLS passthrough Traefik does not decrypt: Insigno keeps
 terminating TLS with its own certificate (`tls.san` must contain the name clients connect to).
 Since Traefik v3.5.2 the PROXY protocol for TCP services is set on a TCP `serversTransport`; the
 `proxyProtocol` option of the TCP load balancer is deprecated ([migration notes][tmig],
 [TCP serversTransport][tst]).
 
-**One entrypoint per ALDAP port.** A passthrough router cannot tell LDAP profiles apart by
+**One entrypoint per Insigno port.** A passthrough router cannot tell LDAP profiles apart by
 anything but SNI, and many LDAP clients send none (an IP address in the URL, older Java). Give
 every profile its own Traefik entrypoint and a catch-all router ``HostSNI(`*`)``, which matches
 every connection, with or without SNI.
@@ -75,7 +75,7 @@ that sends PROXY protocol version 2.
   version = 2
 ```
 
-The ALDAP service, here from Docker/Podman labels; the transport lives in the file provider, so
+The Insigno service, here from Docker/Podman labels; the transport lives in the file provider, so
 it is referenced with the `@file` suffix:
 
 ```yaml
@@ -96,7 +96,7 @@ services:
   traefik:
     networks:
       stack:
-        ipv4_address: 10.89.0.2      # = proxy_protocol.trusted_cidrs of ALDAP
+        ipv4_address: 10.89.0.2      # = proxy_protocol.trusted_cidrs of Insigno
 ```
 
 The same router and service entirely in the file provider:
@@ -115,7 +115,7 @@ The same router and service entirely in the file provider:
     address = "10.89.0.10:636"
 ```
 
-ALDAP side:
+Insigno side:
 
 ```toml
 [profile.app]
@@ -127,7 +127,7 @@ san = ["ldap.example.org"]      # the name clients use through Traefik
 ```
 
 Give Traefik a fixed address on the container network (above) or a dedicated subnet, and do not
-publish ALDAP's own port: clients reaching ALDAP directly bypass the proxy (they are then served
+publish Insigno's own port: clients reaching Insigno directly bypass the proxy (they are then served
 under their real address, which is safe, but not what the deployment intends).
 
 Check after start: connect through Traefik, then

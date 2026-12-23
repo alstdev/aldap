@@ -20,7 +20,7 @@ func TestLicensesCommand(t *testing.T) {
 	if r.code != 0 || r.stderr != "" {
 		t.Fatalf("licenses: code %d, stderr %q", r.code, r.stderr)
 	}
-	if !strings.HasPrefix(r.stdout, "ALDAP: MIT License, "+licenses.Copyright(own)+"\n") {
+	if !strings.HasPrefix(r.stdout, "Insigno: MIT License, "+licenses.Copyright(own)+"\n") {
 		t.Errorf("own license line: %q", firstLine(r.stdout))
 	}
 	for _, h := range []string{"Third-party parts of aldapctl (" + runtime.GOOS + ")", "Third-party parts of the admin console"} {
@@ -45,7 +45,7 @@ func TestLicensesCommand(t *testing.T) {
 		t.Fatalf("licenses --text: code %d, stderr %q", r.code, r.stderr)
 	}
 	if !strings.Contains(r.stdout, own) {
-		t.Error("--text: no ALDAP license text")
+		t.Error("--text: no Insigno license text")
 	}
 	for _, list := range lists {
 		for _, p := range list {

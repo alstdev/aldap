@@ -1,4 +1,4 @@
-# ALDAP in proxy mode with a store and the administrator panel (docs/web.md,
+# Insigno in proxy mode with a store and the administrator panel (docs/web.md,
 # "Running in containers").
 #  - aldap: the core. LDAPS for the applications on host port ALDAP_LDAPS_PORT;
 #    the store is a named volume of this container only.
@@ -22,13 +22,13 @@ services:
     tmpfs:
       - /tmp:size=16m,mode=1777
     # Resource limits (raise for large replica caches) and no core dumps:
-    # a core dump of ALDAP would hold passwords and keys.
+    # a core dump of Insigno would hold passwords and keys.
     mem_limit: 512m
     cpus: 2
     pids_limit: 256
     ulimits:
       core: 0
-    # ALDAP listens on the profile ports (636) inside the container without
+    # Insigno listens on the profile ports (636) inside the container without
     # capabilities; this lowers the limit in the container's own network
     # namespace only (rootless podman keeps 1024 otherwise, docs/podman.md).
     sysctls:

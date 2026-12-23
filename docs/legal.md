@@ -1,11 +1,11 @@
-# Personal data: the rules ALDAP relies on
+# Personal data: the rules Insigno relies on
 
-A memo for the people who deploy ALDAP, not legal advice. It lists the rules that the
+A memo for the people who deploy Insigno, not legal advice. It lists the rules that the
 personal-data functions of `SPEC.md` §27 follow, and what stays the responsibility of the
-company. ALDAP gives tools and warnings; it does not know what documents, contracts and legal
+company. Insigno gives tools and warnings; it does not know what documents, contracts and legal
 grounds a company has.
 
-ALDAP gives a person what these rules require and nothing beyond it: what the law grants on
+Insigno gives a person what these rules require and nothing beyond it: what the law grants on
 request is given on request; what the person must know without the name of an employee is
 shown without the name.
 
@@ -34,7 +34,7 @@ on what a site keeps in a browser (below) were not read in the official texts ei
 
 ## What counts as personal data here
 
-In the `vault` and `standalone` modes ALDAP holds data about people: names, user names, e-mail
+In the `vault` and `standalone` modes Insigno holds data about people: names, user names, e-mail
 addresses, phone numbers, positions, units, group membership, custom fields marked «personal
 data», SSH public keys, requests, records of acknowledgement, the sign-in history, the trusted
 browsers with the days of sign-ins, and the log of actions with personal data. In `proxy` with a
@@ -43,7 +43,7 @@ never leave the core and are deleted first (`SPEC.md` §27.5).
 
 ## Law of Ukraine «On Personal Data Protection» (No. 2297-VI)
 
-| Article | What it asks for | Where in ALDAP |
+| Article | What it asks for | Where in Insigno |
 |---|---|---|
 | Art. 6(3), 6(8) | Data is relevant, adequate and not excessive for its purpose and is kept no longer than needed | The «personal data» mark of a field, retention terms (§25.5, §27.5) |
 | Art. 8(2) | The rights of the person: to know the sources, the location, the purpose and the controller; to know the third parties; access to one's data; an answer within 30 calendar days; to object; a motivated demand to change or destroy the data; to complain to the Commissioner or to a court | «Ваші права» in the notice, requests, the copy of data (§27.2–§27.4) |
@@ -53,7 +53,7 @@ never leave the core and are deleted first (`SPEC.md` §27.5).
 | Art. 12(2) | At collection the person is told about the controller, the composition and content of the data, the rights, the purpose and the recipients | The notice as a required step of the user page (§27.2) |
 | Art. 15 | Data is deleted or destroyed when its term ends or the relation with the person ends, unless a law says otherwise | Planned deletion and anonymisation (§27.5) |
 | Art. 16(4), 16(5) | A request names the full name, the place of residence and the identity document; it is studied within 10 working days and the person is told whether it will be satisfied; it is satisfied within 30 calendar days | A request on the user page is an additional way to ask; the terms «consider» and «fulfil» (§27.4) |
-| Art. 17 | Access is not deferred for the person; a refusal names the official, the date and the reason | The letter that answers a written request, prepared outside ALDAP (§27.4) |
+| Art. 17 | Access is not deferred for the person; a refusal names the official, the date and the reason | The letter that answers a written request, prepared outside Insigno (§27.4) |
 | Art. 18 | A refusal can be appealed to the Commissioner or to a court | «Ваші права», the text of a refusal (§27.4) |
 | Art. 19 | Access of the person to their data is free of charge | No fee |
 | Art. 20(3) | Untrue data is changed at once | The request «Виправити дані»; the administrator corrects the record |
@@ -65,7 +65,7 @@ the log and the record of breaches come from the Typical procedure.
 
 ## Typical procedure of processing personal data
 
-| Item | What it asks for | Where in ALDAP |
+| Item | What it asks for | Where in Insigno |
 |---|---|---|
 | 2.1 | The controller defines the purpose, categories and composition of data, terms, transfers, access, protection and the procedure of the log | The register of processing (§27.7) |
 | 2.3 | Processing is proportional to its purpose | Field marks, retention terms |
@@ -80,7 +80,7 @@ the log and the record of breaches come from the Typical procedure.
 
 ## General Data Protection Regulation (EU) 2016/679
 
-| Article | What it asks for | Where in ALDAP |
+| Article | What it asks for | Where in Insigno |
 |---|---|---|
 | Art. 5(1)(c), (e) ⁉️ | Data minimisation; storage limitation | Field marks, retention terms |
 | Art. 12(3) | An answer within one month of the request, counted to the same day of the next month (EDPB Guidelines 01/2022, example 32) | The term «fulfil» is the earlier of this date and 30 calendar days (§27.4) |
@@ -98,7 +98,7 @@ The user page and the admin console keep a key in the browser (`SPEC.md` §39). 
 this falls under the rules on storing information in a person's device, whatever the kind of storage:
 a key in IndexedDB counts like a cookie.
 
-| Rule | What it asks for | Where in ALDAP |
+| Rule | What it asks for | Where in Insigno |
 |---|---|---|
 | Directive 2002/58/EC, Art. 5(3) ⁉️ | Storing information in the device of a user, or reading it, needs clear information and consent, unless it is strictly necessary for a service the user has asked for | The session cookie and the key of the session: the sign-in the person asked for. The key of a trusted browser: the two rows below |
 | WP29 Opinion 04/2012 (WP 194), security of the user ⁉️ | Storage set to make a requested service more secure, for example to detect abuse of the sign-in, needs no consent within a limited time | The mode `learn`: the record serves only the protection of the sign-in, ends after `idle` without sign-ins and is used for nothing else; the person is told first (§39.10) |
@@ -110,7 +110,7 @@ the official texts, or asks a lawyer, before it relies on them.
 In Ukraine the ground is the legitimate interest (Art. 11(1)(6) of Law No. 2297-VI), and the person is
 told before anything is recorded (Art. 12(2)).
 
-**A text for the own notice of a company.** Where ALDAP publishes the notice, the line is in it. The
+**A text for the own notice of a company.** Where Insigno publishes the notice, the line is in it. The
 people who sign in to the admin console see it under the sign-in form. A company that describes its
 systems in a notice of its own can add (with its own term from `[trusted_browsers] idle`):
 
@@ -119,7 +119,7 @@ systems in a notice of its own can add (with its own term from `[trusted_browser
 - "To protect sign-ins, the access system may keep a key in your browser and remember which browsers
   you sign in from and when. A browser you do not use is forgotten after 90 days."
 
-## Choices made in ALDAP and their limits
+## Choices made in Insigno and their limits
 
 - **The ground is the legitimate interest; the notice informs, it is not consent.** The
   button records that a person has read a version. A company with another ground records it in
@@ -141,7 +141,7 @@ systems in a notice of its own can add (with its own term from `[trusted_browser
   is given in CJEU case C-579/21; the judgment was not read in the official text.
 - **The log does not record each LDAP read of an application.** The standing transfer to an
   application is described by its profile, the notice and the register.
-- **Backups and external logs.** ALDAP does not clean backup copies of the store, standard
+- **Backups and external logs.** Insigno does not clean backup copies of the store, standard
   output, syslog or event files kept outside it. Data lives there until those copies are
   removed; the notice says so.
 - **Requests are never automatic.** A request to erase data opens a task for an administrator.
@@ -156,7 +156,7 @@ systems in a notice of its own can add (with its own term from `[trusted_browser
 4. Answers written requests by letter, with the name of the official, the date and the reason
    of a refusal (Art. 17), and marks the request in the panel.
 5. Appoints a responsible person or unit where the law requires one (Art. 24(2)), and has a
-   procedure for a data breach: who decides, who is told and when. ALDAP helps with the facts:
+   procedure for a data breach: who decides, who is told and when. Insigno helps with the facts:
    events, the log of actions and the data breaches journal show what was touched.
 6. Keeps the backup copies of the store and the key halves apart, and deletes old copies by its
    own schedule.

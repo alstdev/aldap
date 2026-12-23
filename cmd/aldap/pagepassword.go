@@ -92,7 +92,7 @@ func (v *vaultState) mayCreatePassword(u *portalUser) bool {
 func (c *controller) createPassword(ctx context.Context, v *vaultState, u *portalUser, current, code, password string) error {
 	key := u.acct.Key()
 	if !v.mayCreatePassword(u) {
-		return fmt.Errorf("own password: %w", api.ErrNotFound)
+		return fmt.Errorf("the Insigno password: %w", api.ErrNotFound)
 	}
 	confirm, err := c.directoryConfirm(ctx, v, u, current, code)
 	if err != nil {
@@ -144,7 +144,7 @@ func (c *controller) UserPasswordRemove(ctx context.Context, account, by string)
 		return err
 	}
 	if !v.directoryPage() {
-		return fmt.Errorf("%w: an own password is removed only while the user page takes the password of the directory ([web.portal] password = \"directory\")", api.ErrBadRequest)
+		return fmt.Errorf("%w: an Insigno password is removed only while the user page takes the password of the directory ([web.portal] password = \"directory\")", api.ErrBadRequest)
 	}
 	d := c.daemon()
 	ca, err := d.findCopyAccount(account)
@@ -156,11 +156,11 @@ func (c *controller) UserPasswordRemove(ctx context.Context, account, by string)
 	case err != nil:
 		return err
 	case role != "":
-		return fmt.Errorf("%w: account %q has a role in the console and signs in to the user page with its own password only", api.ErrForbidden, name)
+		return fmt.Errorf("%w: account %q has a role in the console and signs in to the user page with its Insigno password only", api.ErrForbidden, name)
 	}
 	if err := v.pw.RemovePassword(vaultAccount(ca.acct), by); err != nil {
 		if errors.Is(err, vault.ErrNotFound) {
-			return fmt.Errorf("own password of %q: %w", name, api.ErrNotFound)
+			return fmt.Errorf("the Insigno password of %q: %w", name, api.ErrNotFound)
 		}
 		return vaultAPIError(err)
 	}

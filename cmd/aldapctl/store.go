@@ -276,7 +276,7 @@ func cmdBlocks(s *session, _ []string) error {
 		return s.printJSON(blocks)
 	}
 	if len(blocks) == 0 {
-		fmt.Fprintln(s.out(), "no ALDAP blocks")
+		fmt.Fprintln(s.out(), "no Insigno blocks")
 		return nil
 	}
 	tw := table(s.out())

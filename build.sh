@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ALDAP build script.
+# Insigno build script.
 #   ./build.sh --dhi       build the images from Docker Hardened Images (requires: docker login dhi.io)
 #   ./build.sh --plain     build the images from public golang/scratch (local testing only)
 #   ./build.sh --linux     static linux binaries (amd64, arm64) into dist/

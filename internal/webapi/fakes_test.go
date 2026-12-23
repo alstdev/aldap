@@ -252,7 +252,7 @@ func (d *fakeDir) LinkAppStart(_ context.Context, name, link string) (Enrolment,
 	}
 	a.pending = []byte("ABCDEFGHIJ0123456789")
 	text := totp.EncodeSecret(a.pending)
-	return Enrolment{Account: a.name, Secret: text, URI: totp.KeyURI("ALDAP", a.name, text)}, nil
+	return Enrolment{Account: a.name, Secret: text, URI: totp.KeyURI(totp.Issuer, a.name, text)}, nil
 }
 
 func (d *fakeDir) LinkAppConfirm(_ context.Context, name, link, code string) (string, error) {
@@ -1070,7 +1070,7 @@ func (p *fakePortal) PortalEnrolStart(key string, addr netip.Addr) (Enrolment, e
 	}
 	u.pending = []byte("KLMNOPQRST0123456789")
 	text := totp.EncodeSecret(u.pending)
-	return Enrolment{Account: u.name, Secret: text, URI: totp.KeyURI("ALDAP", u.name, text)}, nil
+	return Enrolment{Account: u.name, Secret: text, URI: totp.KeyURI(totp.Issuer, u.name, text)}, nil
 }
 
 func (p *fakePortal) PortalEnrolConfirm(key, code string, addr netip.Addr) error {
@@ -1176,7 +1176,7 @@ func (p *fakePortal) PortalTOTPLinkStart(_ context.Context, name, link, password
 	}
 	u.pending = []byte("KLMNOPQRST0123456789")
 	text := totp.EncodeSecret(u.pending)
-	return Enrolment{Account: u.name, Secret: text, URI: totp.KeyURI("ALDAP", u.name, text)}, nil
+	return Enrolment{Account: u.name, Secret: text, URI: totp.KeyURI(totp.Issuer, u.name, text)}, nil
 }
 
 func (p *fakePortal) PortalTOTPLinkConfirm(_ context.Context, name, link, code string) (string, error) {
@@ -1275,7 +1275,7 @@ func (p *fakePortal) PortalTOTPStart(key string) (Enrolment, error) {
 	}
 	u.pending = []byte("KLMNOPQRST0123456789")
 	text := totp.EncodeSecret(u.pending)
-	return Enrolment{Account: u.name, Secret: text, URI: totp.KeyURI("ALDAP", u.name, text)}, nil
+	return Enrolment{Account: u.name, Secret: text, URI: totp.KeyURI(totp.Issuer, u.name, text)}, nil
 }
 
 func (p *fakePortal) PortalTOTPConfirm(_ context.Context, key, password, code string) error {

@@ -37,5 +37,5 @@ func (s *Server) handleAdminTOTP(w http.ResponseWriter, _ *http.Request, _ *call
 		writeError(w, http.StatusNotFound, "not_found", "no emergency administrator is configured")
 		return
 	}
-	writeJSON(w, http.StatusOK, AdminTOTP{User: user, Secret: sec, URI: totp.KeyURI("ALDAP", user, sec)})
+	writeJSON(w, http.StatusOK, AdminTOTP{User: user, Secret: sec, URI: totp.KeyURI(totp.Issuer, user, sec)})
 }

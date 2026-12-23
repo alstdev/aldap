@@ -188,7 +188,7 @@ func serversOverview() core.Overview {
 	ov.Warnings = []core.SettingWarning{
 		{Key: "profile.wiki.include_disabled", Message: "true: the application wiki sees the accounts that are disabled in the directory"},
 		{Key: "directory.on_service_refusal", Message: "use_copy: while the directory refuses the service account, people sign in from the copy"},
-		{Key: "upstream.ldap2.disabled_filter", Message: "empty: ALDAP does not know which accounts the directory has disabled"},
+		{Key: "upstream.ldap2.disabled_filter", Message: "empty: Insigno does not know which accounts the directory has disabled"},
 	}
 	ov.Events = []core.Event{
 		{TS: at(3, 0), Event: "store_backup_done", Level: "low", Data: map[string]any{"file": "aldap-store-20261210T030000Z.tar", "bytes": float64(5 << 20), "keep": float64(7)}},

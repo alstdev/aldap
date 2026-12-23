@@ -1,4 +1,4 @@
-# ALDAP quick start against the Samba AD test bench (compose.bench.yml):
+# Insigno quick start against the Samba AD test bench (compose.bench.yml):
 # config/aldap.toml with the bench directory (deploy/samba-dc/provision.ldif).
 
 [server]

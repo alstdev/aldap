@@ -341,7 +341,7 @@ func TestAdminInit_TOTPShow_Login(t *testing.T) {
 	if !strings.Contains(r.stderr, "warning") || !strings.Contains(r.stderr, "secret") {
 		t.Errorf("no warning before the secret: %q", r.stderr)
 	}
-	for _, want := range []string{"user:    rescue", "secret:  " + secret32, "otpauth://totp/ALDAP:rescue?"} {
+	for _, want := range []string{"user:    rescue", "secret:  " + secret32, "otpauth://totp/Insigno:rescue?"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("totp-show output lacks %q", want)
 		}

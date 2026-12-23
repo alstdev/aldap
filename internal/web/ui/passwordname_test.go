@@ -55,7 +55,7 @@ func TestCatalog_NamePassword(t *testing.T) {
 		{uk.NamePassword("").T("portal.applink.password.hint"), "Ваш робочий пароль."},
 		{uk.NamePassword("nothing").T("portal.applink.password.hint"), "Ваш робочий пароль."},
 		{uk.NamePassword("computer").T("portal.applink.password.hint"), "Ваш пароль від компʼютера."},
-		{uk.NamePassword("computer").T("portal.signin.password.hint"), "Пароль, який ви створили тут. Пароль від компʼютера не підійде."},
+		{uk.NamePassword("computer").T("portal.signin.password.hint"), "Пароль Insigno, який ви створили тут. Пароль від компʼютера не підійде."},
 		{uk.NamePassword("vpn").T("portal.new.note.work"), "Він має відрізнятися від вашого пароля від VPN."},
 		{uk.NamePassword("mail").T("portal.account.password.work"), "Ви входите з паролем від робочої пошти і кодом 2FA."},
 		{en.NamePassword("wifi").T("portal.applink.password.hint"), "Your work Wi-Fi password."},
@@ -73,14 +73,15 @@ func TestCatalog_NamePassword(t *testing.T) {
 
 // oldNames match the names a person met for the passwords before one name
 // was chosen for each (SPEC §40.4, TESTING.md 413): they are in no text of
-// the user page. The password a person created is told by the word «here».
+// the user page. The password Insigno keeps is the Insigno password.
 var oldNames = map[string]*regexp.Regexp{
-	LangUK: regexp.MustCompile(`(?i)основн\S+ парол|власн\S+ парол|кабінет|акаунт|парол\S+ (сервера )?каталог|пароля компʼютера|теперішн\S+ робоч|пароль ALDAP|цій сторінці\. Він окремий`),
-	LangEN: regexp.MustCompile(`(?i)main password|own password|(password of|with) the directory|directory password|your computer password|current work password|ALDAP password`),
+	LangUK: regexp.MustCompile(`(?i)основн\S+ парол|власн\S+ парол|кабінет|акаунт|парол\S+ (сервера )?каталог|пароля компʼютера|теперішн\S+ робоч|пароль ALDAP|цій сторінці\. Він окремий|парол\S+ сторінки користувача|парол\S+,? (який )?(створен\S+|створюють|створили) тут|(пароль|паролем),? яким ви входите сюди`),
+	LangEN: regexp.MustCompile(`(?i)main password|own password|(password of|with) the directory|directory password|your computer password|current work password|ALDAP password|password of the user page|password (you )?created here|password you sign in here with`),
 }
 
 // TestCatalogs_PasswordsOfThePage is TESTING.md 413: no text of the user
-// page has a name of a password that is not one of those of §40.4.
+// page has a name of a password that is not one of those of §40.4. The
+// allowed exception is a password whose sentence names it already.
 func TestCatalogs_PasswordsOfThePage(t *testing.T) {
 	t.Parallel()
 	for _, lang := range Langs {
@@ -94,7 +95,7 @@ func TestCatalogs_PasswordsOfThePage(t *testing.T) {
 				texts = mapValues(forms)
 			}
 			for _, text := range texts {
-				if m := oldNames[lang].FindString(text); m != "" {
+				if m := oldNames[lang].FindString(strings.ReplaceAll(text, "Insigno password", "")); m != "" {
 					t.Errorf("%s: %s names a password %q: %q", lang, key, m, text)
 				}
 			}
@@ -102,20 +103,37 @@ func TestCatalogs_PasswordsOfThePage(t *testing.T) {
 	}
 }
 
-// productName matches the name of the product in the texts of the user
-// page. The person has no use for it; the pages show it nowhere. (The two
-// sentences of the data processing notice that have it are not in the
-// catalogs but in internal/privacy/text.)
-var productName = regexp.MustCompile(`(?i)aldap`)
+// oldProduct matches the old name of the product. The header
+// X-ALDAP-Signature and `aldap`, the name of commands and values, are names
+// programs read (SPEC §41.1).
+var oldProduct = regexp.MustCompile(`(^|[^\pL\d_-])ALDAP([^\pL\d_-]|$)`)
 
-// TestCatalogs_NoProductName: no text of the user page names the product.
-func TestCatalogs_NoProductName(t *testing.T) {
+// TestCatalogs_ProductName is TESTING.md 427: the product is Insigno in
+// every text, the same in both catalogs, and «Insigno ALDAP» stands only
+// in the name of the console; the user page has only Insigno.
+func TestCatalogs_ProductName(t *testing.T) {
 	t.Parallel()
+	console := []string{"brand.name", "foot.version"}
 	for _, lang := range Langs {
 		c := bundle(t).Catalog(lang)
+		if got := c.T("brand.name"); got != "Insigno ALDAP" {
+			t.Errorf("%s: brand.name = %q", lang, got)
+		}
 		for _, key := range c.Keys() {
-			if text := c.texts[key]; strings.HasPrefix(key, "portal.") && productName.MatchString(text) {
-				t.Errorf("%s: %s = %q", lang, key, text)
+			texts := []string{c.texts[key]}
+			if forms, ok := c.plurals[key]; ok {
+				texts = mapValues(forms)
+			}
+			for _, text := range texts {
+				if m := oldProduct.FindString(strings.ReplaceAll(text, "Insigno ALDAP", "")); m != "" {
+					t.Errorf("%s: %s has the old name: %q", lang, key, text)
+				}
+				if strings.Contains(text, "Insigno ALDAP") && !slices.Contains(console, key) {
+					t.Errorf("%s: %s names the console in a sentence: %q", lang, key, text)
+				}
+				if strings.HasPrefix(key, "portal.") && strings.Contains(strings.ToLower(text), "aldap") {
+					t.Errorf("%s: %s of the user page = %q", lang, key, text)
+				}
 			}
 		}
 	}

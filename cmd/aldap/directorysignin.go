@@ -301,17 +301,13 @@ func (c *controller) PortalEnrolStart(key string, addr netip.Addr) (webapi.Enrol
 // newEnrolment creates a 2FA secret that waits in the memory of waiting
 // for its first code.
 func newEnrolment(v *vaultState, waiting *enrolments, key, name string) (webapi.Enrolment, error) {
-	page, err := v.twofa.Page()
-	if err != nil {
-		return webapi.Enrolment{}, vaultAPIError(err)
-	}
 	secret, err := totp.NewSecret()
 	if err != nil {
 		return webapi.Enrolment{}, err
 	}
 	text := totp.EncodeSecret(secret)
 	waiting.putSecret(key, secret, v.now())
-	return webapi.Enrolment{Account: name, Secret: text, URI: totp.KeyURI(userIssuer(page.OrgName), name, text)}, nil
+	return webapi.Enrolment{Account: name, Secret: text, URI: totp.KeyURI(totp.Issuer, name, text)}, nil
 }
 
 // PortalEnrolConfirm implements webapi.Portal: administrators learn about

@@ -1,8 +1,8 @@
-# Store, key, directory copy, ALDAP blocks and own passwords
+# Store, key, directory copy, Insigno blocks and Insigno passwords
 
 SPEC §15–§19, §23. Packages: `internal/store` (encrypted files), `internal/keyholder`
-(second key half from a Keyholder service), `internal/dirstate` (ALDAP blocks, access state, sync
-guard, administrator selection), `internal/vault` (own passwords, policy, links, 2FA records),
+(second key half from a Keyholder service), `internal/dirstate` (Insigno blocks, access state, sync
+guard, administrator selection), `internal/vault` (Insigno passwords, policy, links, 2FA records),
 `internal/totp` (codes); the daemon side is `cmd/aldap/vault.go`, `cmd/aldap/blocks.go`,
 `cmd/aldap/replicadisk.go`, `cmd/aldap/admins.go` and `cmd/aldap/users.go`.
 
@@ -10,23 +10,23 @@ guard, administrator selection), `internal/vault` (own passwords, policy, links,
 
 | `server.mode` | Store | What changes |
 |---|---|---|
-| `proxy` (default) | only with `[store]` | Nothing without `[store]`: no file is created or opened, upstream requests are byte for byte those of earlier versions (`TestProxyModeNoStore`, `TestUpstreamRequestsGolden`). With `[store]` the ALDAP blocks work, and the log of actions with personal data records the views of the card of a user. |
-| `vault` | required (`store.dir`) | Profiles may set `auth = "local"` (own passwords, below). The replica copy is kept on disk and decides the access state of user binds. A list of breached passwords is required (`vault.policy.breached_file`) or refused explicitly (`breached_check = "off"`). The personal data section works: the data processing notice, the data requests of people, the log of actions with personal data, the copy of data, the planned deletion (the secrets of an account without access after `privacy.grace_days`, anonymisation after `privacy.anonymise_after_days`, decided only on copies of every profile synced within a day), the journal of data breaches with the 72-hour countdown, the register of processing, the compliance page and `[privacy]` (docs/privacy.md, docs/api.md «Privacy», docs/web.md). |
+| `proxy` (default) | only with `[store]` | Nothing without `[store]`: no file is created or opened, upstream requests are byte for byte those of earlier versions (`TestProxyModeNoStore`, `TestUpstreamRequestsGolden`). With `[store]` the Insigno blocks work, and the log of actions with personal data records the views of the card of a user. |
+| `vault` | required (`store.dir`) | Profiles may set `auth = "local"` (Insigno passwords, below). The replica copy is kept on disk and decides the access state of user binds. A list of breached passwords is required (`vault.policy.breached_file`) or refused explicitly (`breached_check = "off"`). The personal data section works: the data processing notice, the data requests of people, the log of actions with personal data, the copy of data, the planned deletion (the secrets of an account without access after `privacy.grace_days`, anonymisation after `privacy.anonymise_after_days`, decided only on copies of every profile synced within a day), the journal of data breaches with the 72-hour countdown, the register of processing, the compliance page and `[privacy]` (docs/privacy.md, docs/api.md «Privacy», docs/web.md). |
 
 `ALDAP_SERVER_MODE` overrides the file like every other key. `server.mode` and `store.dir` change
 only with a restart: a reload that changes them, adds `[store]` or removes it is refused and the
 running configuration stays in force.
 
 `profile.<name>.auth`: `upstream` (default) checks the password with the directory; `local` checks
-ALDAP's own password of the account and never sends a password to the directory outside the
-transition period ([Own passwords](#own-passwords)). `auth = "local"` needs `server.mode = "vault"`,
+Insigno's Insigno password of the account and never sends a password to the directory outside the
+transition period ([Insigno passwords](#insigno-passwords)). `auth = "local"` needs `server.mode = "vault"`,
 `mode = "proxy"` and `cache.mode = "replica"`; in `server.mode = "standalone"` every profile uses it
 over the own directory (docs/standalone.md).
 
 ## Store
 
 `store.dir` holds two bbolt files owned by one process: `vault.db` (blocks, administrator
-selection, own passwords, links, 2FA records, settings) and `replica.db` (the directory copies,
+selection, Insigno passwords, links, 2FA records, settings) and `replica.db` (the directory copies,
 created on the first start). A second process (or
 `aldapctl store rekey` while aldap runs) fails with "store is in use by another process". Start
 checks:
@@ -36,7 +36,7 @@ checks:
   refused: their locks are not reliable; so is a directory whose file system cannot be read);
 - `vault.db` and `replica.db` are regular files with mode `0600` (a symbolic link is refused);
 - the schema version is not newer than the binary knows (no downgrade); an older schema is
-  migrated on open (schema 2 adds the administrator selection, schema 3 the buckets of own
+  migrated on open (schema 2 adds the administrator selection, schema 3 the buckets of Insigno
   passwords, schema 10 the marks of activity and the records of lost access, schema 11 the
   applications of the console, schema 12 the passwords of applications, schema 13 the drafts and the
   values of the admin console in the bucket `console_config`, schema 14 the lock for inactivity in
@@ -65,7 +65,7 @@ half alone opens the store, and the key check value tells a wrong half from a da
 
 | Half | Where |
 |---|---|
-| First | `store.key.half1_file`, always a file on the ALDAP host |
+| First | `store.key.half1_file`, always a file on the Insigno host |
 | Second | `store.key.half2_file`, or `[store.key.keyholder]`: a Keyholder service on another host |
 
 A half file holds base64 of at least 32 random bytes. The halves, the slot key and the secret a
@@ -103,7 +103,7 @@ timeout = "10s"
 
 The request is signed with the slot key (it never leaves the host); the Keyholder certificate is
 checked against `fingerprint` only, no CA is used. The Keyholder answers every refusal the same way,
-so ALDAP cannot tell an unknown slot from a wrong signature: the reason is `keyholder_refused`, or
+so Insigno cannot tell an unknown slot from a wrong signature: the reason is `keyholder_refused`, or
 `keyholder_clock_skew` when the clocks of the two hosts differ by more than 60 seconds.
 `aldap check --online` makes a probe request that does not count as a release and reports the
 certificate and the clock difference.
@@ -132,7 +132,7 @@ From a file to a Keyholder:
    and run `aldapctl reload`. The reload asks the Keyholder once and opens the store with the half
    it releases; a half that does not open the store, or no answer, refuses the reload and the file
    stays in use.
-4. Once the reload has succeeded, remove the second half file from the ALDAP host (keep a copy in a
+4. Once the reload has succeeded, remove the second half file from the Insigno host (keep a copy in a
    separate safe place): while it stays there, the Keyholder protects nothing.
 
 Back to a file: put the second half into a file (`0600`), replace `[store.key.keyholder]` with
@@ -221,7 +221,7 @@ on another disk or copy its files elsewhere.
 |---|---|---|
 | `auth = "upstream"` profiles | normal | normal |
 | `auth = "local"` profiles | normal | bind → `unavailable`, before any directory lookup (`bind_fail{reason=store_locked}`, not counted by the rate limiter) |
-| ALDAP blocks in force | yes | yes: every blocked account stays blocked, also one whose block has passed its end (removed once the store opens) |
+| Insigno blocks in force | yes | yes: every blocked account stays blocked, also one whose block has passed its end (removed once the store opens) |
 | Block list, block, unblock | yes | `503 store_locked` |
 | Users, links, 2FA reset (`/v1/users`) | yes | `503 store_locked` |
 | Directory copy on disk | written after every applied sync, read at start | not read; a copy applied meanwhile is written once the store opens |
@@ -242,9 +242,9 @@ The state and its reason are in `aldapctl store status`, `GET /v1/store` and `st
 | `half1_unreadable` | the first half file cannot be read |
 | `wrong_key` | the halves do not open this store |
 
-## ALDAP blocks
+## Insigno blocks
 
-An ALDAP block closes an account in every profile while the directory keeps it enabled. Stored in
+An Insigno block closes an account in every profile while the directory keeps it enabled. Stored in
 the store; the record key is `hex(objectGUID)` on AD, otherwise the SHA-256 of the canonical DN in
 lower case.
 
@@ -298,19 +298,19 @@ them by its own rules: `objectGUID`, `sAMAccountName`, `userPrincipalName`, `use
 `accountExpires` and, with `directory.respect_lockout = true`, `lockoutTime`.
 
 In vault mode, once a profile has a copy, a user bind is checked against it before the password
-leaves ALDAP (SPEC §17.2); the client sees `invalidCredentials`, the event says why:
+leaves Insigno (SPEC §17.2); the client sees `invalidCredentials`, the event says why:
 
 | State in the copy | `bind_fail` reason |
 |---|---|
 | not in the copy (removed from the selection, or the bind name does not resolve to one account) | `unknown_account` |
 | disabled (`userAccountControl` bit `0x2`; `kind = "generic"`: matches `[[upstream]] disabled_filter`) | `disabled` |
-| `accountExpires` passed on ALDAP's clock (also between two syncs) | `expired` |
+| `accountExpires` passed on Insigno's clock (also between two syncs) | `expired` |
 | left the copy with traces of activity, and the directory says it is disabled or past its end (below) | `disabled`, `expired` |
 | `lockoutTime` set, only with `directory.respect_lockout = true` | `locked_in_ad` |
 
 A temporary lockout in the directory is not taken over by default. Before the first sync (or the
 first copy read from disk) the state is unknown and the directory decides. A UPN bind is pinned to
-the account its lookup found, as with ALDAP blocks.
+the account its lookup found, as with Insigno blocks.
 
 `kind = "generic"` directories have no standard attribute for a disabled account: `disabled_filter`
 of the upstream names the one the directory uses, for example `(nsAccountLock=TRUE)` (389 Directory
@@ -319,7 +319,7 @@ directory evaluates it: with every sync for the accounts of the copy and of the 
 and, for a profile without a copy, at each bind on the one account the name resolved to, before the
 password goes to the directory. A matching account is refused with `disabled`. Without the filter a
 store-backed configuration warns in `aldap check`: an account disabled in such a directory keeps
-signing in with its own password. There is no end date for such accounts. For `kind = "ad"` the key
+signing in with its Insigno password. There is no end date for such accounts. For `kind = "ad"` the key
 is an error.
 
 ## Disabled accounts and lost access
@@ -333,12 +333,12 @@ table above; the register of processing names such profiles. The selection of ad
 follows `[web.admin] include_disabled` the same way, in every mode.
 
 The store keeps a mark of activity of each account (bucket `activity`): the first and the last
-action and the last sign-in to the console. A bind with the own password, a sign-in and a change
+action and the last sign-in to the console. A bind with the Insigno password, a sign-in and a change
 on the user page or in the console mark it; reads do not. The time of the last action is written
 at most once an hour.
 
-An account has traces of activity when the store keeps any record of it: an own password, 2FA, a
-link or a console password, an ALDAP block, a lock for inactivity, an acknowledgement of the
+An account has traces of activity when the store keeps any record of it: an Insigno password, 2FA, a
+link or a console password, an Insigno block, a lock for inactivity, an acknowledgement of the
 notice, a mark of activity, a request about personal data, or an entry of the log of actions with
 personal data other than the automatic collection.
 
@@ -366,7 +366,7 @@ the records of an upstream move to new keys (`id_attribute`): then no absence is
 ## Lock for inactivity
 
 SPEC §34. `server.mode = vault` and `standalone`; off by default. Nothing is written to the
-directory: the lock is ALDAP's, for `auth = "upstream"` profiles too.
+directory: the lock is Insigno's, for `auth = "upstream"` profiles too.
 
 ```toml
 [vault.policy]
@@ -403,7 +403,7 @@ inactive_restore = "self"       # self (default) or admin
   `profile`).
 - A bind of a locked account is refused before the password goes to the directory:
   `invalidCredentials` and `bind_blocked{reason=account_inactive|app_inactive}`. It counts against
-  the address like an ALDAP block, not against the account. In an `auth = "local"` profile the
+  the address like an Insigno block, not against the account. In an `auth = "local"` profile the
   refusal costs the time of an unknown name, as the other states of an account (SPEC §18.1). The
   user page refuses an account locked whole.
 - The locks stay when a rule is turned off; the records of the last binds and of the start of the
@@ -505,10 +505,10 @@ Store: bucket `signin_history` (schema 15); a key is the time and a random suffi
 
 When the directory answers the bind of the service account of an upstream with anything but success
 (a wrong or expired password, a disabled or locked account, a demand for signing or TLS), the source
-of truth refuses ALDAP, and by default nobody signs in through that upstream (SPEC §32.4,
+of truth refuses Insigno, and by default nobody signs in through that upstream (SPEC §32.4,
 docs/upstream.md):
 
-- binds of people by any form of the name, own passwords included, and searches answer
+- binds of people by any form of the name, Insigno passwords included, and searches answer
   `unavailable` with `bind_fail{reason = service_refused}`; nothing is counted against the account
   or the address;
 - the user page refuses every sign-in, and the console lets in the emergency administrator only;
@@ -522,7 +522,7 @@ people signing in as described above.
 
 `[directory] on_service_refusal = "use_copy"` keeps every profile with `auth = "local"`, the user
 page and the console working from the copy during a refusal, as if the directory could not be
-reached: own passwords sign in, an account without one does not. `profile.<name>.on_service_refusal`
+reached: Insigno passwords sign in, an account without one does not. `profile.<name>.on_service_refusal`
 (`stop` or `use_copy`) overrides it for one application in both directions. `use_copy` is valid
 only in `server.mode = "vault"` and in profiles with `auth = "local"`; `aldap check` warns while it
 is set, because the directory no longer decides who signs in. The key does not change the copy:
@@ -556,12 +556,12 @@ End dates are watched apart from the guard: a sync that sets an end date (`accou
 moves one earlier, for more than `guard_percent` of at least `guard_min_users` accounts of the
 copy in force is applied, not held, and emits `sync_expiry_warning` (high; `before`, `changed`,
 `percent`, `earliest`, the nearest new date), which the default notification channels send. The
-accounts are refused by the clock of ALDAP when their dates come; until then nothing changes. Dates
+accounts are refused by the clock of Insigno when their dates come; until then nothing changes. Dates
 moved later are not counted.
 
 ## Record keys
 
-The records of an account in the store (own password with its history, 2FA, password link, ALDAP
+The records of an account in the store (Insigno password with its history, 2FA, password link, Insigno
 block) are kept under a key of the account, never under its name:
 
 | Directory | Key |
@@ -622,14 +622,14 @@ SPEC §32.1, §32.2.
 - In `vault` and `standalone` the console is opened by the console password: an argon2id hash in
   its own bucket, with its own history, set by the person with a console link or on the page
   «Your console sign-in», never by an administrator. It has at least 16 characters, follows the
-  rest of the password policy and differs from the own password of the account (both ways: a new
-  own password equal to the console password is refused too). Event `console_password_set`.
+  rest of the password policy and differs from the Insigno password of the account (both ways: a new
+  Insigno password equal to the console password is refused too). Event `console_password_set`.
 - An account that leaves the role groups loses its console password and its console link at the
   sync of the selection that no longer has it (`console_password_removed`, `password_link_revoked`
   with reason `role`); a role given again needs a new console link. Without role groups every
   console password goes. While the records of the upstream move to new keys (`id_attribute`) the
   removal waits for the sync after the move.
-  Erasing the secrets of a person (SPEC §27) removes it with the 2FA secret, the own password and
+  Erasing the secrets of a person (SPEC §27) removes it with the 2FA secret, the Insigno password and
   both kinds of links.
 - Before this version the store kept the 2FA of the console apart from the 2FA of the user page.
   At the first unlock after the upgrade the record of the console becomes the one record of the
@@ -642,9 +642,10 @@ SPEC §32.1, §32.2.
   IPC socket (docs/aldapctl.md). A console link of an account that has an app connected with a
   link asks for a code of it and sets only the password.
 
-## Own passwords
+## Insigno passwords
 
-A profile with `auth = "local"` checks the password a user set in ALDAP. The directory is the
+A profile with `auth = "local"` checks the password a user set in Insigno, the **Insigno password**:
+the user page, the console and `aldapctl` call it so too. The directory is the
 source of accounts and of their state, not of passwords: **the password of the directory is never
 stored, neither in the clear nor as a hash, also not in the transition period**
 (`TestDirectoryPasswordNeverStored`).
@@ -680,11 +681,11 @@ the reason:
 | the store is locked → `unavailable` | `store_locked` | no |
 | the profile has no copy yet → `unavailable` | `upstream_error` | no |
 | the name denotes no account of the copy | `unknown_account` | address and account |
-| ALDAP block | `blocked_local` | address |
+| Insigno block | `blocked_local` | address |
 | access state (disabled, expired, locked out with `respect_lockout`) | `disabled`, `expired`, `locked_in_ad` | address and account |
 | `second_factor = "totp"`: no 2FA connected | `totp_not_enrolled` | address |
 | `second_factor = "totp"`: the password does not end with six digits | `totp_invalid` | address and account |
-| no own password (outside the transition period) | `no_local_password` | address |
+| no Insigno password (outside the transition period) | `no_local_password` | address |
 | `password = "per_profile"`: no password of the application | `no_app_password` | address |
 | wrong password | `invalid_password` | address and account |
 | `second_factor = "totp"`: wrong or used code | `totp_invalid` | address and account |
@@ -695,7 +696,7 @@ Every refusal after the lookup costs one hash computation, also for an unknown, 
 disabled account and for one without a password: a placeholder hash with the costs in force is
 computed, so the answer time does not tell these cases from a wrong password. When a stored hash
 still has higher costs than those in force (the costs were lowered and its owner has not signed
-in since), the placeholder uses the costs of the slowest stored hash: an own password, a console
+in since), the placeholder uses the costs of the slowest stored hash: an Insigno password, a console
 password or an imported `{ARGON2}` hash; the stored hashes are read
 after the start, after every reload and, while hashes are written, at most once a minute, so the
 placeholder comes down once the slower hashes were computed anew. A wrong password for a hash
@@ -708,7 +709,7 @@ placeholder. The password is
 checked before the code, so a wrong password does not use up a code. A successful bind is
 `bind_ok` with `data.via = "local"`; the directory was not asked.
 
-A stopped upstream does not stop sign-ins with own passwords: the copy is read from disk at start
+A stopped upstream does not stop sign-ins with Insigno passwords: the copy is read from disk at start
 (above), and the hash is in the store.
 
 ### Hash
@@ -738,12 +739,12 @@ least twice `max_parallel × memory`. Keep the three in step when changing any o
 
 ### Transition period
 
-`profile.<name>.transition_until` (RFC 3339) lets a deployment move from directory passwords to own
-passwords. Until that time an account **without** an own password is checked in the directory, as
+`profile.<name>.transition_until` (RFC 3339) lets a deployment move from directory passwords to Insigno
+passwords. Until that time an account **without** an Insigno password is checked in the directory, as
 in an `auth = "upstream"` profile (`bind_ok` with `data.via = "directory"`); the password goes to
-the directory and nowhere else. An account **with** an own password signs in with it only: its
+the directory and nowhere else. An account **with** an Insigno password signs in with it only: its
 directory password is refused without asking the directory. After the time, and without the key,
-an account without an own password is refused (`no_local_password`).
+an account without an Insigno password is refused (`no_local_password`).
 
 A value kept in the store wins over the configuration (`internal/vault`: `SetTransition`,
 `ResetTransition`; the panel sets it). While the settings of the store cannot be read there is no
@@ -760,8 +761,8 @@ decide it:
 
 | Key | Values |
 |---|---|
-| `password` | `"main"` (default): only the own password of the account; `"per_profile"`: only the password of this application, the own password is refused; `"main_or_per_profile"`: either of the two |
-| `app_password` | `"generated"` (default): ALDAP makes a random password of 24 characters (capital and small letters, digits, symbols) and shows it once; `"own"`: the person chooses it under the password policy, with a history of its own for each application, and it must differ from the own password |
+| `password` | `"main"` (default): only the Insigno password of the account; `"per_profile"`: only the password of this application, the Insigno password is refused; `"main_or_per_profile"`: either of the two |
+| `app_password` | `"generated"` (default): Insigno makes a random password of 24 characters (capital and small letters, digits, symbols) and shows it once; `"own"`: the person chooses it under the password policy, with a history of its own for each application, and it must differ from the Insigno password |
 
 ```toml
 [profile.mail]
@@ -773,7 +774,7 @@ title = "Mail"
 mode = "replica"
 ```
 
-The transition period applies to the own password only: `transition_until` in a `per_profile`
+The transition period applies to the Insigno password only: `transition_until` in a `per_profile`
 profile is an error of `aldap check`. 2FA (`second_factor = "totp"`) applies to every password of
 the profile; the account has one 2FA secret.
 
@@ -785,36 +786,36 @@ such a profile (an unknown name, a blocked account, an account without a passwor
 placeholders as well: **such a profile takes half as many binds per second** for the same
 `[vault.hash]`. `bind_ok` and `bind_fail` carry
 `data.password` (`main` or `app`, docs/events.md). Changing a password over LDAP applies to the
-own password only; in a `per_profile` profile it is refused (`op_denied`, reason `app_password`).
+Insigno password only; in a `per_profile` profile it is refused (`op_denied`, reason `app_password`).
 No NT hash is computed for a password of an application.
 
-The passwords are stored like the own password («Hash» below): argon2id with the costs in force,
+The passwords are stored like the Insigno password («Hash» below): argon2id with the costs in force,
 recomputed after a change of the costs on the next successful sign-in. A record is kept under the
 key of the account and the name of the profile; a renamed profile is a new one. The time of the
 last sign-in is written at most once an hour. The core has no call that returns a password or its
 hash; the copy of the person's data lists each password of an application with the dates it was
 set and last used, and the data processing notice and the register name them. Erasing the data of
-an account erases its passwords of applications with its own password.
+an account erases its passwords of applications with its Insigno password.
 
 The person manages the passwords of applications on the account screen of the user page: an
 application with `app_password = "generated"` gets a new password that is shown once with a
 button to copy it; one with `"own"` takes the password the person types, checked by the policy
-(rule `main_password` for the own password). A revocation asks for confirmation. Each change is
-confirmed with the own password and, when 2FA is connected, a code, behind the limits of
+(rule `main_password` for the Insigno password). A revocation asks for confirmation. Each change is
+confirmed with the Insigno password and, when 2FA is connected, a code, behind the limits of
 sign-in.
 
 An administrator with the role `operator` or `admin` sees the passwords of applications on the
 card of the account (application, how set, when set and last used; «Not used» for a profile that
 no longer takes them) and revokes one or all of them, with a fresh 2FA code; the same from the
 CLI (`aldapctl user app-passwords`, `aldapctl user app-password-revoke <account> <profile>` or
-`--all`). A reset of the own password with a link from an
+`--all`). A reset of the Insigno password with a link from an
 administrator revokes every password of applications of the account when the link is used; a
-change of the own password by the person keeps them. A block, a disabled entry and the state of
+change of the Insigno password by the person keeps them. A block, a disabled entry and the state of
 access apply to every password of the account.
 
-With `[web.portal] password = "directory"` a person without an own password confirms each change with
+With `[web.portal] password = "directory"` a person without an Insigno password confirms each change with
 the password of the directory and a code, and the password of the application must differ from it (rule
-`directory_password`); an application of any `password` but `"main"` then works without an own
+`directory_password`); an application of any `password` but `"main"` then works without an Insigno
 password ([below](#the-user-page-with-the-password-of-the-directory)).
 
 Events: `app_password_set` (`kind`: `generated` or `own`) and `app_password_revoked` (`by`), each
@@ -822,7 +823,7 @@ with the profile; neither carries a password or a hash.
 
 ### Password policy
 
-`[vault.policy]` applies to every new own password; all rules are checked and the refusal lists
+`[vault.policy]` applies to every new Insigno password; all rules are checked and the refusal lists
 every broken one.
 
 | Key | Default | Rule name |
@@ -845,8 +846,8 @@ is read again by a reload only when its size or time changed.
 
 #### List of breached passwords
 
-`breached_file` names a list of passwords known from leaks; a new own password found in it is
-refused with the rule `breached`. ALDAP ships no such list and the repository holds none: the
+`breached_file` names a list of passwords known from leaks; a new Insigno password found in it is
+refused with the rule `breached`. Insigno ships no such list and the repository holds none: the
 organisation supplies it, from its own records or from a published list whose terms of use it
 accepts, and keeps it up to date.
 
@@ -924,7 +925,7 @@ breached_max_entries = 0       # 0: every entry; N: the first N entries of each 
   download, entries, size, error) and downloads them at once; `aldapctl breached status|update`
   and `GET /v1/breached`, `POST /v1/breached/update` do the same.
 
-Examples of sources (the organisation accepts their terms; ALDAP ships no list):
+Examples of sources (the organisation accepts their terms; Insigno ships no list):
 
 | Link (under `https://raw.githubusercontent.com/danielmiessler/SecLists/master/Passwords/Common-Credentials/`) | Size | Entries | 15 characters or more | Terms |
 |---|---|---|---|---|
@@ -958,7 +959,7 @@ changed»). A limit is a setting per kind of password, in `vault` and `standalon
 
 ```toml
 [vault.policy]
-max_age = "0s"            # the own password; 24h-87600h, 0s = no limit
+max_age = "0s"            # the Insigno password; 24h-87600h, 0s = no limit
 console_max_age = "0s"    # the password of the console
 expire_warning = "336h"   # how long before the end people are warned; 24h-2160h
 
@@ -982,7 +983,7 @@ app_password_max_age = "0s"   # the passwords of this application
   that name them in `attrs.allow`, the attributes `shadowLastChange`, `shadowMax` and
   `shadowWarning` (days, shadow(5)) of the password the profile accepts, so SSSD with
   `ldap_pwd_policy = shadow` warns the person at sign-in. With `main_or_per_profile` they follow
-  the password that stays valid longer. ALDAP sends no mail to people.
+  the password that stays valid longer. Insigno sends no mail to people.
 - After the end: an application refuses the password (`invalidCredentials`,
   `bind_fail{reason=password_expired}` with `data.password`); the user page lets the person in
   with the password and the 2FA code, but only to change the password; the console lets an
@@ -1059,7 +1060,7 @@ person in only to change it, and a new password clears the state. Two things put
 
 ### Links for setting a password
 
-An administrator creates a link for an account; the user sets the own password with the account
+An administrator creates a link for an account; the user sets the Insigno password with the account
 name and the code of the link. `[vault.link]`: `ttl` (30 minutes; 5 minutes–72 hours) and
 `max_attempts` (5; 1–20).
 
@@ -1072,7 +1073,7 @@ name and the code of the link. `[vault.link]`: `ttl` (30 minutes; 5 minutes–72
   Expired links are removed.
 - A wrong account name, a wrong code, an expired, used or revoked link and a link of another
   purpose give the same answer; a wrong name costs the same work as a wrong code.
-- A link has a purpose: `password` (set an own password) or `console` (sign in to the admin
+- A link has a purpose: `password` (set an Insigno password) or `console` (sign in to the admin
   console: set the console password and connect the authenticator app, SPEC §32.1); a link of one
   purpose does not work for the other. Console links are kept apart from password links.
 - The lifetime of new links can be changed in the panel; the stored value takes precedence over
@@ -1107,7 +1108,7 @@ with `[store]` (SPEC §35.1–§35.3). The code is checked first; the rest of th
 directory in one bind:
 
 - without a good code the directory gets nothing: its count of wrong passwords does not grow, and
-  nobody can try the passwords of the directory through ALDAP;
+  nobody can try the passwords of the directory through Insigno;
 - the step of a code is used only after the directory accepted the password: after a mistyped
   password the same code still works;
 - the sign `@` before the code is always the separator. A password of the directory that itself ends
@@ -1141,7 +1142,7 @@ application and `aldapctl profile show` say so: give it a profile without `secon
 
 #### Confirmation of sign-ins by the person
 
-SPEC §36. `second_factor = "approve"`: after the right password ALDAP does not answer the application
+SPEC §36. `second_factor = "approve"`: after the right password Insigno does not answer the application
 until the person confirms the sign-in on the user page or in a trusted system, declines it or the term
 ends.
 `"totp_or_approve"`: a password with a code is accepted at once, a password without one makes a request.
@@ -1175,7 +1176,7 @@ pause = "15m"
   An answer from anywhere else is refused. Without `portal` the user page shows the request without
   buttons and names the systems.
 - **People learn of a request** from the open user page, or from a system with the scope `approvals:read`.
-  ALDAP sends them nothing itself.
+  Insigno sends them nothing itself.
 - **One sign-in, one request.** For 30 seconds after an approval the same password from the same address
   to the same application is accepted without a request: applications often check a sign-in twice.
   Behind an application whose server is the client address this holds for everyone who knows the
@@ -1242,9 +1243,9 @@ A 2FA secret is 20 random bytes, sealed in the store like every record. It is co
 confirms it and removed by a reset (`DELETE /v1/users/{account}/totp`,
 `aldapctl user totp-reset`), in `proxy` too while a profile checks a code.
 
-#### Connecting 2FA without an own password
+#### Connecting 2FA without an Insigno password
 
-An account of a profile with `auth = "upstream"` and `second_factor = "totp"` that has no own
+An account of a profile with `auth = "upstream"` and `second_factor = "totp"` that has no Insigno
 password connects 2FA with a link of the purpose `totp` (SPEC §35.4): the card of the user in the
 console, `aldapctl user totp-link <account>` or `POST /v1/users/{account}/totp-link`. The link lives
 as long as a password link (`[vault.link] ttl`), works once and does nothing where a link of another
@@ -1265,7 +1266,7 @@ purpose is asked for. The page `/connect-app` of the user page takes four steps:
    answer; after a restart, or when it waited too long, the person types the password again.
 
 The password is used for that one bind and kept nowhere. An account with a role in the console gets no
-such link (`403`): its app is connected with a console link. An account with an own password gets none
+such link (`403`): its app is connected with a console link. An account with an Insigno password gets none
 either (`400`): it connects 2FA on the user page. While 2FA is connected the link is refused (`409`):
 reset 2FA first. The new secret has the origin `user_link`, which the console does not accept.
 
@@ -1299,11 +1300,11 @@ these networks connects their own app to it. Keep the window short and the netwo
 
 #### Signing in to the user page with the password of the directory
 
-An account without an own password that has connected 2FA signs in to the user page with the name, the
+An account without an Insigno password that has connected 2FA signs in to the user page with the name, the
 password of the directory and a code, typed on one screen; nothing waits for a second step, so the
 password is kept nowhere. The rules are those of the bind: the code first, one bind, then the code is
 used up, and the same limits. The page then shows the state of 2FA, and in `proxy` also the data
-requests and the changes of the data of the person ([privacy.md](privacy.md)). In `vault` an own
+requests and the changes of the data of the person ([privacy.md](privacy.md)). In `vault` an Insigno
 password is still set with a link or in the transition period; from then on the account signs in with
 it only. People with a role in the console sign in to the page this way in `proxy` only, with the app
 of their console link.
@@ -1312,10 +1313,10 @@ of their console link.
 
 `[web.portal] password` (SPEC §35.7) decides which password opens the user page in `vault`:
 
-| Value | A person without an own password |
+| Value | A person without an Insigno password |
 |---|---|
 | `"aldap"` (default) | sets one with a link or in the transition period; the password of the directory opens the page only for the people of a profile that checks a code before it (above) |
-| `"directory"` | signs in with the password of the directory and a code, whatever profile the account is in; the page offers an own password and never asks for one |
+| `"directory"` | signs in with the password of the directory and a code, whatever profile the account is in; the page offers an Insigno password and never asks for one |
 
 The key is a setting of the console (group `portal`) and of `aldapctl settings set --set
 web.portal.password=…`; the value kept there wins over the file. `aldap check` refuses `"directory"`
@@ -1327,9 +1328,9 @@ With `"directory"`:
   window the password is not sent to the directory. This 2FA has no switch;
 - the person uses the whole page: passwords of applications, the state of access, the data requests.
   Changes are confirmed with the password of the directory and a code: the code first, then one bind;
-- an own password, once created, is the only one the page takes, and the only one of the applications
+- an Insigno password, once created, is the only one the page takes, and the only one of the applications
   with `password = "main"`. It must differ from the password of the directory;
-- people with a role in the console sign in with their own password and a code only
+- people with a role in the console sign in with their Insigno password and a code only
   (`web_login_fail`, reason `console_role`);
 - the transition periods of the profiles do not concern the page. They concern the applications: until
   `transition_until` an account without the password an application takes signs in there with the
@@ -1338,16 +1339,16 @@ With `"directory"`:
   `totp_reuse_window` does not apply to such a sign-in, because it would keep a value derived from
   the password.
 
-Removing an own password returns the person to the password of the directory:
+Removing an Insigno password returns the person to the password of the directory:
 `aldapctl user password-remove <account>` or «Remove the password» on the card of the user (role
 `admin`), while `"directory"` is in force. The web sessions of the account end, the passwords of
 applications stay, and the event is `password_removed`. A removed password cannot be restored. The
 person cannot do it, and an account with a role in the console keeps its password (`403`).
 
-Changing the value deletes nothing. Back at `"aldap"` own passwords open the page as before, and people
+Changing the value deletes nothing. Back at `"aldap"` Insigno passwords open the page as before, and people
 without one need a link or a transition period again.
 
-**The risk.** Whoever knows the password of the directory of a person without an own password and has
+**The risk.** Whoever knows the password of the directory of a person without an Insigno password and has
 the 2FA of that person can create a password for an application in that person's name, and it works
 until it is revoked, also after the password of the directory is changed. `aldap check`, the console
 and `aldapctl` say so when the value is chosen. After a leak revoke the passwords of applications of
@@ -1355,7 +1356,7 @@ the account as well.
 
 ### NT hash
 
-`[vault.nt_hash]` (`vault` and `standalone`, off by default) keeps the NT hash of the own password
+`[vault.nt_hash]` (`vault` and `standalone`, off by default) keeps the NT hash of the Insigno password
 (MD4 of the password in UTF-16LE) for the members of one group, nested groups included. It is meant
 for a future RADIUS module; nothing reads it yet, and `aldap check` warns while it is on.
 
@@ -1386,16 +1387,16 @@ holds it (`TestStage28c_NTHash`).
 ### Users
 
 `GET /v1/users` and `GET /v1/users/{account}` list the accounts of the directory copies with their
-profiles, access state (`ok`, `disabled`, `expired`, `locked_in_ad`), ALDAP block, whether an own
+profiles, access state (`ok`, `disabled`, `expired`, `locked_in_ad`), Insigno block, whether an Insigno
 password and 2FA exist, and the valid link without its code. `{account}` is the account name, the
 UPN, the upstream DN or the account key. `POST /v1/users/{account}/link` creates a link and returns
 its code once (`Cache-Control: no-store`); with `[web.portal] base_url` the answer also has the
 link as a full address of the user page (`url`), which `aldapctl user link` prints.
 `POST /v1/users/{account}/totp-link` does the same for a link for connecting 2FA (`totp_link` of the
-account while one is valid). The calls need the scope `admin`, a mode with own passwords
+account while one is valid). The calls need the scope `admin`, a mode with Insigno passwords
 (`404 not_vault` otherwise) and the open store (`503 store_locked`); they read the copies, so they
 work without the upstream. In `proxy` with a profile that checks a 2FA code the lists, the links for
-connecting 2FA and the reset of 2FA work too, for the accounts of the copies; the calls about own
+connecting 2FA and the reset of 2FA work too, for the accounts of the copies; the calls about Insigno
 passwords stay `404 not_vault`. `aldapctl user list|show|link|totp-link|totp-reset` call them
 (docs/aldapctl.md).
 
@@ -1418,11 +1419,11 @@ proxy serves the page and its script. The intermediary becomes one more party th
 page, and a processor of personal data with a transfer abroad (docs/privacy.md). The variants
 without decryption (a client of the proxy on every device, a TCP relay that does not end TLS) bring
 nothing over the VPN of the organisation. Recommended: the page in the internal network or behind
-the VPN of the organisation; from the internet only with TLS that ends at ALDAP or at a reverse
-proxy in the network of the organisation, under the conditions above. ALDAP neither detects nor
+the VPN of the organisation; from the internet only with TLS that ends at Insigno or at a reverse
+proxy in the network of the organisation, under the conditions above. Insigno neither detects nor
 blocks such proxies.
 
-The calls a user sets and changes the own password with, and connects 2FA with, are under
+The calls a user sets and changes the Insigno password with, and connects 2FA with, are under
 `/v1/web/portal/` (docs/web-api.md, «User page»). The starting values of the password generator
 (`[vault.generator]`: `kind`, `words`, `length`) and the texts of the page (`[web.portal]`:
 `org_name`, `support_contacts`, `terms_url`, the name of the password of the directory and the hint

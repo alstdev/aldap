@@ -18,7 +18,7 @@ import (
 // Field tags: `toml` is the key name, `doc` the human description used for docs/config.md.
 type Config struct {
 	Server    Server    `toml:"server" doc:"Process-wide settings."`
-	Store     Store     `toml:"store" doc:"Encrypted store of ALDAP's own data (blocks; own passwords in vault mode). Without store.dir nothing is created or opened."`
+	Store     Store     `toml:"store" doc:"Encrypted store of Insigno's own data (blocks; Insigno passwords in vault mode). Without store.dir nothing is created or opened."`
 	TLS       TLS       `toml:"tls" doc:"Global TLS defaults for listeners; a profile may override any key."`
 	Ratelimit Ratelimit `toml:"ratelimit" doc:"Global rate limiting and locking; a profile may override any key."`
 	Intrusion Intrusion `toml:"ids" doc:"Intrusion detection: detectors and their thresholds."`
@@ -26,7 +26,7 @@ type Config struct {
 	Notify    Notify    `toml:"notify" doc:"Human notifications."`
 	API       API       `toml:"api" doc:"Management HTTP API."`
 	Directory Directory `toml:"directory" doc:"Directory copy on disk, access state and the sync guard (server.mode = vault); the own directory (server.mode = standalone)."`
-	Vault     Vault     `toml:"vault" doc:"Own passwords (server.mode = vault): hash costs, password policy, links for setting a password."`
+	Vault     Vault     `toml:"vault" doc:"Insigno passwords (server.mode = vault): hash costs, password policy, links for setting a password."`
 	Web       Web       `toml:"web" doc:"Administrator panel and user page."`
 	Privacy   Privacy   `toml:"privacy" doc:"Personal data (server.mode = vault or standalone, or proxy with a profile that checks a 2FA code before the password of the directory): the controller and the contact of the data processing notice, the terms of keeping and deleting data and the guard of mass actions. An administrator may change them in the console; a value kept in the store takes precedence."`
 	// Trusted holds [trusted_browsers] (SPEC §39.2).
@@ -59,7 +59,7 @@ func (c *Config) setOrigin(key, origin string) {
 
 // Server holds process-wide settings ([server]).
 type Server struct {
-	Mode            string   `toml:"mode" doc:"proxy (passwords are checked by the upstream only), vault (own passwords, needs [store]) or standalone (ALDAP is the directory: users and groups live in the store, no upstream; needs [store] and [directory.local]); vault and standalone only when set explicitly. Changing it needs a restart."`
+	Mode            string   `toml:"mode" doc:"proxy (passwords are checked by the upstream only), vault (Insigno passwords, needs [store]) or standalone (Insigno is the directory: users and groups live in the store, no upstream; needs [store] and [directory.local]); vault and standalone only when set explicitly. Changing it needs a restart."`
 	LogLevel        string   `toml:"log_level" doc:"Log verbosity: debug, info, warn, error."`
 	LogFormat       string   `toml:"log_format" doc:"Log output format: text or json."`
 	IPCSocket       string   `toml:"ipc_socket" doc:"Local control channel for aldapctl without a token (unix socket 0600, named pipe on Windows)."`
@@ -97,7 +97,7 @@ type Store struct {
 type StoreBackup struct {
 	Dir   string   `toml:"dir" doc:"Directory the copies are written to: its own mounted directory, not the store directory. Empty (default) = no scheduled copies."`
 	Every Duration `toml:"every" doc:"Interval between two copies; at least 1h."`
-	Keep  int      `toml:"keep" doc:"Copies kept (1-365): older copies of ALDAP in dir are removed, other files never."`
+	Keep  int      `toml:"keep" doc:"Copies kept (1-365): older copies of Insigno in dir are removed, other files never."`
 }
 
 // Enabled reports whether scheduled copies are written.
@@ -114,7 +114,7 @@ func (s *Store) Enabled() bool { return s.Dir != "" }
 type Directory struct {
 	GuardPercent   int  `toml:"guard_percent" doc:"A sync that removes or disables more than this percentage of the accounts of the current copy is held for review (0-100; 100 never holds)."`
 	GuardMinUsers  int  `toml:"guard_min_users" doc:"The guard applies only when the current copy has at least this many accounts."`
-	RespectLockout bool `toml:"respect_lockout" doc:"Refuse accounts that the directory has temporarily locked out (lockoutTime set at the last sync). Off: password guessing against the directory does not block own passwords."`
+	RespectLockout bool `toml:"respect_lockout" doc:"Refuse accounts that the directory has temporarily locked out (lockoutTime set at the last sync). Off: password guessing against the directory does not block Insigno passwords."`
 	// OnServiceRefusal decides what happens while the directory refuses
 	// the service account of an upstream (SPEC §32.4).
 	OnServiceRefusal string `toml:"on_service_refusal" doc:"While the directory answers the bind of the service account of an upstream with anything but success: stop (nobody signs in through that upstream; only the emergency administrator signs in to the console) or use_copy (server.mode = vault: the profiles with auth = local, the user page and the console keep working from the copy). A network failure is not a refusal: the copy is used then anyway."`
@@ -195,7 +195,7 @@ type Migration struct {
 	KeepTree         bool              `toml:"keep_tree" doc:"Repeat the units of the server under base_dn; false puts every user and group into target_ou."`
 	TargetOU         string            `toml:"target_ou" doc:"DN of a unit of the own directory that every user and group goes into; required with keep_tree = false."`
 	Map              map[string]string `toml:"map" doc:"source_attribute = \"field\": an attribute of the server moved into a field of the own directory, built-in or custom."`
-	CaptureUntil     string            `toml:"capture_until" doc:"RFC 3339 time. Until then a moved user without an own password is checked by the server at sign-in, and a password it accepts becomes the own password. Empty: never."`
+	CaptureUntil     string            `toml:"capture_until" doc:"RFC 3339 time. Until then a moved user without an Insigno password is checked by the server at sign-in, and a password it accepts becomes the Insigno password. Empty: never."`
 }
 
 // BindPasswordSource returns the source of the password of bind_dn.
@@ -266,25 +266,25 @@ type DirectoryLocal struct {
 	MemberOf   string `toml:"member_of" doc:"memberOf of users and groups: nested (the direct groups and the groups they are members of) or direct (the direct groups only)."`
 	// LDAPPasswordChange lets an account change its own password over
 	// LDAP (SPEC §26.4).
-	LDAPPasswordChange bool `toml:"ldap_password_change" doc:"An account may change its own password over LDAP: Password Modify (RFC 3062) or a replace of userPassword in its own entry, over TLS only, with the password policy and history. Profiles with second_factor = totp refuse it; every other LDAP write stays refused."`
+	LDAPPasswordChange bool `toml:"ldap_password_change" doc:"An account may change its Insigno password over LDAP: Password Modify (RFC 3062) or a replace of userPassword in its own entry, over TLS only, with the password policy and history. Profiles with second_factor = totp refuse it; every other LDAP write stays refused."`
 }
 
 // Vault holds [vault]: the own passwords of server.mode = vault (SPEC §18).
 type Vault struct {
-	Hash   VaultHash   `toml:"hash" doc:"Costs of the argon2id hash of an own password."`
+	Hash   VaultHash   `toml:"hash" doc:"Costs of the argon2id hash of an Insigno password."`
 	Policy VaultPolicy `toml:"policy" doc:"Password policy: the starting values; values changed in the administrator panel are kept in the store and take precedence."`
 	Link   VaultLink   `toml:"link" doc:"Links for setting a password and for connecting 2FA."`
 	// Generator holds the starting values of the password generator of
 	// the user page.
 	Generator VaultGenerator `toml:"generator" doc:"Password generator of the user page: the starting values; values changed in the administrator panel are kept in the store and take precedence."`
 	// NTHash holds [vault.nt_hash] (SPEC §26.5).
-	NTHash VaultNTHash `toml:"nt_hash" doc:"NT hash of the own passwords of the members of one group."`
+	NTHash VaultNTHash `toml:"nt_hash" doc:"NT hash of the Insigno passwords of the members of one group."`
 }
 
 // VaultNTHash holds [vault.nt_hash] (SPEC §26.5): the NT hash of an own
 // password, kept sealed for the members of one group.
 type VaultNTHash struct {
-	Enabled bool   `toml:"enabled" doc:"Keep the NT hash of the own password of the members of group, sealed in the store, whenever a password is set, changed or kept. It is equivalent to the password; nothing reads it yet and the configuration check warns. Off deletes every NT hash."`
+	Enabled bool   `toml:"enabled" doc:"Keep the NT hash of the Insigno password of the members of group, sealed in the store, whenever a password is set, changed or kept. It is equivalent to the password; nothing reads it yet and the configuration check warns. Off deletes every NT hash."`
 	Group   string `toml:"group" doc:"DN of the group whose members (nested groups included) get an NT hash; required with enabled. It lies under the base_dn of exactly one upstream (vault) or under directory.local.base_dn (standalone). An account that leaves the group loses its NT hash at the next read of the members."`
 }
 
@@ -343,7 +343,7 @@ type VaultPolicy struct {
 	BreachedAllowPrivate bool `toml:"breached_allow_private" doc:"Allow breached_urls to reach internal addresses (loopback, private, link-local, shared, reserved, cloud metadata). Only in this file, never from the console; the configuration check warns."`
 	// MaxAge, ConsoleMaxAge and ExpireWarning are the age of passwords
 	// (SPEC §31.9).
-	MaxAge        Duration `toml:"max_age" doc:"Age after which the own password is no longer accepted (24h-87600h; 0s = no limit, the default). NIST SP 800-63B-4 asks not to require periodic changes, only a change on evidence of compromise; the configuration check warns about a limit."`
+	MaxAge        Duration `toml:"max_age" doc:"Age after which the Insigno password is no longer accepted (24h-87600h; 0s = no limit, the default). NIST SP 800-63B-4 asks not to require periodic changes, only a change on evidence of compromise; the configuration check warns about a limit."`
 	ConsoleMaxAge Duration `toml:"console_max_age" doc:"Age after which a password of the console is no longer accepted (24h-87600h; 0s = no limit, the default); after it the console lets the administrator in only to change it."`
 	ExpireWarning Duration `toml:"expire_warning" doc:"How long before the end of the age the user page, the console and the attributes shadow* warn (24h-2160h). A limit turned on or shortened ends no password earlier than this after the change."`
 	// BreachedOnSignIn is what a sign-in with a breached password does
@@ -351,7 +351,7 @@ type VaultPolicy struct {
 	BreachedOnSignIn string `toml:"breached_on_sign_in" doc:"What a successful sign-in with a password of the list of breached passwords does: warn (default: the password is marked once, the person sees a banner and the console shows it, the sign-in is accepted), must_change (the password must be changed before anything else; only from this file, and the console cannot change it then) or off (no check). The console sets warn or off (group policy)."`
 	// InactiveLockAfter, AppInactiveAfter and InactiveWarning are the lock
 	// for inactivity (SPEC §34).
-	InactiveLockAfter Duration `toml:"inactive_lock_after" doc:"Lock the account in ALDAP (every application and the user page) after this long without any action of the person (24h-87600h; 0s = off, the default; server.mode = vault or standalone). Nothing is written to the directory. An operator or administrator gives access back."`
+	InactiveLockAfter Duration `toml:"inactive_lock_after" doc:"Lock the account in Insigno (every application and the user page) after this long without any action of the person (24h-87600h; 0s = off, the default; server.mode = vault or standalone). Nothing is written to the directory. An operator or administrator gives access back."`
 	AppInactiveAfter  Duration `toml:"app_inactive_after" doc:"Take away access to one application after this long without a sign-in to it (24h-87600h; 0s = off, the default; server.mode = vault or standalone). profile.<name>.inactive_after overrides it for one application. A profile with mode = proxy under the rule needs cache.mode = replica or inactive_after = off."`
 	InactiveWarning   string   `toml:"inactive_warning" doc:"How long before a lock for inactivity the person and the console are warned (24h-2160h; empty = 336h) or off (no warning, only the event). A limit turned on or shortened locks nobody earlier than this after the change."`
 }
@@ -393,7 +393,7 @@ type WebPortal struct {
 	// Password is which password opens the page for a person without a role
 	// in the console (SPEC §35.7): PortalPasswordAldap or
 	// PortalPasswordDirectory.
-	Password string `toml:"password" doc:"Password people sign in to the user page with: aldap (their own ALDAP password; the directory password opens the page in a transition period only) or directory (a person without an own ALDAP password signs in with the directory password and a 2FA code, and an own password is optional). directory needs server.mode = vault."`
+	Password string `toml:"password" doc:"Password people sign in to the user page with: aldap (their Insigno password; the directory password opens the page in a transition period only) or directory (a person without an Insigno password signs in with the directory password and a 2FA code, and an Insigno password is optional). directory needs server.mode = vault."`
 	// SelfEnrollUntil and SelfEnrollCIDRs open the window in which people
 	// connect 2FA themselves (SPEC §35.4).
 	SelfEnrollUntil string   `toml:"self_enroll_until" doc:"End of the window (RFC 3339, e.g. 2027-03-01T00:00:00Z) in which a person who signs in to the user page with the password of the directory and a 2FA code (a profile that checks a code before that password, or web.portal.password = directory) connects 2FA after signing in to the user page with that password alone. Empty: 2FA is connected with a link only."`
@@ -813,7 +813,7 @@ type Profile struct {
 	TLS              TLSOverride   `toml:"tls" doc:"Overrides of [tls] for this profile."`
 	Upstream         string        `toml:"upstream" doc:"Name of the upstream to use; not set in server.mode = standalone (the profile reads the own directory)."`
 	Mode             string        `toml:"mode" doc:"proxy, honeypot (every request is a honeytoken hit) or mock (answers from mock.file, no upstream)."`
-	Auth             string        `toml:"auth" doc:"Who checks user passwords: upstream (the directory) or local (own passwords; needs server.mode = vault or standalone, cache.mode = replica and mode = proxy). In standalone local is the only value and the default."`
+	Auth             string        `toml:"auth" doc:"Who checks user passwords: upstream (the directory) or local (Insigno passwords; needs server.mode = vault or standalone, cache.mode = replica and mode = proxy). In standalone local is the only value and the default."`
 	// OnServiceRefusal is left out of the JSON form, which fingerprints the
 	// copy of the profile (cmd/aldap cacheFingerprint): the copy does not
 	// depend on it, and a copy dropped by switching it on would leave
@@ -828,8 +828,8 @@ type Profile struct {
 	Console string `toml:"console" json:"-" doc:"read or edit: with edit the console changes the title, the directory group, the second factor and the end of the transition period of the application; its values apply on top of the file. Default read."`
 	// Password and AppPassword are left out of the JSON form, which names
 	// the copy of the profile: the copy does not depend on them.
-	Password           string            `toml:"password" json:"-" doc:"Which passwords a bind accepts (needs auth = local): main (the own password), per_profile (only the password of this application; the own password is refused) or main_or_per_profile (either; every bind computes two hashes). Default main. A value set in the console takes precedence while console = \"edit\"."`
-	AppPassword        string            `toml:"app_password" json:"-" doc:"Who sets the password of the application: generated (the core draws 24 random characters and shows them once) or own (the person chooses one under [vault.policy], different from the own password). Default generated. A value set in the console takes precedence while console = \"edit\"."`
+	Password           string            `toml:"password" json:"-" doc:"Which passwords a bind accepts (needs auth = local): main (the Insigno password), per_profile (only the password of this application; the Insigno password is refused) or main_or_per_profile (either; every bind computes two hashes). Default main. A value set in the console takes precedence while console = \"edit\"."`
+	AppPassword        string            `toml:"app_password" json:"-" doc:"Who sets the password of the application: generated (the core draws 24 random characters and shows them once) or own (the person chooses one under [vault.policy], different from the Insigno password). Default generated. A value set in the console takes precedence while console = \"edit\"."`
 	AppPasswordMaxAge  Duration          `toml:"app_password_max_age" json:"-" doc:"Age after which a password of this application is no longer accepted (24h-87600h; 0s = no limit, the default; needs password = per_profile or main_or_per_profile). A value set in the console takes precedence while console = \"edit\"."`
 	InactiveAfter      string            `toml:"inactive_after" json:"-" doc:"Take away access to this application after this long without a sign-in to it (24h-87600h) or off (no rule for this application; server.mode = vault or standalone, mode = proxy). Empty: [vault.policy] app_inactive_after. A limit in force needs cache.mode = replica: the copy lists who has access. The lock of the whole account still applies. A value set in the console takes precedence while console = \"edit\"."`
 	InactiveWarning    string            `toml:"inactive_warning" json:"-" doc:"How long before access to this application is taken away for inactivity the person and the console are warned (24h-2160h) or off. Empty: [vault.policy] inactive_warning. A value set in the console takes precedence while console = \"edit\"."`
@@ -840,7 +840,7 @@ type Profile struct {
 	ApproveAhead       Duration          `toml:"approve_ahead" doc:"With approve_mode = ahead: how long a sign-in the person opened stays open (30s-15m); the person can close it earlier."`
 	ApproveTimeout     Duration          `toml:"approve_timeout" doc:"With second_factor = approve or totp_or_approve: how long a sign-in to this application waits for the person (10s-5m). 0s: [approve] timeout. Not with approve_mode = ahead, where nothing waits."`
 	TOTPReuseWindow    Duration          `toml:"totp_reuse_window" doc:"With second_factor = totp or totp_or_approve: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h; auth = local only). 0s: every bind needs a fresh code."`
-	TransitionUntil    string            `toml:"transition_until" doc:"End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an own password is checked by the directory. Empty: no transition period. A date set in the console takes precedence while console = \"edit\"."`
+	TransitionUntil    string            `toml:"transition_until" doc:"End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an Insigno password is checked by the directory. Empty: no transition period. A date set in the console takes precedence while console = \"edit\"."`
 	Mock               Mock              `toml:"mock" doc:"Mock mode source."`
 	VirtualBase        string            `toml:"virtual_base" doc:"DN the client sees; all DNs are rewritten under it and bases outside it get noSuchObject."`
 	Bases              []string          `toml:"bases" doc:"Real upstream subtrees searched for users."`

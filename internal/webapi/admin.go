@@ -35,7 +35,7 @@ const (
 // refuses the service account of ALDAP (SPEC §32.4).
 func refuseStopped(w http.ResponseWriter) {
 	w.Header().Set("Retry-After", "60")
-	writeError(w, http.StatusServiceUnavailable, ReasonServiceRefused, "sign-in is stopped: the directory refuses the service account of ALDAP")
+	writeError(w, http.StatusServiceUnavailable, ReasonServiceRefused, "sign-in is stopped: the directory refuses the service account of Insigno")
 }
 
 // AdminInfo is what the sign-in form of the panel shows before a session

@@ -1,6 +1,6 @@
 # Version and manual build
 
-No release and no image is published (SPEC §24.6): ALDAP is installed from a source archive of
+No release and no image is published (SPEC §24.6): Insigno is installed from a source archive of
 `main` and built on the server (`docs/install.md`). `.github/workflows/release.yml` runs only by
 hand and publishes nothing; it has no trigger on tags, pushes or pull requests.
 

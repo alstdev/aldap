@@ -1,18 +1,18 @@
-# An application and ALDAP in one stack
+# An application and Insigno in one stack
 
-An application (in the examples: profile `app`) reads its users from ALDAP over LDAPS: a service
+An application (in the examples: profile `app`) reads its users from Insigno over LDAPS: a service
 bind (`client_bind`), searches below the virtual base, and one bind per user login. This page
-covers the setup where **the application and ALDAP run in one container stack** and the client
+covers the setup where **the application and Insigno run in one container stack** and the client
 checklist of SPEC §12.
 
 ## The stack
 
 Ready to use: `deploy/app-stack/` (`compose.yml`, `config/aldap.toml`, and
-`compose.bench.yml` for the Samba test bench), steps in README «An application and ALDAP in one
+`compose.bench.yml` for the Samba test bench), steps in README «An application and Insigno in one
 stack». `APP_IMAGE` names the image of the application and is required; `APP_PORT` and
 `APP_CONTAINER_PORT` publish its own port (default 8443).
 Checked with a stand-in LDAP client at the application's address `10.89.10.20` against the
-Samba bench: service bind and search over `ldaps://aldap:636` with the ALDAP CA, user binds,
+Samba bench: service bind and search over `ldaps://aldap:636` with the Insigno CA, user binds,
 `bind_ok.client_ip = 10.89.10.20`, 25 failed binds from that address lock no IP, three wrong
 passwords lock that one account, spray/enumeration are detected, the LDAP port is not
 published.
@@ -27,17 +27,17 @@ published.
 - The application connects to `ldaps://aldap:636` — the service name on the internal network.
   The LDAP port of the profile is **not published** on the host: nothing outside the stack
   reaches it.
-- Container-to-container traffic on one network is not translated: ALDAP sees the application's
+- Container-to-container traffic on one network is not translated: Insigno sees the application's
   own address. (The masking described in `docs/podman.md` concerns *published* ports of custom
   networks; it does not apply here.)
 - The application gets a **fixed address**, and that address is the profile's
   `ratelimit.allow_cidrs`.
-- The ALDAP certificate carries `aldap` (`tls.san`), and the application trusts the ALDAP CA.
+- The Insigno certificate carries `aldap` (`tls.san`), and the application trusts the Insigno CA.
 
 ### Why `allow_cidrs`, and what it does not lift
 
 Every bind comes from the application's one address: users log in to the application, and the
-application binds to ALDAP on their behalf. Per-IP limits would lock all users at once after a
+application binds to Insigno on their behalf. Per-IP limits would lock all users at once after a
 few typos of different people. `allow_cidrs` lifts exactly the limits keyed by the address and
 nothing else (`docs/DECISIONS.md`):
 
@@ -53,7 +53,7 @@ Without `allow_cidrs` the address counter still spares the application server: `
 (default 100 in `ip.window`) counts the **different accounts** with a wrong password from one
 address in one profile, so repeated typos of one person never lock the address, and a lock closes
 that profile only (SPEC §38.2). The server is locked as a whole only by a mass guess across many
-accounts. An application server that checks the passwords of its users through ALDAP goes into
+accounts. An application server that checks the passwords of its users through Insigno goes into
 `ratelimit.allow_cidrs`, or its profile raises `[profile.<name>.ratelimit.ip] max_failures`; the
 lock by the real address of an attacker is the job of the application itself, which sees it.
 
@@ -118,7 +118,7 @@ services:
     networks:
       stack:
         ipv4_address: 10.89.10.20       # = allow_cidrs below
-    # + the ALDAP CA certificate in its trust store, see "Trust the ALDAP CA"
+    # + the Insigno CA certificate in its trust store, see "Trust the Insigno CA"
 
 networks:
   stack:
@@ -153,10 +153,10 @@ allow_cidrs = ["10.89.10.20/32"]     # the application only, never the whole sub
 Use a single address (`/32`), not the stack subnet: every other container of the stack would
 otherwise escape the IP limits too.
 
-### Trust the ALDAP CA
+### Trust the Insigno CA
 
 With `tls.mode = "builtin-ca"` the CA certificate is `tls.ca_dir/ca.crt` (default
-`/var/lib/aldap/ca/ca.crt`, the key stays `0600` next to it and must not leave ALDAP's volume).
+`/var/lib/aldap/ca/ca.crt`, the key stays `0600` next to it and must not leave Insigno's volume).
 Give the application **only `ca.crt`**: copy it out once, or after a CA rotation, e.g.
 
 ```sh
@@ -182,7 +182,7 @@ nobody else; `aldapctl unlock <name>` releases it early.
 
 Manual, on the real application:
 
-- [ ] Server `aldap` (in the stack) or the ALDAP host name, port 636, LDAPS; the ALDAP CA trusted.
+- [ ] Server `aldap` (in the stack) or the Insigno host name, port 636, LDAPS; the Insigno CA trusted.
 - [ ] Base DN `ou=users,<virtual_base>` (users only) or `<virtual_base>` (users and groups).
 - [ ] Authentication attribute `userPrincipalName`.
 - [ ] Service account = `client_bind.dn` with its password.

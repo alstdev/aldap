@@ -149,7 +149,7 @@ func cmdUserList(s *session, _ []string) error {
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "ACCOUNT\tACCESS\tBLOCKED\tOWN PASSWORD\t2FA\tLINK UNTIL\tPROFILES")
+	fmt.Fprintln(tw, "ACCOUNT\tACCESS\tBLOCKED\tINSIGNO PASSWORD\t2FA\tLINK UNTIL\tPROFILES")
 	for _, u := range users {
 		link := "-"
 		if u.Link != nil {
@@ -192,7 +192,7 @@ func userRows(u userView) [][2]string {
 	if u.Expires != nil {
 		rows = append(rows, [2]string{"expires", fmtTime(*u.Expires)})
 	}
-	rows = append(rows, [2]string{"blocked here", mark(u.Blocked)}, [2]string{"own password", mark(u.OwnPassword)}, [2]string{"2FA", mark(u.TOTP)})
+	rows = append(rows, [2]string{"blocked here", mark(u.Blocked)}, [2]string{"Insigno password", mark(u.OwnPassword)}, [2]string{"2FA", mark(u.TOTP)})
 	return append(rows, [2]string{"link", linkRow(u.Link)}, [2]string{"2FA link", linkRow(u.TOTPLink)})
 }
 
@@ -299,13 +299,13 @@ func cmdUserPasswordRemove(s *session, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.confirm("remove the own password of " + args[0] + " (it cannot be restored)"); err != nil {
+	if err := s.confirm("remove the Insigno password of " + args[0] + " (it cannot be restored)"); err != nil {
 		return err
 	}
 	if err := c.UserPasswordRemove(s.ctx(), args[0]); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "own password of %s removed\n", args[0])
+	fmt.Fprintf(s.out(), "Insigno password of %s removed\n", args[0])
 	return nil
 }
 

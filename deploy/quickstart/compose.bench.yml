@@ -1,4 +1,4 @@
-# Quick start without an AD: point ALDAP at the Samba AD test bench
+# Quick start without an AD: point Insigno at the Samba AD test bench
 # (deploy/samba-dc, docs/samba.md). Start the bench first, then
 #   docker compose -f compose.yml -f compose.bench.yml up -d --wait
 services:

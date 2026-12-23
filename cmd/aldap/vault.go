@@ -274,7 +274,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 		return fail(err)
 	}
 	if err := v.blocks.Load(); err != nil {
-		log.Error("ALDAP blocks unreadable: their accounts stay blocked", "err", err)
+		log.Error("Insigno blocks unreadable: their accounts stay blocked", "err", err)
 	}
 	v.loadInactive()
 	if !st.Locked() {
@@ -571,7 +571,7 @@ func (v *vaultState) unlocked() {
 	log := v.log
 	v.mu.Unlock()
 	if err := v.blocks.Load(); err != nil {
-		log.Error("ALDAP blocks unreadable: their accounts stay blocked", "err", err)
+		log.Error("Insigno blocks unreadable: their accounts stay blocked", "err", err)
 	}
 	v.loadInactive()
 	v.ev.Emit(events.Event{Event: events.StoreUnlocked, Level: events.LevelLow, Data: map[string]any{"reason": reasonUnlocked}})

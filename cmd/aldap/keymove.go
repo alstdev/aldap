@@ -294,7 +294,7 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 	}
 	k.mu.Unlock()
 	if err := k.v.blocks.Load(); err != nil {
-		log.Error("ALDAP blocks unreadable after the move: their accounts stay blocked", "err", err)
+		log.Error("Insigno blocks unreadable after the move: their accounts stay blocked", "err", err)
 	}
 	k.v.ev.Emit(events.Event{Event: events.StoreKeysMigrated, Level: events.LevelMedium, Upstream: name,
 		Data: map[string]any{"upstream": name, "moved": len(movedBases), "left": len(rec.Left)}})

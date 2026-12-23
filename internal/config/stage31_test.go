@@ -79,7 +79,7 @@ func TestValidate_DisabledFilter(t *testing.T) {
 			case tt.errMsg == "" && hasIssue(rep.Errors, warnPath, ""):
 				t.Errorf("unexpected error at %s: %v", warnPath, rep.Errors)
 			}
-			if got := hasIssue(rep.Warnings, warnPath, "empty: ALDAP does not know"); got != tt.warn {
+			if got := hasIssue(rep.Warnings, warnPath, "empty: Insigno does not know"); got != tt.warn {
 				t.Errorf("warning at %s = %v, want %v (%v)", warnPath, got, tt.warn, rep.Warnings)
 			}
 		})

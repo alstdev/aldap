@@ -134,7 +134,7 @@ func (s *session) confirmNames(names []string) error {
 
 // pagePasswordRisk is shown before the user page is set to the password of
 // the directory (SPEC §35.7).
-const pagePasswordRisk = "warning: with web.portal.password = \"directory\" whoever knows the directory password of a person without an own password and has the person's 2FA can create an application password in that person's name\n"
+const pagePasswordRisk = "warning: with web.portal.password = \"directory\" whoever knows the directory password of a person without an Insigno password and has the person's 2FA can create an application password in that person's name\n"
 
 // policyFields are the keys of the password policy in the order of the
 // console.

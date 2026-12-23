@@ -62,7 +62,7 @@ type serviceOptions struct {
 func serviceConfig(o serviceOptions, goos string) *service.Config {
 	c := &service.Config{
 		Name:        o.name,
-		DisplayName: "ALDAP",
+		DisplayName: "Insigno",
 		Description: "LDAP proxy with a virtual directory, brute-force protection and IDS telemetry",
 		Option:      service.KeyValue{},
 	}

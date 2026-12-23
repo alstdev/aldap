@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # A Linux server for `make integration-linux` (test bench only, never production):
-# SSSD reads users, groups and SSH keys from a profile of ALDAP, OpenSSH signs
+# SSSD reads users, groups and SSH keys from a profile of Insigno, OpenSSH signs
 # the users in (docs/standalone.md, "Connecting a Linux server").
 # Ubuntu's SSSD and OpenSSH packages; the base is an ARG so a registry mirror can be used.
 ARG BASE=ubuntu:24.04
@@ -25,7 +25,7 @@ RUN --mount=type=secret,id=apt_ca,required=false \
 # The settings of docs/standalone.md: SSH keys from SSSD, and the account
 # check of SSSD required for every user who is not in /etc/passwd, right
 # after the accounts of the system (common-account). sssd.conf and the CA
-# certificate of ALDAP are given at the start (entrypoint.sh).
+# certificate of Insigno are given at the start (entrypoint.sh).
 COPY sshd_config /etc/ssh/sshd_config.d/aldap.conf
 COPY pam_sshd entrypoint.sh /opt/bench/
 RUN set -eu; \

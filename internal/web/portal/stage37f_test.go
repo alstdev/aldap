@@ -22,27 +22,27 @@ func hintOf(body, id string) (string, bool) {
 func TestSignIn_PasswordHint(t *testing.T) {
 	t.Parallel()
 	const (
-		either = "Уже створили тут пароль? Введіть його. Ще\u00a0ні? Введіть {}."
-		here   = "Пароль, який ви створили тут. Пароль від компʼютера не підійде."
+		either = "Уже маєте пароль Insigno? Введіть його. Ще\u00a0ні? Введіть {}."
+		here   = "Пароль Insigno, який ви створили тут. Пароль від компʼютера не підійде."
 	)
 	for name, tc := range map[string]struct {
 		info   core.PortalInfo
 		uk, en string
 	}{
 		"own passwords": {core.PortalInfo{OwnPasswords: true, DirectoryPassword: "computer"}, here,
-			"The password you created here. Your computer password does not work."},
+			"The Insigno password you created here. Your computer password does not work."},
 		"transition": {core.PortalInfo{OwnPasswords: true, Transition: true, DirectoryPassword: "work"},
-			strings.ReplaceAll(either, "{}", "робочий пароль"), "Already created a password here? Enter it. Not\u00a0yet? Enter your work password."},
+			strings.ReplaceAll(either, "{}", "робочий пароль"), "Already have an Insigno password? Enter it. Not\u00a0yet? Enter your work password."},
 		"2FA codes": {core.PortalInfo{OwnPasswords: true, DirectoryCode: true, DirectoryPassword: "mail"},
-			strings.ReplaceAll(either, "{}", "пароль від робочої пошти"), "Already created a password here? Enter it. Not\u00a0yet? Enter your work email password."},
+			strings.ReplaceAll(either, "{}", "пароль від робочої пошти"), "Already have an Insigno password? Enter it. Not\u00a0yet? Enter your work email password."},
 		"transition with 2FA codes": {core.PortalInfo{OwnPasswords: true, Transition: true, DirectoryCode: true, DirectoryPassword: "vpn"},
-			strings.ReplaceAll(either, "{}", "пароль від VPN"), "Already created a password here? Enter it. Not\u00a0yet? Enter your VPN password."},
+			strings.ReplaceAll(either, "{}", "пароль від VPN"), "Already have an Insigno password? Enter it. Not\u00a0yet? Enter your VPN password."},
 		"directory only": {core.PortalInfo{DirectoryCode: true, DirectoryPassword: "remote_desktop"},
 			"Ваш пароль від віддаленого робочого стола.", "Your remote desktop password."},
 		"directory only, 2FA window": {core.PortalInfo{DirectoryCode: true, SelfEnroll: true, DirectoryPassword: "wifi"},
 			"Ваш пароль від робочого Wi-Fi.", "Your work Wi-Fi password."},
 		"own directory": {core.PortalInfo{OwnPasswords: true, Standalone: true},
-			"Пароль вашого робочого облікового запису.", "The password of your work account."},
+			"Пароль Insigno: пароль вашого робочого облікового запису.", "Your Insigno password: the password of your work account."},
 	} {
 		for lang, want := range map[string]string{"uk": tc.uk, "en": tc.en} {
 			e := newEnv(t)

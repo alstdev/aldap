@@ -54,7 +54,7 @@ func adEntry(dn, sam, guid, uac string) upstream.Entry {
 // the stored selection.
 func TestAdmins_AD(t *testing.T) {
 	t.Parallel()
-	const ga, gop, gv = "CN=ALDAP Admins,OU=Groups,DC=example,DC=org", "CN=ALDAP Operators,OU=Groups,DC=example,DC=org", "CN=ALDAP Viewers,OU=Groups,DC=example,DC=org"
+	const ga, gop, gv = "CN=Insigno Admins,OU=Groups,DC=example,DC=org", "CN=Insigno Operators,OU=Groups,DC=example,DC=org", "CN=Insigno Viewers,OU=Groups,DC=example,DC=org"
 	alice := adEntry("CN=Alice,OU=Users,DC=example,DC=org", "alice", aliceGUID, "512")
 	bob := adEntry("CN=Bob,OU=Users,DC=example,DC=org", "bob", "guid-bob-0000000", "514")
 	dir := &fakeDir{inChain: map[string][]upstream.Entry{ga: {alice}, gop: {alice, bob}, gv: {bob}}}

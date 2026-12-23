@@ -1,4 +1,4 @@
-# An application and ALDAP in one stack (README.md, docs/app-stack.md): it reaches
+# An application and Insigno in one stack (README.md, docs/app-stack.md): it reaches
 # ldaps://aldap:636 on the internal network; the LDAP port is not published.
 # Edit the lines marked EDIT for your directory (bench/aldap.toml: the same
 # file for the Samba test bench, compose.bench.yml).

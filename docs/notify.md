@@ -173,7 +173,7 @@ escape), `html v`, `upper`, `lower`, `default "-" v`.
 - **Virola:** plain text, cut to 4000 characters.
 - **ntfy:** plain text, cut to 4000 bytes (ntfy turns a longer message into an attachment); the title is
   `subject.tmpl` (the email subject), cut to 250 bytes. Cuts fall on character boundaries.
-- **Email:** `subject_template` (default `[ALDAP] <level> <event> on <host>`, folded to one line, RFC 2047),
+- **Email:** `subject_template` (default `[Insigno] <level> <event> on <host>`, folded to one line, RFC 2047),
   body as UTF-8 quoted-printable.
 - **Webhook:** `body_template` must render valid JSON (otherwise the message fails); without it the body is
   the record without personal data (`aldap.event.v1`) or, for digests, `{"event":"digest", "counts":…,

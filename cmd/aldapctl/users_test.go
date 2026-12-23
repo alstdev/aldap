@@ -194,7 +194,7 @@ func TestUserCommands_LinkAndReset(t *testing.T) {
 	if r := a.run(t, "user", "password-remove", "alice.adams"); r.code != 3 {
 		t.Fatalf("removal without --yes: %+v", r)
 	}
-	if r := a.run(t, "user", "password-remove", "alice.adams", "--yes"); r.code != 0 || r.stdout != "own password of alice.adams removed\n" {
+	if r := a.run(t, "user", "password-remove", "alice.adams", "--yes"); r.code != 0 || r.stdout != "Insigno password of alice.adams removed\n" {
 		t.Fatalf("removal: %+v", r)
 	}
 	if r := a.run(t, "user", "password-remove", "nobody", "--yes"); r.code != 1 {

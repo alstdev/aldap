@@ -45,7 +45,7 @@ const (
 	// the mockups and testKeyURI its address.
 	testCode   = "123456"
 	testKey    = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
-	testKeyURI = "otpauth://totp/Example%20Org:j.smith?algorithm=SHA1&digits=6&issuer=Example+Org&period=30&secret=" + testKey
+	testKeyURI = "otpauth://totp/Insigno:j.smith?algorithm=SHA1&digits=6&issuer=Insigno&period=30&secret=" + testKey
 )
 
 // testNow is the clock of the pages in the tests.

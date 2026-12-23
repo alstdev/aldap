@@ -1,6 +1,6 @@
-# ALDAP — rootless Podman Quadlet unit (docs/podman.md).
+# Insigno — rootless Podman Quadlet unit (docs/podman.md).
 #
-# Install as the user that runs ALDAP:
+# Install as the user that runs Insigno:
 #   mkdir -p ~/.config/containers/systemd ~/.config/aldap
 #   cp deploy/podman/aldap.container ~/.config/containers/systemd/
 #   systemctl --user daemon-reload
@@ -12,7 +12,7 @@
 # for a HealthCmd= string).
 
 [Unit]
-Description=ALDAP LDAP proxy (rootless Podman)
+Description=Insigno LDAP proxy (rootless Podman)
 Wants=network-online.target
 After=network-online.target
 
@@ -24,10 +24,10 @@ Image=localhost/aldap/aldap:latest
 # Per-IP rate limits, ratelimit.lockdown.allow_cidrs and the IDS depend on it.
 # Do not use Network=<name>.network or podman-compose: the userspace port
 # forwarder (rootlessport) replaces every client address with its own and
-# ALDAP reports insecure_config{what=client_ip_masked}.
+# Insigno reports insecure_config{what=client_ip_masked}.
 Network=pasta
 
-# Host port -> container port (ALDAP listens on the profile ports inside the
+# Host port -> container port (Insigno listens on the profile ports inside the
 # container). Host ports below 1024 need net.ipv4.ip_unprivileged_port_start
 # on the host (docs/podman.md).
 PublishPort=6360:636
@@ -59,7 +59,7 @@ Volume=%h/.config/aldap:/etc/aldap:ro,Z
 Volume=aldap-state:/var/lib/aldap:U,Z
 
 # Secrets: podman secret create ad_pass ./ad_pass (see docs/podman.md);
-# mounted at /run/secrets/<name>, readable by the ALDAP user only.
+# mounted at /run/secrets/<name>, readable by the Insigno user only.
 Secret=ad_pass,type=mount,uid=65532,gid=65532,mode=0400
 Secret=app_bind,type=mount,uid=65532,gid=65532,mode=0400
 # Secret=api_admin,type=mount,uid=65532,gid=65532,mode=0400
@@ -70,10 +70,10 @@ Environment=ALDAP_CONFIG=/etc/aldap/aldap.toml
 # PodmanArgs, not StopTimeout=: Quadlet of Podman 4.x rejects that key
 # ("unsupported key"); --stop-timeout works on Podman 4 and 5.
 PodmanArgs=--stop-timeout=40
-# Optional: Notify=true lets ALDAP report READY=1 itself (sd_notify).
+# Optional: Notify=true lets Insigno report READY=1 itself (sd_notify).
 
 [Service]
-# ExecReload sends SIGHUP to ALDAP inside the container (hot reload, SPEC §3.6).
+# ExecReload sends SIGHUP to Insigno inside the container (hot reload, SPEC §3.6).
 ExecReload=/usr/bin/podman kill --signal HUP aldap
 Restart=on-failure
 TimeoutStopSec=45

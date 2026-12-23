@@ -834,7 +834,7 @@ func (d *Directory) localError(b *bindCtx, err error) listener.Result {
 		b.reason = upstream.ReasonStoreLocked
 	default:
 		b.reason = upstream.ReasonStoreError
-		d.log.Error("own password not checked", "conn_id", b.conn.ID(), "err", err)
+		d.log.Error("Insigno password not checked", "conn_id", b.conn.ID(), "err", err)
 	}
 	return unavailable()
 }

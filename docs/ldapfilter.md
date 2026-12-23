@@ -17,7 +17,7 @@
 | `Inject(f, extra)` | `(&f extra)` — AND із `profile.filter`. |
 | `Exclude(f, ex)` | `(&f(!ex))` — AND NOT із `exclude_filter`. |
 | `MapAttrs(f, map)` | Перейменування атрибутів client→upstream (`attrs.map`), без урахування регістру, `;options` зберігаються. |
-| `Split(f, classify)` | Ділить фільтр на `executable` (для upstream) і `postfilter` (для ALDAP). `classify(attr)` повертає `Upstream`, `Local` (computed, віртуальні `memberOf`/`member`) або `Denied` (поза allow/map/computed → `(|)`, без помилки). |
+| `Split(f, classify)` | Ділить фільтр на `executable` (для upstream) і `postfilter` (для Insigno). `classify(attr)` повертає `Upstream`, `Local` (computed, віртуальні `memberOf`/`member`) або `Denied` (поза allow/map/computed → `(|)`, без помилки). |
 | `Simplify`, `True()`, `False()`, `IsTrue`, `IsFalse` | Згортання абсолютних `(&)`/`(|)` (RFC 4526). `executable.IsFalse()` означає, що запит в upstream не потрібен. |
 
 Інваріанти `Split` (перевіряються тестами на корпусі): `executable` не містить

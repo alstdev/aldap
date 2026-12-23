@@ -426,7 +426,7 @@ func TestUser_States(t *testing.T) {
 	// The card of the mockup: a temporary lock, a history of three rows.
 	r := e.get(cardHref(dnKoval))
 	for _, want := range []string{
-		`<title>o.koval · ALDAP</title>`, `<a href="/users">Users</a>`,
+		`<title>o.koval · Insigno ALDAP</title>`, `<a href="/users">Users</a>`,
 		`<span class="mono small">o.koval@example.org</span>`, `Temporary lock until 10:46`,
 		`<span class="strong">Enabled</span> <span class="fine muted">· checked 4 minutes ago</span>`, `<span class="strong">Not blocked</span>`,
 		`<span class="strong">Until 10:46, after 10 failed sign-ins.</span>`,

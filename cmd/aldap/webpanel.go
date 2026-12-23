@@ -826,7 +826,7 @@ func (c *controller) SetTransition(profile string, until *time.Time) (webapi.App
 		return webapi.App{}, fmt.Errorf("profile %q: %w", profile, api.ErrNotFound)
 	}
 	if p.Auth != "local" {
-		return webapi.App{}, fmt.Errorf("%w: profile %q does not use own passwords (auth = \"local\")", api.ErrBadRequest, profile)
+		return webapi.App{}, fmt.Errorf("%w: profile %q does not use Insigno passwords (auth = \"local\")", api.ErrBadRequest, profile)
 	}
 	if v.own != nil && until != nil {
 		return webapi.App{}, fmt.Errorf("%w: server.mode = standalone has no directory passwords, so no transition period applies", api.ErrBadRequest)

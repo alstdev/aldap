@@ -201,7 +201,7 @@ the panel starts, writes a warning to the log and shows «The service is not ava
 ## Administrator panel
 
 The pages and the role each of them needs are in SPEC §21.3; the calls behind them are in
-`docs/web-api.md`. In `server.mode = "proxy"` everything that concerns own passwords is absent
+`docs/web-api.md`. In `server.mode = "proxy"` everything that concerns Insigno passwords is absent
 from the pages, not merely disabled.
 
 ### Session of the console
@@ -295,19 +295,19 @@ Everything typed for the configuration goes into the draft of the account, kept 
 | Console link | `/connect` | the name and the code of the one-time link of an administrator; then, in `vault` and `standalone`, the new console password and its repeat (with a code of the authenticator app when one is already connected with a link); then, when no app is connected with a link, the QR code and the key for the authenticator application and the check of the first code |
 | Your console sign-in | `/account` | for an administrator from the directory: when the console password was set, how the authenticator app was connected, and in `vault` and `standalone` the change of the console password (the current one, a code of the app, the new one and its repeat). The name in the top line leads here; the emergency administrator has no such page. While the console password is past its age (`console_max_age`) or must be changed (an administrator asked for it, or it was found in the list of breached passwords with `breached_on_sign_in = "must_change"`), the sign-in leads here, every other page and form of the console leads back here, and the page shows only why, the change of the password and the sign-out |
 | Overview | `/` | directory servers with «Check now» for the role `admin`, a warning while the directory refuses the service account and what it stops, a warning while a list of breached passwords by link is out of date, directory copy and an update on hold, password storage, blocks, applications, the ten latest events, settings weaker than recommended; in `vault` and `standalone`, while a limit of the age of passwords is set, the passwords whose age ends soon and those whose age ended, with a link to their list; while a password must be changed or is in the list of breached passwords, «Passwords to change» with both numbers, each leading to the list with its filter |
-| Users | `/users` | the accounts of the directory copies, 25 on a page: the first two fields of `[web.admin] user_fields` under the name, the applications, access, own password, authenticator app, last sign-in; search by name (`q`), filters (`filter`: `blocked`, `disabled`, `no_password`, `locked`, and `no_totp` while an application asks for a 2FA code; in `standalone` `moved_no_password`, the moved users without a password, while there are any) with the number of accounts behind each, pages (`page`); in `vault` and `standalone` the button «Password age» |
+| Users | `/users` | the accounts of the directory copies, 25 on a page: the first two fields of `[web.admin] user_fields` under the name, the applications, access, Insigno password, authenticator app, last sign-in; search by name (`q`), filters (`filter`: `blocked`, `disabled`, `no_password`, `locked`, and `no_totp` while an application asks for a 2FA code; in `standalone` `moved_no_password`, the moved users without a password, while there are any) with the number of accounts behind each, pages (`page`); in `vault` and `standalone` the button «Password age» |
 | Password age | `/users/password-age` | in `vault` and `standalone`, any role: the passwords whose age ends within `expire_warning` or ended, those that must be changed and those found in the list of breached passwords (whatever their age) — the account with a link to its card, the kind (main, console or of an application, with the application), the state, the mark «In the breached list» and the date; the kind (`kind`: `main`, `console`, `app`) and the state (`state`: `expiring`, `expired`, `must_change`, `breached`) filter the list, each state with its number of passwords. Without a limit and without marked passwords the page says so and leads the role `admin` to the settings |
-| Card of a user | `/users/card?account=<DN>` | the fields of `[web.admin] user_fields`, the applications and how the account is included in each, access in the directory and here, who blocked the account and why, temporary locks, own password (where a moved password came from, «Must be changed» for one that breaks the rules or that an administrator or the list of breached passwords asked to change, «In the breached list» for one found in the list of breached passwords, each with what it means, and for a moved user without one until when signing in with the password of the directory server keeps it), the same marks on the console password and on each password of an application, authenticator app, «Sign-ins» — the 20 newest sign-ins of the sign-in history (or of the event buffer while the history is not kept, with a note) with the application, the address, the result, the reason of a refusal and where a lock applies, and a link to all of them on «Events», the history the event buffer still holds; for the role `admin` with `[store]` the log of actions with personal data, five entries on a page (`log=<page>`) |
+| Card of a user | `/users/card?account=<DN>` | the fields of `[web.admin] user_fields`, the applications and how the account is included in each, access in the directory and here, who blocked the account and why, temporary locks, Insigno password (where a moved password came from, «Must be changed» for one that breaks the rules or that an administrator or the list of breached passwords asked to change, «In the breached list» for one found in the list of breached passwords, each with what it means, and for a moved user without one until when signing in with the password of the directory server keeps it), the same marks on the console password and on each password of an application, authenticator app, «Sign-ins» — the 20 newest sign-ins of the sign-in history (or of the event buffer while the history is not kept, with a note) with the application, the address, the result, the reason of a refusal and where a lock applies, and a link to all of them on «Events», the history the event buffer still holds; for the role `admin` with `[store]` the log of actions with personal data, five entries on a page (`log=<page>`) |
 | Held update | `/sync?app=<profile>` | an update of a directory copy that is on hold: the number of users now and after it, the accounts that would lose access (the first 200) |
 | Locks | `/locks` | the protection mode with «Turn on» or «Turn off» for the role `admin`; temporary locks of accounts and addresses; the form to lock an address or an account by hand for a chosen time with a reason (`operator`); suspicious addresses and accounts with their score, last time and a link that fills the form; blocks set here with the reason, the author and the end; while the detector of unusual activity is on, the usual activity and «Learn again» for 1, 3 or 7 days (`admin`) |
 | Events | `/events` | the 200 newest events of the buffer; `show` selects a group: `sign-ins`, `blocks`, `attacks`, `passwords`, `administrators`, `service`. A row links to the sign-ins of its person and of its address. `sign-ins` selects from the sign-in history by the person (`account`), the address or the network (`address`), the application (`app`), the result (`result`) and the dates (`from`, `to`), or from the buffer with a note while the history is not kept; for the role `admin` the selection is downloaded as a CSV file with a 2FA code |
-| Applications | `/apps` | the application (its name for people and the profile), port, the number of people, the directory copy with «Sync now» (`operator`); in `vault` the end of the transition period of applications with own passwords |
+| Applications | `/apps` | the application (its name for people and the profile), port, the number of people, the directory copy with «Sync now» (`operator`); in `vault` the end of the transition period of applications with Insigno passwords |
 | Application | `/apps/app?name=<profile>` | the settings with where each value comes from (secrets and decoy accounts hidden), who the application includes, the fields it sees and their rules, the technical login, in `vault` the transition period with its form (`admin`, fresh code); the people of the copy, 25 on a page (`page`), with search (`q`), access and how each is included; with a 2FA code, a link to the people without 2FA and, for passwords of the directory, a card when the application signs in again with a used code; the test of a search (`admin`) |
 | New application | `/apps/new` | with `[web.admin] console_apps = true`, for the role `admin`: the name, the title, the port from `console_listen`, who is included (subtree, group, filter), the fields it sees, the 2FA code after the password (in `proxy` while the configuration file has a client of the user page) and the DN of its technical login |
 | Changes of an application | `/apps/edit?name=<profile>` | for the role `admin`: the form of an application of the console; for an application of the file with `profile.<name>.console = "edit"`, the title, the directory group and the 2FA code after the password, and for `auth = "local"` the passwords it accepts (`password`), how a person gets the password of the application (`app_password`) and its age in days (`app_password_max_age`, 0 for no limit), each with where its value comes from and a button that returns the value of the file |
 | Technical logins | `/apps/logins` | the technical login of each application: DN, where it is set, the last login and the refusals of the last day, recorded since the start of the service; the password is never shown |
 | Administrators | `/admins` | the accounts with a role in the panel, one table per role: access, the console password (in `vault` and `standalone`: set or not), whether an authenticator app is connected with a link or a console link is valid, the last sign-in to the console; «Lost access»: the accounts that lost their role and keep traces of activity, with what happened (removed from the role group, disabled, ended or deleted in the directory), when, and the day their data are deleted |
-| Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the user page and the address of its terms of use (`https://` only), and the state of the NT hashes, read-only (`docs/vault.md` «NT hashes»); in `vault` and `standalone`, unless `breached_check = "off"`, the policy also has the links to the lists of breached passwords (one per line), the hours between downloads and the entries taken of each list, and under the form the state of each list by its number and site, never its link, with «Download now» for the role `admin` (`docs/vault.md`); the policy also has what a sign-in with a password from the list of breached passwords does (accept it and ask for a new password, or accept it without a warning; while the configuration file asks for a new password at once, the page shows that without a field), the age of the password of the user page and of the console password and how long before the end the warning starts, in days (0 for no limit), and a limit that is on carries the warning of NIST SP 800-63B-4 against regular changes; in `vault` and `standalone` also «Personal data»: the name of the data controller, the contact for questions about personal data and the terms in days, each with its bounds |
+| Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the user page and the address of its terms of use (`https://` only), and the state of the NT hashes, read-only (`docs/vault.md` «NT hashes»); in `vault` and `standalone`, unless `breached_check = "off"`, the policy also has the links to the lists of breached passwords (one per line), the hours between downloads and the entries taken of each list, and under the form the state of each list by its number and site, never its link, with «Download now» for the role `admin` (`docs/vault.md`); the policy also has what a sign-in with a password from the list of breached passwords does (accept it and ask for a new password, or accept it without a warning; while the configuration file asks for a new password at once, the page shows that without a field), the age of the Insigno password and of the console password and how long before the end the warning starts, in days (0 for no limit), and a limit that is on carries the warning of NIST SP 800-63B-4 against regular changes; in `vault` and `standalone` also «Personal data»: the name of the data controller, the contact for questions about personal data and the terms in days, each with its bounds |
 | Configuration of the service | `/settings/config` | for the role `admin`, with the server permission only: the findings of the check of the configuration (errors and warnings), then every key by its table, set or not, with its hint, its value, its origin (file, environment, console, default when absent) and «Change» for a key the console sets; a secret shows «Set» or «Not set». Without the permission the page explains it and asks for it |
 | Change of a key | `/settings/config/edit?key=<key>` | for the role `admin`, with the server permission: the field of the value with its hint, whether the key is critical or applies after a restart, the value in force and its origin, «Save», «Take out of the draft» and, for a value of the console, «Return to the value of the file». After «Save» without the permission: the field with what was typed and the request |
 | Draft of changes | `/settings/draft` | for the role `admin`: without the permission the number of changes, when the draft changed, «Ask to apply on the server» and «Delete the draft»; with it each key with the value typed and in force, the findings of the check, the keys changed in force since, and «Apply» or, with a critical change, «Ask to apply on the server»; the code of a request and the command for the server while it waits, then its answer |
@@ -354,7 +354,7 @@ attribute name of a custom field.
 | Page | Address | Shows |
 |---|---|---|
 | Directory | `/directory?unit=<id>` | the tree of units with the number of users of each; the users and groups of the chosen unit, 25 on a page (`page`), selected by `show`: `all`, `users`, `groups`, `marked` (marked for deletion); the forms of a new unit inside (`open=new`), of renaming or moving the unit (`open=rename`) and of deleting an empty unit; check boxes for mass actions |
-| Card of a user | `/directory/user?id=<id>` | access in the directory and here, own password, authenticator app, the details with the custom fields, the groups (direct and through other groups), SSH keys, Linux fields, deletion, «Sign-ins» as on the card of a user with an account, and the history of changes; a user marked for deletion shows when the deletion becomes final and the restore; for the role `admin` the log of actions with personal data, five entries on a page (`log=<page>`) |
+| Card of a user | `/directory/user?id=<id>` | access in the directory and here, Insigno password, authenticator app, the details with the custom fields, the groups (direct and through other groups), SSH keys, Linux fields, deletion, «Sign-ins» as on the card of a user with an account, and the history of changes; a user marked for deletion shows when the deletion becomes final and the restore; for the role `admin` the log of actions with personal data, five entries on a page (`log=<page>`) |
 | New user | `/directory/user/new?unit=<id>` | the form of a user: account (with the date of birth), contacts, work, access, Linux fields (with `[directory.posix] enabled`), custom fields |
 | Change a user | `/directory/user/edit?id=<id>` | the same form with the values of the user |
 | Groups | `/groups` | the groups of the whole directory, 50 on a page (`page`), with the unit, the number of direct members and the group number; search by the name or the description (`q`), `show=marked` for the groups marked for deletion |
@@ -367,7 +367,7 @@ attribute name of a custom field.
 | Import | `/import` | the server of `[migration]`, the forms that check it or a file (LDIF or CSV, up to 10 MB), the result of the last import, and the passwords of moved users: their numbers and the last day passwords are kept at sign-in (docs/standalone.md «Import page») |
 | Report of a check | `/import/check?id=<check>` | what the import would create, update, leave as it is and skip, with the reasons, the fields that are not moved and the password hashes that are not; the form of the import with the confirmation of this check |
 
-Every page after sign-in ends with a bottom line: `ALDAP <version>` of the core and the link to
+Every page after sign-in ends with a bottom line: «Insigno ALDAP» and the version of the core and the link to
 the licences. When `aldap-web` has another version, the bottom line shows it too («Panel
 <version>») and the overview warns: build both images from the same source archive
 (`docs/install.md`). The core tells its version to a signed-in administrator only; the sign-in
@@ -386,10 +386,10 @@ role again with every call.
 | Create a password link | card of a user (`vault`) | `POST /users/link` | operator |
 | Cancel the valid password link | card of a user (`vault`) | `POST /users/link/revoke` | operator |
 | Disconnect the authenticator app of a user | card of a user | `POST /users/app/disconnect` | operator |
-| Remove the own password of a user, while the user page takes the password of the directory (SPEC §35.7); not offered for an account with a role in the console | card of a user | `POST /users/password/remove` | admin |
+| Remove the Insigno password of a user, while the user page takes the password of the directory (SPEC §35.7); not offered for an account with a role in the console | card of a user | `POST /users/password/remove` | admin |
 | Create a link for connecting the authenticator app | card of a user who signs in with the work password and a 2FA code (SPEC §35.4) | `POST /users/app/link` | operator |
 | Cancel the valid link for connecting the app | card of a user | `POST /users/app/link/revoke` | operator |
-| Require a change of the password of the user page, the console password or the password of an application, with a confirmation (the applications stop accepting the current password at once; on an account with a role in the console, the role `admin` only) | card of a user (`vault`, `standalone`) | `POST /users/require-change` | operator |
+| Require a change of the Insigno password, the console password or the password of an application, with a confirmation (the applications stop accepting the current password at once; on an account with a role in the console, the role `admin` only) | card of a user (`vault`, `standalone`) | `POST /users/require-change` | operator |
 | Approve or reject a held update | page of the held update | `POST /sync` | admin |
 | Set the end of the transition period, or return it to the configuration file | page of applications (`vault`) | `POST /apps/transition` | admin |
 | Create an application; its technical password is shown once | new application | `POST /apps/new` | admin |
@@ -482,7 +482,7 @@ role again with every call.
   only the link in force on the same line; elsewhere the page asks for the full link. The
   shortened links of the configuration file, all of them in their order, return to the file.
   A message under the field names the line, never the link.
-- In `server.mode = "proxy"` the forms about own passwords do not exist: their addresses answer
+- In `server.mode = "proxy"` the forms about Insigno passwords do not exist: their addresses answer
   «not found».
 - The recording of requests lists the files by their number (0 is the file being written) with
   the size and the time of the last change; no page shows a path. Without `record.file` the page
@@ -554,7 +554,7 @@ Own directory (`standalone`):
 
 SPEC §22. The user page works in `server.mode = "vault"` and `"standalone"`, and in `proxy` with a
 profile that checks a 2FA code before the password of the directory (SPEC §35.5): there it has the
-sign-in, the connection of the app and its state, and the pages of own passwords, passwords of
+sign-in, the connection of the app and its state, and the pages of Insigno passwords, passwords of
 applications and password links are «not found». The calls behind it are in
 `docs/web-api.md`. The pages show the name of the organisation and the contacts of the IT support
 from the settings of the panel, and never the name of the product.
@@ -599,7 +599,7 @@ The default is `plain`, `blue`, `soft`.
 | Setting a password | `/set-password` | step 1: the name and the code of a password link; a password link leads here with its code after `#` |
 | New password | `/set-password/new`, `/new-password` | the rules of the password policy in force with the full list of symbols, the new password and its repeat. The first address is step 2 of a password link; the second one is for an account that signed in with its work password during a transition period, or whose password must be changed (with the reason above the form) |
 | Connecting the authenticator app with a link | `/connect-app` | three steps for a person who signs in to applications with the work password: the name and the code of the link (a link leads here with its code after `#`), the work password (`/connect-app/password`), the QR code, the key and the first code (`/connect-app/confirm`). The data processing notice the person has not read comes after the first step (`/connect-app/notice`). A repeated «Connect» says that the link is used up and what to do |
-| Account | `/` | access to the work applications, when the password was changed, whether an authenticator app is connected, the ways to the two pages below, sign-out; while a limit of the age of passwords is set (SPEC §31.9), until when the password is valid, and within `expire_warning` a banner with the date and the way to change it; for each password of an application, until when it is valid, a mark while its age ends soon, and once it ended a mark and the note that the application no longer accepts it; a banner while the own password is in the list of breached passwords, with the way to change it; for a password of an application «In the breached list» with the advice to set or create a new one, and «Must be changed» with the note that the application no longer accepts it; where the personal data section works (docs/privacy.md «Where it works») also the banner «There is an answer to your request» until the answer is opened, «Data requests» (the requests of the person and «Send a request» while a type is free) and «Changes of your data» (one row per day and kind for the last `privacy.change_notice_days` days: changed, deleted, processing restricted; who made a change is not shown, and the actions of the person are not listed) |
+| Account | `/` | access to the work applications, when the password was changed, whether an authenticator app is connected, the ways to the two pages below, sign-out; while a limit of the age of passwords is set (SPEC §31.9), until when the password is valid, and within `expire_warning` a banner with the date and the way to change it; for each password of an application, until when it is valid, a mark while its age ends soon, and once it ended a mark and the note that the application no longer accepts it; a banner while the Insigno password is in the list of breached passwords, with the way to change it; for a password of an application «In the breached list» with the advice to set or create a new one, and «Must be changed» with the note that the application no longer accepts it; where the personal data section works (docs/privacy.md «Where it works») also the banner «There is an answer to your request» until the answer is opened, «Data requests» (the requests of the person and «Send a request» while a type is free) and «Changes of your data» (one row per day and kind for the last `privacy.change_notice_days` days: changed, deleted, processing restricted; who made a change is not shown, and the actions of the person are not listed) |
 | Changing the password | `/password` | the current password, the 2FA code of an account with an authenticator app, the rules, the new password and its repeat; without a session the sign-in comes first and leads back here |
 | Connecting an authenticator app | `/app` | the QR code, the address for an application on the same device, the account name and the key to type; then the password and the first code of the application. After a sign-in without a code in the window of `self_enroll_until` the page is the next step of the sign-in: it says why, creates the key with «Connect» and asks for the first code alone; then the person signs in again |
 | New SSH key | `/keys/new` | the public key (one line of a file ending in `.pub`), the accepted kinds, the current password and the 2FA code |
@@ -623,15 +623,15 @@ by the form of the panel. The user page shows no version.
 - A refused sign-in reads the same whatever its cause: a wrong name or password, a lock, a block, a
   disabled account. A refused password link reads the same for a wrong code, another account, a
   used or expired link and an account without access. Neither page tells whether an account exists.
-- A person who signed in with the work password sees the state of the authenticator app and no own
+- A person who signed in with the work password sees the state of the authenticator app and no Insigno
   password; the pages of passwords and of passwords of applications are «not found». In `proxy` such
   a person has the data requests, the changes of the data and the notice like everybody in `vault`;
   the copy of data is downloaded with the work password and the 2FA code, and when the directory
   does not answer the page says so and the copy waits. In `vault` this session shows no requests.
 - With `[web.portal] password = "directory"` (`vault`, docs/vault.md «The user page with the password
-  of the directory») a person without an own password sees the whole page: passwords of applications,
+  of the directory») a person without an Insigno password sees the whole page: passwords of applications,
   requests, inactivity. The account page says that the person signs in with the work password and
-  offers «Create your own password» (`/password`); nothing waits for it. That page says that an own
+  offers «Create a password» (`/password`); nothing waits for it. That page says that an Insigno
   password replaces the work password here and in the applications that take it, and that only the IT
   support undoes it. Every change is confirmed with the work password and the 2FA code; the work
   password itself is refused as a new one. `/app` stays «not found»: the app is connected with a link
@@ -641,10 +641,11 @@ by the form of the panel. The user page shows no version.
   settings of the console): `work` («work password», the default for every directory), `computer`,
   `mail`, `computer_mail`, `remote_desktop`, `vpn` or `wifi`. Choose the place where people already
   type that password. There is no own text: the name stands in many sentences, in two languages. The
-  password a person creates on the page has no name there, the texts say «the password you created
-  here»; the console calls it the password of the user page. In `standalone` the key has no effect.
+  password Insigno keeps has one name too, on the user page and in the console: the Insigno password
+  (docs/vault.md, «Insigno passwords»); the name has no setting. In `standalone` the key has no
+  effect, and the Insigno password is the password of the work account.
 - **The hint under the password** follows the state of the service and has no setting: only the
-  password created here, either of the two (a transition period, or the password of the directory
+  Insigno password, either of the two (a transition period, or the password of the directory
   with a 2FA code), or the password of the directory alone (`proxy`). It is the same for a name that
   exists and one that does not.
 - **The hint under the user name** is `[web.portal] username_hint`: `computer` (the same one as for
@@ -690,8 +691,8 @@ by the form of the panel. The user page shows no version.
   of the sign-in, starts the connection. After a
   refused password or code the secret is not shown again; the person enters the next code of the
   application or starts again, which makes a new secret. The application is connected by the
-  password and the first code together. An entry in the application is named by the organisation
-  from the settings and the account name; without that name, by the account name alone.
+  password and the first code together. An entry in the application is named «Insigno» and the
+  account name. An entry connected under another name keeps that name and works on.
 - An account with a connected authenticator app is not offered a second one; the app is
   disconnected by an administrator in the panel.
 - An account with a role in the panel connects no app on this page: its app is the one connected
@@ -904,10 +905,10 @@ Four examples in `deploy/compose` work with `docker compose` and `podman compose
 
 | File | Mode | Services | For |
 |---|---|---|---|
-| `proxy.yml` | `proxy`, no store | the core | applications that read the directory through ALDAP; nothing is kept but the CA of the core |
-| `proxy-admin.yml` | `proxy` with a store | the core, the administrator panel | the same, with ALDAP blocks and the panel |
-| `vault.yml` | `vault` | the core, the administrator panel, the user page | applications that check own passwords of the users, set on the user page |
-| `standalone.yml` | `standalone` | the core, the administrator panel, the user page | ALDAP as the directory itself: users, groups and units are kept and changed here, with no other directory (docs/standalone.md) |
+| `proxy.yml` | `proxy`, no store | the core | applications that read the directory through Insigno; nothing is kept but the CA of the core |
+| `proxy-admin.yml` | `proxy` with a store | the core, the administrator panel | the same, with Insigno blocks and the panel |
+| `vault.yml` | `vault` | the core, the administrator panel, the user page | applications that check Insigno passwords of the users, set on the user page |
+| `standalone.yml` | `standalone` | the core, the administrator panel, the user page | Insigno as the directory itself: users, groups and units are kept and changed here, with no other directory (docs/standalone.md) |
 
 Each example is a separate Compose project with its own volume and networks; files marked `EDIT`
 hold the addresses of the directory and of the pages. Secrets are files in the directory of the
@@ -1029,12 +1030,12 @@ changes nothing.
 ### Vault with the user page
 
 `deploy/compose/vault.yml` runs the core in `vault` mode, the administrator panel and the user page.
-The applications check the own passwords of the users; the users set them on the user page with a
+The applications check the Insigno passwords of the users; the users set them on the user page with a
 link from the panel.
 
 | Service | Image | Networks | Holds |
 |---|---|---|---|
-| `aldap` | core | `apps`, `web` | the store with the own passwords (named volume), the key halves, the password of the directory account, the files of the emergency administrator, the tokens of both web containers |
+| `aldap` | core | `apps`, `web` | the store with the Insigno passwords (named volume), the key halves, the password of the directory account, the files of the emergency administrator, the tokens of both web containers |
 | `admin` | web container | `panel`, `web` | the token of the panel, its certificate and key, the CA certificate of the core |
 | `portal` | web container | `users`, `web` | the token of the user page, its certificate and key, the CA certificate of the core |
 | `aldapctl` | core | none | one-time commands, started by `compose run` only |
@@ -1046,7 +1047,7 @@ link from the panel.
   change the address and the port. The address people type names three settings that must agree:
   `base_url` and `allowed_hosts` in `vault/portal/web.toml`, and `web.portal.base_url` in
   `vault/aldap/aldap.toml`, from which the links of the panel are made.
-- The profile `app` has `auth = "local"`: a user without an own password cannot bind until a link
+- The profile `app` has `auth = "local"`: a user without an Insigno password cannot bind until a link
   sets one. A transition period (`transition_until`, `docs/vault.md`) lets the directory password
   through meanwhile; it is commented out.
 - The list of breached passwords is off (`breached_check = "off"`): the example ships no list.
@@ -1110,13 +1111,13 @@ from this host.
 ### Standalone
 
 `deploy/compose/standalone.yml` runs the core in `standalone` mode, the administrator panel and the
-user page. ALDAP is the directory: units, users and groups are created in the panel, with
+user page. Insigno is the directory: units, users and groups are created in the panel, with
 `aldapctl dir` or by an import (docs/standalone.md); there is no directory server and no account
 of one.
 
 | Service | Image | Networks | Holds |
 |---|---|---|---|
-| `aldap` | core | `apps`, `web` | the store with the directory and the own passwords (named volume), the key halves, the files of the emergency administrator, the tokens of both web containers |
+| `aldap` | core | `apps`, `web` | the store with the directory and the Insigno passwords (named volume), the key halves, the files of the emergency administrator, the tokens of both web containers |
 | `admin` | web container | `panel`, `web` | the token of the panel, its certificate and key, the CA certificate of the core |
 | `portal` | web container | `users`, `web` | the token of the user page, its certificate and key, the CA certificate of the core |
 | `aldapctl` | core | none | one-time commands, started by `compose run` only |

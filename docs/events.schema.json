@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aldap.dev/schemas/aldap.event.v1.json",
-  "title": "ALDAP event v1",
+  "title": "Insigno event v1",
   "type": "object",
   "required": ["schema", "ts", "id", "seq", "event", "level", "host"],
   "additionalProperties": false,

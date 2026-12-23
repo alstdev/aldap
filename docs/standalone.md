@@ -5,7 +5,7 @@ snapshot for profiles), `internal/store` (`directory.db`), `internal/vdir` (`Own
 the profiles); the daemon side is `cmd/aldap/vault.go` and `cmd/aldap/own.go`; the API is
 `internal/api/dir.go`; the CLI is `aldapctl dir` (`cmd/aldapctl/dir.go`).
 
-In `standalone` ALDAP is the directory itself: organizational units, users and groups live in the
+In `standalone` Insigno is the directory itself: organizational units, users and groups live in the
 encrypted store, and there is no upstream. One instance has one mode: a directory copied from
 another directory (`vault`) and an own directory (`standalone`) are two instances with separate
 stores, keys and panels.
@@ -14,7 +14,7 @@ stores, keys and panels.
 
 | Works | Not yet available |
 |---|---|
-| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, own passwords, links for setting a password, the user page, 2FA, ALDAP blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold; the import from an LDAP or AD server (`[migration]`) and keeping its passwords at sign-in; changing the own password over LDAP; NT hashes for the members of one group (docs/vault.md); the Import page of the panel with the passwords of moved users; the states of moved passwords on the card of a user; the state of the NT hashes in the settings of the panel; the personal data section: the data processing notice, the data requests of people and the log of actions with personal data, which reads the history of the own directory (docs/api.md «Privacy»); the planned deletion: the secrets of a disabled user after `privacy.grace_days`, a user or group marked for deletion deleted for good after `privacy.grace_days`, a disabled user anonymised after `privacy.anonymise_after_days`, with «Postpone» and the hold of a mass deletion; the journal of data breaches, the register of processing and the compliance page (docs/privacy.md) | — |
+| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, Insigno passwords, links for setting a password, the user page, 2FA, Insigno blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold; the import from an LDAP or AD server (`[migration]`) and keeping its passwords at sign-in; changing the Insigno password over LDAP; NT hashes for the members of one group (docs/vault.md); the Import page of the panel with the passwords of moved users; the states of moved passwords on the card of a user; the state of the NT hashes in the settings of the panel; the personal data section: the data processing notice, the data requests of people and the log of actions with personal data, which reads the history of the own directory (docs/api.md «Privacy»); the planned deletion: the secrets of a disabled user after `privacy.grace_days`, a user or group marked for deletion deleted for good after `privacy.grace_days`, a disabled user anonymised after `privacy.anonymise_after_days`, with «Postpone» and the hold of a mass deletion; the journal of data breaches, the register of processing and the compliance page (docs/privacy.md) | — |
 
 Without profiles the daemon starts with no LDAP listener; the API and the IPC socket work.
 
@@ -58,7 +58,7 @@ allow = ["uid", "cn", "mail", "memberOf"]
 | `directory.posix.uid_min`, `gid_min` | `10000` | the first number given automatically (1000–2147483647) |
 | `directory.posix.primary_group` | `users` | the group (`cn`) whose `gidNumber` every user gets |
 | `directory.posix.home`, `shell` | `/home/{uid}`, `/bin/bash` | `homeDirectory` and `loginShell` of a user unless set for the account; `{uid}` stands for the login |
-| `vault.policy.breached_file` | — | required, or `breached_check = "off"`: own passwords are checked against the list as in `vault` (docs/vault.md) |
+| `vault.policy.breached_file` | — | required, or `breached_check = "off"`: Insigno passwords are checked against the list as in `vault` (docs/vault.md) |
 | `privacy.grace_days` | `30` | 7–90: how long a user or group marked for deletion is kept ([below](#deletion-and-restore)) |
 | `privacy.mass_guard` | `20` | 1–1000: a mass action that changes more users than this needs a confirmation of the list |
 
@@ -86,7 +86,7 @@ in the other modes (docs/vdir.md).
 How it works:
 
 - The directory gives the profiles a snapshot in the form of a directory copy (`cache.mode =
-  replica`, docs/cache.md), so search and bind with an own password take the path of `vault`
+  replica`, docs/cache.md), so search and bind with an Insigno password take the path of `vault`
   (docs/vault.md). A change of the directory reaches the copies of all profiles before the call
   that made it returns: the next request of an application sees it. A restart builds the copies from
   `directory.db` again. There is no sync guard: the confirmations of mass actions take its place
@@ -100,7 +100,7 @@ How it works:
   with `members.ad_groups`, nested groups included; with virtual groups `memberOf` lists them, as
   in the other modes.
 - Bind: by the virtual DN, by `uid` or by `mail` (with `unique_mail = true`; a shared address
-  denotes no account). Only own passwords exist: a new account has none until it gets one by a
+  denotes no account). Only Insigno passwords exist: a new account has none until it gets one by a
   link (docs/vault.md «Password links»). A wrong password, an unknown name and an account without
   a password get the same answer. `password` and `app_password` give a profile passwords of
   applications as in `vault` (docs/vault.md «Passwords of applications»).
@@ -108,7 +108,7 @@ How it works:
   `profile.<name>.app_password_max_age` as in `vault` (docs/vault.md «Password age»); off by
   default. A password past its age is refused with `password_expired`, which is not the end of the
   account (`expired`).
-- Access: a disabled account, an account past its `expires` and an account with an ALDAP block are
+- Access: a disabled account, an account past its `expires` and an account with an Insigno block are
   not in any search answer and not in the members of any group, and their binds are refused
   (`bind_fail` with the reasons `disabled`, `expired`, `blocked_local`). The end of an account takes
   effect at its time without any change of the directory.
@@ -123,7 +123,7 @@ How it works:
 
 The functions of `vault` work in `standalone` on the accounts of the whole own directory, not only
 on those a profile serves: password links (`aldapctl user link`, the panel), the user page, 2FA,
-ALDAP blocks (`aldapctl block`), the list of users of the panel and the API (`/v1/users`), the
+Insigno blocks (`aldapctl block`), the list of users of the panel and the API (`/v1/users`), the
 panel sign-in of administrators. Accounts are named by `uid`, `mail` or the DN of the directory;
 records are keyed by `entryUUID`, so a renamed or moved account keeps its password, 2FA and block.
 The administrator selection is the users with access in the `[web.admin]` role groups, through
@@ -148,9 +148,9 @@ proxy serves the page and its script. The intermediary becomes one more party th
 page, and a processor of personal data with a transfer abroad (docs/privacy.md). The variants
 without decryption (a client of the proxy on every device, a TCP relay that does not end TLS) bring
 nothing over the VPN of the organisation. Recommended: the page in the internal network or behind
-the VPN of the organisation; from the internet only with TLS that ends at ALDAP or at a reverse
+the VPN of the organisation; from the internet only with TLS that ends at Insigno or at a reverse
 proxy in the network of the organisation, under the conditions of docs/vault.md, «User page».
-ALDAP neither detects nor blocks such proxies.
+Insigno neither detects nor blocks such proxies.
 
 ### Password change over LDAP
 
@@ -169,7 +169,7 @@ ldap_password_change = true
 | the connection uses TLS (LDAPS or after StartTLS) | `confidentialityRequired` |
 | the connection is bound as the account itself; Password Modify may name it by any of its names | `insufficientAccessRights` |
 | not the service account of the application (`client_bind`) | `insufficientAccessRights` |
-| the account has access and an own password | `insufficientAccessRights`, `unwillingToPerform` |
+| the account has access and an Insigno password | `insufficientAccessRights`, `unwillingToPerform` |
 | the old password of Password Modify, when sent, is right; a wrong one counts as a failed bind of the account | `invalidCredentials` |
 | the new password meets the policy, the breached list and the history; the message names the broken rules | `constraintViolation` |
 | the profile has no `second_factor = "totp"`: there the password is changed on the user page | `unwillingToPerform` |
@@ -357,11 +357,11 @@ step brings it back.
 | applications (profiles) | do not see it: not in searches, groups, `member`, `memberOf` or `memberUid`; a marked group gives its members nothing, nested groups included |
 | sign-in | refused: LDAP bind, the user page and the panel |
 | changes | refused (`409 deleted`), and it is not added to a group |
-| kept | every field, its groups and its members, the history, `uid`, `cn` and `mail` (no new entry takes them), the numbers, the own password and 2FA |
+| kept | every field, its groups and its members, the history, `uid`, `cn` and `mail` (no new entry takes them), the numbers, the Insigno password and 2FA |
 | its unit | is not empty: a unit that holds only marked entries is not deleted |
 
 - The group `directory.posix.primary_group` is not marked.
-- A restore returns the entry whole, with its groups, members, own password and 2FA. A sign-in
+- A restore returns the entry whole, with its groups, members, Insigno password and 2FA. A sign-in
   refused while the user was marked is refused again with the same password for
   `ratelimit.negative_cache_ttl` after the restore.
 - A marked entry is kept whole for `privacy.grace_days` from the marking; then the daily pass of
@@ -445,9 +445,9 @@ Columns are separated by `,`, or by `;` when the first line has `;` and no `,`.
 ### Password hashes
 
 A hash moves with its user and stays as it is until the first sign-in. At the first sign-in with
-the right password it is replaced with an argon2id hash of the own passwords. A password that
+the right password it is replaced with an argon2id hash of the Insigno passwords. A password that
 breaks `[vault.policy]` or is in the list of breached passwords is kept as well and marked as one to
-change (see «Passwords at sign-in» below). A user who already has an own password here keeps it,
+change (see «Passwords at sign-in» below). A user who already has an Insigno password here keeps it,
 whatever the file has for the user: the hash of the file is not moved («kept»).
 
 | Moved | Not moved |
@@ -479,7 +479,7 @@ follows the extension (`.ldif`, `.ldf`, `.csv`) or `--file-format`.
 ## Import from a server
 
 SPEC §26.2. `[migration]` names the LDAP or AD server the own directory is moved from
-(docs/config.md). The server is only read: ALDAP sends it binds and searches, never a change, and
+(docs/config.md). The server is only read: Insigno sends it binds and searches, never a change, and
 the account of `bind_dn` needs no right to change anything.
 
 ```toml
@@ -563,11 +563,11 @@ their files, and start the core again: the password of the read account is not n
 
 ### Passwords at sign-in
 
-SPEC §26.3. Until `capture_until` a moved user without an own password signs in with the password
+SPEC §26.3. Until `capture_until` a moved user without an Insigno password signs in with the password
 of the server: in the bind of an application (profiles without 2FA) and on the user page.
 
-- ALDAP finds the user on the server by the identifier it kept and binds there as that user, once.
-  A password the server accepts becomes the own password: an argon2id hash, the same as a password
+- Insigno finds the user on the server by the identifier it kept and binds there as that user, once.
+  A password the server accepts becomes the Insigno password: an argon2id hash, the same as a password
   set here. The next sign-in does not ask the server. The event `password_captured` names the
   account and `via` (`ldap` or `web`).
 - A password the server refuses is a failed sign-in and keeps nothing. The limits, the account
@@ -578,10 +578,10 @@ of the server: in the bind of an application (profiles without 2FA) and on the u
   step that sets a new password, with the reason; the new password follows the policy and the
   history.
 - Profiles with 2FA (`second_factor = "totp"`) do not keep passwords: an account there needs an
-  own password and 2FA first.
-- After `capture_until`, or while the server does not answer, an account without an own password
+  Insigno password and 2FA first.
+- After `capture_until`, or while the server does not answer, an account without an Insigno password
   does not sign in; it gets a password with a link (`aldapctl user link`).
-- A user who already has an own password, or an entry created here, is never checked on the
+- A user who already has an Insigno password, or an entry created here, is never checked on the
   server. The password of the server exists only in memory for the check.
 
 ## Import page
@@ -614,10 +614,10 @@ asked to try again in a few minutes. The import emits `admin_action` (`dir_impor
 ### Passwords of moved users
 
 SPEC §26.3. The Import page counts the users moved from another directory: all of them, those
-with a password here, those without one (with a link to the list of users with the filter
+with an Insigno password, those without one (with a link to the list of users with the filter
 «Moved, no password») and those that must change the password. With a server in `[migration]` it
-also shows the last day passwords are kept at sign-in: until then a moved user without a password
-here signs in with the password of the server, which is then kept here.
+also shows the last day passwords are kept at sign-in: until then a moved user without an Insigno
+password signs in with the password of the server, which then becomes the Insigno password.
 
 - `admin` changes the last day on the page; it is kept in the store and takes precedence over
   `migration.capture_until`. «Return to the configuration file» removes it. A past day ends the
@@ -686,7 +686,7 @@ The example has one, `app` (`deploy/compose/standalone/aldap/aldap.toml`). The a
 | Setting | Value in the example |
 |---|---|
 | server | `ldaps://<host>:1636` (host port `ALDAP_LDAPS_PORT`; the profile listens on 636 in the container) |
-| CA certificate | the built-in CA of ALDAP, copied out of the core (below) |
+| CA certificate | the built-in CA of Insigno, copied out of the core (below) |
 | service account | `cn=app,ou=services,dc=aldap`, the password from `standalone/secrets/app_bind` |
 | users | base `ou=users,ou=app,dc=aldap`, filter `(objectClass=inetOrgPerson)`, login attribute `uid` (or `mail`) |
 | groups | base `ou=groups,ou=app,dc=aldap`, `groupOfNames` with `member`; the user carries `memberOf` |
@@ -714,7 +714,7 @@ A Linux server reads users, groups and SSH keys from its own profile through SSS
 in over SSH with a key or a password. `make integration-linux` checks this setup with the SSSD and
 OpenSSH packages of Ubuntu 24.04 LTS (`deploy/linux-client`, `cmd/aldap/linux_test.go`).
 
-### In ALDAP
+### In Insigno
 
 1. Create the group of the people allowed on the servers, `linux-users` in `groups` (the panel,
    «Groups», or `aldapctl dir group add linux-users --parent groups --member alice`). Nested groups
@@ -783,11 +783,11 @@ What the profile does:
 
 ```sh
 sudo apt-get install sssd-ldap libnss-sss libpam-sss
-sudo install -m 0644 aldap-ca.crt /etc/sssd/aldap-ca.crt          # the CA of ALDAP (above)
+sudo install -m 0644 aldap-ca.crt /etc/sssd/aldap-ca.crt          # the CA of Insigno (above)
 ```
 
 `/etc/sssd/sssd.conf`, a file of `root` with mode `0600` (sssd.conf(5) requires it), with
-the address of ALDAP in `ldap_uri` (the name must be in `tls.san`) and the password from
+the address of Insigno in `ldap_uri` (the name must be in `tls.san`) and the password from
 `standalone/secrets/linux_bind`:
 
 ```ini
@@ -813,7 +813,7 @@ ldap_access_filter = (objectClass=posixAccount)
 /etc/ssh/sshd_config.d/*.conf`, as on Ubuntu):
 
 ```
-# SSH keys of the users come from ALDAP through SSSD (sss_ssh_authorizedkeys(1)).
+# SSH keys of the users come from Insigno through SSSD (sss_ssh_authorizedkeys(1)).
 AuthorizedKeysCommand /usr/bin/sss_ssh_authorizedkeys
 AuthorizedKeysCommandUser nobody
 ```
@@ -826,7 +826,7 @@ account    required                    pam_sss.so
 ```
 
 The line of `pam_sss` in `common-account` ignores a user that SSSD does not know, so that local
-accounts work. A person disabled or removed in ALDAP becomes such a user, while the key can still
+accounts work. A person disabled or removed in Insigno becomes such a user, while the key can still
 come from the cache of SSSD: without these two lines sshd accepts that key. With them every user
 who is not in `/etc/passwd` needs the approval of SSSD; local accounts skip it.
 
@@ -840,33 +840,33 @@ sss_ssh_authorizedkeys alice                 # the keys of alice
 
 Behaviour:
 
-- A person disabled, past the end of access, blocked in ALDAP, marked for deletion or removed from
-  `linux-users` cannot sign in from the next attempt, with a password or a key: SSSD asks ALDAP at
+- A person disabled, past the end of access, blocked in Insigno, marked for deletion or removed from
+  `linux-users` cannot sign in from the next attempt, with a password or a key: SSSD asks Insigno at
   every sign-in.
-- A password is checked by ALDAP at every sign-in; the server keeps none (`cache_credentials` is
+- A password is checked by Insigno at every sign-in; the server keeps none (`cache_credentials` is
   off by default).
-- When the server cannot reach ALDAP, nobody signs in with a password, and SSSD decides on a key by
-  the last answer of ALDAP (sssd-ldap(5), `ldap_access_filter`): someone disabled while the server
-  is cut off keeps access by key until the server reaches ALDAP again. Local accounts are not
+- When the server cannot reach Insigno, nobody signs in with a password, and SSSD decides on a key by
+  the last answer of Insigno (sssd-ldap(5), `ldap_access_filter`): someone disabled while the server
+  is cut off keeps access by key until the server reaches Insigno again. Local accounts are not
   affected: keep one for administration.
-- All sign-ins of a server reach ALDAP from its address: the limits by address
+- All sign-ins of a server reach Insigno from its address: the limits by address
   (`ratelimit.ip`, 20 failed sign-ins in 5 minutes) count the wrong passwords of all its users
   together. A profile may set its own values (`[profile.linux.ratelimit.ip]`); the limit by account
   stays.
 
 ## Backup and restore
 
-The store is the only copy of the own directory: ALDAP does not replicate it, and nothing rebuilds
+The store is the only copy of the own directory: Insigno does not replicate it, and nothing rebuilds
 `directory.db`. Back it up regularly, keep the copies away from the host of the core, keep the two
 key halves apart from the copies and from each other, and try a restore on another instance before
 the directory is used.
 
 `aldapctl store backup` copies `directory.db` together with `vault.db` and `replica.db`; the copies
-of all files are taken at one moment, while ALDAP keeps working. In `standalone` a backup without
+of all files are taken at one moment, while Insigno keeps working. In `standalone` a backup without
 `directory.db` is refused. The copy stays encrypted: without both halves of the key in force when
 it was taken it does not open. `TestStage29_RestoreUnderLoad` takes a backup while users are
 created, added to a group and given passwords and an application searches, and starts a new
-instance from it: the directory, the groups, the custom fields and the own passwords are in place.
+instance from it: the directory, the groups, the custom fields and the Insigno passwords are in place.
 
 In containers (`deploy/compose/standalone.yml`), from the folder of the example:
 
@@ -910,11 +910,11 @@ docker compose -f standalone.yml exec aldap aldapctl user list
 - `docker compose cp` writes the files out with the owner of the command; `chown` gives them back
   to user `65532`, and `cp -a` keeps that owner and the mode inside the volume. The files of the
   backup replace those of the volume.
-- The last two commands show the users and their access, own passwords and 2FA as they were at
+- The last two commands show the users and their access, Insigno passwords and 2FA as they were at
   the moment of the backup.
 - Without the copy of the CA, copy the new CA certificate to the web containers, the applications
   and the Linux servers, as at the first start (docs/web.md «Standalone»).
-- The directory comes back whole, with the history of every entry, the own passwords, 2FA and the
+- The directory comes back whole, with the history of every entry, the Insigno passwords, 2FA and the
   blocks of the moment of the backup; changes made after it are lost.
 
 Without containers: stop aldap, extract the three files into `store.dir` (owner the aldap user,
@@ -929,19 +929,19 @@ replica` has 21 virtual groups: one of all users and 20 with the members of one 
 directory each. The memory limits are those of `deploy/compose/standalone.yml`: `GOMEMLIMIT` for
 the Go runtime, `mem_limit` for the whole process.
 
-Measured on 4 CPUs, ALDAP and the test client in one process:
+Measured on 4 CPUs, Insigno and the test client in one process:
 
 | What | Result |
 |---|---|
 | Fill in one transaction | 1.4 s |
 | One change (a new user), the copies of the profiles included | p50 0.72 s, p95 0.93 s |
-| Own password set with a link code | 0.15 s per account |
+| Insigno password set with a link code | 0.15 s per account |
 | Restart until the copy of the profile is in force | 0.9 s |
 | Search by `uid`, 2,000 on one connection | p50 4.8 ms, p95 8.4 ms, at most 31 ms |
 | All 10,020 users with `memberOf`, pages of 500 | 0.18 s |
 | Users of one virtual group by `memberOf` | p50 7 ms, p95 25 ms |
 | The group of all users with its 10,020 members | 13 ms |
-| Bind with an own password, a new connection each | p50 129 ms, p95 160 ms |
+| Bind with an Insigno password, a new connection each | p50 129 ms, p95 160 ms |
 | Binds 8 at once | 12 per second, p50 0.61 s, p95 1.05 s |
 | Peak resident memory | 846 MiB (`mem_limit` 1 GiB, `GOMEMLIMIT` 768 MiB) |
 
@@ -950,7 +950,7 @@ What follows from it:
 - Every change rebuilds the copies of the profiles before it returns, and changes run one after
   another: at 10,000 users a change takes under a second. Move many entries with an import (one
   transaction), not with one change each.
-- A bind with an own password computes one hash of `vault.hash` (64 MiB, at most 4 at once): the
+- A bind with an Insigno password computes one hash of `vault.hash` (64 MiB, at most 4 at once): the
   processor, not the directory, bounds the rate of binds. Binds above `vault.hash.max_parallel`
   wait up to 5 s and are then answered busy.
 - `GOMEMLIMIT` keeps the garbage of the hash computations under the limit of the container: without

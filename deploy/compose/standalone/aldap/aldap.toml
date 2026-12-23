@@ -1,4 +1,4 @@
-# ALDAP in standalone mode, the directory itself, with the administrator
+# Insigno in standalone mode, the directory itself, with the administrator
 # panel and the user page (deploy/compose/standalone.yml, docs/standalone.md,
 # docs/web.md "Running in containers"). Edit the lines marked EDIT.
 # Every key: docs/config.md.

@@ -46,7 +46,7 @@ func TestStage25f_LinkButton_PanelRole(t *testing.T) {
 
 // panelFoot is the bottom line of the panel with equal versions.
 func panelFoot(e *env) string {
-	return "<footer class=\"panel-foot\">\n<span>ALDAP 0.19.0</span>\n<a href=\"/licenses\">" + e.text("licenses.title") + "</a>\n</footer>"
+	return "<footer class=\"panel-foot\">\n<span>Insigno ALDAP 0.19.0</span>\n<a href=\"/licenses\">" + e.text("licenses.title") + "</a>\n</footer>"
 }
 
 // footPages are the pages after sign-in that the bottom line is checked
@@ -84,8 +84,8 @@ func TestFooter_Panel(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ coreVersion, webVersion, line, banner string }{
-		{"v0.19.0", "v0.18.1", "<span>ALDAP 0.19.0</span>\n<span>Panel 0.18.1</span>", "Service: 0.19.0. Panel: 0.18.1."},
-		{"v0.18.1", "v0.19.0", "<span>ALDAP 0.18.1</span>\n<span>Panel 0.19.0</span>", "Service: 0.18.1. Panel: 0.19.0."},
+		{"v0.19.0", "v0.18.1", "<span>Insigno ALDAP 0.19.0</span>\n<span>Panel 0.18.1</span>", "Service: 0.19.0. Panel: 0.18.1."},
+		{"v0.18.1", "v0.19.0", "<span>Insigno ALDAP 0.18.1</span>\n<span>Panel 0.19.0</span>", "Service: 0.18.1. Panel: 0.19.0."},
 		{"", "v0.19.0", "<footer class=\"panel-foot\">\n<span>Panel 0.19.0</span>", "Service: unknown. Panel: 0.19.0."},
 	} {
 		e := actionEnv(t, core.RoleViewer)
@@ -151,7 +151,7 @@ func TestLicenses_PanelPage(t *testing.T) {
 		}
 		e.has(r, "licenses.title", "licenses.lead.panel", "licenses.own", "licenses.third", "licenses.go")
 		for _, want := range []string{
-			"<span>ALDAP</span>", "Copyright (c) 2026 ALDAP contributors", "Permission is hereby granted, free of charge",
+			"<span>Insigno</span>", "Copyright (c) 2026 Insigno contributors", "Permission is hereby granted, free of charge",
 			`<span class="mono">github.com/BurntSushi/toml</span>`, `<span class="mono">rsc.io/qr</span>`, "Copyright 2009 The Go Authors.",
 		} {
 			if !strings.Contains(r.body, want) {

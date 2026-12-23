@@ -3,7 +3,7 @@ package ui
 import "aldap/internal/licenses"
 
 // programName is the name of the program on the page of the licenses.
-const programName = "ALDAP"
+const programName = "Insigno"
 
 // The page lists the program and the third-party parts of the web
 // container with their license texts (internal/licenses, which tests

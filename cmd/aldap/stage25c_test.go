@@ -70,8 +70,8 @@ func TestStage25c_AppCodeAndPassword(t *testing.T) {
 		t.Fatalf("the page of the secret: %d\n%s", start.status, start.body)
 	}
 	for _, want := range []string{
-		`<img class="qr" src="data:image/png;base64,`, `<span class="mono key-account">Example Org:kate.king</span>`,
-		`href="otpauth://totp/Example%20Org:kate.king?`, "issuer=Example&#43;Org",
+		`<img class="qr" src="data:image/png;base64,`, `<span class="mono key-account">Insigno:kate.king</span>`,
+		`href="otpauth://totp/Insigno:kate.king?`, "issuer=Insigno",
 	} {
 		if !strings.Contains(start.body, want) {
 			t.Errorf("the page of the secret lacks %q", want)
@@ -275,27 +275,6 @@ func TestPortalLinkURL(t *testing.T) {
 	} {
 		if got := portalLinkURL(tc.base, tc.code); got != tc.want {
 			t.Errorf("%q: %q", tc.base, got)
-		}
-	}
-}
-
-// TestUserIssuer: the entry of a user in the authenticator application
-// is named by the organization and never by the product.
-func TestUserIssuer(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ org, issuer, uri string }{
-		{"Example Org", "Example Org", "otpauth://totp/Example%20Org:j.smith?"},
-		{"  Example:  Org\n", "Example Org", "otpauth://totp/Example%20Org:j.smith?"},
-		{"", "", "otpauth://totp/j.smith?"},
-		{" : ", "", "otpauth://totp/j.smith?"},
-	} {
-		issuer := userIssuer(tc.org)
-		uri := totp.KeyURI(issuer, "j.smith", "JBSWY3DPEHPK3PXP")
-		if issuer != tc.issuer || !strings.HasPrefix(uri, tc.uri) || strings.Contains(uri, "ALDAP") {
-			t.Errorf("%q: issuer %q, address %q", tc.org, issuer, uri)
-		}
-		if (issuer == "") == strings.Contains(uri, "issuer=") {
-			t.Errorf("%q: the issuer parameter of %q", tc.org, uri)
 		}
 	}
 }

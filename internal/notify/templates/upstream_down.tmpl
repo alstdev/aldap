@@ -1,4 +1,4 @@
-ALDAP {{.Hostname}}: upstream {{with get .Data "state"}}{{.}}{{else}}down{{end}} — {{.Upstream}} {{get .Data "server"}}
+Insigno {{.Hostname}}: upstream {{with get .Data "state"}}{{.}}{{else}}down{{end}} — {{.Upstream}} {{get .Data "server"}}
 Reason: {{get .Data "reason"}}, consecutive failures: {{get .Data "consecutive"}}
 {{- with get .Data "class"}}
 Cause: {{.}}{{end}}{{with get $.Data "ad_data"}} (AD {{.}}){{end}}

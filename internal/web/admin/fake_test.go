@@ -533,7 +533,7 @@ func (f *fakeCore) AdminLinkAppStart(_ context.Context, who core.Caller, usernam
 	if f.mode != core.ModeProxy && f.consolePassword == "" {
 		return core.Enrolment{}, &core.Error{Status: http.StatusConflict, Code: "link_step", Message: "start the link again"}
 	}
-	uri := "otpauth://totp/ALDAP:" + testUser + "?secret=" + testSecret
+	uri := "otpauth://totp/Insigno:" + testUser + "?secret=" + testSecret
 	if f.enrollURI != "" {
 		uri = f.enrollURI
 	}

@@ -266,7 +266,7 @@ func (d *daemon) findAccount(ctx context.Context, uname, name string, dn *ldapfi
 				a := dirstate.Account{DN: e.DN}
 				keys.Apply(&a, e.Get)
 				if a.NoID {
-					return fmt.Errorf("%w: account %q has no single value of %s, so ALDAP keeps no records for it; block it in the directory", api.ErrBadRequest, acct, keys.Attr)
+					return fmt.Errorf("%w: account %q has no single value of %s, so Insigno keeps no records for it; block it in the directory", api.ErrBadRequest, acct, keys.Attr)
 				}
 				key = a.Key()
 			}

@@ -14,7 +14,7 @@ import (
 
 // ErrNotVault reports a request that needs own passwords: server.mode =
 // vault or standalone.
-var ErrNotVault = errors.New("own passwords need server.mode = vault or standalone")
+var ErrNotVault = errors.New("the Insigno passwords need server.mode = vault or standalone")
 
 // Access states of an account (User.Access).
 const (

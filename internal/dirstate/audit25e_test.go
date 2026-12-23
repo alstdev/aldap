@@ -91,7 +91,7 @@ func TestAudit25e_AdminSelection_Truncated(t *testing.T) {
 	alice := upstream.Entry{DN: "CN=Alice,OU=Staff,DC=example,DC=org", Attrs: map[string][]string{
 		"objectguid": {"0123456789abcdef"}, "samaccountname": {"alice"}, "useraccountcontrol": {"512"}}}
 	src := AdminSource{Up: cutDir{entries: []upstream.Entry{alice}}, Kind: "ad", BaseDN: "DC=example,DC=org"}
-	got, err := src.Members(context.Background(), []RoleGroup{{Role: "admin", DN: "CN=ALDAP Admins,OU=Groups,DC=example,DC=org"}})
+	got, err := src.Members(context.Background(), []RoleGroup{{Role: "admin", DN: "CN=Insigno Admins,OU=Groups,DC=example,DC=org"}})
 	if err == nil {
 		t.Fatalf("a member search cut at the size limit of the directory gave a selection of %d accounts and no error", len(got))
 	}

@@ -57,7 +57,7 @@ func (d *daemon) totpLinkApplies(v *vaultState, ca *copyAccount) error {
 	case err != nil:
 		return err
 	case own:
-		return fmt.Errorf("%w: account %q has an own password and connects 2FA on the user page", api.ErrBadRequest, name)
+		return fmt.Errorf("%w: account %q has an Insigno password and connects 2FA on the user page", api.ErrBadRequest, name)
 	}
 	return nil
 }

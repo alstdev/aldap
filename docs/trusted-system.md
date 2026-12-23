@@ -1,8 +1,8 @@
 # Trusted system
 
 SPEC §36.3, §36.7. A trusted system is any system of the organization that shows people their own
-requests to confirm a sign-in and passes their answers to ALDAP over the API: a messenger, a telephone
-exchange, a help desk portal. ALDAP does not depend on it: without it people answer on the user page.
+requests to confirm a sign-in and passes their answers to Insigno over the API: a messenger, a telephone
+exchange, a help desk portal. Insigno does not depend on it: without it people answer on the user page.
 
 Why connect one: an application waits for an answer 30 seconds, and a person who does not have the user page
 open learns of the request too late. A system that only tells people about requests is useful too: it
@@ -18,7 +18,7 @@ the system. Do not connect one that does not meet all of these:
 
 1. **The person answers from a device with a key**: a key of the device behind a PIN, a passkey or the
    like, not only with a password. Whoever has the password of the person must not be able to answer.
-2. **The link between a person in the system and the account in ALDAP is set by the administrator or by
+2. **The link between a person in the system and the account in Insigno is set by the administrator or by
    a code** (`identify_by = "pairing"`), never by the person at will.
 3. **The person sees the application, the address and the time** and has three answers: «Yes», «No» and
    «This was not me».
@@ -26,7 +26,7 @@ the system. Do not connect one that does not meet all of these:
    administrator of the system in place of the person.
 5. **Through services outside the organization goes only «there is a request»**, without the application,
    the address or the name. This holds for push services of phones and for mail too.
-6. **HTTPS only, with a check of the certificate of ALDAP.** The token has only the scopes the system
+6. **HTTPS only, with a check of the certificate of Insigno.** The token has only the scopes the system
    needs, works only from its addresses and is kept in a secret file.
 7. **No answer is sent to a request whose time is over**, and the system keeps its own journal of answers,
    without secrets.
@@ -164,10 +164,10 @@ The application lets the person in. «This was not me» is `POST /v1/approvals/{
 `{"person": "…", "not_me": true}`: the sign-in is refused, and the administrators are notified.
 
 `person` in an answer is who has answered in the system, taken from its own record of the person and not
-copied from the request. ALDAP compares it with the account of the request: this is what protects against
+copied from the request. Insigno compares it with the account of the request: this is what protects against
 a request shown to the wrong person.
 
-`expires` follows the clock of the server of ALDAP: the clocks of both must be right.
+`expires` follows the clock of the server of Insigno: the clocks of both must be right.
 
 ### Sign-in opened ahead
 

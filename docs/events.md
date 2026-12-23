@@ -87,7 +87,7 @@ the client got: `data.base`, `scope`, `filter_norm` (password-like values `***`)
 `added_count`, `removed_count`, `results`, `shadow_results`, `result_code`, `shadow_result_code`;
 `duration_ms` is the shadow search time; the connection fields are those of the client search.
 
-## Store and ALDAP block events
+## Store and Insigno block events
 
 SPEC §23.4 (docs/vault.md).
 
@@ -108,9 +108,9 @@ SPEC §23.4 (docs/vault.md).
 The blocked account is the envelope field `account` (hashed to `account_hash` with
 `hash_accounts = true`), not a `data` field: the bus hashes only the envelope field.
 
-`bind_fail` reasons added with the store: `blocked_local` (an ALDAP block), `store_locked` (an
+`bind_fail` reasons added with the store: `blocked_local` (an Insigno block), `store_locked` (an
 `auth = "local"` profile while the store is locked), `no_local_password` (an `auth = "local"`
-profile, the account has no own password). `blocked_local` and `no_local_password` count against the
+profile, the account has no Insigno password). `blocked_local` and `no_local_password` count against the
 client address, not against the account; `store_locked` is not counted, like `upstream_error`.
 
 `bind_blocked` reasons of the lock for inactivity (SPEC §34): `account_inactive` (the account is
@@ -164,7 +164,7 @@ account is the envelope field `account`.
 |---|---|---|
 | `password_set` | low | `via`: `link`, `self_enroll` |
 | `password_changed` | low | `via`: `change` (the user page), `ldap` (Password Modify or a replace of `userPassword`, SPEC §26.4) |
-| `password_captured` | low | `via`: `ldap` (a bind of an application; `profile` names its profile), `web` (the user page). A password the directory the account was moved from accepted, kept as its own password until `migration.capture_until` (SPEC §26.3) |
+| `password_captured` | low | `via`: `ldap` (a bind of an application; `profile` names its profile), `web` (the user page). A password the directory the account was moved from accepted, kept as its Insigno password until `migration.capture_until` (SPEC §26.3) |
 | `password_link_created` | medium | `purpose` (`password`; `console`: a console link, SPEC §32.1; `totp`: a link for connecting 2FA, SPEC §35.4), `by` (`ipc` for a console link of `aldapctl admin link`, SPEC §33.2), `expires` (RFC 3339) |
 | `password_link_used` | low | `purpose`, `by` (who created the link), `expires` |
 | `password_link_revoked` | low; medium for `attempts` | `purpose`, `by`, `expires`, `reason`: `replaced`, `attempts`, `expired`, `revoked`, `upgrade` (a link for the 2FA of the admin console made before one 2FA per account), `role` (a console link of an account that lost its role in the admin console) |
@@ -173,10 +173,10 @@ account is the envelope field `account`.
 | `totp_merged` | low | `kept`: `link`; `both`: the account had an app of the admin console and one of the user page. At an upgrade the record of the 2FA of the admin console became the one record of the account, connected with a link (SPEC §32.1) |
 | `console_password_set` | medium | `by`: the administrator who created the console link (`ipc` for a link of `aldapctl admin link`), or the account itself on the page «Your console sign-in» (SPEC §32.2) |
 | `console_password_removed` | medium | `reason`: `role` — the account left the role groups of `[web.admin]`; a role given again needs a new console link (SPEC §32.2) |
-| `self_enrolled` | medium | `profile`: the profile whose transition period let the account sign in to the user page with the password of the directory and set its own; with `[web.portal] password = "directory"` (SPEC §35.7) the first profile of the account with own passwords |
-| `password_removed` | medium | `by`: the administrator who removed the own password of the account; the person signs in to the user page with the password of the directory again (SPEC §35.7) |
+| `self_enrolled` | medium | `profile`: the profile whose transition period let the account sign in to the user page with the password of the directory and set its own; with `[web.portal] password = "directory"` (SPEC §35.7) the first profile of the account with Insigno passwords |
+| `password_removed` | medium | `by`: the administrator who removed the Insigno password of the account; the person signs in to the user page with the password of the directory again (SPEC §35.7) |
 | `totp_self_enrolled` | medium | `profile`: the application that checks a code before the password of the directory; with `[web.portal] password = "directory"` the first one of the account. A person connected an authenticator app after a sign-in with that password alone, in the window of `[web.portal] self_enroll_until`; sent next to `totp_enrolled`, with the address of the browser in `client_ip`. In the default events of a channel of `[notify]` (SPEC §35.6) |
-| `app_password_set` | low | `kind`: `generated` (made by ALDAP and shown once) or `own` (chosen by the person); envelope `profile`: the application (SPEC §31) |
+| `app_password_set` | low | `kind`: `generated` (made by Insigno and shown once) or `own` (chosen by the person); envelope `profile`: the application (SPEC §31) |
 | `app_password_revoked` | medium | `by`: who revoked the password of the application; envelope `profile` |
 | `password_breached` | medium | `kind`: `main`, `console` or `app` (envelope `profile`): a sign-in that was accepted found the password in the list of breached passwords; once per password, a new password clears the mark (SPEC §31.9). Never the password or its hash. Not for channels of `[notify]` |
 | `password_must_change` | medium | `kind`, `cause`: `admin` (with `by`, «Require a change» in the console, `aldapctl user require-change` or the API), `breached` (`breached_on_sign_in = "must_change"`) or `separator` (a password that ends with `@`, the separator of the 2FA code, was used in a profile with 2FA); the password must be changed before its next use. Not for channels of `[notify]` |
@@ -188,14 +188,14 @@ account is the envelope field `account`.
 
 A refused change of the own password over LDAP sends `op_denied` with `data.op` (`password_modify`,
 `modify`) and `data.reason`: `totp` (a profile with 2FA), `no_tls`, `service_account`, `not_bound`,
-`other_account`, `no_access`, `no_password` (no own password yet), `no_new_password`,
+`other_account`, `no_access`, `no_password` (no Insigno password yet), `no_new_password`,
 `wrong_password` (the old password of Password Modify), `rate_limited` (the account or the address is
 locked for binds), `policy`, `app_password` (a profile with `password = "per_profile"`: the password
 of an application changes on the user page).
 
-`bind_ok` of an `auth = "local"` profile has `data.via`: `local` (own password) or `directory`
+`bind_ok` of an `auth = "local"` profile has `data.via`: `local` (Insigno password) or `directory`
 (transition period). With `password` other than `"main"` (SPEC §31), `bind_ok` and `bind_fail` carry
-`data.password`: `main` (the own password of the account) or `app` (the password of the
+`data.password`: `main` (the Insigno password of the account) or `app` (the password of the
 application); a `bind_fail` of `main_or_per_profile` where neither matched has none.
 
 `bind_fail` reasons of `auth = "local"` profiles: `totp_not_enrolled`, `totp_invalid`, `busy` (no
@@ -249,7 +249,7 @@ password, 2FA code, session identifier or token is ever part of an event.
 | `event` | level | `data` |
 |---|---|---|
 | `web_login_ok` | low | `app` (`admin`, `portal`), `kind` (`emergency`, `directory`, `user`) |
-| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `totp_replayed` (user page: the code typed with the password of the directory was used already), `console_role` (user page in `vault`: a person with a role in the admin console typed the password of the directory; such people sign in with their own password only, SPEC §35.7), `blocked`, `unavailable` (this kind of account cannot sign in here, or the directory or the store could not be asked), `step_up_invalid` (a wrong code for a sensitive action), `totp_not_enrolled` (an administrator from the directory without the 2FA of the admin console; user page: an account that signs in with the password of the directory has no 2FA and the window of `[web.portal] self_enroll_until` is closed to it), `no_access` (disabled or expired in the directory, or blocked here), `link_invalid` (a wrong name or code of a link: for connecting the 2FA of the admin console, or for setting a password on the user page), `no_local_password` (user page: the account has no own password and no transition period runs), `no_console_password` (admin console in `vault` and `standalone`: the administrator has no console password yet), `totp_required` (user page: the password was right, but an account with a role in the admin console has no 2FA connected with a link; not counted as a failure), `service_refused` (the directory refuses the service account of ALDAP: on the user page for every name, in the admin console in `vault` and `standalone` after a right console password and code; not counted as a failure), `no_session_key` (admin console: the browser sent no key of the session; not counted as a failure) |
+| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `totp_replayed` (user page: the code typed with the password of the directory was used already), `console_role` (user page in `vault`: a person with a role in the admin console typed the password of the directory; such people sign in with their Insigno password only, SPEC §35.7), `blocked`, `unavailable` (this kind of account cannot sign in here, or the directory or the store could not be asked), `step_up_invalid` (a wrong code for a sensitive action), `totp_not_enrolled` (an administrator from the directory without the 2FA of the admin console; user page: an account that signs in with the password of the directory has no 2FA and the window of `[web.portal] self_enroll_until` is closed to it), `no_access` (disabled or expired in the directory, or blocked here), `link_invalid` (a wrong name or code of a link: for connecting the 2FA of the admin console, or for setting a password on the user page), `no_local_password` (user page: the account has no Insigno password and no transition period runs), `no_console_password` (admin console in `vault` and `standalone`: the administrator has no console password yet), `totp_required` (user page: the password was right, but an account with a role in the admin console has no 2FA connected with a link; not counted as a failure), `service_refused` (the directory refuses the service account of Insigno: on the user page for every name, in the admin console in `vault` and `standalone` after a right console password and code; not counted as a failure), `no_session_key` (admin console: the browser sent no key of the session; not counted as a failure) |
 | `web_blocked` | medium | `app`, `target` (`ip`, `account`), `key` (for `ip`: the address; an IPv6 address as its `/64` network; for `account`: `name/key` — the account name and the account key — when the typed name denotes an account, otherwise the name as typed), `until` (RFC 3339) |
 
 A sign-in to the user page with 2FA emits `web_login_ok` after the code, not after the password.
@@ -306,7 +306,7 @@ SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrat
 
 `action` is one of `block`, `unblock`, `link_create`, `link_revoke`, `totp_reset`,
 `totp_link_create` and `totp_link_revoke` (the link for connecting the 2FA of an account made or
-canceled, SPEC §35.4), `password_remove` (the own password of an account removed, SPEC §35.7),
+canceled, SPEC §35.4), `password_remove` (the Insigno password of an account removed, SPEC §35.7),
 `app_password_revoke` (passwords of applications of an account revoked in the console; the
 event `app_password_revoked` names each), `require_change` (a new password of an account asked
 for before its next use; the event `password_must_change` names the kind), `unlock`, `transition_set`, `transition_reset`, `admin_link_create`, `settings_change`, `sync_approve`,
@@ -379,7 +379,7 @@ SPEC §27.2 (`server.mode = vault` or `standalone`).
 | `data_request_closed` | medium | `type`, `outcome` (`done` or `refused`), `by` (the employee or the token) |
 | `data_copy_prepared` | medium | `account` (the user name), `by` (the administrator or the token who formed the copy of data) |
 | `data_copy_downloaded` | medium | `account`, `by` (the person, or the administrator who downloads the copy of a written request) |
-| `data_deleted` | medium | `kind`, `count`, `rule`. `kind`: `copy` (a copy of data), `secrets` (the own password with its history and NT hash, the 2FA secret, the password links and the sign-in counters of an account), `log` (entries of the log of actions with personal data), `requests` (closed data requests), `history` (records of the history of the own directory), `group` (a group marked for deletion), `nt_hash` (NT hashes), `breaches` (records of closed data breaches), `accounts` (accounts without traces of activity that left every copy of the directory and the selection of administrators: their records are deleted by the same sync, without a grace period), `signin_history` (records of the sign-in history), `browsers` (trusted browsers without sign-ins). `rule`: `downloaded` (the person downloaded the copy), `copy_available_days` (the copy was not downloaded in time), `grace_days` (the grace period after the loss of access, or after a mark for deletion, ended), `retention` (the end of the year of the record plus 12 months passed), `nt_hash` (the account left the group of `[vault.nt_hash]`, or the setting was turned off), `breach_log_days` (a data breach was closed longer ago than `privacy.breach_log_days`), `left_selection` (the account left every copy and the selection: removed from the groups or filters, disabled in the directory or past its end), `signin_history_days` (a record of the sign-in history is older than `privacy.signin_history_days`, or the term is `0`), `browser_idle` (a trusted browser had no sign-in for `trusted_browsers.idle`) |
+| `data_deleted` | medium | `kind`, `count`, `rule`. `kind`: `copy` (a copy of data), `secrets` (the Insigno password with its history and NT hash, the 2FA secret, the password links and the sign-in counters of an account), `log` (entries of the log of actions with personal data), `requests` (closed data requests), `history` (records of the history of the own directory), `group` (a group marked for deletion), `nt_hash` (NT hashes), `breaches` (records of closed data breaches), `accounts` (accounts without traces of activity that left every copy of the directory and the selection of administrators: their records are deleted by the same sync, without a grace period), `signin_history` (records of the sign-in history), `browsers` (trusted browsers without sign-ins). `rule`: `downloaded` (the person downloaded the copy), `copy_available_days` (the copy was not downloaded in time), `grace_days` (the grace period after the loss of access, or after a mark for deletion, ended), `retention` (the end of the year of the record plus 12 months passed), `nt_hash` (the account left the group of `[vault.nt_hash]`, or the setting was turned off), `breach_log_days` (a data breach was closed longer ago than `privacy.breach_log_days`), `left_selection` (the account left every copy and the selection: removed from the groups or filters, disabled in the directory or past its end), `signin_history_days` (a record of the sign-in history is older than `privacy.signin_history_days`, or the term is `0`), `browser_idle` (a trusted browser had no sign-in for `trusted_browsers.idle`) |
 | `data_anonymised` | medium | `kind` (`account`), `count`, `rule`: `anonymise_after_days` (the term after the loss of access ended) or `grace_days` (a user marked for deletion, after the grace period) |
 | `deletion_postponed` | medium | `account` (the user name), `by` (the administrator or the token), `until` (the planned deletion is not run before this time) |
 | `deletion_held` | high | `count`: a pass of deletion touches more accounts than `privacy.mass_guard` and waits for the confirmation of an administrator. Sent once per held list |

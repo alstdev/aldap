@@ -43,7 +43,7 @@ func TestAdminTOTP_IPCOnly(t *testing.T) {
 	if got.User != "rescue" || got.Secret != testTOTPSecret {
 		t.Errorf("answer = %+v", got)
 	}
-	wantURI := "otpauth://totp/ALDAP:rescue?algorithm=SHA1&digits=6&issuer=ALDAP&period=30&secret=" + testTOTPSecret
+	wantURI := "otpauth://totp/Insigno:rescue?algorithm=SHA1&digits=6&issuer=Insigno&period=30&secret=" + testTOTPSecret
 	if got.URI != wantURI {
 		t.Errorf("uri = %q, want %q", got.URI, wantURI)
 	}

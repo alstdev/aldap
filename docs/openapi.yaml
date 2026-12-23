@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: ALDAP Management API
+  title: Insigno Management API
   version: "1.0"
   license: { name: MIT }
   description: |
@@ -287,7 +287,7 @@ components:
         reason: { type: string, description: "why the store is locked (store_locked event reason)" }
         half2: { type: string, enum: [file, keyholder], description: "where the second key half comes from" }
         schema: { type: integer }
-        blocks: { type: integer, description: "number of ALDAP blocks" }
+        blocks: { type: integer, description: "number of Insigno blocks" }
         admins: { type: integer, description: "accounts of the administrator selection ([web.admin] groups)" }
         backup: { $ref: "#/components/schemas/StoreBackup" }
     StoreBackup:
@@ -377,7 +377,7 @@ components:
         access: { type: string, enum: [ok, disabled, expired, locked_in_ad, gone, left], description: "access state of the copy; an account with traces of activity that left every copy: disabled, expired, gone (deleted in the directory) or left (out of the applications, or not checked yet)" }
         left: { type: string, format: date-time, description: "when an account with traces of activity left every copy; profiles then are the profiles it was in" }
         expires: { type: string, format: date-time, description: "end of the account in the directory" }
-        blocked: { type: boolean, description: "has an ALDAP block" }
+        blocked: { type: boolean, description: "has an Insigno block" }
         own_password: { type: boolean }
         totp: { type: boolean, description: "2FA is connected" }
         link:
@@ -876,7 +876,7 @@ components:
             locked_until: { type: string, format: date-time, description: the end of the temporary lock }
             last_login: { type: string, format: date-time, description: the last successful bind found in the event buffer }
             last_failure: { type: string, format: date-time, description: the last refused bind found in the event buffer }
-            password_set: { type: string, format: date-time, description: "when the own password was set; in the list only for the accounts of the returned page" }
+            password_set: { type: string, format: date-time, description: "when the Insigno password was set; in the list only for the accounts of the returned page" }
             id: { type: string, format: uuid, description: "server.mode = standalone: the entryUUID of the user in the own directory" }
             apps: { type: array, items: { $ref: "#/components/schemas/UserApp" }, description: "the applications of the account and how it is included; in the list only for the accounts of the returned page" }
             fields: { type: array, items: { $ref: "#/components/schemas/UserField" }, description: "the attributes of [web.admin] user_fields the copies keep; in the list only for the accounts of the returned page" }
@@ -890,7 +890,7 @@ components:
         users: { type: array, items: { $ref: "#/components/schemas/WebUser" } }
         counts:
           type: object
-          description: "per filter (all, blocked, disabled, locked; no_password only with own passwords; moved_no_password only in standalone; inactive only with the lock for inactivity; no_totp only where an application asks for a 2FA code), how many accounts match the search text"
+          description: "per filter (all, blocked, disabled, locked; no_password only with Insigno passwords; moved_no_password only in standalone; inactive only with the lock for inactivity; no_totp only where an application asks for a 2FA code), how many accounts match the search text"
           additionalProperties: { type: integer }
         total: { type: integer }
         page: { type: integer }
@@ -910,7 +910,7 @@ components:
             inactivity: { type: array, items: { $ref: "#/components/schemas/InactiveEntry" }, description: "the locks for inactivity of the account and those that come within the warning period (SPEC §34); absent without one" }
             password:
               type: object
-              description: how the own password was set, when there is one; never a hash
+              description: how the Insigno password was set, when there is one; never a hash
               properties:
                 via: { type: string, enum: [link, self_enroll, change, ldap, capture, import] }
                 imported: { type: boolean, description: "still the hash of another directory, replaced at the first sign-in" }
@@ -920,8 +920,8 @@ components:
             moved: { type: boolean, description: "a user moved from another directory (standalone)" }
             capture_until: { type: string, format: date-time, description: "for a moved user without a password while passwords are kept at sign-in: until then" }
             app_passwords: { type: array, items: { $ref: "#/components/schemas/UserAppPassword" }, description: "passwords of the applications of the account; absent without one (SPEC §31.5)" }
-            totp_by_link: { type: boolean, description: "the person connects 2FA with a link for it (POST users/{account}/totp-link), not on the user page after signing in with an own password (SPEC §35.4)" }
-            password_removable: { type: boolean, description: "the own password may be removed: the person then signs in to the user page with the password of the directory again (SPEC §35.7)" }
+            totp_by_link: { type: boolean, description: "the person connects 2FA with a link for it (POST users/{account}/totp-link), not on the user page after signing in with an Insigno password (SPEC §35.4)" }
+            password_removable: { type: boolean, description: "the Insigno password may be removed: the person then signs in to the user page with the password of the directory again (SPEC §35.7)" }
             console_password: { $ref: "#/components/schemas/PasswordMarks" }
     WebBlockRequest:
       type: object
@@ -949,7 +949,7 @@ components:
             auth: { type: string, enum: [upstream, local] }
             second_factor: { type: string }
             transition: { $ref: "#/components/schemas/WebTransition" }
-            no_password: { type: integer, description: accounts of the copy without an own password }
+            no_password: { type: integer, description: accounts of the copy without an Insigno password }
             logins_today: { type: integer, description: successful sign-ins of the current day still in the event buffer }
             people: { type: integer, description: people in the copy of the profile; absent without a copy }
             origin: { type: string, enum: [file, console], description: where the application comes from }
@@ -1166,7 +1166,7 @@ components:
         group_fixed: { type: boolean, description: "the filter of the file names several groups, or one inside OR or NOT: the console does not change the group" }
         secret_in_file: { type: boolean, description: the technical password is set in the configuration file; the console never reissues it }
         listen: { type: array, items: { type: string }, description: "the addresses an application of the console may take: its own and the free ones of [web.admin] console_listen" }
-        totp: { type: boolean, description: "the application may ask for a 2FA code: it checks own passwords, or the configuration file has what a code before a password of the directory needs (SPEC §35.1)" }
+        totp: { type: boolean, description: "the application may ask for a 2FA code: it checks Insigno passwords, or the configuration file has what a code before a password of the directory needs (SPEC §35.1)" }
         second_factor: { type: string, enum: [none, totp, approve, totp_or_approve], description: "second_factor of the configuration file; the console switches the second factor on and off, the kind is that of the file" }
         passwords: { type: boolean, description: "the application checks the passwords itself (auth = \"local\"): the console sets password, app_password and app_password_max_age_s" }
         inactivity: { type: boolean, description: "an application of the file with mode = \"proxy\" in server.mode vault or standalone: the console sets inactive_after, inactive_warning and inactive_restore (SPEC §34)" }
@@ -1644,14 +1644,14 @@ components:
         org_name: { type: string }
         support_contacts: { type: string }
         terms_url: { type: string, description: address of the terms of use; empty means no link }
-        own_passwords: { type: boolean, description: "people have own passwords here (server.mode = vault or standalone); without them the page has no password links" }
+        own_passwords: { type: boolean, description: "people have Insigno passwords here (server.mode = vault or standalone); without them the page has no password links" }
         directory_code: { type: boolean, description: "people sign in with the password of the directory and a 2FA code: the form asks for the name, the password and the code at once (SPEC §35.4)" }
         self_enroll: { type: boolean, description: "the window of web.portal.self_enroll_until is open: a person of its networks without 2FA signs in without a code and connects 2FA" }
         policy: { $ref: "#/components/schemas/WebPolicy" }
         symbols: { type: string, description: the characters require_symbol accepts }
         breached_check: { type: boolean, description: new passwords are compared with a list of breached ones }
         generator: { $ref: "#/components/schemas/WebGenerator" }
-        transition: { type: boolean, description: an account without an own password signs in with the password of the directory }
+        transition: { type: boolean, description: an account without an Insigno password signs in with the password of the directory }
         notice: { type: integer, description: "the version of the data processing notice in force; 0: none is published" }
         standalone: { type: boolean, description: "server.mode = standalone: the page names the work account, not the sign-in for work applications" }
         subtitle:
@@ -1703,10 +1703,10 @@ components:
       properties:
         account: { type: string }
         step: { type: string, enum: ["", totp, set_password, connect_app, notice], description: "what the session waits for; empty when it is signed in" }
-        directory_password: { type: boolean, description: "the password of the directory and a 2FA code opened the session: without whole_page every call about own passwords is 404 not_found, and those of personal data without personal_data; connecting 2FA (totp/start, totp/confirm) is 404 always" }
+        directory_password: { type: boolean, description: "the password of the directory and a 2FA code opened the session: without whole_page every call about Insigno passwords is 404 not_found, and those of personal data without personal_data; connecting 2FA (totp/start, totp/confirm) is 404 always" }
         whole_page: { type: boolean, description: "the session opens every section of the page; absent for the password of the directory while web.portal.password is aldap (SPEC §35.7)" }
         personal_data: { type: boolean, description: "the session opens the data requests and the copies of data of the person" }
-        required: { type: boolean, description: "a set_password step of a password that must be changed, not of a first own password" }
+        required: { type: boolean, description: "a set_password step of a password that must be changed, not of a first Insigno password" }
         expired: { type: boolean, description: "a required password whose age ended (SPEC §31.9): applications no longer accept it" }
         cause: { type: string, enum: [expired, admin, breached, separator], description: "with required: the age ended, an administrator asked for a change, the password was found in the list of breached passwords, or it ends with the separator of the 2FA code; applications no longer accept it in each case; absent for a password that must be changed after it was moved (SPEC §26.3)" }
         expires: { type: string, format: date-time, description: when the session ends if no further call is made }
@@ -1737,25 +1737,25 @@ components:
       properties:
         username: { type: string }
         link: { type: string }
-        password: { type: string, description: the new own password }
+        password: { type: string, description: the new Insigno password }
         code: { type: string, description: "a code of the authenticator app connected with a link; needed when link/check answered code" }
     PortalSetPasswordRequest:
       type: object
       required: [password]
       properties:
-        password: { type: string, description: the new own password }
+        password: { type: string, description: the new Insigno password }
     PortalChangePasswordRequest:
       type: object
       required: [current, password]
       properties:
         current: { type: string }
         code: { type: string, description: 2FA code; needed when 2FA is connected }
-        password: { type: string, description: the new own password }
+        password: { type: string, description: the new Insigno password }
     PortalTOTPConfirmRequest:
       type: object
       required: [password, code]
       properties:
-        password: { type: string, description: the current own password }
+        password: { type: string, description: the current Insigno password }
         code: { type: string, description: 2FA code of the secret the start call returned }
     PortalAccount:
       type: object
@@ -1764,14 +1764,14 @@ components:
         account: { type: string }
         access: { type: string, enum: [ok] }
         expires: { type: string, format: date-time, description: when the account expires in the directory }
-        password_set: { type: string, format: date-time, description: when the own password was set }
-        password_expires: { type: string, format: date-time, description: "when the age of the own password ends; absent without a limit (SPEC §31.9)" }
+        password_set: { type: string, format: date-time, description: when the Insigno password was set }
+        password_expires: { type: string, format: date-time, description: "when the age of the Insigno password ends; absent without a limit (SPEC §31.9)" }
         password_age: { type: string, enum: [ok, expiring, expired], description: "expiring: within expire_warning, the page shows a banner; absent without a limit" }
-        password_breached: { type: boolean, description: "the own password was found in the list of breached passwords at a sign-in; the page shows a banner (SPEC §31.9)" }
+        password_breached: { type: boolean, description: "the Insigno password was found in the list of breached passwords at a sign-in; the page shows a banner (SPEC §31.9)" }
         totp: { type: boolean, description: 2FA is connected }
         totp_origin: { type: string, enum: [link, self, user_link, window], description: "how 2FA was connected: with a console link, on this page, with a link for connecting 2FA or in the window of web.portal.self_enroll_until; absent without 2FA" }
-        directory_password: { type: boolean, description: "the person signed in with the password of the directory; there is no own password to show or change" }
-        create_password: { type: boolean, description: "the page offers to create an own password with password/change; nothing waits for it (SPEC §35.7)" }
+        directory_password: { type: boolean, description: "the person signed in with the password of the directory; there is no Insigno password to show or change" }
+        create_password: { type: boolean, description: "the page offers to create an Insigno password with password/change; nothing waits for it (SPEC §35.7)" }
         console: { type: boolean, description: "the account has a role in the admin console: its 2FA is connected with a link only" }
         merged: { type: boolean, description: "show that the 2FA of the admin console and of this page became one; totp/merged closes the notice" }
         directory: { $ref: "#/components/schemas/PortalDirectory" }
@@ -1826,7 +1826,7 @@ components:
       required: [profile, current]
       properties:
         profile: { type: string }
-        current: { type: string, description: the current own password }
+        current: { type: string, description: the current Insigno password }
         code: { type: string, description: 2FA code; needed when 2FA is connected }
     PortalAppPasswordNewRequest:
       allOf:
@@ -1843,7 +1843,7 @@ components:
       required: [profile, current, password, challenge, signature]
       properties:
         profile: { type: string }
-        current: { type: string, description: the current own password }
+        current: { type: string, description: the current Insigno password }
         code: { type: string, description: 2FA code; needed when 2FA is connected }
         password: { type: string, description: the password of the application the person chose }
         challenge: { type: string, description: "as in PageActionProof" }
@@ -2201,14 +2201,14 @@ components:
       required: [key, password]
       properties:
         key: { type: string, description: "one line of a .pub file: type, base64 and comment" }
-        password: { type: string, description: the current own password }
+        password: { type: string, description: the current Insigno password }
         code: { type: string, description: 2FA code; needed when 2FA is connected }
     PortalKeyRemoveRequest:
       type: object
       required: [fingerprint, password]
       properties:
         fingerprint: { type: string, description: "SHA256:... of a key of ssh_keys" }
-        password: { type: string, description: the current own password }
+        password: { type: string, description: the current Insigno password }
         code: { type: string, description: 2FA code; needed when 2FA is connected }
     PortalDetailsRequest:
       type: object
@@ -2219,7 +2219,7 @@ components:
           description: only fields of PortalDirectory.fields; an empty list clears one
           additionalProperties: { type: array, maxItems: 32, items: { type: string } }
         version: { type: integer, description: "the version the page showed (409 changed otherwise)" }
-        password: { type: string, description: the current own password }
+        password: { type: string, description: the current Insigno password }
         code: { type: string, description: 2FA code; needed when 2FA is connected }
     PolicyRefusal:
       type: object
@@ -2272,7 +2272,7 @@ components:
         lock_accounts: { type: integer, description: temporary locks of accounts }
         lock_addresses: { type: integer, description: temporary locks of addresses }
         users: { type: integer, description: accounts of the directory copy }
-        with_password: { type: integer, description: accounts with an own password; absent when the store cannot tell }
+        with_password: { type: integer, description: accounts with an Insigno password; absent when the store cannot tell }
         guard_percent: { type: integer, description: directory.guard_percent }
         apps: { type: array, items: { $ref: "#/components/schemas/WebApp" } }
         events: { type: array, items: { $ref: "#/components/schemas/Event" }, description: the latest events, oldest first }
@@ -2885,7 +2885,7 @@ components:
           required: [moved, kept, without, unsafe]
           properties:
             moved: { type: integer, description: "hashes moved with their users" }
-            kept: { type: integer, description: "not moved: the user here has an own password" }
+            kept: { type: integer, description: "not moved: the user here has an Insigno password" }
             without: { type: integer, description: "users without a hash" }
             unsafe:
               type: array
@@ -3143,7 +3143,7 @@ paths:
   /v1/blocks:
     get:
       x-scope: locks:read
-      description: ALDAP blocks (SPEC §17.4). 503 store_locked while the records cannot be read.
+      description: Insigno blocks (SPEC §17.4). 503 store_locked while the records cannot be read.
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Block" } } } } }
         "404": { $ref: "#/components/responses/Err" }
@@ -3218,7 +3218,7 @@ paths:
       parameters:
         - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
       description: |
-        Creates the link for setting an own password (SPEC §18.5). A link the account already has
+        Creates the link for setting an Insigno password (SPEC §18.5). A link the account already has
         is revoked. The code is in this answer only (Cache-Control: no-store). 400 when no profile
         with auth = "local" serves the account; 403 (forbidden) for an account with a role in the
         panel: only an administrator with the role admin creates its link, in the panel.
@@ -3233,7 +3233,7 @@ paths:
       x-scope: admin
       parameters:
         - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
-      description: Revokes the valid link for setting an own password of an account; 404 when it has none.
+      description: Revokes the valid link for setting an Insigno password of an account; 404 when it has none.
       responses:
         "204": { description: revoked }
         "400": { $ref: "#/components/responses/Err" }
@@ -3249,7 +3249,7 @@ paths:
         Creates the link for connecting 2FA to an account that signs in with the password of the
         directory and a code (a profile with auth = "upstream" and second_factor = "totp", SPEC
         §35.4). Such a link the account already has is revoked. The code is in this answer only
-        (Cache-Control: no-store). 400 when no such profile serves the account or it has an own
+        (Cache-Control: no-store). 400 when no such profile serves the account or it has an Insigno
         password and connects 2FA on the user page; 403 (forbidden) for an account with a role
         in the console, whose 2FA a console link connects; 409 (exists) while 2FA is connected:
         reset it first.
@@ -3289,12 +3289,12 @@ paths:
       parameters:
         - { name: account, in: path, required: true, schema: { type: string }, description: "account name, UPN (mail), upstream DN or account key" }
       description: |
-        Removes the own password of an account (SPEC §35.7): the person signs in to the user page
+        Removes the Insigno password of an account (SPEC §35.7): the person signs in to the user page
         with the password of the directory and a 2FA code again and may create a new one there.
         Its web sessions end; the passwords of applications stay. Event password_removed. 400
         unless the user page takes the password of the directory (web.portal.password =
         directory); 403 for an account with a role in the admin console, which signs in to the
-        user page with its own password only; 404 when the account has no own password.
+        user page with its Insigno password only; 404 when the account has no Insigno password.
       responses:
         "204": { description: removed }
         "400": { $ref: "#/components/responses/Err" }
@@ -3679,7 +3679,7 @@ paths:
     put:
       x-scope: admin
       description: >-
-        Keeps the end of the transition period of a profile with own passwords in the store; it
+        Keeps the end of the transition period of a profile with Insigno passwords in the store; it
         takes precedence over transition_until. 403 not_allowed without profile.<name>.console =
         "edit" (an application of the console: without [web.admin] console_apps = true) or with
         console_read_only = true; the message names the key.
@@ -4902,7 +4902,7 @@ paths:
       x-scope: web:admin
       description: |
         Sets the console password with the link (server.mode = vault or standalone); no
-        session. It differs from the own password of the account and meets the password
+        session. It differs from the Insigno password of the account and meets the password
         policy with the least length of the console. When an authenticator app connected
         with a link exists, a code of it is needed and the link is used up (done); otherwise
         the link continues with link/app/start. A password the policy refuses is 400 policy;
@@ -5118,10 +5118,10 @@ paths:
       x-scope: web:admin
       parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
       description: |
-        Removes the own password of the account (SPEC §35.7): the person signs in to the user page
+        Removes the Insigno password of the account (SPEC §35.7): the person signs in to the user page
         with the password of the directory and a 2FA code again. 400 unless web.portal.password
         is directory; 403 for an account with a role in the console; 404 when the account has no
-        own password. Role admin; sensitive action.
+        Insigno password. Role admin; sensitive action.
       responses:
         "204": { description: removed }
         "400": { $ref: "#/components/responses/Err" }
@@ -5671,7 +5671,7 @@ paths:
       x-scope: web:admin
       parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
       description: |
-        Sets the end of the transition period of a profile with own passwords; the value is
+        Sets the end of the transition period of a profile with Insigno passwords; the value is
         kept in the store and takes precedence over the configuration while
         profile.<name>.console = "edit" (403 not_allowed otherwise, SPEC §32.11). Role admin;
         sensitive action.
@@ -6671,17 +6671,17 @@ paths:
       x-scope: web:portal
       description: |
         First step of the sign-in: the name and the password, and the 2FA code where the form asks
-        for it at once (directory_code of info). An account without an own password whose
+        for it at once (directory_code of info). An account without an Insigno password whose
         application checks a code before the password of the directory, or any account without one
         while web.portal.password is directory (SPEC §35.7), signs in with that password and the
         code: a wrong code never reaches the directory, a right one costs one bind there.
         In the window of web.portal.self_enroll_until, from its networks, such an account without
         2FA signs in without a code and only connects 2FA (step connect_app). A code typed with an
-        own password is checked at once; without one the session waits for it. Every refusal is the same 401
+        Insigno password is checked at once; without one the session waits for it. Every refusal is the same 401
         invalid_credentials and takes as long as a password check. The session of the answer
         is signed in (step empty), waits for the 2FA code (step totp) or, for an account that
         signed in with the password of the directory in the transition period while
-        web.portal.password is aldap, only sets the own password (step set_password). An account with a role in the admin console and
+        web.portal.password is aldap, only sets the Insigno password (step set_password). An account with a role in the admin console and
         no authenticator app connected with a link is 403 totp_required after a right
         password; it is not counted as a failed sign-in.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalLoginRequest" } } } }
@@ -6891,7 +6891,7 @@ paths:
     post:
       x-scope: web:portal
       description: |
-        Sets the own password with a link; no session. The link is used up and every web
+        Sets the Insigno password with a link; no session. The link is used up and every web
         session of the account ends. A password the policy refuses is 400 policy with the
         broken rules; the link stays valid. 409 notice_required while the person has not read
         the data processing notice in force (link/notice).
@@ -7080,7 +7080,7 @@ paths:
     post:
       x-scope: web:portal
       description: |
-        Sets the first own password (step set_password). Every web session of the account
+        Sets the first Insigno password (step set_password). Every web session of the account
         ends: the person signs in again. When the step is not open any more (a password
         exists, the transition period ended) the session ends with 401 session_required.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalSetPasswordRequest" } } } }
@@ -7094,10 +7094,10 @@ paths:
     post:
       x-scope: web:portal
       description: |
-        Changes the own password of a signed-in user: the current password and, with 2FA
+        Changes the Insigno password of a signed-in user: the current password and, with 2FA
         connected, a code. A wrong current password or code is 403 invalid_credentials and
         counts as a failed sign-in. Every web session of the account ends. An account without an
-        own password that create_password of account offers one creates it here: the password of
+        Insigno password that create_password of account offers one creates it here: the password of
         the directory and a 2FA code confirm it, and the new one must differ from the password
         of the directory (rule directory_password); 503 directory_unavailable when the directory
         did not answer.
@@ -7128,8 +7128,8 @@ paths:
       x-scope: web:portal
       description: |
         Makes a new password of an application with app_password = "generated" and returns it:
-        this answer is the only place it is shown (Cache-Control no-store). The current own
-        password and, with 2FA, a code confirm it; without an own password the password of the
+        this answer is the only place it is shown (Cache-Control no-store). The current Insigno
+        password and, with 2FA, a code confirm it; without an Insigno password the password of the
         directory and a code do (SPEC §35.7), the code first and one bind after it. A wrong
         password and a wrong code are one 403 invalid_credentials and count as a failed sign-in;
         503 directory_unavailable when the directory did not answer. 404 for a profile that is
@@ -7152,7 +7152,7 @@ paths:
       x-scope: web:portal
       description: |
         Keeps the password the person chose for an application with app_password = "own", by
-        the password policy; the own password is refused with the rule main_password and, for a
+        the password policy; the Insigno password is refused with the rule main_password and, for a
         person without one, the password of the directory with directory_password. Confirmed
         and signed as generate; the code is used up only for a password that is kept.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalAppPasswordSetRequest" } } } }

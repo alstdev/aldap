@@ -1,4 +1,4 @@
-# ALDAP — production-style compose. Secrets via files; no interactive setup needed.
+# Insigno — production-style compose. Secrets via files; no interactive setup needed.
 # Ports are published per profile (see aldap.toml). Container runs non-root, read-only.
 services:
   aldap:
@@ -16,13 +16,13 @@ services:
     tmpfs:
       - /tmp:size=64m,mode=1777
     # Resource limits (raise for large replica caches) and no core dumps:
-    # a core dump of ALDAP would hold passwords and keys.
+    # a core dump of Insigno would hold passwords and keys.
     mem_limit: 512m
     cpus: 2
     pids_limit: 256
     ulimits:
       core: 0
-    # ALDAP listens on the profile ports (636) inside the container without
+    # Insigno listens on the profile ports (636) inside the container without
     # capabilities; this lowers the limit in the container's own network
     # namespace only (rootless podman keeps 1024 otherwise, docs/podman.md).
     sysctls:

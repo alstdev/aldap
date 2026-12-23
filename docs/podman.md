@@ -1,7 +1,7 @@
 # Rootless Podman
 
-ALDAP runs well as a rootless Podman container under a systemd user unit (Quadlet). The
-important part is the **network mode**: ALDAP must see the real client IP address.
+Insigno runs well as a rootless Podman container under a systemd user unit (Quadlet). The
+important part is the **network mode**: Insigno must see the real client IP address.
 
 ## TL;DR
 
@@ -55,22 +55,22 @@ real source address. Which rootless network modes keep it (table "Listening TCP/
 | systemd socket activation (`listen = ["systemd:<name>"]`) | yes | systemd binds the socket on the host and passes it into the container; works with any network mode, traffic bypasses pasta ([below](#socket-activation)). |
 
 **Do not use `podman-compose` or a custom network with pasta.** Every client then arrives from one
-private address of the container network; ALDAP cannot tell clients apart: one attacker locks the
+private address of the container network; Insigno cannot tell clients apart: one attacker locks the
 address of everybody, `allow_cidrs` either admits everyone or nobody, and spray/stuffing detection
 sees a single source. Podman 6.0 adds an experimental `rootless_port_forwarder="pasta"` in
 `containers.conf` that keeps the source IP on bridge networks; the default stays `rootlessport`
 ([v6.0.0 release notes][rn6]). Until that is the default, use `Network=pasta`.
 
-Systemd socket activation also preserves the source address ([eriksjolund][erik]); ALDAP accepts
+Systemd socket activation also preserves the source address ([eriksjolund][erik]); Insigno accepts
 inherited sockets since Stage 12b ([Socket activation](#socket-activation)).
 
-### ALDAP warns about it
+### Insigno warns about it
 
 The detector `[ids.client_ip_masked]` (enabled by default) reports a masked setup: when, within
 `window` (10m), at least `min_requests` (50) binds and searches were seen, at least
 `min_share_percent` (90 %) of them came from **one private address** (RFC 1918, `fc00::/7`,
 `100.64.0.0/10`, link-local; loopback excluded) and that address carried at least `min_accounts` (3)
-distinct accounts, ALDAP logs a WARN and emits
+distinct accounts, Insigno logs a WARN and emits
 
 ```json
 {"event":"insecure_config","level":"medium","client_ip":"10.89.0.2",
@@ -101,16 +101,16 @@ Rootless Podman cannot publish host ports below `net.ipv4.ip_unprivileged_port_s
 - or let systemd bind the port and pass it in: [socket activation](#socket-activation); 636
   itself needs a system socket unit ([system service with `User=`](#ports-below-1024-system-service-with-user)).
 
-Inside the container ALDAP keeps the profile ports (`listen = [":636"]`); the unit sets
+Inside the container Insigno keeps the profile ports (`listen = [":636"]`); the unit sets
 `Sysctl=net.ipv4.ip_unprivileged_port_start=0` for the container's own network namespace so the
-unprivileged ALDAP user can bind them with every capability dropped.
+unprivileged Insigno user can bind them with every capability dropped.
 
 ## Socket activation
 
 `deploy/podman/aldap-app.socket` + `deploy/podman/aldap-app.container` (Quadlet) — use the
 pair **instead of** `aldap.container`. systemd binds the LDAPS port on the host and starts the
 container on the first connection (or at boot with `enable`); Podman hands the socket down
-through conmon and the OCI runtime to ALDAP ([socket activation tutorial][sa]). Clients keep their
+through conmon and the OCI runtime to Insigno ([socket activation tutorial][sa]). Clients keep their
 real source address whatever the container network is, and *"communication over the
 socket-activated socket does not pass through pasta so it has the same performance
 characteristics as the normal network on the host"* ([tutorial][sa]).
@@ -131,7 +131,7 @@ transport = "ldaps"
 san = ["ldap.example.org"]       # the name clients use
 ```
 
-- **Names.** ALDAP reads `$LISTEN_PID`, `$LISTEN_FDS` and `$LISTEN_FDNAMES` (sd_listen_fds(3)) once
+- **Names.** Insigno reads `$LISTEN_PID`, `$LISTEN_FDS` and `$LISTEN_FDNAMES` (sd_listen_fds(3)) once
   at start and removes them from its environment. `systemd:<name>` serves every socket passed
   under that `FileDescriptorName=` (several `ListenStream=` lines of one unit share it). A name
   that was not passed fails the start or the reload with the list of passed names; a passed
@@ -139,7 +139,7 @@ san = ["ldap.example.org"]       # the name clients use
   stream sockets are accepted.
 - **PID 1.** Podman forwards the three variables and sets `LISTEN_PID` to `1` (*"Force the PID to
   `1` since we cannot rely on (all versions of) all runtimes to do it for us"*,
-  [libpod/container_internal_common.go][lpid]). ALDAP is the image entrypoint and PID 1; do not add
+  [libpod/container_internal_common.go][lpid]). Insigno is the image entrypoint and PID 1; do not add
   `RunInit=` (an init process would be PID 1 instead).
 - **Reload.** The sockets belong to the process, not to a configuration: `systemctl --user reload
   aldap-app` keeps them and their connections; a reload that removes `systemd:app` stops
@@ -149,7 +149,7 @@ san = ["ldap.example.org"]       # the name clients use
 - **Detector.** Connections on inherited sockets carry the clients' own addresses; the
   masked-address detector does not count them. With log level `debug`, `connection accepted`
   shows `direct_source=true`.
-- **Network.** The container still needs a network for the connections ALDAP opens (AD,
+- **Network.** The container still needs a network for the connections Insigno opens (AD,
   webhooks, notifications): keep `Network=pasta`. A profile on an inherited socket needs no
   `PublishPort=`.
 
@@ -173,7 +173,7 @@ Podman with the inherited socket ([eriksjolund/podman-networking-docs][erik] "So
 
 ```ini
 [Unit]
-Description=ALDAP LDAPS socket, profile app
+Description=Insigno LDAPS socket, profile app
 
 [Socket]
 ListenStream=636
@@ -189,7 +189,7 @@ the user, its Podman secrets and the image in its storage first):
 
 ```ini
 [Unit]
-Description=ALDAP (rootless Podman as user aldap, socket activation)
+Description=Insigno (rootless Podman as user aldap, socket activation)
 Requires=aldap-app.socket user@1001.service
 After=aldap-app.socket user@1001.service network-online.target
 Wants=network-online.target
@@ -241,14 +241,14 @@ Keys as listed in podman-container.unit(5) ([podman-systemd.unit][quadlet]); the
 | Key | Why |
 |---|---|
 | `Network=pasta` | Real client IP (above). No `.network` file. |
-| `PublishPort=6360:636` | Host 6360 → ALDAP 636; more profiles → more lines. |
+| `PublishPort=6360:636` | Host 6360 → Insigno 636; more profiles → more lines. |
 | `ReadOnly=true` | Read-only root file system (`ReadOnlyTmpfs` defaults to true: tmpfs on `/tmp`, `/run`, …). |
 | `DropCapability=all`, `NoNewPrivileges=true` | No capabilities, no privilege gain. |
 | `UserNS=keep-id:uid=65532,gid=65532` | The host user is the image user inside the container: host files (0600 configuration, CA keys) stay readable without making them world-readable. |
 | `Tmpfs=/run/aldap:rw,size=8m,mode=0700,U` | IPC socket of `aldapctl` (`[server] ipc_socket = "/run/aldap/aldap.sock"`). `U` gives the directory to the container user (65532), mode `0700`: Podman refuses the `uid=`/`gid=` options of a tmpfs (*unknown mount option*). |
 | `Volume=%h/.config/aldap:/etc/aldap:ro,Z` | Configuration **directory**, read-only (below). |
 | `Volume=aldap-state:/var/lib/aldap:U,Z` | Built-in CA, certificates, event files; `U` gives the volume to the container user. |
-| `Secret=<name>,type=mount,uid=65532,gid=65532,mode=0400` | Podman secrets at `/run/secrets/<name>`, readable by ALDAP only. |
+| `Secret=<name>,type=mount,uid=65532,gid=65532,mode=0400` | Podman secrets at `/run/secrets/<name>`, readable by Insigno only. |
 | `PodmanArgs=--stop-timeout=40`, `TimeoutStopSec=45` | `SIGTERM` starts the graceful drain (`server.shutdown_timeout`, default 30s); podman must not kill earlier. |
 | `ExecReload=podman kill --signal HUP aldap` | `systemctl --user reload aldap` = hot reload. |
 
@@ -309,7 +309,7 @@ loginctl show-user "$USER" --property=Linger     # Linger=yes
 
 ## Bind-mounted folders: ownership
 
-ALDAP runs as UID/GID 65532 inside the container. Rootless Podman maps container users to the
+Insigno runs as UID/GID 65532 inside the container. Rootless Podman maps container users to the
 user's subordinate IDs, so a host folder owned by the host user is not owned by 65532 inside.
 Give a bind-mounted folder (or file) to the container user inside the user namespace:
 
@@ -344,13 +344,13 @@ sudo systemctl daemon-reload
 ```
 
 then log out and in again (or reboot) and repeat the check. Core dumps stay off without any
-delegation (`ulimits: core: 0`): a core dump of ALDAP would hold passwords and keys.
+delegation (`ulimits: core: 0`): a core dump of Insigno would hold passwords and keys.
 
 ## Compose files and host ports
 
 `docker-compose.yml`, `deploy/quickstart/compose.yml` and the other Compose files run unchanged
 with `podman compose` and `docker compose`. They publish host ports of 1024 or higher (the LDAPS
-profile on `${ALDAP_LDAPS_PORT:-1636}`), and ALDAP keeps listening on 636 inside the container:
+profile on `${ALDAP_LDAPS_PORT:-1636}`), and Insigno keeps listening on 636 inside the container:
 `sysctls: net.ipv4.ip_unprivileged_port_start: 0` applies to the container's own network
 namespace only. The client address caveat of [Network](#network-keep-the-client-ip) applies to
 Compose: a Compose project uses its own network.

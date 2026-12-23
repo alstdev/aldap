@@ -1,6 +1,6 @@
 # Personal data
 
-The personal data section of ALDAP (`SPEC.md` §27) gives people and administrators what the law
+The personal data section of Insigno (`SPEC.md` §27) gives people and administrators what the law
 requires and nothing beyond it. The rules it follows and what stays the responsibility of the
 company are in [legal.md](legal.md). This file describes how the section works.
 
@@ -28,7 +28,7 @@ connecting 2FA, the sign-in history — and the user page works, so the whole se
 - the people of the section are those of the profiles that check a 2FA code and the
   administrators of the console; about the others the core keeps only the sign-in history and
   the blocks;
-- nobody has an own password: the notice, the register and the terms name the authenticator
+- nobody has an Insigno password: the notice, the register and the terms name the authenticator
   app instead, and «Compliance» has no item about the check of passwords against known leaks;
 - a person signs in to the user page with the password of the directory and a 2FA code, and
   downloads the copy of data with the same two;
@@ -103,7 +103,7 @@ log is kept until the end of the year after the year of the record.
 ## Terms and planned deletion
 
 Nothing is deleted at the moment an account loses access. For `grace_days` everything is kept
-and access can be given back. Then the secrets of the account go: the own password with its
+and access can be given back. Then the secrets of the account go: the Insigno password with its
 history, the 2FA secret, the NT hash, the links, the trusted browsers. After `anonymise_after_days` everything that
 identifies the person goes; the `entryUUID` and the numbers stay. The tab «Planned deletion»
 shows the next seven days; «Postpone» puts a step off with a reason. A pass that touches more
@@ -125,7 +125,7 @@ the kind of the browser and of its system, when it was added and used last, the 
 the last 30 days. The purpose is the protection of sign-ins, the ground is the legitimate interest
 ([legal.md](legal.md)).
 
-- **The person is told first.** The notice always has the line «To protect sign-ins, ALDAP may keep a
+- **The person is told first.** The notice always has the line «To protect sign-ins, Insigno may keep a
   key in your browser …» with the term of `idle`, whatever `portal` and `console` say. On the user page
   a browser is recorded only for a person who has read a version with this line, and with a term not
   shorter than the one in force. The version read during a sign-in counts from the next sign-in.
@@ -210,7 +210,7 @@ place of the fix. The page blocks nothing.
 
 ## What the section does not do
 
-ALDAP does not decide on the legal ground, does not send letters to people, does not notify the
+Insigno does not decide on the legal ground, does not send letters to people, does not notify the
 supervisory authority, does not clean backup copies of the store or logs kept outside it, and
 does not record each LDAP read of an application. What the company does itself is listed in
 [legal.md](legal.md) «What the company does outside the application».

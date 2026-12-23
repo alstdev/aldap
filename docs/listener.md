@@ -115,7 +115,7 @@ offered, required only with `starttls_required = true`).
     denied_terms, results, upstream_queries, cache_hit=false, result_code}`;
     `userPassword`/`unicodePwd` values in `filter_norm` are replaced by `***`.
 
-Static entries served by ALDAP: root DSE (`namingContexts`,
+Static entries served by Insigno: root DSE (`namingContexts`,
 `subschemaSubentry`, `supportedLDAPVersion=3`, `supportedControl` = paged
 results, `supportedExtension` = StartTLS when offered, `vendorName=ALDAP`,
 `vendorVersion`), `cn=Subschema` (attribute types with well-known OIDs for
@@ -187,7 +187,7 @@ flight finish under the old rules (Stage 12 hot reload, `docs/service.md`;
 - `internal/vdir`: pipeline tests against `internal/testdir` (static entries,
   users, allowlist, denied terms, merge/dedupe/exclude, RDN collisions,
   paging, limits, upstream errors, every bind form and failure reason).
-- `cmd/aldap`: daemon tests — ldaps client → ALDAP → plain upstream with
+- `cmd/aldap`: daemon tests — ldaps client → Insigno → plain upstream with
   `insecure_config{plaintext_upstream}`, StartTLS-required profile,
   `ldapsearch -x`, `-ZZ`, `-E pr=5/noprompt` (skipped without
   `ldap-utils`), reload and signals, `gen-ca`/`gen-cert`,

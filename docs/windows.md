@@ -2,7 +2,7 @@
 
 Windows is best effort (SPEC §10.5): CI only cross-compiles `windows/amd64` (`make build`), there is no
 Windows runner. Run this checklist by hand on Windows 10/11 or Server 2019+ before a release and record
-the result (date, Windows build, ALDAP version) in the release notes.
+the result (date, Windows build, Insigno version) in the release notes.
 
 ## Build
 

@@ -365,7 +365,7 @@ func TestApp_Start(t *testing.T) {
 		"portal.password.yours", "signin.otp.label", "connect.key.submit", "portal.back")
 	e.hasNot(r, "portal.app.again", "connect.restart")
 	for _, want := range []string{
-		`src="data:image/png;base64,`, `href="otpauth://totp/Example%20Org:j.smith?`, "Example Org:j.smith",
+		`src="data:image/png;base64,`, `href="otpauth://totp/Insigno:j.smith?`, "Insigno:j.smith",
 		"JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP", `action="/app/confirm"`, `name="password"`, `name="otp"`,
 		`autocomplete="current-password"`, `name="csrf" value="` + testCSRF + `"`,
 	} {

@@ -48,7 +48,7 @@ func writeParts(w io.Writer, title string, parts []licenses.Part, text bool) {
 func cmdLicenses(s *session, _ []string) error {
 	w := s.out()
 	own := licenses.Own.Text()
-	fmt.Fprintf(w, "ALDAP: %s License, %s\n", licenses.Own.License, licenses.Copyright(own))
+	fmt.Fprintf(w, "Insigno: %s License, %s\n", licenses.Own.License, licenses.Copyright(own))
 	if s.o.text {
 		fmt.Fprintf(w, "\n%s", own)
 	}

@@ -161,7 +161,7 @@ var (
 	ErrInUse          = errors.New("store is in use by another process")
 	ErrWrongKey       = errors.New("the key halves do not open this store (wrong key half)")
 	ErrCorrupted      = errors.New("store file is damaged")
-	ErrNewerSchema    = errors.New("store was written by a newer version of ALDAP")
+	ErrNewerSchema    = errors.New("store was written by a newer version of Insigno")
 	ErrLocked         = errors.New("store is locked: the second key half is not available")
 	ErrNotFound       = errors.New("record not found")
 	ErrPermissions    = errors.New("store permissions are too open")

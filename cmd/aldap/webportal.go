@@ -938,14 +938,6 @@ func (c *controller) PortalTOTPStart(key string) (webapi.Enrolment, error) {
 	return newEnrolment(v, &c.ownTOTP, key, u.acct.Name())
 }
 
-// userIssuer names the entry of a user in the authenticator application:
-// the organization from the settings. The user page names no product
-// (SPEC §22.2), so without that name the entry has the account alone. A
-// colon would end the name in the label of the entry.
-func userIssuer(org string) string {
-	return strings.Join(strings.Fields(strings.ReplaceAll(org, ":", " ")), " ")
-}
-
 // PortalTOTPConfirm implements webapi.Portal: the current password and a
 // code of the new secret connect it (SPEC §19.4).
 func (c *controller) PortalTOTPConfirm(ctx context.Context, key, password, code string) error {

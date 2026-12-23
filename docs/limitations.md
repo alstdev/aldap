@@ -14,7 +14,7 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 | **Windows** (SPEC §10.5) | cross-compiled and vetted in CI; named pipe ACL and service code reviewed, not run (no Windows runner). Windows Server 2012 R2 with `kardianos/service` not tested | `docs/windows.md` checklist |
 | **`vault` mode under Podman Compose with a real Keyholder** (SPEC §16, §20) | `deploy/compose/vault.yml` checked by tests of its files and by `docker compose config`; the Keyholder is a stand-in in the tests. Not started under Podman | The manual checklist in `docs/AUDIT.md`, «Stage 25e» |
 | **Linux servers other than Ubuntu 24.04 LTS** (SPEC §29.6) | `make integration-linux` signs in to a server with the SSSD and OpenSSH packages of Ubuntu 24.04 LTS set up by docs/standalone.md «Connecting a Linux server». Debian has the same PAM layout but was not run; the RHEL family sets up PAM with `authselect`, which the guide does not cover | The steps and checks of the guide on that system |
-| **Memory of `standalone` under load in a container** | `make integration-load` measures one process (ALDAP and its test client) with the `GOMEMLIMIT` of `deploy/compose/standalone.yml` set by the test and compares its peak resident memory with `mem_limit`; the limit of a cgroup is not applied (docs/standalone.md «Load») | `docker stats` of the `aldap` container during an import and a burst of binds |
+| **Memory of `standalone` under load in a container** | `make integration-load` measures one process (Insigno and its test client) with the `GOMEMLIMIT` of `deploy/compose/standalone.yml` set by the test and compares its peak resident memory with `mem_limit`; the limit of a cgroup is not applied (docs/standalone.md «Load») | `docker stats` of the `aldap` container during an import and a burst of binds |
 | **`podman compose` on a host** | CI runs the core of `deploy/quickstart/compose.yml` with Podman 4.9.3 (`ubuntu-24.04`, rootless, Docker Compose as the provider of `podman compose`) and with Docker on every pull request and nightly: the socket directory and `aldapctl status` (`scripts/check-socket-dir.sh`). Other providers (`podman-compose`) are not run | `podman compose -f <file> up -d`, then `podman compose exec aldap aldapctl status` |
 | **`standalone` under Podman Compose** | `deploy/compose/standalone.yml` started with Docker Compose and the `plain` images in the build environment; no Podman there | `podman compose -f standalone.yml` by docs/web.md «Standalone» |
 | **DHI image build** | tags pinned from the public DHI build log (`docs/DECISIONS.md` «DHI tags»); the agent environment cannot reach `dhi.io`. CI builds it nightly and in the release dry run when `DHI_USERNAME`/`DHI_TOKEN` exist | `make docker-dhi` after `docker login dhi.io` |
@@ -36,7 +36,7 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   host itself) arrive as the bridge gateway; external clients keep their address. Behind proxies
   use PROXY protocol (`docs/proxy-protocol.md`); for Podman see `docs/podman.md`.
 
-- **An ALDAP block applies to the next bind.** A connection that bound before the block keeps its
+- **An Insigno block applies to the next bind.** A connection that bound before the block keeps its
   bind until it binds again or closes; applications that keep user connections open should be
   restarted or wait for their connections to end (docs/vault.md).
 - **A locked store keeps every block,** also one whose end has passed: it is removed once the store
@@ -64,7 +64,7 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 - **Losses of access while the core is stopped (`proxy`).** The copies of `proxy` stay in memory. An
   account that left the directory in that time is found by its records after the start, its terms run
   from then, and the page of planned deletion shows it without a name.
-- **An ALDAP block outlives the terms in `proxy`:** a block of an account that lost its access is
+- **An Insigno block outlives the terms in `proxy`:** a block of an account that lost its access is
   deleted with the rest only once the account is not in the directory: until then the person may use
   a profile that checks no 2FA code.
 - **A held snapshot is lost on restart:** the next sync is checked again.
@@ -77,14 +77,14 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   without it), whatever the time zone of the browser.
 - **Without `[store]` the card of a user still offers «Block here»:** the action is refused and
   the page says that the storage is missing.
-- **The transition period shows which accounts have no own password yet:** for them the answer time
+- **The transition period shows which accounts have no Insigno password yet:** for them the answer time
   is that of the directory instead of the hash. Keep the period short.
 - **No Unicode normalization with `ascii_only = false`:** a password typed in another normalization
   form is a different password.
 - **`totp_reuse_window` is kept in memory:** after a restart every application needs a fresh code.
 - **The list of breached passwords is held in memory** (20 bytes per entry, at most 256 MiB of
   file) and compared offline; no service is asked.
-- **`kind = "generic"` copies made before own passwords carry no account names:** sign-ins to an
+- **`kind = "generic"` copies made before Insigno passwords carry no account names:** sign-ins to an
   `auth = "local"` profile work after the next sync.
 - **Sessions of the web API live in memory:** a restart of aldap signs every administrator out.
 - **The emergency administrator can be locked by failed sign-ins** like any other name (for
@@ -118,7 +118,7 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 - **Web sign-in locks are not listed in the panel and cannot be lifted there:** they end after
   `ratelimit.*.lock_duration`.
 - **The answer time of the user page in the transition period depends on the directory:** an
-  account without an own password is checked by a bind to the directory beside one hash
+  account without an Insigno password is checked by a bind to the directory beside one hash
   computation. When the directory answers slower than a hash is computed, the answer takes
   longer than that of an unknown name.
 - **A name of the sign-in form of the user page is the account name, `DOMAIN\name` or the UPN:**
@@ -165,7 +165,7 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
 - **All containers run as user 65532:** after an escape from a container, its process has the host
   user (or the mapped user of rootless Podman) that owns the secret files and the store of the core.
 - **In the transition period the directory sees the failed passwords of the user page and of LDAP
-  clients together:** each has its own limits, and the password of an account without an own
+  clients together:** each has its own limits, and the password of an account without an Insigno
   password is checked by the directory in both. The lockout policy of the directory can then lock
   the account before either limit does. Keep the period short, and closed while the user page faces
   the internet.
@@ -177,8 +177,8 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   local binds then wait and are answered `busy`. Counting LDAP binds per /64 would change the
   limits of the `proxy` mode (SPEC §9); a firewall or a proxy that limits by prefix closes it.
 - **Without `id_attribute`, accounts of a directory without objectGUID are known by their DN:** for
-  an LDAP directory other than AD, with `[[upstream]] id_attribute` empty, the own password, the
-  2FA, the password link and the ALDAP block of an account are kept under the SHA-256 of its
+  an LDAP directory other than AD, with `[[upstream]] id_attribute` empty, the Insigno password, the
+  2FA, the password link and the Insigno block of an account are kept under the SHA-256 of its
   canonical DN, and an account created again with the same DN inherits them. `aldap check` and the
   overview warn; set `id_attribute` (`docs/vault.md`).
 - **A wrong password for a cheaper hash waits instead of computing** (E-7): after the hash costs
@@ -212,7 +212,7 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   (`aldap_cache_entries{profile}`, `replica_synced.entries`) or lower `guard_percent`.
 - **The copy has no maximum age:** while the directory cannot be reached, the last copy keeps
   deciding access (SPEC §17.2), however old, also after a restart from `replica.db`. An account
-  disabled or removed in the directory meanwhile keeps signing in with its own password until a
+  disabled or removed in the directory meanwhile keeps signing in with its Insigno password until a
   sync succeeds; `aldap_replica_age_seconds{profile}` and `replica_sync_failed` show the age. Block
   such an account here (SPEC §17.4) to take its access away at once.
 - **The store has no protection against a rollback:** whoever can write the store files can put back
@@ -221,12 +221,12 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
 
 ### Own directory (`standalone`)
 
-- **The store is the only copy of the own directory:** ALDAP does not replicate it, and two
+- **The store is the only copy of the own directory:** Insigno does not replicate it, and two
   instances never share one store. Backups are the only protection against its loss; a restore
   brings back the moment of the backup, and the changes made after it are lost.
-- **A Linux server cut off from ALDAP signs nobody in with a password** (it keeps no password) and
-  decides on a key by the last answer of ALDAP: someone disabled meanwhile keeps access by key until
-  the server reaches ALDAP again (sssd-ldap(5), `ldap_access_filter`). Local accounts are not
+- **A Linux server cut off from Insigno signs nobody in with a password** (it keeps no password) and
+  decides on a key by the last answer of Insigno: someone disabled meanwhile keeps access by key until
+  the server reaches Insigno again (sssd-ldap(5), `ldap_access_filter`). Local accounts are not
   affected.
 - **All sign-ins of a Linux server count against the limits of its one address:** wrong passwords
   of its users add up, and a lock of the address refuses all of them for
@@ -234,7 +234,7 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
 - **Changes run one after another, and each rebuilds the copies of the profiles before it
   returns:** at 10,000 users a change takes under a second (docs/standalone.md «Load»). Many
   entries move with an import in one transaction, not with one change each.
-- **Binds with own passwords are bound by the processor:** each computes one hash of `vault.hash`
+- **Binds with Insigno passwords are bound by the processor:** each computes one hash of `vault.hash`
   (64 MiB, at most `max_parallel` at once); on 4 CPUs about 12 per second. Further binds wait up to
   5 s and are then answered busy.
 - **Lists of breached passwords through `HTTPS_PROXY`:** the proxy, not the core, connects to the

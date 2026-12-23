@@ -154,9 +154,9 @@ emergency_totp_secret_file = "/run/secrets/web_admin_totp_secret"
 ```toml
 [web.admin]
 upstream = "ad"           # may be omitted with one upstream
-admin_group = "CN=ALDAP Admins,OU=Groups,DC=example,DC=org"
-operator_group = "CN=ALDAP Operators,OU=Groups,DC=example,DC=org"
-viewer_group = "CN=ALDAP Viewers,OU=Groups,DC=example,DC=org"
+admin_group = "CN=Insigno Admins,OU=Groups,DC=example,DC=org"
+operator_group = "CN=Insigno Operators,OU=Groups,DC=example,DC=org"
+viewer_group = "CN=Insigno Viewers,OU=Groups,DC=example,DC=org"
 ```
 
 - Needs `[store]`: the members of the groups (nested ones included) are kept there, so the list
@@ -167,7 +167,7 @@ viewer_group = "CN=ALDAP Viewers,OU=Groups,DC=example,DC=org"
   membership in a group alone opens nothing.
 - The password: in `proxy` mode one bind to the directory of `[web.admin]` (the password is used
   for this bind and kept nowhere); in `vault` and `standalone` mode the console password, which a
-  console link sets (SPEC §32.2). The own password of the account and the password of the
+  console link sets (SPEC §32.2). The Insigno password of the account and the password of the
   directory do not open the panel there, and the sign-in needs no directory. An account without a
   console password is refused like any other refusal (`web_login_fail` with reason
   `no_console_password`), after the same work as a wrong password.
@@ -199,7 +199,7 @@ A console link (SPEC §32.1):
    `standalone`), `code` (an app connected with a link exists) and `min_length` of the console
    password.
 3. `vault` and `standalone`: `POST /v1/web/admin/link/password` with `password` (and `code` of the
-   connected app when `code` was answered) sets the console password. It differs from the own
+   connected app when `code` was answered) sets the console password. It differs from the Insigno
    password of the account and keeps its own history; the rules are those of the password policy
    with a least length of 16. A refused password is `400 policy` and keeps the link. With a
    connected app the link is used up here (`done: true`).
@@ -301,14 +301,14 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 
 - The accounts come from the directory copies (`cache.mode = "replica"`), so the list and the card
   work without the directory. `filter` is `all`, `blocked`, `disabled` (the access state of the
-  copy is not `ok`), `no_password` (profiles with own passwords), `locked` (a temporary lock) or
+  copy is not `ok`), `no_password` (profiles with Insigno passwords), `locked` (a temporary lock) or
   `no_totp` (an application of the account asks for a 2FA code and the account has not connected 2FA;
   `404` when no application asks for one).
   A page holds 50 accounts unless `per_page` (at most 200) says otherwise.
 - The answer of `GET users` has `counts`: for every filter, how many accounts match the search
-  text (`no_password` only with own passwords, `no_totp` only where an application asks for a 2FA
+  text (`no_password` only with Insigno passwords, `no_totp` only where an application asks for a 2FA
   code). An account has `locked_until` while a temporary
-  lock holds and, on the returned page and in the card, `password_set` — when its own password was
+  lock holds and, on the returned page and in the card, `password_set` — when its Insigno password was
   set. The card has `checked`: when the newest directory copy with the account was synced.
 - `last_login` and `last_failure` of an account and the history of its card are read from the
   event buffer (`[events] buffer_size`): they reach as far back as the buffer does.
@@ -364,10 +364,10 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
   in the console. The card (`GET users/{account}`) marks each password: `password` and each entry
   of `app_passwords` have `breached` and `required` (`admin`, `breached` or `separator`), and
   `console_password` has the same marks for the console password.
-- `DELETE users/{account}/password` removes the own password, as `DELETE
+- `DELETE users/{account}/password` removes the Insigno password, as `DELETE
   /v1/users/{account}/password` (SPEC §35.7): `204`; `400` unless the user page takes the password of
   the directory, `403 forbidden` for an account with a role in the console, `404` when the account
-  has no own password. The card has `password_removable` where it is possible. Event
+  has no Insigno password. The card has `password_removable` where it is possible. Event
   `password_removed`; every web session of the account ends.
 - `GET inactivity` (`account`, `kind`, `state`, `profile`, `within`) is the lock for inactivity as
   `GET /v1/inactivity` gives it (SPEC §34.3); `409 not_vault` outside `server.mode = "vault"` or
@@ -404,7 +404,7 @@ Refusals of these calls:
 |---|---|---|
 | `not_found`, `not_held` | 404 | no such account, profile, lock, link or held snapshot |
 | `no_store` | 409 | the action needs `[store]` |
-| `not_vault` | 409 | the action needs own passwords: `server.mode = "vault"` or `"standalone"` |
+| `not_vault` | 409 | the action needs Insigno passwords: `server.mode = "vault"` or `"standalone"` |
 | `not_standalone` | 404 | the filter `moved_no_password` of `GET users` outside `server.mode = "standalone"` |
 | `exists`, `ambiguous`, `held_changed`, `not_replica` | 409 | the state does not allow the action |
 | `no_notice` | 404 | no version of the notice is published |
@@ -822,7 +822,7 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
   returns to `capture_until`. Without a server in `[migration]` both answer `409 no_source`. Both
   answer what `GET dir/import` does. `GET users` with `filter=moved_no_password` lists the moved
   users without a password; `counts` has that filter in `standalone` only. `GET users/{account}`
-  adds `password` (`via`, `imported`, `must_change`) for an own password, `moved`, and for a moved
+  adds `password` (`via`, `imported`, `must_change`) for an Insigno password, `moved`, and for a moved
   user without a password while the keeping runs, `capture_until`. `GET settings` adds `nt_hash`:
   whether `[vault.nt_hash]` is on, its group and the number of accounts with an NT hash.
 - A refused value is named in `field` (`uid`, `mail`, `ou`, `parent`, `member` and others).
@@ -870,18 +870,18 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 
 | Call | Session | Purpose |
 |---|---|---|
-| `GET info` | none | texts, password policy in force, generator, whether a transition period runs, `standalone`, `own_passwords` (whether people have own passwords here; in `proxy` `false`, without the policy and the generator), `directory_code` (people sign in with the password of the directory and a code: the form asks for the name, the password and the code at once), `self_enroll` (the window of `self_enroll_until` is open) and `subtitle` (`[web.portal] subtitle` by language) |
+| `GET info` | none | texts, password policy in force, generator, whether a transition period runs, `standalone`, `own_passwords` (whether people have Insigno passwords here; in `proxy` `false`, without the policy and the generator), `directory_code` (people sign in with the password of the directory and a code: the form asks for the name, the password and the code at once), `self_enroll` (the window of `self_enroll_until` is open) and `subtitle` (`[web.portal] subtitle` by language) |
 | `POST login` | none | first step: name and password, and `code` where the form asks for it at once (`directory_code`) |
 | `POST login/code` | step `totp` | second step: the 2FA code |
 | `POST login/totp/start`, `POST login/totp/confirm` | step `connect_app` | a new 2FA secret, once, and its first code: `204`, and every session of the account on the page ends (SPEC §35.4) |
 | `GET session`, `POST logout` | any step | the session of the caller |
 | `POST link/check` | none | checks the name and the code of a link, without using it up; `code`: the account has a role in the panel and an app connected with a link, so `link/password` asks for its code |
-| `POST link/password` | none | sets the own password with a link (and a `code` when `link/check` answered `code`; `403 invalid_code` for a wrong one) |
+| `POST link/password` | none | sets the Insigno password with a link (and a `code` when `link/check` answered `code`; `403 invalid_code` for a wrong one) |
 | `POST totp-link/check` | none | checks the name and the code of a link for connecting 2FA (SPEC §35.4), without using it up; `notice` as in `link/check` |
 | `POST totp-link/start` | none | the password of the directory, one bind: answers with the account, the 2FA secret and its `otpauth` URI, once |
 | `POST totp-link/confirm` | none | the first code of that secret connects 2FA and uses the link up: `204` |
-| `POST password/set` | step `set_password` | the first own password in the transition period, or the new password of an account whose password must be changed |
-| `GET account` | signed in | access state, password, 2FA and its origin (`totp_origin`), `console` (a role in the panel), `merged` (show once that the app of the panel became the one app); while a limit of the age is set, `password_expires` and `password_age` (`ok`, `expiring`, `expired`) of the own password and `password_expires` and `age` of each password of an application (SPEC §31.9); with `personal_data` of the session also `privacy`: the requests of the person, whether an answer waits to be opened, the changes of the data in the last `change_days` days (day and kind) |
+| `POST password/set` | step `set_password` | the first Insigno password in the transition period, or the new password of an account whose password must be changed |
+| `GET account` | signed in | access state, password, 2FA and its origin (`totp_origin`), `console` (a role in the panel), `merged` (show once that the app of the panel became the one app); while a limit of the age is set, `password_expires` and `password_age` (`ok`, `expiring`, `expired`) of the Insigno password and `password_expires` and `age` of each password of an application (SPEC §31.9); with `personal_data` of the session also `privacy`: the requests of the person, whether an answer waits to be opened, the changes of the data in the last `change_days` days (day and kind) |
 | `POST password/change` | signed in | current password, 2FA code when connected, new password |
 | `POST totp/start`, `POST totp/confirm` | signed in | connects 2FA; `403` for an account with a role in the panel, whose app is connected with a console link only |
 | `POST totp/merged` | signed in | closes the notice of `merged` |
@@ -994,27 +994,27 @@ Sign-in:
 - `POST login` answers with a session and its `step`: empty (signed in), `totp` (the password was
   right and 2FA is connected: the session opens only `login/code`), `connect_app`, `notice` or
   `set_password` (below).
-- The password of the directory and a code (SPEC §35.4, §35.5): an account without an own password
+- The password of the directory and a code (SPEC §35.4, §35.5): an account without an Insigno password
   in a profile with `auth = "upstream"` and a `second_factor` signs in with both in one call.
   The code is checked first: without a good one the directory gets nothing, a good one costs one
   bind, and the code is used up only after the directory accepted the password. Refused passwords
   count with the refused binds for the lock before the directory locks the account. The session is
   signed in, with `directory_password`: only `session`, `logout`, `account`, `notice` and
   `totp/merged` exist for it, and with `personal_data` (in `proxy`) also `requests`; any other call
-  is `404 not_found`. It ends when 2FA is reset or an own
+  is `404 not_found`. It ends when 2FA is reset or an Insigno
   password is set. In `vault` an account with a role in the panel does not sign in this way
   (`web_login_fail` with reason `console_role`).
-- With `[web.portal] password = "directory"` (SPEC §35.7, `vault`) every account without an own
+- With `[web.portal] password = "directory"` (SPEC §35.7, `vault`) every account without an Insigno
   password and without a role in the panel signs in this way, whatever its profiles. The session has
   `whole_page` and `personal_data`: every call exists for it but `totp/start` and `totp/confirm`
   (`404`). No transition period leads to the step `set_password`: `GET account` has
-  `create_password` when an application of the account takes own passwords, and `password/change`
+  `create_password` when an application of the account takes Insigno passwords, and `password/change`
   then creates the first one. `password/change`, `app-passwords/*` and `requests/{id}/copy` are
   confirmed with the password of the directory and a code: the code first, then one bind;
   `503 directory_unavailable` when the directory does not answer. A new password equal to that
   password is `400 policy` with the rule `directory_password`. A change of the setting applies to
   open sessions at the next call.
-- A code typed with an own password is checked in the same call: a wrong one is the same
+- A code typed with an Insigno password is checked in the same call: a wrong one is the same
   `401 invalid_credentials`, a right one needs no `login/code`.
 - `connect_app`: while the window of `[web.portal] self_enroll_until` is open, such an account
   without 2FA and without a role in the panel signs in from the networks of `self_enroll_cidrs` with
@@ -1025,7 +1025,7 @@ Sign-in:
 - An account with a role in the panel signs in only with a code of the app connected with a
   console link. Without one, a right password is answered `403 totp_required` with no session
   (`web_login_fail` with reason `totp_required`, not counted as a failure); a wrong password is
-  the usual `401`. In the transition period such an account gives the code before it sets its own
+  the usual `401`. In the transition period such an account gives the code before it sets its Insigno
   password.
 - `notice` (SPEC §27.2): a version of the notice is published that the person has not read. It
   comes after the 2FA code and before a password that must be set; the session opens only
@@ -1040,7 +1040,7 @@ Sign-in:
   does not end a signed-in session.
 - Every refused sign-in is the same `401 invalid_credentials` after the time of one password
   check: an unknown name, a wrong password, a disabled, expired or blocked account, an account
-  without an own password, a locked name or address, a locked store. The reason is in
+  without an Insigno password, a locked name or address, a locked store. The reason is in
   `web_login_fail` only.
 - A wrong code counts like a wrong password; once the account is locked its sessions of the page
   end.
@@ -1051,13 +1051,13 @@ A link for connecting 2FA (`POST users/{account}/totp-link` of the panel, `aldap
   code of the link. Every wrong pair is the same `403 invalid_link`, counts as a failed sign-in and
   against the link, and is the answer of a locked name or address and of a locked store too.
 - `totp-link/start` asks the directory only after the pair was right. A refused password and an account
-  locked by the limits of ALDAP are the same `403 invalid_credentials`; a directory that does not
+  locked by the limits of Insigno are the same `403 invalid_credentials`; a directory that does not
   answer is `503 directory_unavailable` and counts for nothing. `409 notice_required` until
   `link/notice` with `purpose` `totp` has recorded the notice.
 - `totp-link/confirm`: `403 invalid_code` for a wrong code (counted), `409 link_step` when no password
   was checked or the secret waited too long: the page starts again from the password.
 
-First own password:
+First Insigno password:
 
 - With a link an administrator created (`POST users/{account}/link` of the panel, `aldapctl user
   link`): `link/check`, then `link/password`. Every wrong pair of name and code is the same
@@ -1065,7 +1065,7 @@ First own password:
   base_url` in the configuration the answer that creates a password link has `url` as well: that
   address, `/set-password`, `#` and the code. A browser does not send the part after `#` to a
   server; the address is a secret like the code. Without the key the answer has no `url`.
-- In the transition period of one of its profiles an account without an own password signs in
+- In the transition period of one of its profiles an account without an Insigno password signs in
   with the password of the directory (one bind there; the password is kept nowhere). Its session
   has the step `set_password` and opens only `password/set`. Event `self_enrolled`. When the
   step is not open any more (the account got a password, the period ended) `password/set` ends
@@ -1075,15 +1075,15 @@ First own password:
   session with the step `set_password` and `"required": true` after the right password (and after
   `login/code` when 2FA is connected). `password/set` then sets the new password like a change:
   the policy and the history apply. Its applications keep working with the old password until
-  then. A user moved from that server without an own password signs in with the password of the
+  then. A user moved from that server without an Insigno password signs in with the password of the
   server until `migration.capture_until`; the password is kept (event `password_captured`).
-- An own password past its age (`[vault.policy] max_age`, SPEC §31.9) signs in the same way: the
+- An Insigno password past its age (`[vault.policy] max_age`, SPEC §31.9) signs in the same way: the
   session has the step `set_password` with `"required": true` and `"expired": true`. The
   applications no longer accept that password. A password that must be changed (an administrator
   asked for a change, or `breached_on_sign_in = "must_change"` found it in the list of breached
   passwords, or it ends with `@`, the separator of the 2FA code) does the same; `cause` says why:
   `expired`, `admin`, `breached` or `separator`.
-- `GET account` has `password_breached` while the own password is in the list of breached
+- `GET account` has `password_breached` while the Insigno password is in the list of breached
   passwords (`breached_on_sign_in = "warn"`), and each password of an application has `breached`
   and `required` (`admin`, `breached` or `separator`): the application no longer accepts a required
   one.
@@ -1100,9 +1100,8 @@ Signed-in user:
   are right, so its refusal tells nothing to someone without the code. The code is used up only
   for a new password that is accepted.
 - `totp/start` answers with a new secret (text and `otpauth://` URI); it waits in memory for 15
-  minutes. The URI names the entry by the organisation of the user page (`org_name`) and the
-  account name; without that name, by the account name alone. `totp/confirm` connects it with the current password and a code of the secret. An
-  account with 2FA gets `409 exists`: a connected secret is replaced only after an administrator
+  minutes. The URI names the entry «Insigno» and the account name. `totp/confirm` connects it with
+  the current password and a code of the secret. An account with 2FA gets `409 exists`: a connected secret is replaced only after an administrator
   resets it.
 
 Own entry (`server.mode = "standalone"`, SPEC §25.5, §25.6):
@@ -1127,7 +1126,7 @@ Passwords of applications (SPEC §31.4):
 
 - `GET account` has `app_passwords`: the applications of the person whose profile has
   `password` ≠ `"main"` and `auth = "local"`, in the order of the configuration, each with its
-  title, `mode` (`generated` or `own`), `only` (`password = "per_profile"`, or the person has no own
+  title, `mode` (`generated` or `own`), `only` (`password = "per_profile"`, or the person has no Insigno
   password) and the times the
   password was set and last used. Never a password or a hash.
 - `GET account` has `locks`: the active locks of the account, each with `scope` (`app` with
@@ -1136,7 +1135,7 @@ Passwords of applications (SPEC §31.4):
 - `app-passwords/generate` makes a password for an application with `app_password =
   "generated"` and returns it in the answer (`Cache-Control: no-store`); no other call returns
   it. `app-passwords/set` keeps the password the person chose for one with `app_password =
-  "own"`, by the password policy; the own password is refused with the rule `main_password`.
+  "own"`, by the password policy; the Insigno password is refused with the rule `main_password`.
   `app-passwords/revoke` revokes one.
 - Each is confirmed as `password/change`. A profile that is not one of the applications of the
   person is `404`, a profile of the other `app_password` is `400`; a revocation without a
@@ -1149,7 +1148,7 @@ Passwords of applications (SPEC §31.4):
 
 End of sessions:
 
-- After the own password is set or changed every web session of the account ends, in the page and
+- After the Insigno password is set or changed every web session of the account ends, in the page and
   in the panel: the person signs in again. A sign-in with the previous password that was being
   checked at that moment opens no session.
 - The access of the account is checked on every call: once it is disabled or expired in the

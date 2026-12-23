@@ -136,7 +136,7 @@ func cmdPrivacyPlanned(s *session, _ []string) error {
 		return nil
 	}
 	writePlanned(s.out(), v.Items)
-	fmt.Fprintln(s.out(), "\nA notice comes 24 hours before a deletion. Backups and logs outside ALDAP are not cleaned.")
+	fmt.Fprintln(s.out(), "\nA notice comes 24 hours before a deletion. Backups and logs outside Insigno are not cleaned.")
 	return nil
 }
 

@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# ALDAP containers. Two images, each with two runtime targets:
+# Insigno containers. Two images, each with two runtime targets:
 #   dhi,   dhi-web   — Docker Hardened Images (production):  docker build --target dhi .
 #   plain, plain-web — public golang + scratch (local tests): docker build --target plain .
 # dhi and plain hold the core (aldap, aldapctl); dhi-web and plain-web hold the
@@ -56,7 +56,7 @@ FROM dhi.io/static:${DHI_STATIC_TAG}${DHI_STATIC_DIGEST:+@${DHI_STATIC_DIGEST}} 
 ARG DHI_STATIC_TAG
 ARG DHI_STATIC_DIGEST
 ARG VERSION=dev
-LABEL org.opencontainers.image.title="ALDAP" \
+LABEL org.opencontainers.image.title="Insigno" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.base.name="dhi.io/static:${DHI_STATIC_TAG}" \
       org.opencontainers.image.base.digest="${DHI_STATIC_DIGEST}" \
@@ -92,11 +92,11 @@ FROM dhi.io/static:${DHI_STATIC_TAG}${DHI_STATIC_DIGEST:+@${DHI_STATIC_DIGEST}} 
 ARG DHI_STATIC_TAG
 ARG DHI_STATIC_DIGEST
 ARG VERSION=dev
-LABEL org.opencontainers.image.title="ALDAP web" \
+LABEL org.opencontainers.image.title="Insigno web" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.base.name="dhi.io/static:${DHI_STATIC_TAG}" \
       org.opencontainers.image.base.digest="${DHI_STATIC_DIGEST}" \
-      org.opencontainers.image.description="Administrator panel and user page of ALDAP" \
+      org.opencontainers.image.description="Administrator panel and user page of Insigno" \
       org.opencontainers.image.licenses="MIT"
 COPY --from=build-dhi --chown=65532:65532 /out/aldap-web /usr/local/bin/aldap-web
 USER 65532:65532

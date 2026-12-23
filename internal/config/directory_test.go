@@ -21,8 +21,8 @@ func TestValidate_DirectoryRules(t *testing.T) {
 		{"guard_percent_high", "[directory]\nguard_percent = 101\n" + minimalTOML, "directory.guard_percent", "between 0 and 100"},
 		{"guard_percent_negative", "[directory]\nguard_percent = -1\n" + minimalTOML, "directory.guard_percent", "between 0 and 100"},
 		{"guard_min_negative", "[directory]\nguard_min_users = -1\n" + minimalTOML, "directory.guard_min_users", "negative"},
-		{"admin_without_store", "[web.admin]\nadmin_group = \"CN=ALDAP Admins,OU=Groups,DC=example,DC=org\"\n" + minimalTOML, "web.admin.admin_group", "[store] is required"},
-		{"viewer_without_store", "[web.admin]\nviewer_group = \"CN=ALDAP Viewers,OU=Groups,DC=example,DC=org\"\n" + minimalTOML, "web.admin.viewer_group", "[store] is required"},
+		{"admin_without_store", "[web.admin]\nadmin_group = \"CN=Insigno Admins,OU=Groups,DC=example,DC=org\"\n" + minimalTOML, "web.admin.admin_group", "[store] is required"},
+		{"viewer_without_store", "[web.admin]\nviewer_group = \"CN=Insigno Viewers,OU=Groups,DC=example,DC=org\"\n" + minimalTOML, "web.admin.viewer_group", "[store] is required"},
 		{"admin_bad_dn", testStore + "[web.admin]\nadmin_group = \"not a dn\"\n" + minimalTOML, "web.admin.admin_group", "invalid DN"},
 		{"same_group_twice", testStore + "[web.admin]\nadmin_group = \"CN=G,DC=example,DC=org\"\noperator_group = \"cn=g,dc=example,dc=org\"\n" + minimalTOML, "web.admin.operator_group", "one group gives one role"},
 		{"two_upstreams", testStore + "[web.admin]\nadmin_group = \"CN=G,DC=example,DC=org\"\n" + minimalTOML + second, "web.admin.upstream", "more than one upstream"},
@@ -46,8 +46,8 @@ func TestValidate_DirectoryValid(t *testing.T) {
 	tests := []struct{ name, body string }{
 		{"defaults", minimalTOML},
 		{"guard_off", "[directory]\nguard_percent = 100\nguard_min_users = 0\nrespect_lockout = true\n" + minimalTOML},
-		{"admins_one_upstream", testStore + "[web.admin]\nadmin_group = \"CN=ALDAP Admins,OU=Groups,DC=example,DC=org\"\noperator_group = \"CN=ALDAP Operators,OU=Groups,DC=example,DC=org\"\n" + minimalTOML},
-		{"admins_named_upstream", testStore + "[web.admin]\nupstream = \"ad-main\"\nviewer_group = \"CN=ALDAP Viewers,OU=Groups,DC=example,DC=org\"\n" + minimalTOML},
+		{"admins_one_upstream", testStore + "[web.admin]\nadmin_group = \"CN=Insigno Admins,OU=Groups,DC=example,DC=org\"\noperator_group = \"CN=Insigno Operators,OU=Groups,DC=example,DC=org\"\n" + minimalTOML},
+		{"admins_named_upstream", testStore + "[web.admin]\nupstream = \"ad-main\"\nviewer_group = \"CN=Insigno Viewers,OU=Groups,DC=example,DC=org\"\n" + minimalTOML},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

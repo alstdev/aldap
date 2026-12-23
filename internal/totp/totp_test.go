@@ -255,16 +255,16 @@ func TestSecretText(t *testing.T) {
 
 func TestKeyURI(t *testing.T) {
 	const text = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
-	got := KeyURI("ALDAP", "rescue", text)
-	if want := "otpauth://totp/ALDAP:rescue?algorithm=SHA1&digits=6&issuer=ALDAP&period=30&secret=" + text; got != want {
+	got := KeyURI(Issuer, "rescue", text)
+	if want := "otpauth://totp/Insigno:rescue?algorithm=SHA1&digits=6&issuer=Insigno&period=30&secret=" + text; got != want {
 		t.Errorf("KeyURI = %q, want %q", got, want)
 	}
 	// Characters of a name cannot change the structure of the URI.
-	u, err := url.Parse(KeyURI("ALDAP", "a b/c?d&secret=x#e", text))
+	u, err := url.Parse(KeyURI(Issuer, "a b/c?d&secret=x#e", text))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u.Scheme != "otpauth" || u.Host != "totp" || u.Path != "/ALDAP:a b/c?d&secret=x#e" || u.Fragment != "" ||
+	if u.Scheme != "otpauth" || u.Host != "totp" || u.Path != "/Insigno:a b/c?d&secret=x#e" || u.Fragment != "" ||
 		len(u.Query()["secret"]) != 1 || u.Query().Get("secret") != text {
 		t.Errorf("escaped URI = %q", u.String())
 	}

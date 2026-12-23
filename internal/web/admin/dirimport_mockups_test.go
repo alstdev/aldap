@@ -79,7 +79,7 @@ func mockupSection(t *testing.T, texts []string, from string) []string {
 	}
 	out := texts[start:]
 	for i, s := range out {
-		if strings.HasPrefix(s, "ALDAP ") {
+		if strings.HasPrefix(s, "Insigno ALDAP ") {
 			return out[:i]
 		}
 	}

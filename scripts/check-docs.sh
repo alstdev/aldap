@@ -2,11 +2,15 @@
 # Documentation checks of the Markdown files tracked by git:
 #   - every relative link [text](path) or [ref]: path points to an existing
 #     file or directory (anchors and query strings are ignored; absolute URLs,
-#     mailto: and in-page #anchors are not checked).
+#     mailto: and in-page #anchors are not checked);
+#   - the product is called Insigno (SPEC §41.6): no old name ALDAP outside
+#     code; «Insigno ALDAP» is the console, and the names of headers stay. The
+#     documents that are history and the list of stages keep the old name.
+# The CI job of documentation-only changes runs this script too.
 #
 #   scripts/check-docs.sh [REPO_DIR]
 #
-# Output: "file:line: broken link <target>". Exit status: 0 clean, 1 findings.
+# Output: "file:line: broken link <target>" or "file:line: old name ALDAP". Exit status: 0 clean, 1 findings.
 set -euo pipefail
 
 cd "${1:-.}"
@@ -42,5 +46,24 @@ while IFS= read -r -d '' md; do
         print NR "\t" t
       }
     }' "$md" | grep -Ev $'\t''([a-zA-Z][a-zA-Z0-9+.-]*:|#|<)' || true)
+done < <(git ls-files -z -- '*.md')
+
+while IFS= read -r -d '' md; do
+  name="${md##*/}"
+  case "${name%.md}" in
+    CHANGELOG | TASKS | DECISIONS | STATE | AUDIT | TRACEABILITY) continue ;;
+  esac
+  while IFS= read -r line; do
+    printf '%s:%s: old name ALDAP\n' "$md" "$line"
+    fail=1
+  done < <(awk '
+    /^[[:space:]]*(```|~~~)/ { fence = !fence; next }
+    fence { next }
+    {
+      s = $0
+      gsub(/`[^`]*`/, "", s)
+      gsub(/Insigno ALDAP|X-ALDAP-Signature|ALDAP-Events-Source/, "", s)
+      if (match(s, /(^|[^[:alnum:]_])ALDAP([^[:alnum:]_]|$)/)) print NR
+    }' "$md")
 done < <(git ls-files -z -- '*.md')
 exit "$fail"

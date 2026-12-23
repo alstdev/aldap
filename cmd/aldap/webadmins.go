@@ -29,9 +29,6 @@ const adminKeyPrefix = "admin:"
 // enrolTTL is how long a step of a console link waits for the next one.
 const enrolTTL = 15 * time.Minute
 
-// totpIssuer names ALDAP in the authenticator application.
-const totpIssuer = "ALDAP"
-
 // errProbe stops RedeemLink after the check of the code: the link stays.
 var errProbe = errors.New("link checked")
 
@@ -539,7 +536,7 @@ func (c *controller) LinkAppStart(_ context.Context, name, link string) (webapi.
 	}
 	text := totp.EncodeSecret(secret)
 	c.pending.putSecret(acct.Key, secret, v.now())
-	return webapi.Enrolment{Account: acct.Name, Secret: text, URI: totp.KeyURI(totpIssuer, acct.Name, text)}, nil
+	return webapi.Enrolment{Account: acct.Name, Secret: text, URI: totp.KeyURI(totp.Issuer, acct.Name, text)}, nil
 }
 
 // LinkAppConfirm implements webapi.Directory: the code confirms the secret

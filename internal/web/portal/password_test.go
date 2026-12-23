@@ -308,7 +308,7 @@ func TestNewPassword_Transition(t *testing.T) {
 	e.has(r, "portal.new.title", "portal.new.rules", "top.signout")
 	// The person came with the work password: the page says what the new
 	// one is for (SPEC §40.4), also after a refusal.
-	what := "Once you save it, you sign in with the new password to this page and to the applications that take the password created here. Your work password no longer works there."
+	what := "Once you save it, you sign in with the new password to this page and to the applications that take the Insigno password. Your work password no longer works there."
 	if !strings.Contains(r.body, what) {
 		t.Errorf("the page does not say what the new password is for:\n%s", r.body)
 	}

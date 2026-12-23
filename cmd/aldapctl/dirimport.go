@@ -298,7 +298,7 @@ func (s *session) printReport(r *migrate.Report) error {
 		errs = append(errs, tw.Flush())
 	}
 	p := r.Passwords
-	fmt.Fprintf(w, "passwords: %d moved, %d kept (own password here), %d users without one\n", p.Moved, p.Kept, p.Without)
+	fmt.Fprintf(w, "passwords: %d moved, %d kept (already have an Insigno password), %d users without one\n", p.Moved, p.Kept, p.Without)
 	for _, u := range p.Unsafe {
 		fmt.Fprintf(w, "  not moved, %s (%s): %s\n", u.Scheme, reason(u.Reason), strings.Join(u.Accounts, ", "))
 	}

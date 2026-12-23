@@ -1,4 +1,4 @@
-# ALDAP quick start (README.md). One profile "app" over one AD upstream.
+# Insigno quick start (README.md). One profile "app" over one AD upstream.
 # Edit the lines marked EDIT for your directory (bench/aldap.toml is the same
 # file for the Samba test bench, compose.bench.yml).
 # Every key: docs/config.md; a full example: aldap.toml.example.

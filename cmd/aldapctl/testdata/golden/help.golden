@@ -17,27 +17,27 @@ Commands:
   app password <name>            reissue the technical password of an application of the console; the old one stops at once, the new one is shown once *
   app delete <name>              delete an application of the console with its technical password *
   app export <name>              an application of the console as a table of the configuration file, to move it there; no password
-  app transition <profile> <day>|reset end the transition period of an application with own passwords at the end of a day (YYYY-MM-DD), instead of transition_until; reset returns to it; needs profile.<name>.console = "edit" *
+  app transition <profile> <day>|reset end the transition period of an application with Insigno passwords at the end of a day (YYYY-MM-DD), instead of transition_until; reset returns to it; needs profile.<name>.console = "edit" *
   locks                          active IP and account locks
   unlock <ip|account>            remove the locks of an IP address or an account (all, or one with --profile or --scope) *
   lock <ip|account>              lock an IP address or an account *
   approval list                  requests of people to confirm a sign-in that wait: account, application, address, until when
   approval cancel <id>           cancel a request to confirm a sign-in, so the sign-in is refused; only the person can approve it *
-  blocks                         ALDAP blocks (accounts blocked here in every profile)
-  user list                      accounts of the directory copies: access state, own password, 2FA (vault mode)
+  blocks                         Insigno blocks (accounts blocked here in every profile)
+  user list                      accounts of the directory copies: access state, Insigno password, 2FA (vault mode)
   user show <account>            one account of the directory copies
-  user link <account>            create the link code for setting an own password; shown once *
+  user link <account>            create the link code for setting an Insigno password; shown once *
   user totp-link <account>       create the link code for connecting 2FA to an account that signs in with the password of the directory; shown once *
   user totp-link-revoke <account> revoke the valid link code for connecting 2FA of an account *
   user link-revoke <account>     revoke the valid link code of an account *
   user totp-reset <account>      disconnect the 2FA of an account *
-  user password-remove <account> remove the own password of an account, with web.portal.password = "directory": the person signs in to the user page with the password of the directory and a 2FA code again *
+  user password-remove <account> remove the Insigno password of an account, with web.portal.password = "directory": the person signs in to the user page with the password of the directory and a 2FA code again *
   user app-passwords <account>   passwords of applications of an account: application, how set, when set and last used; never a password
   user app-password-revoke <account> [<profile>] revoke the password of one application of an account, or of all with --all; one of the two is required *
-  user require-change <account> <main|console|app> [<profile>] require a new password before its next use: the main, the console or an application password (app needs the profile) *
+  user require-change <account> <main|console|app> [<profile>] require a new password before its next use: main (the Insigno password), console or app (one application; needs the profile) *
   user block <account>           block an account in every profile until removed or --for has passed *
   user restore-access <account> [<profile>] give back an account locked for inactivity or, with a profile, its access to one application; the time of inactivity counts again from now *
-  user unblock <account>         remove the ALDAP block of an account *
+  user unblock <account>         remove the Insigno block of an account *
   admins                         administrators of the admin console from the directory: role, access, console password, 2FA, last sign-in
   admins lost                    accounts that lost their role in the admin console and keep data here
   lockdown on|off                switch the global lockdown *
