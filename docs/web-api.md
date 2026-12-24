@@ -32,7 +32,8 @@ allow_cidrs = ["192.0.2.10/32"]
   `allow_cidrs`. Names and tokens are unique. A client with `role = "portal"` needs
   `server.mode = "vault"`; in `proxy` it is a configuration error.
 - Clients, the emergency administrator, the session lifetimes and the sign-in limits follow a
-  reload; `listen` and `[web.tls]` take effect after a restart (a warning is logged).
+  reload, and so do the files of the certificate and its key: they are read again, and new connections
+  get them. Another `listen` or path in `[web.tls]` takes effect after a restart (a warning is logged).
 
 ## Requests
 

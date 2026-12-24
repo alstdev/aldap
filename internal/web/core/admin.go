@@ -413,6 +413,9 @@ type StoreBackup struct {
 	Stale bool `json:"stale"`
 	// Failed is the reason of the last run when it failed.
 	Failed string `json:"failed,omitempty"`
+	// Ahead counts the copies named with a time after the clock of the
+	// server: they count as no copy and are not removed.
+	Ahead int `json:"ahead,omitempty"`
 }
 
 // App is one application (profile) without secrets.

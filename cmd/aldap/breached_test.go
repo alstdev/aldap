@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/breached"
 	"aldap/internal/config"
 	"aldap/internal/events/schematest"
 	"aldap/internal/tlsutil"
@@ -165,6 +166,37 @@ func TestBreached_Daemon(t *testing.T) {
 	if st := ctl.BreachedStatus(); st.Entries != 2 || st.Sources[0].Error != "redirect" {
 		t.Errorf("after a failure: %+v", st)
 	}
+}
+
+// TestBreached_DamagedCopy: a stored list damaged while the core was
+// stopped is told at the start, and «download now» brings the whole list,
+// although the server says that it did not change.
+func TestBreached_DamagedCopy(t *testing.T) {
+	s := newListServer(t)
+	r, ctl := startBreached(t, s)
+	waitFor(t, func() bool { return ctl.BreachedStatus().Entries == 2 })
+	r.d.stop()
+	r.d.state.close()
+	copies, err := filepath.Glob(filepath.Join(r.d.cfg.Store.Dir, breachedDir, "*.txt"))
+	if err != nil || len(copies) != 1 {
+		t.Fatalf("copies %q %v", copies, err)
+	}
+	if err := os.WriteFile(copies[0], []byte("damaged\x00\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r2 := restart(t, r)
+	ctl = r2.controller()
+	waitFor(t, func() bool { return len(breachedEvents(t, r2.logs.String(), "breached_list_failed")) == 1 })
+	if ev := breachedEvents(t, r2.logs.String(), "breached_list_failed")[0]; ev["reason"] != breached.ReasonDamaged {
+		t.Errorf("event = %v", ev)
+	}
+	if st := ctl.BreachedStatus(); st.Entries != 0 || st.Sources[0].Error != breached.ReasonDamaged {
+		t.Errorf("status = %+v", st)
+	}
+	if err := ctl.BreachedUpdate(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return ctl.BreachedStatus().Entries == 2 })
 }
 
 // TestNoSecretsInOutput_BreachedLinks: the token of a link reaches no log

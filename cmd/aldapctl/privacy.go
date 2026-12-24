@@ -130,8 +130,7 @@ func cmdPrivacyNotice(s *session, _ []string) error {
 		return err
 	}
 	if s.o.json {
-		_, err := s.out().Write(append(raw, '\n'))
-		return err
+		return s.writeJSON(append(raw, '\n'))
 	}
 	writeNotice(s.out(), v)
 	return nil
@@ -139,31 +138,31 @@ func cmdPrivacyNotice(s *session, _ []string) error {
 
 func writeNotice(w io.Writer, v noticeView) {
 	if v.NoController {
-		fmt.Fprintln(w, "data controller: not named; set privacy.controller_name or the name of the organization before publishing")
+		putln(w, "data controller: not named; set privacy.controller_name or the name of the organization before publishing")
 	}
 	if v.Current == nil {
-		fmt.Fprintln(w, "version in force: none published; the user page asks nobody to read a notice")
+		putln(w, "version in force: none published; the user page asks nobody to read a notice")
 	} else {
-		fmt.Fprintf(w, "version in force: %d of %s by %s\n", v.Current.N, fmtTime(v.Current.Published), dash(v.Current.By))
+		putf(w, "version in force: %d of %s by %s\n", v.Current.N, fmtTime(v.Current.Published), dash(v.Current.By))
 		people := "?"
 		if v.People >= 0 {
 			people = strconv.Itoa(v.People)
 		}
-		fmt.Fprintf(w, "read by: %d of %s people\n", v.Read, people)
+		putf(w, "read by: %d of %s people\n", v.Read, people)
 		if v.Stale {
-			fmt.Fprintf(w, "out of date: %s; publish version %d\n", strings.Join(v.Reasons, ", "), v.Next)
+			putf(w, "out of date: %s; publish version %d\n", strings.Join(v.Reasons, ", "), v.Next)
 		} else {
-			fmt.Fprintln(w, "up to date")
+			putln(w, "up to date")
 		}
 	}
 	if v.URL != "" {
-		fmt.Fprintf(w, "address without sign-in: %s\n", v.URL)
+		putf(w, "address without sign-in: %s\n", v.URL)
 	}
 	if len(v.Versions) > 0 {
 		t := table(w)
-		fmt.Fprintln(t, "VERSION\tPUBLISHED\tBY")
+		putln(t, "VERSION\tPUBLISHED\tBY")
 		for _, x := range v.Versions {
-			fmt.Fprintf(t, "%d\t%s\t%s\n", x.N, fmtTime(x.Published), dash(x.By))
+			putf(t, "%d\t%s\t%s\n", x.N, fmtTime(x.Published), dash(x.By))
 		}
 		_ = t.Flush() //nolint:errcheck // terminal output
 	}
@@ -202,7 +201,7 @@ func cmdPrivacyDraft(s *session, _ []string) error {
 	if err := c.PrivacyDraft(s.ctx(), t); err != nil {
 		return err
 	}
-	fmt.Fprintln(s.out(), "draft saved; people see it once it is published (aldapctl privacy notice publish)")
+	putln(s.out(), "draft saved; people see it once it is published (aldapctl privacy notice publish)")
 	return nil
 }
 
@@ -228,7 +227,7 @@ func cmdPrivacyPublish(s *session, _ []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "version %d published\n", p.N)
+	putf(s.out(), "version %d published\n", p.N)
 	return nil
 }
 
@@ -249,11 +248,10 @@ func cmdPrivacyAcks(s *session, _ []string) error {
 		if err := s.writeOut(b); err != nil {
 			return err
 		}
-		fmt.Fprintf(s.app.stderr, "wrote %s\n", s.o.out)
+		putf(s.app.stderr, "wrote %s\n", s.o.out)
 		return nil
 	}
-	_, err = s.out().Write(b)
-	return err
+	return s.writeText(b)
 }
 
 func cmdPrivacySettings(s *session, _ []string) error {
@@ -274,13 +272,13 @@ func cmdPrivacySettings(s *session, _ []string) error {
 
 func writePrivacySettings(w io.Writer, v privacySettingsView) {
 	t := table(w)
-	fmt.Fprintln(t, "KEY\tIN FORCE\tFROM\tRANGE")
+	putln(t, "KEY\tIN FORCE\tFROM\tRANGE")
 	from := func(stored bool) string { return yesNo(stored, "store", "configuration") }
-	fmt.Fprintf(t, "controller_name\t%s\t%s\t-\n", dash(v.Effective.ControllerName), from(v.Stored.ControllerName != nil))
-	fmt.Fprintf(t, "contact\t%s\t%s\t-\n", dash(v.Effective.Contact), from(v.Stored.Contact != nil))
+	putf(t, "controller_name\t%s\t%s\t-\n", dash(v.Effective.ControllerName), from(v.Stored.ControllerName != nil))
+	putf(t, "contact\t%s\t%s\t-\n", dash(v.Effective.Contact), from(v.Stored.Contact != nil))
 	for _, r := range v.Ranges {
 		_, stored := v.Stored.Days[r.Key]
-		fmt.Fprintf(t, "%s\t%d\t%s\t%d-%d\n", r.Key, v.Effective.Days[r.Key], from(stored), r.Min, r.Max)
+		putf(t, "%s\t%d\t%s\t%d-%d\n", r.Key, v.Effective.Days[r.Key], from(stored), r.Min, r.Max)
 	}
 	_ = t.Flush() //nolint:errcheck // terminal output
 }

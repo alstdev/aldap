@@ -21,14 +21,15 @@ var ErrInternal = errors.New("an address of the internal network")
 // ranges are the blocks that are not reachable on the internet, or reach a
 // service of the host or of the cloud, beyond what netip reports itself.
 var ranges = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),     // "this network"
-	netip.MustParsePrefix("100.64.0.0/10"), // shared address space (RFC 6598); cloud metadata of some providers
-	netip.MustParsePrefix("192.0.0.0/24"),  // IETF protocol assignments; cloud metadata of some providers
-	netip.MustParsePrefix("198.18.0.0/15"), // benchmarking
-	netip.MustParsePrefix("240.0.0.0/4"),   // reserved, the limited broadcast included
-	netip.MustParsePrefix("100::/64"),      // discard only
-	netip.MustParsePrefix("2001::/32"),     // Teredo: the IPv4 server is hidden
-	netip.MustParsePrefix("fec0::/10"),     // site-local (deprecated)
+	netip.MustParsePrefix("0.0.0.0/8"),        // "this network"
+	netip.MustParsePrefix("100.64.0.0/10"),    // shared address space (RFC 6598); cloud metadata of some providers
+	netip.MustParsePrefix("192.0.0.0/24"),     // IETF protocol assignments; cloud metadata of some providers
+	netip.MustParsePrefix("198.18.0.0/15"),    // benchmarking
+	netip.MustParsePrefix("240.0.0.0/4"),      // reserved, the limited broadcast included
+	netip.MustParsePrefix("168.63.129.16/32"), // the platform address of a cloud provider, inside of its hosts
+	netip.MustParsePrefix("100::/64"),         // discard only
+	netip.MustParsePrefix("2001::/32"),        // Teredo: the IPv4 server is hidden
+	netip.MustParsePrefix("fec0::/10"),        // site-local (deprecated)
 }
 
 // embeds are the IPv6 blocks that carry an IPv4 address: the IPv4
@@ -40,6 +41,7 @@ var embeds = []struct {
 	{netip.MustParsePrefix("64:ff9b::/96"), 12},   // NAT64 (RFC 6052)
 	{netip.MustParsePrefix("64:ff9b:1::/48"), 12}, // local NAT64 (RFC 8215)
 	{netip.MustParsePrefix("2002::/16"), 2},       // 6to4
+	{netip.MustParsePrefix("::/96"), 12},          // IPv4-compatible (RFC 4291, deprecated)
 }
 
 // Internal reports an address the core must not reach on its own: loopback,

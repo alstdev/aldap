@@ -197,6 +197,9 @@ func backupOf(cat *ui.Catalog, b *core.StoreBackup, now time.Time) *backupView {
 	default:
 		v.State = ui.Chip{Kind: "ok", Text: last}
 	}
+	if b.Ahead > 0 && v.Note == "" {
+		v.Note = cat.T("overview.backup.ahead")
+	}
 	if every, err := time.ParseDuration(b.Every); err == nil && every == 24*time.Hour {
 		v.Keep = cat.N("overview.backup.keep_daily", b.Keep)
 	} else if err == nil && every > 0 {

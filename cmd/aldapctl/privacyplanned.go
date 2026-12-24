@@ -105,10 +105,10 @@ func userOf(p *plannedItem) string {
 
 func writePlanned(w io.Writer, items []plannedItem) {
 	t := table(w)
-	fmt.Fprintln(t, "WHEN\tUSER\tWHAT\tWHY")
+	putln(t, "WHEN\tUSER\tWHAT\tWHY")
 	for i := range items {
 		p := &items[i]
-		fmt.Fprintf(t, "%s\t%s\t%s\t%s\n", p.At.Local().Format("2006-01-02 15:04"), userOf(p), stepWords[p.Step], why(p))
+		putf(t, "%s\t%s\t%s\t%s\n", p.At.Local().Format("2006-01-02 15:04"), userOf(p), stepWords[p.Step], why(p))
 	}
 	_ = t.Flush() //nolint:errcheck // terminal output
 }
@@ -128,15 +128,15 @@ func cmdPrivacyPlanned(s *session, _ []string) error {
 		return s.printJSON(v)
 	}
 	if v.Held != nil {
-		fmt.Fprintf(s.out(), "deletion held: %d accounts at once, more than privacy.mass_guard (%d); check the list and run «aldapctl privacy confirm»\n\n",
+		putf(s.out(), "deletion held: %d accounts at once, more than privacy.mass_guard (%d); check the list and run «aldapctl privacy confirm»\n\n",
 			v.Held.Count, v.MassGuard)
 	}
 	if len(v.Items) == 0 {
-		fmt.Fprintln(s.out(), "nothing is deleted or anonymised in the next 7 days")
+		putln(s.out(), "nothing is deleted or anonymised in the next 7 days")
 		return nil
 	}
 	writePlanned(s.out(), v.Items)
-	fmt.Fprintln(s.out(), "\nA notice comes 24 hours before a deletion. Backups and logs outside Insigno are not cleaned.")
+	putln(s.out(), "\nA notice comes 24 hours before a deletion. Backups and logs outside Insigno are not cleaned.")
 	return nil
 }
 
@@ -185,7 +185,7 @@ func cmdPrivacyPostpone(s *session, args []string) error {
 	if s.o.json {
 		return s.printJSON(out)
 	}
-	fmt.Fprintf(s.out(), "postponed: %s, at %s\n", stepWords[out.Step], out.At.Local().Format("2006-01-02 15:04"))
+	putf(s.out(), "postponed: %s, at %s\n", stepWords[out.Step], out.At.Local().Format("2006-01-02 15:04"))
 	return nil
 }
 
@@ -201,7 +201,7 @@ func cmdPrivacyConfirm(s *session, _ []string) error {
 		return err
 	}
 	if v.Held == nil {
-		fmt.Fprintln(s.out(), "no deletion is held")
+		putln(s.out(), "no deletion is held")
 		return nil
 	}
 	action := "run the held deletion of " + strconv.Itoa(v.Held.Count) + " accounts"
@@ -223,6 +223,6 @@ func cmdPrivacyConfirm(s *session, _ []string) error {
 	if s.o.json {
 		return s.printJSON(res)
 	}
-	fmt.Fprintf(s.out(), "secrets deleted: %d, anonymised: %d, waiting: %d\n", res.Secrets, res.Anonymised, res.Skipped)
+	putf(s.out(), "secrets deleted: %d, anonymised: %d, waiting: %d\n", res.Secrets, res.Anonymised, res.Skipped)
 	return nil
 }

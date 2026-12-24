@@ -45,6 +45,7 @@ func TestAlertText(t *testing.T) {
 	}{
 		{alertView{Cause: api.AlertDirectory, Object: "corp", Reason: "refused"}, "directory corp: the service account is refused"},
 		{alertView{Cause: api.AlertBackup, Reason: api.BackupStale}, "the scheduled copies of the store are late"},
+		{alertView{Cause: api.AlertBackup, Reason: api.BackupAhead}, "a copy of the store is named with a time after the clock of the server"},
 		{alertView{Cause: api.AlertSeal, Reason: api.SealNotSet}, "the log of actions with personal data gets no seals, and a restore from a backup lets deleted and blocked people in again: set privacy.seal_dir"},
 		{alertView{Cause: api.AlertEnded, Reason: api.EndedDamaged}, "the list of deleted and blocked people has lines this server did not write"},
 		{alertView{Cause: api.AlertEnded, Reason: api.EndedMissing}, "the list of deleted and blocked people was gone or older than the store"},

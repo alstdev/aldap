@@ -32,9 +32,13 @@ const (
 // AlertCauses lists every cause in the order the alerts are shown.
 var AlertCauses = []string{AlertDirectory, AlertStoreLocked, AlertBackup, AlertLockdown, AlertAttack, AlertHeld, AlertDisk, AlertSeal, AlertEnded}
 
-// BackupStale is the Reason of AlertBackup when the scheduled copies are
-// late; the other reasons are those of store_backup_failed.
-const BackupStale = "stale"
+// Reasons of AlertBackup besides those of store_backup_failed.
+const (
+	// BackupStale: the scheduled copies are late.
+	BackupStale = "stale"
+	// BackupAhead: a copy is named with a time after the clock.
+	BackupAhead = "ahead"
+)
 
 // Alert is a state in which the server cannot work as it should or is
 // under attack. It lasts while its cause does and leaves no history.

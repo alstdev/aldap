@@ -165,6 +165,9 @@ aldap runs (`GET /v1/store/backup`); the copies of all files are taken at one mo
 writes. The file is written as `<out>.partial` (`0600`), checked to be a complete
 archive with `vault.db` (in `standalone` also `directory.db`) and the end of the archive (aldap
 writes it only once every file is in), then renamed; an existing file is replaced only with `--force`. A copy cut short is refused.
+The copy is collected in `store.dir` first and sent from there, so sign-ins and changes never wait
+for a slow client; the disk of `store.dir` needs room for one more copy of the files. One copy is
+downloaded at a time, and within an hour.
 Every copy taken this way is the event `store_backup_downloaded` (`medium`): who took it, from which
 address, how many bytes and whether to the end.
 
@@ -211,6 +214,11 @@ keep  = 14                     # 1–365
   the last successful copy is older than twice `every` (with none, twice `every` after the start),
   they warn, and the item «The store is backed up» of the compliance page asks for an action
   (docs/privacy.md); while copies succeed the item is marked by itself.
+- A copy named with a time after the clock of the server (more than a minute ahead) is left by a run
+  with a wrong clock. It does not count: the schedule, `backup-now`, `keep` and the warning about late
+  copies look at the others only, and it is not removed. `aldapctl store status`, `GET /v1/store`
+  (`ahead`), the log and the alarm of the console name it until the next copy after it is gone:
+  check the clock, then delete the file.
 - Data of a deleted person stays in the copies for up to `keep` × `every` (14 days by default);
   the data processing notice and the register of processing name this term while copies are on.
 - A change of `[store.backup]` needs a restart; a reload with a change is refused.
@@ -724,7 +732,10 @@ the reason:
 
 Every refusal after the lookup costs one hash computation, also for an unknown, blocked or
 disabled account and for one without a password: a placeholder hash with the costs in force is
-computed, so the answer time does not tell these cases from a wrong password. When a stored hash
+computed, so the answer time does not tell these cases from a wrong password. There is one
+exception: in the transition period an account without an Insigno password is checked by the
+directory and no hash is computed, so its answer time is that of the directory
+(docs/limitations.md). When a stored hash
 still has higher costs than those in force (the costs were lowered and its owner has not signed
 in since), the placeholder uses the costs of the slowest stored hash: an Insigno password, a console
 password or an imported `{ARGON2}` hash; the stored hashes are read
@@ -940,6 +951,11 @@ breached_max_entries = 0       # 0: every entry; N: the first N entries of each 
 - The start needs no network: the stored copies are read; a link without a copy is downloaded at
   once. Afterwards every list is downloaded again each `breached_refresh`; a failed download is
   tried again after an hour.
+- An answer replaces the stored copy only when it is a list: a web page (`format`) and a list with
+  less than half of the entries of the copy (`shrunk`) leave the copy in force. When the shorter
+  list is right, delete the link, save, and add it again: a new link has no copy to compare with.
+- A stored copy that cannot be read (`damaged`) counts as never downloaded: the whole list is
+  downloaded again, at the latest an hour after the last download.
 - Limits: 256 MiB for each list and for all lists together with `breached_file`. A list that
   would go over the total is left out (`too_large` in its state) until the others shrink;
   `breached_max_entries` keeps the first N entries of each list by link (lists usually begin with

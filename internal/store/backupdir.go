@@ -82,6 +82,21 @@ func ListBackups(dir string) ([]BackupFile, error) {
 	return out, nil
 }
 
+// BackupsBefore returns the scheduled copies of dir, newest first, without
+// those named with a time after now: a run with a wrong clock left them.
+// How many there are is in ahead. A minute of tolerance covers a clock
+// that is corrected backwards.
+func BackupsBefore(dir string, now time.Time) (list []BackupFile, ahead int, err error) {
+	list, err = ListBackups(dir)
+	if err != nil {
+		return nil, 0, err
+	}
+	for ahead < len(list) && list[ahead].Taken.Sub(now) > BackupNowGap {
+		ahead++
+	}
+	return list[ahead:], ahead, nil
+}
+
 // BackupNeed lists the files a copy of this store must hold: vault.db and,
 // in server.mode = standalone, directory.db.
 func (s *Store) BackupNeed() []string {
@@ -145,12 +160,13 @@ func syncDir(dir string) {
 
 // RotateBackups keeps the keep newest scheduled copies of dir and removes
 // the older ones; it never removes any other file. keep below 1 counts as
-// 1, so the newest copy always stays. It returns the removed names.
-func RotateBackups(dir string, keep int) ([]string, error) {
+// 1, so the newest copy always stays. A copy named with a time after now
+// neither counts nor is removed. It returns the removed names.
+func RotateBackups(dir string, keep int, now time.Time) ([]string, error) {
 	if keep < 1 {
 		keep = 1
 	}
-	list, err := ListBackups(dir)
+	list, _, err := BackupsBefore(dir, now)
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +300,8 @@ const BackupNowGap = time.Minute
 func (s *Schedule) RunNow(ctx context.Context) (BackupFile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if list, err := ListBackups(s.Dir); err == nil && len(list) > 0 && s.Now().Sub(list[0].Taken) < BackupNowGap {
+	now := s.Now()
+	if list, _, err := BackupsBefore(s.Dir, now); err == nil && len(list) > 0 && now.Sub(list[0].Taken) < BackupNowGap {
 		return BackupFile{}, ErrBackupRecent
 	}
 	return s.runLocked(ctx)
@@ -301,7 +318,7 @@ const (
 // after the start when the newest copy in Dir is older than Every (or
 // there is none), else Every after the newest copy.
 func (s *Schedule) Next(now time.Time) time.Time {
-	list, err := ListBackups(s.Dir)
+	list, _, err := BackupsBefore(s.Dir, now)
 	if err != nil || len(list) == 0 || now.Sub(list[0].Taken) >= s.Every {
 		return now.Add(FirstBackupDelay)
 	}
@@ -363,7 +380,7 @@ func (s *Schedule) runLocked(ctx context.Context) (BackupFile, error) {
 		} // else stopping: not a failure of the copy
 		return BackupFile{}, err
 	}
-	removed, err := RotateBackups(s.Dir, s.Keep)
+	removed, err := RotateBackups(s.Dir, s.Keep, s.Now())
 	s.Done(b, removed)
 	if err != nil {
 		s.Failed(BackupReasonRotate, err)

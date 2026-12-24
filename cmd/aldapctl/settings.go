@@ -125,7 +125,7 @@ func (s *session) confirmNames(names []string) error {
 	if !s.app.interactive {
 		return abortedError{action + ": the text has the name of an account; change it, or confirm it on a terminal"}
 	}
-	fmt.Fprintf(s.app.stderr, "The hint has user names, and everybody sees it before the sign-in: %s\n", strings.Join(names, ", "))
+	putf(s.app.stderr, "The hint has user names, and everybody sees it before the sign-in: %s\n", strings.Join(names, ", "))
 	yes := s.o.yes
 	s.o.yes = false
 	err := s.confirm(action)
@@ -281,16 +281,16 @@ func ttlText(s int64) string { return (time.Duration(s) * time.Second).String() 
 
 func writeSettings(w io.Writer, v settingsView) {
 	t := table(w)
-	fmt.Fprintln(t, "KEY\tIN FORCE\tFROM\tRANGE")
+	putln(t, "KEY\tIN FORCE\tFROM\tRANGE")
 	for _, r := range v.rows() {
-		fmt.Fprintf(t, "%s\t%s\t%s\t%s\n", r.key, r.value, yesNo(r.stored, "store", "configuration"), dash(r.rng))
+		putf(t, "%s\t%s\t%s\t%s\n", r.key, r.value, yesNo(r.stored, "store", "configuration"), dash(r.rng))
 	}
 	_ = t.Flush() //nolint:errcheck // terminal output
 	if v.Policy == nil {
 		return
 	}
 	if rest := writeAgeWarnings(w, v.Policy.Warnings); len(rest) > 0 {
-		fmt.Fprintf(w, "outside the recommended bounds: %s\n", strings.Join(rest, ", "))
+		putf(w, "outside the recommended bounds: %s\n", strings.Join(rest, ", "))
 	}
 }
 

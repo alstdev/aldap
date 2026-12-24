@@ -82,8 +82,7 @@ scopes = ["admin"]
 
 // TestAudit14_A7_Info_DryRunIncludeAndFileOracle documents what an admin
 // token can learn about the host through PUT /v1/config?dry_run=true:
-// include globs are resolved relative to the configuration directory and
-// may escape it with ".." or an absolute path (no guard); *_file and
+// include globs reach only the configuration directory; *_file and
 // tls.cert paths are opened by the strict validator, so the error text
 // tells apart missing, unreadable and well-formed files. File contents
 // never appear in the answer (the TOML parser reports positions only).
@@ -109,7 +108,7 @@ func TestAudit14_A7_Info_DryRunIncludeAndFileOracle(t *testing.T) {
 	c := newController(path, true, daemonOptions{Secrets: secret.Default}, &daemon{cfg: config.Default()})
 	ctx := context.Background()
 
-	// 1. include escaping the configuration directory: accepted, parsed, no content in the error.
+	// 1. include escaping the configuration directory: refused.
 	for _, inc := range []string{`"../outside/shadow"`, `"` + secretFile + `"`, `"../outside/*"`} {
 		err := c.ValidateConfig(ctx, []byte("[server]\ninclude = ["+inc+"]\n"))
 		msg := "<nil>"
@@ -117,22 +116,15 @@ func TestAudit14_A7_Info_DryRunIncludeAndFileOracle(t *testing.T) {
 			msg = err.Error()
 		}
 		t.Logf("include %s -> %s", inc, strings.ReplaceAll(msg, "\n", " | "))
-		if strings.Contains(msg, "SUPERSECRETVALUE") {
-			t.Errorf("include leaks file content: %s", msg)
+		if err == nil || !strings.Contains(msg, "can be included") || strings.Contains(msg, "SUPERSECRETVALUE") {
+			t.Errorf("include %s: %s", inc, msg)
 		}
 	}
-	// 2. A TOML file outside the configuration directory becomes configuration
-	//    and its non-secret values are rendered by GET /v1/config after apply.
-	cfg := a7LoadBody(t, path, "[server]\ninclude = [\"../outside/other.toml\"]\n")
-	c2 := newController(path, true, daemonOptions{Secrets: secret.Default}, &daemon{cfg: cfg})
-	b, err := c2.ConfigTOML()
-	if err != nil {
-		t.Fatal(err)
+	// 2. So is a TOML file outside of it: its values never become part of
+	//    what GET /v1/config renders.
+	if err := c.ValidateConfig(ctx, []byte("[server]\ninclude = [\"../outside/other.toml\"]\n")); err == nil || strings.Contains(err.Error(), "LEAKED") {
+		t.Errorf("a file outside the configuration directory: %v", err)
 	}
-	if !strings.Contains(string(b), "LEAKEDHOST") || !strings.Contains(string(b), "LEAKEDDN") {
-		t.Errorf("included TOML not rendered (unexpected): %s", b)
-	}
-	t.Logf("INFO: an included TOML file outside the config dir is rendered by GET /v1/config (string values in clear)")
 
 	// 3. *_file existence oracle through the strict validator.
 	oracle := func(label, body string) string {

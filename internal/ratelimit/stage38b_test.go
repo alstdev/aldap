@@ -370,3 +370,17 @@ func TestClosed(t *testing.T) {
 		})
 	}
 }
+
+// TestAccountKey_Printable: the key of a name can be shown and typed: a
+// character that is not printed is U+FFFD in it, and a name without one
+// keeps its key.
+func TestAccountKey_Printable(t *testing.T) {
+	for in, want := range map[string]string{
+		" Frank ": "frank", "Іван.Коваль@example.org": "іван.коваль", `CORP\Frank`: "frank", "o'neil (it)": "o'neil (it)",
+		"fra\x1b[2Knk": "fra\uFFFD[2knk", "frank\r\nroot": "frank\uFFFD\uFFFDroot", "fr\u202eank": "fr\uFFFDank", "fr\xffank": "fr\uFFFDank", "fr\u0085ank": "fr\uFFFDank",
+	} {
+		if got := AccountKey(in); got != want {
+			t.Errorf("AccountKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

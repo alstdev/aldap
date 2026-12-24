@@ -42,6 +42,10 @@ var alertCauses = map[string]alertCause{
 	core.AlertEnded:       {title: "overview.alert.ended"},
 }
 
+// backupAhead is the reason of the alert about copies named with a time
+// after the clock of the server.
+const backupAhead = "ahead"
+
 // alertVolumes are the names of the volumes with the key that says how
 // much is kept there.
 var alertVolumes = map[string]struct{ name, key string }{
@@ -54,7 +58,7 @@ var alertVolumes = map[string]struct{ name, key string }{
 // alertReasons say why the last scheduled copy is missing.
 var alertReasons = map[string]string{
 	"dir": "overview.alert.backup_dir", "write": "overview.alert.backup_write", "rotate": "overview.alert.backup_rotate",
-	"stale": "overview.backup.stale",
+	"stale": "overview.backup.stale", backupAhead: "overview.backup.ahead",
 }
 
 // sealReasons say what is wrong with the log of actions with personal data
@@ -85,6 +89,9 @@ func (h *Handler) alertViews(r *http.Request, p *overviewPage, ov core.Overview)
 		cause, known := alertCauses[a.Cause]
 		if !known {
 			cause = alertCause{title: "overview.alert.unknown"}
+		}
+		if a.Cause == core.AlertBackup && a.Reason == backupAhead {
+			cause.title = "overview.alert.backup_ahead"
 		}
 		v := alertView{Index: len(out), Title: p.T(cause.title)}
 		if !a.Since.IsZero() {

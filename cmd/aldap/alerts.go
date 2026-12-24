@@ -94,6 +94,8 @@ func (d *daemon) backupAlerts() []api.Alert {
 		return []api.Alert{{Since: b.failedAt, Reason: b.failed}}
 	case b.staleLocked():
 		return []api.Alert{{Since: b.staleAt(), Reason: api.BackupStale}}
+	case b.ahead > 0:
+		return []api.Alert{{Since: b.aheadAt, Reason: api.BackupAhead}}
 	}
 	return nil
 }

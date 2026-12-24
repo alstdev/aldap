@@ -7,7 +7,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -75,30 +74,30 @@ func (c *client) Inactivity(ctx context.Context, f inactivityFilter) (inactivity
 // account.
 func writeInactivity(w io.Writer, v inactivityView, account string) error {
 	if !v.On {
-		fmt.Fprintln(w, "no lock for inactivity is set (vault.policy.inactive_lock_after, vault.policy.app_inactive_after, profile.<name>.inactive_after)")
+		putln(w, "no lock for inactivity is set (vault.policy.inactive_lock_after, vault.policy.app_inactive_after, profile.<name>.inactive_after)")
 	}
-	fmt.Fprintf(w, "every account: %d lose access within the warning period, %d lost access\n", v.Soon, v.Locked)
+	putf(w, "every account: %d lose access within the warning period, %d lost access\n", v.Soon, v.Locked)
 	if len(v.Entries) == 0 {
 		if account != "" {
-			fmt.Fprintf(w, "%s is not locked for inactivity and no lock is coming\n", account)
+			putf(w, "%s is not locked for inactivity and no lock is coming\n", account)
 		} else {
-			fmt.Fprintln(w, "no accounts match")
+			putln(w, "no accounts match")
 		}
 		return nil
 	}
 	t := table(w)
-	fmt.Fprintln(t, "ACCOUNT\tID\tKIND\tPROFILE\tSTATE\tDATE\tRESTORE")
+	putln(t, "ACCOUNT\tID\tKIND\tPROFILE\tSTATE\tDATE\tRESTORE")
 	for _, e := range v.Entries {
 		date := "-"
 		if e.Date != nil {
 			date = fmtTime(*e.Date)
 		}
-		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", e.Account, dash(e.ID), e.Kind, dash(e.Profile), e.State, date, dash(e.Restore))
+		putf(t, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", e.Account, dash(e.ID), e.Kind, dash(e.Profile), e.State, date, dash(e.Restore))
 	}
 	if err := t.Flush(); err != nil {
 		return err
 	}
-	fmt.Fprintln(w, "inactive_soon: DATE is when access ends; inactive_locked: when it ended; RESTORE: who gives access to the application back (self: the person on the user page with a 2FA code)")
+	putln(w, "inactive_soon: DATE is when access ends; inactive_locked: when it ended; RESTORE: who gives access to the application back (self: the person on the user page with a 2FA code)")
 	return nil
 }
 
@@ -174,7 +173,7 @@ func cmdUserRestoreAccess(s *session, args []string) error {
 	if err := c.UserRestoreAccess(s.ctx(), account, profile); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "%s is given back\n", what)
+	putf(s.out(), "%s is given back\n", what)
 	return nil
 }
 

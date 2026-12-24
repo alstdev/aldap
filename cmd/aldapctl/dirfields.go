@@ -90,13 +90,13 @@ func cmdDirFieldList(s *session, _ []string) error {
 		return s.printJSON(nonEmpty(l.Items))
 	}
 	if len(l.Items) == 0 {
-		fmt.Fprintln(s.out(), "no custom fields")
+		putln(s.out(), "no custom fields")
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "NAME\tKIND\tTYPE\tRULES\tENTRIES\tSTATE")
+	putln(tw, "NAME\tKIND\tTYPE\tRULES\tENTRIES\tSTATE")
 	for _, f := range l.Items {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\n", f.Name, f.Kind, f.Type, dash(rules(f)), f.Entries, yesNo(f.Deleted != nil, "deleted", "active"))
+		putf(tw, "%s\t%s\t%s\t%s\t%d\t%s\n", f.Name, f.Kind, f.Type, dash(rules(f)), f.Entries, yesNo(f.Deleted != nil, "deleted", "active"))
 	}
 	return tw.Flush()
 }
@@ -162,7 +162,7 @@ func cmdDirFieldAdd(s *session, args []string) error {
 	if err := c.sendJSON(s.ctx(), http.MethodPost, "/v1/dir/fields", body, &f); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "created field %s (%s, %s)\n", f.Name, f.Kind, f.Type)
+	putf(s.out(), "created field %s (%s, %s)\n", f.Name, f.Kind, f.Type)
 	return nil
 }
 
@@ -199,7 +199,7 @@ func cmdDirFieldSet(s *session, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "field %s (version %d)\n", f.Name, f.Version)
+	putf(s.out(), "field %s (version %d)\n", f.Name, f.Version)
 	return nil
 }
 
@@ -221,13 +221,13 @@ func cmdDirFieldDelete(s *session, args []string) error {
 		if err := c.sendJSON(s.ctx(), http.MethodDelete, path+"?confirm="+strconv.Itoa(n), nil, &f); err != nil {
 			return err
 		}
-		fmt.Fprintf(s.out(), "field %s is marked deleted; %d entries keep their values: dir field restore %s brings it back\n", f.Name, n, f.Name)
+		putf(s.out(), "field %s is marked deleted; %d entries keep their values: dir field restore %s brings it back\n", f.Name, n, f.Name)
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "field %s deleted\n", args[0])
+	putf(s.out(), "field %s deleted\n", args[0])
 	return nil
 }
 
@@ -243,7 +243,7 @@ func cmdDirFieldRestore(s *session, args []string) error {
 	if err := c.sendJSON(s.ctx(), http.MethodPost, "/v1/dir/fields/"+url.PathEscape(args[0])+"/restore", nil, &f); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "field %s restored with the values of %d entries\n", f.Name, f.Entries)
+	putf(s.out(), "field %s restored with the values of %d entries\n", f.Name, f.Entries)
 	return nil
 }
 
@@ -269,7 +269,7 @@ func cmdDirFieldAdopt(s *session, args []string) error {
 		return fmt.Errorf("dir field adopt: %w", err)
 	}
 	if !exists {
-		fmt.Fprintf(s.out(), "the store has no %s: nothing to adopt\n", store.DirectoryFile)
+		putf(s.out(), "the store has no %s: nothing to adopt\n", store.DirectoryFile)
 		return nil
 	}
 	st, err := store.Open(cfg.Store.Dir)
@@ -310,19 +310,19 @@ func cmdDirFieldAdopt(s *session, args []string) error {
 // writeAdoptReport prints what dir field adopt did.
 func writeAdoptReport(w io.Writer, r directory.AdoptReport) {
 	if !r.Found {
-		fmt.Fprintf(w, "no custom field is named %s: nothing to adopt\n", r.Field)
+		putf(w, "no custom field is named %s: nothing to adopt\n", r.Field)
 		return
 	}
-	fmt.Fprintf(w, "moved into the built-in field %s: %d users\n", r.Field, r.Moved)
+	putf(w, "moved into the built-in field %s: %d users\n", r.Field, r.Moved)
 	if r.Renamed == "" {
-		fmt.Fprintln(w, "every value moved; the custom field is removed")
+		putln(w, "every value moved; the custom field is removed")
 		return
 	}
-	fmt.Fprintf(w, "kept in the custom field %s: %d entries\n", r.Renamed, len(r.Kept))
+	putf(w, "kept in the custom field %s: %d entries\n", r.Renamed, len(r.Kept))
 	tw := table(w)
-	fmt.Fprintln(tw, "ENTRY\tVALUES\tWHY\tDN")
+	putln(tw, "ENTRY\tVALUES\tWHY\tDN")
 	for _, k := range r.Kept {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", k.Entry, strings.Join(k.Values, "; "), k.Reason, k.DN)
+		putf(tw, "%s\t%s\t%s\t%s\n", k.Entry, strings.Join(k.Values, "; "), k.Reason, k.DN)
 	}
 	_ = tw.Flush() //nolint:errcheck // the output of a terminal
 }

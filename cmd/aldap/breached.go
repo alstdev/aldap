@@ -268,6 +268,7 @@ func (v *vaultState) composeBreachedLocked(file *vault.Breached) *vault.Breached
 		l, err := readCopy(c.Path, maxEntries)
 		if err != nil {
 			v.logger().Error("stored list of breached passwords unreadable: it is downloaded again", "err", err)
+			b.upd.Damaged(c.ID)
 			continue
 		}
 		total += c.Size
@@ -277,7 +278,11 @@ func (v *vaultState) composeBreachedLocked(file *vault.Breached) *vault.Breached
 	b.upd.SetUsed(used)
 	merged := vault.MergeBreached(lists...)
 	v.breached.key, v.breached.merged = key, merged
-	v.logger().Info("lists of breached passwords merged", "sources", len(lists), "entries", merged.Len())
+	entries := 0
+	if merged != nil { // nil when no copy could be read and there is no file
+		entries = merged.Len()
+	}
+	v.logger().Info("lists of breached passwords merged", "sources", len(lists), "entries", entries)
 	return merged
 }
 

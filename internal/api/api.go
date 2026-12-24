@@ -63,7 +63,8 @@ var (
 type Backend interface {
 	Profiles() []ProfileInfo
 	Upstreams() map[string][]upstream.ServerStatus
-	// Ready reports whether every proxy profile has an upstream server up.
+	// Ready reports whether every proxy profile has an upstream server up;
+	// in server.mode = standalone, whether the store is unlocked.
 	Ready() bool
 	Test(ctx context.Context, profile string, req vdir.TestRequest) (vdir.TestResult, error)
 	// ConfigTOML renders the running configuration with secrets masked.
@@ -403,6 +404,9 @@ type Server struct {
 	// and queues.
 	streams    atomic.Int64
 	maxStreams atomic.Int64
+
+	// copying is held while a copy of the store is downloaded.
+	copying sync.Mutex
 }
 
 // New creates a server without tokens; Configure installs them.

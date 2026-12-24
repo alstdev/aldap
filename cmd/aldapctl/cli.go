@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,7 +44,7 @@ func (s *session) client() (*client, error) {
 	if co.url == "" && co.socket == "" {
 		co.socket = config.DefaultIPCSocket()
 	}
-	co.warn = func(msg string) { fmt.Fprintf(s.app.stderr, "aldapctl: warning: %s\n", msg) }
+	co.warn = func(msg string) { putf(s.app.stderr, "aldapctl: warning: %s\n", msg) }
 	c, err := newClient(co)
 	if err != nil {
 		if errors.Is(err, errNoToken) || errors.Is(err, errSocketAndURL) {
@@ -69,7 +70,7 @@ func (s *session) confirm(action string) error {
 	if !s.app.interactive {
 		return abortedError{action + ": not confirmed; pass --yes to run without a prompt"}
 	}
-	fmt.Fprintf(s.app.stderr, "%s? [y/N] ", upperFirst(action))
+	putf(s.app.stderr, "%s? [y/N] ", upperFirst(action))
 	line, err := s.app.in.ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("read confirmation: %w", err)
@@ -94,9 +95,29 @@ func upperFirst(s string) string {
 func (s *session) out() io.Writer { return s.app.stdout }
 
 func (s *session) printJSON(v any) error {
-	enc := json.NewEncoder(s.out())
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
 	enc.SetIndent("", "  ")
-	return enc.Encode(v)
+	if err := enc.Encode(v); err != nil {
+		return err
+	}
+	return s.writeJSON(b.Bytes())
+}
+
+// writeJSON writes a JSON text of the server.
+func (s *session) writeJSON(b []byte) error {
+	_, err := s.out().Write(cleanJSON(b))
+	return err
+}
+
+// writeText writes a text of the server as it is, for a file or another
+// program; on a screen only what a screen may show.
+func (s *session) writeText(b []byte) error {
+	if s.app.screen {
+		b = []byte(cleanText(string(b)))
+	}
+	_, err := s.out().Write(b)
+	return err
 }
 
 func table(w io.Writer) *tabwriter.Writer { return tabwriter.NewWriter(w, 0, 0, 2, ' ', 0) }
@@ -164,39 +185,39 @@ func cmdStatus(s *session, _ []string) error {
 }
 
 func writeStatus(w io.Writer, st statusView) {
-	fmt.Fprintf(w, "aldap %s (%s)  uptime %s\n", dash(st.Version), dash(st.GoVersion), fmtDur(time.Duration(st.UptimeS)*time.Second))
-	fmt.Fprintf(w, "lockdown %s  learning %s  locks %d  attacks %d  events seq %d\n",
+	putf(w, "aldap %s (%s)  uptime %s\n", dash(st.Version), dash(st.GoVersion), fmtDur(time.Duration(st.UptimeS)*time.Second))
+	putf(w, "lockdown %s  learning %s  locks %d  attacks %d  events seq %d\n",
 		yesNo(st.Lockdown, "ON", "off"), yesNo(st.Learning, "yes", "no"), st.LocksActive, st.AttacksActive, st.EventsSeq)
 	for _, a := range st.Alerts {
-		fmt.Fprintf(w, "ALERT %s, since %s\n", alertText(a), fmtTime(a.Since))
+		putf(w, "ALERT %s, since %s\n", alertText(a), fmtTime(a.Since))
 	}
 	profiles := slices.Clone(st.Profiles)
 	sort.Strings(profiles)
-	fmt.Fprintf(w, "profiles: %s\n", dash(strings.Join(profiles, ", ")))
+	putf(w, "profiles: %s\n", dash(strings.Join(profiles, ", ")))
 	for _, r := range st.Replicas {
 		switch {
 		case !r.Synced:
-			fmt.Fprintf(w, "copy of %s: not synced yet", r.Profile)
+			putf(w, "copy of %s: not synced yet", r.Profile)
 		default:
-			fmt.Fprintf(w, "copy of %s: %d accounts, age %s", r.Profile, r.Entries, fmtDur(time.Duration(r.AgeS)*time.Second))
+			putf(w, "copy of %s: %d accounts, age %s", r.Profile, r.Entries, fmtDur(time.Duration(r.AgeS)*time.Second))
 			if r.Source == "disk" {
 				fmt.Fprint(w, " (read from disk at start)")
 			}
 		}
 		if r.Held {
-			fmt.Fprintf(w, "; a snapshot waits for review: aldapctl sync review %s", r.Profile)
+			putf(w, "; a snapshot waits for review: aldapctl sync review %s", r.Profile)
 		}
-		fmt.Fprintln(w)
+		putln(w, "")
 	}
 	if len(st.Upstreams) == 0 {
 		return
 	}
-	fmt.Fprintln(w)
+	putln(w, "")
 	tw := table(w)
-	fmt.Fprintln(tw, "UPSTREAM\tSERVER\tSTATE\tFAILS\tP50\tP95\tCAUSE\tLAST ERROR")
+	putln(tw, "UPSTREAM\tSERVER\tSTATE\tFAILS\tP50\tP95\tCAUSE\tLAST ERROR")
 	for _, name := range sortedKeys(st.Upstreams) {
 		for _, u := range st.Upstreams[name] {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\n", name, u.URL, u.State, u.ConsecutiveFailures, fmtMS(u.LatencyP50MS), fmtMS(u.LatencyP95MS),
+			putf(tw, "%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\n", name, u.URL, u.State, u.ConsecutiveFailures, fmtMS(u.LatencyP50MS), fmtMS(u.LatencyP95MS),
 				causeText(u.Cause, u.Suspended), dash(u.LastError))
 		}
 	}
@@ -218,6 +239,9 @@ func alertText(a alertView) string {
 	case alertBackup:
 		if a.Reason == backupStale {
 			return "the scheduled copies of the store are late"
+		}
+		if a.Reason == backupAhead {
+			return "a copy of the store is named with a time after the clock of the server: check the clock, then remove or rename it"
 		}
 		return fmt.Sprintf("the last scheduled copy of the store failed (%s)", dash(safeField(a.Reason)))
 	case alertLockdown:
@@ -272,10 +296,10 @@ func cmdUpstreams(s *session, _ []string) error {
 		return s.printJSON(ups)
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "UPSTREAM\tSERVER\tSTATE\tOK\tFAIL\tP50\tP95\tIDLE\tACTIVE\tLAST CHECK\tCAUSE\tLAST ERROR")
+	putln(tw, "UPSTREAM\tSERVER\tSTATE\tOK\tFAIL\tP50\tP95\tIDLE\tACTIVE\tLAST CHECK\tCAUSE\tLAST ERROR")
 	for _, name := range sortedKeys(ups) {
 		for _, u := range ups[name] {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%d\t%s\t%s\t%d\t%d\t%s\t%s\t%s\n", name, u.URL, u.State, u.ConsecutiveOK, u.ConsecutiveFail,
+			putf(tw, "%s\t%s\t%s\t%d\t%d\t%s\t%s\t%d\t%d\t%s\t%s\t%s\n", name, u.URL, u.State, u.ConsecutiveOK, u.ConsecutiveFail,
 				fmtDur(time.Duration(u.P50)), fmtDur(time.Duration(u.P95)), u.IdleConns, u.ActiveConns, fmtTime(u.LastCheck), causeText(u.Cause, u.Suspended), dash(u.LastError))
 		}
 	}
@@ -305,7 +329,7 @@ func cmdUpstreamsCheck(s *session, args []string) error {
 		if err := c.CheckUpstream(s.ctx(), name); err != nil {
 			return err
 		}
-		fmt.Fprintf(s.out(), "check of %s started (see aldapctl upstreams)\n", name)
+		putf(s.out(), "check of %s started (see aldapctl upstreams)\n", name)
 	}
 	return nil
 }
@@ -336,9 +360,9 @@ func cmdProfiles(s *session, _ []string) error {
 		return s.printJSON(ps)
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "NAME\tMODE\tTRANSPORT\tLISTEN\tUPSTREAM\tCACHE\tVIRTUAL BASE\tSOURCES")
+	putln(tw, "NAME\tMODE\tTRANSPORT\tLISTEN\tUPSTREAM\tCACHE\tVIRTUAL BASE\tSOURCES")
 	for _, p := range ps {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", p.Name, p.Mode, p.Transport, strings.Join(p.Listen, ","), dash(p.Upstream), p.Cache, p.VirtualBase, p.subtrees())
+		putf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", p.Name, p.Mode, p.Transport, strings.Join(p.Listen, ","), dash(p.Upstream), p.Cache, p.VirtualBase, p.subtrees())
 	}
 	return tw.Flush()
 }
@@ -356,13 +380,13 @@ func cmdLocks(s *session, _ []string) error {
 		return s.printJSON(locks)
 	}
 	if len(locks) == 0 {
-		fmt.Fprintln(s.out(), "no active locks")
+		putln(s.out(), "no active locks")
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "TARGET\tKEY\tUNTIL\tREMAINING\tFAILURES\tSOURCE\tSCOPE\tPROFILE\tREASON")
+	putln(tw, "TARGET\tKEY\tUNTIL\tREMAINING\tFAILURES\tSOURCE\tSCOPE\tPROFILE\tREASON")
 	for _, l := range locks {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\n", l.Target, l.Key, fmtTime(l.Until), fmtDur(l.Until.Sub(s.app.now())), l.Failures, l.Source, dash(l.Scope), dash(l.Profile), dash(l.Reason))
+		putf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\n", l.Target, l.Key, fmtTime(l.Until), fmtDur(l.Until.Sub(s.app.now())), l.Failures, l.Source, dash(l.Scope), dash(l.Profile), dash(l.Reason))
 	}
 	return tw.Flush()
 }
@@ -393,7 +417,7 @@ func cmdUnlock(s *session, args []string) error {
 	if err := c.Unlock(s.ctx(), target, key, scope, s.o.profile); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "unlocked %s %s%s\n", target, key, where)
+	putf(s.out(), "unlocked %s %s%s\n", target, key, where)
 	return nil
 }
 
@@ -417,7 +441,7 @@ func cmdLock(s *session, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "locked %s %s until %s\n", l.Target, l.Key, fmtTime(l.Until))
+	putf(s.out(), "locked %s %s until %s\n", l.Target, l.Key, fmtTime(l.Until))
 	return nil
 }
 
@@ -441,7 +465,7 @@ func cmdLockdown(s *session, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "lockdown %s\n", yesNo(state, "on", "off"))
+	putf(s.out(), "lockdown %s\n", yesNo(state, "on", "off"))
 	return nil
 }
 
@@ -502,10 +526,8 @@ func eventLine(r events.Record, layout string) string {
 // attacker can put into a bind name) is quoted, so it cannot forge or erase
 // lines on the operator's screen.
 func safeField(s string) string {
-	for _, r := range s {
-		if r == ' ' || !unicode.IsPrint(r) {
-			return strconv.Quote(s)
-		}
+	if strings.ContainsRune(s, ' ') || !printed(s) {
+		return strconv.Quote(s)
 	}
 	return s
 }
@@ -571,7 +593,7 @@ func cmdEvents(s *session, _ []string) error {
 	}
 	note := func(source string) {
 		if sel && source == eventsFromBuffer {
-			fmt.Fprintln(s.app.stderr, "aldapctl: no sign-in history is kept; the selection covers the recent events in memory only")
+			putln(s.app.stderr, "aldapctl: no sign-in history is kept; the selection covers the recent events in memory only")
 		}
 	}
 	last := s.o.after
@@ -587,7 +609,9 @@ func cmdEvents(s *session, _ []string) error {
 			}
 			_ = json.Unmarshal(r, &seq) //nolint:errcheck // seq only advances the follow cursor
 			last = max(last, seq.Seq)
-			fmt.Fprintln(s.out(), string(r))
+			if err := s.writeJSON(append(r, '\n')); err != nil {
+				return err
+			}
 		}
 	} else {
 		recs, source, err := c.Events(s.ctx(), q)
@@ -597,7 +621,7 @@ func cmdEvents(s *session, _ []string) error {
 		note(source)
 		for _, r := range recs {
 			last = max(last, r.Seq)
-			fmt.Fprintln(s.out(), eventLine(r, time.RFC3339))
+			putf(s.out(), "%s\n", eventLine(r, time.RFC3339))
 		}
 	}
 	if !s.o.follow {
@@ -605,13 +629,12 @@ func cmdEvents(s *session, _ []string) error {
 	}
 	return c.Stream(s.ctx(), last, types, func(r events.Record) error {
 		if s.o.json {
-			_, err := fmt.Fprintln(s.out(), string(r.JSON()))
-			return err
+			return s.writeJSON(append(r.JSON(), '\n'))
 		}
-		_, err := fmt.Fprintln(s.out(), eventLine(r, time.RFC3339))
+		_, err := io.WriteString(s.out(), cleanText(eventLine(r, time.RFC3339)+"\n"))
 		return err
 	}, func(err error) {
-		fmt.Fprintf(s.app.stderr, "aldapctl: event stream: %v; reconnecting\n", err)
+		putf(s.app.stderr, "aldapctl: event stream: %v; reconnecting\n", err)
 	})
 }
 
@@ -634,8 +657,10 @@ func cmdIndicators(s *session, _ []string) error {
 		if err != nil {
 			return err
 		}
-		_, err = s.out().Write(b)
-		return err
+		if format == "plain" {
+			return s.writeText(b)
+		}
+		return s.writeJSON(b)
 	default:
 		return usagef("indicators: --format must be table, json, stix-lite or plain")
 	}
@@ -648,13 +673,13 @@ func cmdIndicators(s *session, _ []string) error {
 		return fmt.Errorf("decode indicators: %w", err)
 	}
 	if len(list) == 0 {
-		fmt.Fprintln(s.out(), "no indicators")
+		putln(s.out(), "no indicators")
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "TARGET\tKEY\tSCORE\tLOCKED\tREASONS\tFIRST SEEN\tLAST SEEN")
+	putln(tw, "TARGET\tKEY\tSCORE\tLOCKED\tREASONS\tFIRST SEEN\tLAST SEEN")
 	for _, in := range list {
-		fmt.Fprintf(tw, "%s\t%s\t%.1f\t%s\t%s\t%s\t%s\n", in.Target, in.Key, in.Score, yesNo(in.Locked, "yes", "no"), strings.Join(in.Reasons, ","), fmtTime(in.FirstSeen), fmtTime(in.LastSeen))
+		putf(tw, "%s\t%s\t%.1f\t%s\t%s\t%s\t%s\n", in.Target, in.Key, in.Score, yesNo(in.Locked, "yes", "no"), strings.Join(in.Reasons, ","), fmtTime(in.FirstSeen), fmtTime(in.LastSeen))
 	}
 	return tw.Flush()
 }
@@ -670,7 +695,7 @@ func cmdReload(s *session, _ []string) error {
 	if err := c.Reload(s.ctx()); err != nil {
 		return err
 	}
-	fmt.Fprintln(s.out(), "reloaded")
+	putln(s.out(), "reloaded")
 	return nil
 }
 
@@ -707,11 +732,10 @@ func cmdConfigGet(s *session, _ []string) error {
 		if err := s.writeOut([]byte(text)); err != nil {
 			return err
 		}
-		fmt.Fprintf(s.app.stderr, "wrote %s (secrets masked as ***: replace them or use *_file / *_env before config set)\n", s.o.out)
+		putf(s.app.stderr, "wrote %s (secrets masked as ***: replace them or use *_file / *_env before config set)\n", s.o.out)
 		return nil
 	}
-	_, err = io.WriteString(s.out(), text)
-	return err
+	return s.writeText([]byte(text))
 }
 
 // readConfigFile reads a configuration to upload (bounded like the API).
@@ -744,9 +768,9 @@ func cmdConfigSet(s *session, args []string) error {
 		return err
 	}
 	if res.Backup != "" {
-		fmt.Fprintf(s.out(), "applied and reloaded; previous file saved as %s\n", res.Backup)
+		putf(s.out(), "applied and reloaded; previous file saved as %s\n", res.Backup)
 	} else {
-		fmt.Fprintln(s.out(), "applied and reloaded")
+		putln(s.out(), "applied and reloaded")
 	}
 	return nil
 }
@@ -763,7 +787,7 @@ func cmdConfigValidate(s *session, args []string) error {
 	if _, err := c.ConfigPut(s.ctx(), body, true); err != nil {
 		return err
 	}
-	fmt.Fprintln(s.out(), "configuration is valid")
+	putln(s.out(), "configuration is valid")
 	return nil
 }
 
@@ -798,25 +822,25 @@ func cmdTest(s *session, args []string) error {
 		return s.printJSON(res)
 	}
 	w := s.out()
-	fmt.Fprintf(w, "result: %s (%d)  entries: %d  upstream queries: %d  %s\n", resultName(res.ResultCode), res.ResultCode, len(res.Entries), res.UpstreamQueries, fmtMS(res.DurationMS))
-	fmt.Fprintf(w, "effective filter: %s\n", dash(res.EffectiveFilter))
+	putf(w, "result: %s (%d)  entries: %d  upstream queries: %d  %s\n", resultName(res.ResultCode), res.ResultCode, len(res.Entries), res.UpstreamQueries, fmtMS(res.DurationMS))
+	putf(w, "effective filter: %s\n", dash(res.EffectiveFilter))
 	if res.PostFilter != "" {
-		fmt.Fprintf(w, "post filter: %s\n", res.PostFilter)
+		putf(w, "post filter: %s\n", res.PostFilter)
 	}
 	if len(res.DeniedTerms) > 0 {
-		fmt.Fprintf(w, "denied terms: %s\n", strings.Join(res.DeniedTerms, ", "))
+		putf(w, "denied terms: %s\n", strings.Join(res.DeniedTerms, ", "))
 	}
 	if len(res.DeniedAttrs) > 0 {
-		fmt.Fprintf(w, "denied attributes: %s\n", strings.Join(res.DeniedAttrs, ", "))
+		putf(w, "denied attributes: %s\n", strings.Join(res.DeniedAttrs, ", "))
 	}
 	if res.Honeytoken != "" {
-		fmt.Fprintf(w, "honeytoken: %s\n", res.Honeytoken)
+		putf(w, "honeytoken: %s\n", res.Honeytoken)
 	}
 	for _, e := range res.Entries {
-		fmt.Fprintf(w, "\ndn: %s\n", e.DN)
+		putf(w, "\ndn: %s\n", e.DN)
 		for _, k := range sortedKeys(e.Attrs) {
 			for _, v := range e.Attrs[k] {
-				fmt.Fprintf(w, "%s: %s\n", k, v)
+				putf(w, "%s: %s\n", k, v)
 			}
 		}
 	}
@@ -834,7 +858,7 @@ func cmdSync(s *session, args []string) error {
 	if err := c.Sync(s.ctx(), args[0]); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "sync of %s started (outcome: replica_synced or replica_sync_failed event)\n", args[0])
+	putf(s.out(), "sync of %s started (outcome: replica_synced or replica_sync_failed event)\n", args[0])
 	return nil
 }
 
@@ -856,16 +880,16 @@ func cmdSyncReview(s *session, args []string) error {
 
 // writeHeld prints what a held snapshot changes.
 func writeHeld(w io.Writer, h heldView) {
-	fmt.Fprintf(w, "profile %s  snapshot %s  synced %s\n", h.Profile, h.ID, h.SyncedAt.UTC().Format(time.RFC3339))
-	fmt.Fprintf(w, "current copy %d accounts, snapshot %d; removed or disabled: %d (%.1f%%)\n", h.Before, h.After, h.Lost, h.Percent)
+	putf(w, "profile %s  snapshot %s  synced %s\n", h.Profile, h.ID, h.SyncedAt.UTC().Format(time.RFC3339))
+	putf(w, "current copy %d accounts, snapshot %d; removed or disabled: %d (%.1f%%)\n", h.Before, h.After, h.Lost, h.Percent)
 	if len(h.Changes) == 0 {
 		return
 	}
-	fmt.Fprintln(w)
+	putln(w, "")
 	tw := table(w)
-	fmt.Fprintln(tw, "CHANGE\tACCOUNT\tDN")
+	putln(tw, "CHANGE\tACCOUNT\tDN")
 	for _, ch := range h.Changes {
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", ch.Change, ch.Account, ch.DN)
+		putf(tw, "%s\t%s\t%s\n", ch.Change, ch.Account, ch.DN)
 	}
 	_ = tw.Flush() //nolint:errcheck // stdout
 }
@@ -898,9 +922,9 @@ func syncDecide(s *session, profile, decision string) error {
 		return err
 	}
 	if decision == "approve" {
-		fmt.Fprintf(s.out(), "snapshot %s applied to %s\n", h.ID, profile)
+		putf(s.out(), "snapshot %s applied to %s\n", h.ID, profile)
 	} else {
-		fmt.Fprintf(s.out(), "snapshot %s rejected; %s keeps its current copy\n", h.ID, profile)
+		putf(s.out(), "snapshot %s rejected; %s keeps its current copy\n", h.ID, profile)
 	}
 	return nil
 }
@@ -924,7 +948,7 @@ func cmdLearn(s *session, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "learning until %s (scope %s)\n", fmtTime(res.Until), dash(res.Scope))
+	putf(s.out(), "learning until %s (scope %s)\n", fmtTime(res.Until), dash(res.Scope))
 	return nil
 }
 
@@ -943,11 +967,11 @@ func setRecording(s *session, profile string, on bool) error {
 	if err := c.Record(s.ctx(), profile, on); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "recording of %s: %s\n", profile, yesNo(on, "on", "off"))
+	putf(s.out(), "recording of %s: %s\n", profile, yesNo(on, "on", "off"))
 	return nil
 }
 
 func cmdVersion(s *session, _ []string) error {
-	fmt.Fprintln(s.out(), versionLine())
+	putf(s.out(), "%s\n", versionLine())
 	return nil
 }

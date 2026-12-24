@@ -84,36 +84,36 @@ func sizeText(n int64) string {
 
 func writeBreached(w io.Writer, v breachedView) {
 	if v.Off {
-		fmt.Fprintln(w, "lists of breached passwords: off (vault.policy.breached_check = \"off\")")
+		putln(w, "lists of breached passwords: off (vault.policy.breached_check = \"off\")")
 		return
 	}
 	if len(v.Sources) == 0 {
-		fmt.Fprintln(w, "no lists by link")
+		putln(w, "no lists by link")
 	} else {
 		t := table(w)
-		fmt.Fprintln(t, "INDEX\tHOST\tLAST SUCCESS\tENTRIES\tSIZE\tERROR")
+		putln(t, "INDEX\tHOST\tLAST SUCCESS\tENTRIES\tSIZE\tERROR")
 		for _, s := range v.Sources {
 			last, entries, size := "never", "-", "-"
 			if s.LastSuccess != nil {
 				last, entries, size = fmtTime(*s.LastSuccess), strconv.Itoa(s.Entries), sizeText(s.Size)
 			}
-			fmt.Fprintf(t, "%d\t%s\t%s\t%s\t%s\t%s\n", s.Index, s.Host, last, entries, size, dash(s.Error))
+			putf(t, "%d\t%s\t%s\t%s\t%s\t%s\n", s.Index, s.Host, last, entries, size, dash(s.Error))
 		}
 		_ = t.Flush() //nolint:errcheck // terminal output
 	}
 	if f := v.File; f != nil {
-		fmt.Fprintf(w, "list of the configuration file: %d entries, %s\n", f.Entries, sizeText(f.Size))
+		putf(w, "list of the configuration file: %d entries, %s\n", f.Entries, sizeText(f.Size))
 	}
 	most := "all"
 	if v.MaxEntries > 0 {
 		most = "the first " + strconv.Itoa(v.MaxEntries)
 	}
-	fmt.Fprintf(w, "in force: %d different entries  refresh every %s  entries of each list: %s\n", v.Entries, dash(v.Refresh), most)
+	putf(w, "in force: %d different entries  refresh every %s  entries of each list: %s\n", v.Entries, dash(v.Refresh), most)
 	if v.Updating {
-		fmt.Fprintln(w, "a download is running")
+		putln(w, "a download is running")
 	}
 	if v.Stale {
-		fmt.Fprintln(w, "WARNING: a list by link is older than twice the refresh interval or has not arrived; see ERROR and the events breached_list_failed")
+		putln(w, "WARNING: a list by link is older than twice the refresh interval or has not arrived; see ERROR and the events breached_list_failed")
 	}
 }
 
@@ -145,7 +145,7 @@ func cmdBreachedUpdate(s *session, _ []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(s.out(), "download started (see aldapctl breached status)")
+	putln(s.out(), "download started (see aldapctl breached status)")
 	writeBreached(s.out(), v)
 	return nil
 }

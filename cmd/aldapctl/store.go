@@ -54,6 +54,7 @@ type storeBackupView struct {
 	Last   *time.Time `json:"last"`
 	Stale  bool       `json:"stale"`
 	Failed string     `json:"failed"`
+	Ahead  int        `json:"ahead"`
 }
 
 type blockView struct {
@@ -146,34 +147,37 @@ func cmdStoreStatus(s *session, _ []string) error {
 
 func writeStore(w io.Writer, st storeView) {
 	if !st.Configured {
-		fmt.Fprintf(w, "mode %s  store: not configured\n", dash(st.Mode))
+		putf(w, "mode %s  store: not configured\n", dash(st.Mode))
 		return
 	}
 	state := st.State
 	if st.Reason != "" {
 		state += " (" + st.Reason + ")"
 	}
-	fmt.Fprintf(w, "mode %s  store: %s  second half: %s  schema %d  blocks %d  administrators %d\n", dash(st.Mode), state, dash(st.Half2), st.Schema, st.Blocks, st.Admins)
+	putf(w, "mode %s  store: %s  second half: %s  schema %d  blocks %d  administrators %d\n", dash(st.Mode), state, dash(st.Half2), st.Schema, st.Blocks, st.Admins)
 	writeStoreBackup(w, st.Backup)
 }
 
 // writeStoreBackup writes the line of the scheduled copies.
 func writeStoreBackup(w io.Writer, b *storeBackupView) {
 	if b == nil {
-		fmt.Fprintln(w, "scheduled copies: off")
+		putln(w, "scheduled copies: off")
 		return
 	}
 	last := "none yet"
 	if b.Last != nil {
 		last = b.Last.Local().Format(time.DateTime)
 	}
-	fmt.Fprintf(w, "scheduled copies: every %s, keep %d  last successful: %s", b.Every, b.Keep, last)
+	putf(w, "scheduled copies: every %s, keep %d  last successful: %s", b.Every, b.Keep, last)
 	if b.Failed != "" {
-		fmt.Fprintf(w, "  last run failed: %s", b.Failed)
+		putf(w, "  last run failed: %s", b.Failed)
 	}
-	fmt.Fprintln(w)
+	putln(w, "")
 	if b.Stale {
-		fmt.Fprintln(w, "WARNING: the last successful copy is older than twice the interval; check the directory of copies and the log")
+		putln(w, "WARNING: the last successful copy is older than twice the interval; check the directory of copies and the log")
+	}
+	if b.Ahead > 0 {
+		putf(w, "WARNING: %d copies are named with a time after the clock of the server; they do not count and are not removed: check the clock, then remove or rename them\n", b.Ahead)
 	}
 }
 
@@ -208,7 +212,7 @@ func cmdStoreBackupNow(s *session, _ []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "copy %s written, %d bytes\n", cp.File, cp.Bytes)
+	putf(s.out(), "copy %s written, %d bytes\n", cp.File, cp.Bytes)
 	return nil
 }
 
@@ -249,7 +253,7 @@ func cmdStoreBackup(s *session, _ []string) error {
 		_ = os.Remove(tmp) //nolint:errcheck // the partial copy this command created
 		return fmt.Errorf("backup: %w", err)
 	}
-	fmt.Fprintf(s.out(), "wrote %s\n", s.o.out)
+	putf(s.out(), "wrote %s\n", s.o.out)
 	return nil
 }
 
@@ -277,11 +281,11 @@ func cmdBlocks(s *session, _ []string) error {
 		return s.printJSON(blocks)
 	}
 	if len(blocks) == 0 {
-		fmt.Fprintln(s.out(), "no Insigno blocks")
+		putln(s.out(), "no Insigno blocks")
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "ACCOUNT\tUPSTREAM\tSINCE\tUNTIL\tBY\tSOURCE\tREASON")
+	putln(tw, "ACCOUNT\tUPSTREAM\tSINCE\tUNTIL\tBY\tSOURCE\tREASON")
 	for _, b := range blocks {
 		until := "-"
 		if b.Until != nil {
@@ -289,7 +293,7 @@ func cmdBlocks(s *session, _ []string) error {
 		}
 		// A block repeated after a restore has no name until a copy of
 		// the directory knows its account.
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", cmp.Or(b.Account, b.Key), dash(b.Upstream), fmtTime(b.Created), until, dash(b.By), b.Source, dash(oneLine(b.Reason)))
+		putf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", cmp.Or(b.Account, b.Key), dash(b.Upstream), fmtTime(b.Created), until, dash(b.By), b.Source, dash(oneLine(b.Reason)))
 	}
 	return tw.Flush()
 }
@@ -328,9 +332,9 @@ func cmdUserBlock(s *session, args []string) error {
 		return err
 	}
 	if b.Until != nil {
-		fmt.Fprintf(s.out(), "blocked %s until %s\n", b.Account, fmtTime(*b.Until))
+		putf(s.out(), "blocked %s until %s\n", b.Account, fmtTime(*b.Until))
 	} else {
-		fmt.Fprintf(s.out(), "blocked %s\n", b.Account)
+		putf(s.out(), "blocked %s\n", b.Account)
 	}
 	return nil
 }
@@ -346,7 +350,7 @@ func cmdUserUnblock(s *session, args []string) error {
 	if err := c.Unblock(s.ctx(), args[0]); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "unblocked %s\n", args[0])
+	putf(s.out(), "unblocked %s\n", args[0])
 	return nil
 }
 
@@ -469,10 +473,10 @@ func cmdStoreInit(s *session, _ []string) error {
 		return fmt.Errorf("store init: %w", err)
 	}
 	out := s.out()
-	fmt.Fprintf(out, "created %s\ncreated %s\nstore created in %s\n", p1, p2, cfg.Store.Dir)
-	fmt.Fprintf(out, "\n[store.key]\nhalf1_file = %q\nhalf2_file = %q\n", p1, p2)
-	fmt.Fprintln(out, "\nSet these paths in the configuration before starting aldap.")
-	fmt.Fprintln(out, "Without both halves the store cannot be opened: keep a copy of each in a separate safe place.")
+	putf(out, "created %s\ncreated %s\nstore created in %s\n", p1, p2, cfg.Store.Dir)
+	putf(out, "\n[store.key]\nhalf1_file = %q\nhalf2_file = %q\n", p1, p2)
+	putln(out, "\nSet these paths in the configuration before starting aldap.")
+	putln(out, "Without both halves the store cannot be opened: keep a copy of each in a separate safe place.")
 	return nil
 }
 
@@ -623,20 +627,20 @@ func cmdStoreRekey(s *session, _ []string) error {
 // the error of a re-key that may have changed the store.
 func printRekeyed(out io.Writer, created []string, p1, p2 string, keyholderHalf bool, rerr error) error {
 	for _, p := range created {
-		fmt.Fprintf(out, "created %s\n", p)
+		putf(out, "created %s\n", p)
 	}
 	if rerr == nil {
 		fmt.Fprint(out, "store re-keyed\n")
 	}
-	fmt.Fprintf(out, "\n[store.key]\nhalf1_file = %q\n", p1)
+	putf(out, "\n[store.key]\nhalf1_file = %q\n", p1)
 	if !keyholderHalf {
-		fmt.Fprintf(out, "half2_file = %q\n", p2)
+		putf(out, "half2_file = %q\n", p2)
 	}
 	if rerr != nil {
-		fmt.Fprintln(out, "\nThe re-key did not finish: set these paths before starting aldap and keep the previous halves too\nuntil aldap starts; if the new halves are refused, start with the previous ones.")
+		putln(out, "\nThe re-key did not finish: set these paths before starting aldap and keep the previous halves too\nuntil aldap starts; if the new halves are refused, start with the previous ones.")
 		return fmt.Errorf("store rekey: %w", rerr)
 	}
-	fmt.Fprintln(out, "\nSet these paths before starting aldap: the previous halves no longer open the store.")
+	putln(out, "\nSet these paths before starting aldap: the previous halves no longer open the store.")
 	return nil
 }
 
@@ -667,13 +671,13 @@ func cmdStoreKeyholderSlot(s *session, _ []string) error {
 		return fmt.Errorf("store keyholder-slot: %w", err)
 	}
 	out := s.out()
-	fmt.Fprintf(out, "created %s\n\n", keyPath)
-	fmt.Fprintln(out, "Keyholder slot (n is the slot number):")
-	fmt.Fprintf(out, "KH_ID_n=%s\nKH_KEY_n_FILE=%s\nKH_SECRET_n_FILE=%s\n\n", id, keyPath, half2)
-	fmt.Fprintln(out, "aldap configuration, in place of half2_file:")
-	fmt.Fprintf(out, "[store.key.keyholder]\nurl = \"https://<keyholder host>:<port>/<path>\"\nid = %q\nkey_file = %q\nfingerprint = \"<SHA-256 of the Keyholder certificate>\"\n\n", id, keyPath)
-	fmt.Fprintln(out, "Then run aldapctl reload: it checks the Keyholder half against the store (one release).")
-	fmt.Fprintf(out, "Once the reload succeeds, remove %s from this host; keep a copy in a separate safe place.\n", half2)
+	putf(out, "created %s\n\n", keyPath)
+	putln(out, "Keyholder slot (n is the slot number):")
+	putf(out, "KH_ID_n=%s\nKH_KEY_n_FILE=%s\nKH_SECRET_n_FILE=%s\n\n", id, keyPath, half2)
+	putln(out, "aldap configuration, in place of half2_file:")
+	putf(out, "[store.key.keyholder]\nurl = \"https://<keyholder host>:<port>/<path>\"\nid = %q\nkey_file = %q\nfingerprint = \"<SHA-256 of the Keyholder certificate>\"\n\n", id, keyPath)
+	putln(out, "Then run aldapctl reload: it checks the Keyholder half against the store (one release).")
+	putf(out, "Once the reload succeeds, remove %s from this host; keep a copy in a separate safe place.\n", half2)
 	return nil
 }
 

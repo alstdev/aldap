@@ -163,10 +163,10 @@ func cmdAdminInit(s *session, _ []string) error {
 		return fmt.Errorf("admin init: %w", err)
 	}
 	out := s.out()
-	fmt.Fprintf(out, "created %s\ncreated %s\n", hashPath, totpPath)
-	fmt.Fprintf(out, "\n[web.admin]\nemergency_user = \"CHOOSE-A-NAME\"\nemergency_password_hash_file = %q\nemergency_totp_secret_file = %q\n", hashPath, totpPath)
-	fmt.Fprintln(out, "\nSet these keys in the configuration and replace CHOOSE-A-NAME with the sign-in name, then reload aldap.")
-	fmt.Fprintln(out, "Sign-in also needs a 2FA code: run \"aldapctl admin totp-show\" on this host and add the secret to an authenticator application.")
+	putf(out, "created %s\ncreated %s\n", hashPath, totpPath)
+	putf(out, "\n[web.admin]\nemergency_user = \"CHOOSE-A-NAME\"\nemergency_password_hash_file = %q\nemergency_totp_secret_file = %q\n", hashPath, totpPath)
+	putln(out, "\nSet these keys in the configuration and replace CHOOSE-A-NAME with the sign-in name, then reload aldap.")
+	putln(out, "Sign-in also needs a 2FA code: run \"aldapctl admin totp-show\" on this host and add the secret to an authenticator application.")
 	return nil
 }
 
@@ -195,9 +195,9 @@ func cmdAdminTOTPShow(s *session, _ []string) error {
 		}
 		return err
 	}
-	fmt.Fprintln(s.app.stderr, "aldapctl: warning: the next lines are a secret. Whoever sees them can produce the 2FA codes of the emergency administrator.")
+	putln(s.app.stderr, "aldapctl: warning: the next lines are a secret. Whoever sees them can produce the 2FA codes of the emergency administrator.")
 	out := s.out()
-	fmt.Fprintf(out, "user:    %s\nsecret:  %s\nuri:     %s\n", safeField(v.User), safeField(v.Secret), safeField(v.URI))
-	fmt.Fprintln(out, "\nAdd the secret to an authenticator application (time-based, 6 digits, 30 seconds), then clear the screen.")
+	putf(out, "user:    %s\nsecret:  %s\nuri:     %s\n", safeField(v.User), safeField(v.Secret), safeField(v.URI))
+	putln(out, "\nAdd the secret to an authenticator application (time-based, 6 digits, 30 seconds), then clear the screen.")
 	return nil
 }

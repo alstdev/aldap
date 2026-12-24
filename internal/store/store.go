@@ -306,6 +306,7 @@ func Open(dir string) (*Store, error) {
 		_ = db.Close() //nolint:errcheck // the open error is the one to report
 		return nil, err
 	}
+	removeCopies(dir)
 	return s, nil
 }
 

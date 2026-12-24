@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -29,6 +30,8 @@ const (
 	ReasonStatus   = "status"    // the server answered with an error
 	ReasonTooLarge = "too_large" // the list, or all lists together, is larger than 256 MiB
 	ReasonFormat   = "format"    // the list is not in the format of breached_file
+	ReasonShrunk   = "shrunk"    // the list has less than half of the entries of the copy
+	ReasonDamaged  = "damaged"   // the stored copy cannot be read
 	ReasonTimeout  = "timeout"   // no answer in time
 	ReasonNetwork  = "network"   // the connection failed
 	ReasonStore    = "store"     // the copy could not be written
@@ -154,6 +157,9 @@ func (c *Client) get(ctx context.Context, link, etag, modified string, w io.Writ
 	case http.StatusOK:
 	default:
 		return fetched{}, fail(ReasonStatus, "HTTP %d", resp.StatusCode)
+	}
+	if kind, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err == nil && (kind == "text/html" || kind == "application/xhtml+xml") {
+		return fetched{}, fail(ReasonFormat, "the answer is a page (%s), not a list", kind)
 	}
 	if resp.ContentLength > c.limit {
 		return fetched{}, fail(ReasonTooLarge, "%d bytes announced", resp.ContentLength)

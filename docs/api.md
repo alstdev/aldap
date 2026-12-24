@@ -47,8 +47,11 @@ wiring in `cmd/aldap/control.go`.
   carry `token_name = "ipc"`, `client_ip = "local"`.
 - Calls with the scope `ipc` in `docs/openapi.yaml` are served on the IPC socket only: over TCP
   every token, `admin` included, gets `403 ipc_only`. Each call emits `api_call`.
-- Tokens, scopes, CIDRs, the rate limit and the metrics settings follow a reload; `listen`, `tls`,
-  `client_auth`, `metrics.listen` and `ipc_socket` take effect after a restart (a warning is logged).
+- Tokens, scopes, CIDRs, the rate limit and the metrics settings follow a reload. A reload also reads
+  the files of the certificate, of its key and of `client_ca` again, and `[tls]` `min_version`: new
+  connections get them (the log says «certificate loaded again»); a pair that does not fit leaves the
+  previous one in force and is an error in the log. Another `listen`, path in `tls`, `client_auth`,
+  `metrics.listen` or `ipc_socket` takes effect after a restart (a warning is logged).
 
 ## Endpoints
 
@@ -107,7 +110,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET /v1/sync/{profile}/held`, `POST /v1/sync/{profile}/held` (`admin`) | the snapshot held by the sync guard and the decision on it (`{"decision": "approve"\|"reject", "id"}`, docs/vault.md): `404 not_held`, `409 held_changed` (a newer snapshot replaced the reviewed one), `404` unknown profile, `409 not_replica` |
 | `GET /v1/store` | state of the store (`mode`, `configured`, `state` = `none`/`locked`/`unlocked`, `reason`, `half2` = `file`/`keyholder`, `schema`, `blocks`, `admins`); never a key |
 | `POST /v1/store/unlock` (`admin`) | one more request for the second key half (`503 unavailable` with the reason when it fails) |
-| `GET /v1/store/backup` (`admin`) | `application/x-tar` with a copy of `vault.db`, `replica.db` and, in `standalone`, `directory.db`, all taken at one moment (`Cache-Control: no-store`). Emits `store_backup_downloaded{by, bytes, complete}` |
+| `GET /v1/store/backup` (`admin`) | `application/x-tar` with a copy of `vault.db`, `replica.db` and, in `standalone`, `directory.db`, all taken at one moment (`Cache-Control: no-store`). One copy is downloaded at a time (`409 backup_running`) and within an hour; `503 unavailable` when it failed before its first byte. Emits `store_backup_downloaded{by, bytes, complete}` |
 | `POST /v1/store/backup` (`admin`) | a copy into `[store.backup] dir` at once, as the scheduled copies, with `keep` applied → `file` (the name of the copy, never a path), `taken`, `bytes`; `409 no_backup_dir` without the directory, `409 backup_recent` when the newest copy is younger than a minute, `503 unavailable` when the copy failed; `store_backup_done` or `store_backup_failed` |
 | `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH/DELETE /v1/dir/users/{id}`, `POST /v1/dir/users/{id}/restore`, `POST /v1/dir/users/bulk`, `GET/POST /v1/dir/groups`, `GET/PATCH/DELETE /v1/dir/groups/{id}`, `POST /v1/dir/groups/{id}/restore`, `GET/POST /v1/dir/fields`, `GET/PATCH/DELETE /v1/dir/fields/{name}`, `POST /v1/dir/fields/{name}/restore`, `POST /v1/dir/import` (`dir:read` / `dir:write`), `PUT/DELETE /v1/dir/import/capture` (`admin`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
 | `GET /v1/dir/users/{id}/changes` (`admin`) | the data of a user before and after its changes (SPEC §42.3), the newest first: `days`, `uid`, `entries` (`id`, `at`, `by`, `field`, `from`, `to`, `secret`) and `more`; `before` and `limit` (1–500, 100 by default) select a page. A password and a 2FA secret have `secret: true` and no value, an SSH key is its fingerprint, `groups` names the group added (`to`) or removed (`from`). The view is recorded in the log of actions with personal data before the answer: `503 unavailable` when it cannot be. `404 not_standalone` in other modes |
@@ -122,7 +125,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET /v1/drafts`, `GET /v1/drafts/{account}`, `DELETE /v1/drafts/{account}`, `GET /v1/console/values`, `POST /v1/console/values/reset` (IPC socket only) | the drafts of the admin console and the values of the console over keys of the configuration file (SPEC §33.6, §33.9) for `aldapctl draft` and `aldapctl console`: the list gives the account, the number of changes and the times; a draft and the values never carry the value of a secret (`secret: true`); `reset {"keys": [...]}` or `{"all": true}` returns keys to the value of the file, also with `console_read_only`, and answers `{"keys"}`; `404 no_store` without `[store]`, `409 ambiguous` for a name several drafts share |
 | `GET /v1/config/changes` (IPC socket only) | the log of values (SPEC §42.3) for `aldapctl config changes`: the values of settings before and after the changes made in the console, the newest first, with `days`, `entries` and `more`; `key` selects a key or a section, `before` and `limit` (1–500, 100 by default) a page; a secret has `secret: true` and no value; `404 no_store` without `[store]` |
 | `GET /metrics` | `metrics.Handler` |
-| `GET /healthz`, `/readyz` | process alive; every `proxy` profile has an upstream server `up` |
+| `GET /healthz`, `/readyz` | process alive; every `proxy` profile has an upstream server `up`, in `standalone` the store is unlocked |
 
 ### Locks
 

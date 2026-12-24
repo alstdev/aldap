@@ -475,7 +475,7 @@
             "additionalProperties": false,
             "properties": {
               "source_host": { "type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[^/?#@\\s]+$" },
-              "reason": { "enum": ["address", "redirect", "tls", "status", "too_large", "format", "timeout", "network", "store"] }
+              "reason": { "enum": ["address", "redirect", "tls", "status", "too_large", "format", "shrunk", "damaged", "timeout", "network", "store"] }
             }
           }
         }

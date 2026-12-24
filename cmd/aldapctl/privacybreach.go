@@ -146,14 +146,14 @@ func cmdPrivacyBreaches(s *session, _ []string) error {
 	}
 	now := time.Now()
 	t := table(s.out())
-	fmt.Fprintln(t, "ID\tLEARNED\tPEOPLE\tSTATE\tWHAT HAPPENED")
+	putln(t, "ID\tLEARNED\tPEOPLE\tSTATE\tWHAT HAPPENED")
 	for i := range v.Items {
 		b := &v.Items[i]
-		fmt.Fprintf(t, "%s\t%s\t%d\t%s\t%s\n", b.ID, b.Found.Local().Format(foundLayout), b.People, breachState(b, now), shorten(b.What))
+		putf(t, "%s\t%s\t%d\t%s\t%s\n", b.ID, b.Found.Local().Format(foundLayout), b.People, breachState(b, now), shorten(b.What))
 	}
 	_ = t.Flush() //nolint:errcheck // terminal output
 	if len(v.Items) == 0 {
-		fmt.Fprintln(s.out(), "no data breaches recorded")
+		putln(s.out(), "no data breaches recorded")
 	}
 	return nil
 }
@@ -191,7 +191,7 @@ func writeBreach(w io.Writer, b *breach, now time.Time) {
 	t := table(w)
 	row := func(k, v string) {
 		if v != "" {
-			fmt.Fprintf(t, "%s\t%s\n", k, strings.ReplaceAll(v, "\n", " "))
+			putf(t, "%s\t%s\n", k, strings.ReplaceAll(v, "\n", " "))
 		}
 	}
 	row("id", b.ID)
@@ -291,7 +291,7 @@ func cmdPrivacyBreachAdd(s *session, _ []string) error {
 	if s.o.json {
 		return s.printJSON(b)
 	}
-	fmt.Fprintf(s.out(), "breach %s recorded; the 72-hour countdown ends %s\n", b.ID, b.Found.Add(breachCountdown).Local().Format(foundLayout))
+	putf(s.out(), "breach %s recorded; the 72-hour countdown ends %s\n", b.ID, b.Found.Add(breachCountdown).Local().Format(foundLayout))
 	return nil
 }
 
@@ -322,7 +322,7 @@ func cmdPrivacyBreachSet(s *session, args []string) error {
 	if s.o.json {
 		return s.printJSON(b)
 	}
-	fmt.Fprintf(s.out(), "breach %s changed\n", b.ID)
+	putf(s.out(), "breach %s changed\n", b.ID)
 	return nil
 }
 
@@ -349,7 +349,7 @@ func cmdPrivacyBreachClose(s *session, args []string) error {
 	if s.o.json {
 		return s.printJSON(b)
 	}
-	fmt.Fprintf(s.out(), "breach %s closed\n", b.ID)
+	putf(s.out(), "breach %s closed\n", b.ID)
 	return nil
 }
 
@@ -370,11 +370,10 @@ func cmdPrivacyRegister(s *session, _ []string) error {
 		if err := s.writeOut(b); err != nil {
 			return err
 		}
-		fmt.Fprintf(s.app.stderr, "wrote %s\n", s.o.out)
+		putf(s.app.stderr, "wrote %s\n", s.o.out)
 		return nil
 	}
-	_, err = s.out().Write(b)
-	return err
+	return s.writeText(b)
 }
 
 // complianceTitles are the items of the compliance page in words.
@@ -475,13 +474,13 @@ func cmdPrivacyCompliance(s *session, _ []string) error {
 		return s.printJSON(v)
 	}
 	t := table(s.out())
-	fmt.Fprintln(t, "#\tITEM\tSTATE\tNOTE")
+	putln(t, "#\tITEM\tSTATE\tNOTE")
 	for i := range v.Items {
 		it := &v.Items[i]
-		fmt.Fprintf(t, "%d\t%s\t%s\t%s\n", i+1, complianceTitles[it.ID], complianceStates[it.State], dash(complianceNote(it)))
+		putf(t, "%d\t%s\t%s\t%s\n", i+1, complianceTitles[it.ID], complianceStates[it.State], dash(complianceNote(it)))
 	}
 	_ = t.Flush() //nolint:errcheck // terminal output
-	fmt.Fprintln(s.out(), "gaps are warnings: nothing is blocked by them")
+	putln(s.out(), "gaps are warnings: nothing is blocked by them")
 	return nil
 }
 
@@ -497,6 +496,6 @@ func cmdPrivacyBackupMark(s *session, _ []string) error {
 	if err := c.MarkBackup(s.ctx()); err != nil {
 		return err
 	}
-	fmt.Fprintln(s.out(), "marked: the store is backed up")
+	putln(s.out(), "marked: the store is backed up")
 	return nil
 }

@@ -27,12 +27,15 @@ func TestInternal(t *testing.T) {
 		"::ffff:127.0.0.1", "::ffff:10.0.0.1", // IPv4-mapped
 		"64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe", "64:ff9b:1::a00:1", // NAT64 of loopback, metadata, private
 		"2002:7f00:1::1", "2002:a9fe:a9fe::", // 6to4 of loopback and metadata
-		"2001::1", // Teredo
+		"2001::1",                                        // Teredo
+		"::127.0.0.1", "::10.0.0.1", "::169.254.169.254", // IPv4-compatible
+		"168.63.129.16", "::ffff:168.63.129.16", // the platform address of a cloud provider
 	}
 	external := []string{
 		"203.0.113.10", "198.51.100.7", "192.0.2.1", "2001:db8::10",
 		"64:ff9b::cb00:710a", // NAT64 of 203.0.113.10
 		"2002:cb00:710a::1",  // 6to4 of 203.0.113.10
+		"::203.0.113.10", "168.63.129.17",
 	}
 	for _, s := range internal {
 		if !Internal(netip.MustParseAddr(s)) {

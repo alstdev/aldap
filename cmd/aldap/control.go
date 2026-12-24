@@ -113,9 +113,13 @@ func (c *controller) Upstreams() map[string][]upstream.ServerStatus {
 }
 
 // Ready implements api.Backend: every proxy profile needs an upstream
-// server up (SPEC §7 /readyz).
+// server up, and in server.mode = standalone, whose profiles answer from
+// the own directory, the store is unlocked (SPEC §7 /readyz).
 func (c *controller) Ready() bool {
 	d := c.daemon()
+	if v := d.state.vault; d.cfg.Server.Mode == "standalone" {
+		return v != nil && v.dir != nil && !v.st.Locked()
+	}
 	for _, sp := range d.profiles {
 		if sp.cfg.Mode != "proxy" {
 			continue
@@ -190,7 +194,7 @@ func (c *controller) validate(body []byte) error {
 		if p == c.path {
 			return body, nil
 		}
-		return os.ReadFile(p)
+		return config.ReadInclude(p)
 	}}
 	cfg, err := l.Load(c.path, true)
 	if err != nil {
@@ -355,7 +359,7 @@ func writeFileAtomic(path string, data []byte, mode fs.FileMode) error {
 // /v1/config can wait for the reload it triggered.
 type apiRuntime struct {
 	srv    *api.Server
-	tls    *tlsutil.Manager
+	tls    *liveTLS
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 	// listen is the [api] transport the listeners were opened with.
@@ -479,34 +483,51 @@ func (rt *apiRuntime) open(ctx context.Context, d *daemon) error {
 // an external pair (tls.cert/key) or none (loopback only, enforced by
 // api.CheckTransport on the bound address).
 func (rt *apiRuntime) buildTLS(d *daemon) (*tls.Config, error) {
-	a := d.cfg.API
+	o, on := rt.tlsOptions(d)
+	if !on {
+		if rt.listen.ClientAuth == "require" {
+			return nil, errors.New("api.client_auth = require needs api.tls")
+		}
+		return nil, nil
+	}
+	l := &liveTLS{name: "api", log: d.log}
+	if err := l.load(o); err != nil {
+		return nil, fmt.Errorf("api.tls: %w", err)
+	}
+	rt.tls = l
+	return l.config(), nil
+}
+
+// tlsOptions are the options of the certificate of the API with the paths
+// the listener was opened with; false without TLS.
+func (rt *apiRuntime) tlsOptions(d *daemon) (tlsutil.Options, bool) {
+	a := rt.listen
 	o := tlsutil.Options{Profile: "api", KeyType: tlsutil.KeyType(d.cfg.TLS.KeyType), MinVersion: d.cfg.TLS.MinVersion, ClientAuth: a.ClientAuth, ClientCA: a.ClientCA,
 		AutoRenewBefore: d.cfg.TLS.AutoRenewBefore.D(), ExpiryAlertBefore: d.cfg.TLS.ExpiryAlertBefore.D(), NoPersist: true, Metrics: d.state.metrics, Logger: d.log, Events: d.events}
 	switch {
 	case a.TLS.Builtin:
 		o.Mode, o.CADir, o.AutoInit = "builtin-ca", d.cfg.TLS.CADir, d.cfg.TLS.AutoInit
-		o.SANs = certSANs([]string{a.Listen, a.Metrics.Listen}, d.cfg.TLS.SAN, d.hostname())
+		o.SANs = certSANs([]string{a.Listen, a.MetricsListen}, d.cfg.TLS.SAN, d.hostname())
 	case a.TLS.Cert != "":
 		o.Mode, o.Cert, o.Key = "external", a.TLS.Cert, a.TLS.Key
 	default:
-		if a.ClientAuth == "require" {
-			return nil, errors.New("api.client_auth = require needs api.tls")
-		}
-		return nil, nil
+		return o, false
 	}
-	m, err := tlsutil.New(o)
-	if err != nil {
-		return nil, fmt.Errorf("api.tls: %w", err)
-	}
-	rt.tls = m
-	return m.Config(), nil
+	return o, true
 }
 
 // reconfigure applies the reloaded [api] tokens, scopes, limits and
-// metrics settings; listener changes need a restart (Stage 12).
+// metrics settings and reads the files of the certificate and of
+// client_ca again; other listener changes need a restart (Stage 12).
 func (rt *apiRuntime) reconfigure(d *daemon) {
 	if err := rt.srv.Configure(d.cfg.API, d.opts.Secrets); err != nil {
 		d.log.Error("api tokens not reloaded, keeping the previous ones", "err", err)
+	}
+	if rt.tls != nil {
+		o, _ := rt.tlsOptions(d)
+		if err := rt.tls.load(o); err != nil {
+			d.log.Error("api certificate not loaded again, the previous one stays in force", "err", err)
+		}
 	}
 	if apiListenOf(d.cfg) != rt.listen {
 		d.log.Warn("api listen, tls, client_auth or ipc_socket changed: takes effect after a restart")

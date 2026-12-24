@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -35,6 +36,32 @@ type backupState struct {
 	failed string    // the reason of the last failure after it
 	// failedAt is when the copies started to fail.
 	failedAt time.Time
+	// ahead counts the copies named with a time after the clock of the
+	// server; aheadAt is when they were found.
+	ahead   int
+	aheadAt time.Time
+}
+
+// look reads the directory of the copies: the newest one and those named
+// with a time still to come, which count as no copy.
+func (b *backupState) look(log *slog.Logger) {
+	now := b.now()
+	list, ahead, err := store.BackupsBefore(b.cfg.Dir, now)
+	if err != nil {
+		return // the run reports it
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(list) > 0 {
+		b.last = list[0].Taken
+	}
+	if ahead > 0 && b.ahead == 0 {
+		b.aheadAt = now
+	}
+	if ahead > 0 {
+		log.Warn("copies of the store are named with a time after the clock of this server: they do not count and are not removed; check the clock, then remove or rename them", "dir", b.cfg.Dir, "copies", ahead)
+	}
+	b.ahead = ahead
 }
 
 // startBackups starts the scheduled copies of cfg.Store.Backup; nil when
@@ -45,9 +72,7 @@ func (v *vaultState) startBackups(cfg *config.Config) *backupState {
 		return nil
 	}
 	b := &backupState{cfg: bc, now: vaultClock, started: vaultClock()}
-	if list, err := store.ListBackups(bc.Dir); err == nil && len(list) > 0 {
-		b.last = list[0].Taken
-	}
+	b.look(v.logger())
 	sched := &store.Schedule{
 		Dir: bc.Dir, Every: bc.Every.D(), Keep: bc.Keep,
 		Write: v.st.WriteBackup,
@@ -70,6 +95,7 @@ func (v *vaultState) backupDone(b *backupState, f store.BackupFile, removed []st
 	b.mu.Lock()
 	b.last, b.failed = f.Taken, ""
 	b.mu.Unlock()
+	b.look(v.logger())
 	v.logger().Info("scheduled store copy written", "file", f.Name, "bytes", f.Bytes, "removed", removed)
 	v.ev.Emit(events.Event{Event: events.StoreBackupDone, Level: events.LevelLow,
 		Data: map[string]any{"file": f.Name, "bytes": f.Bytes, "keep": b.cfg.Keep}})
@@ -115,7 +141,7 @@ func (b *backupState) view() *api.StoreBackup {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	out := &api.StoreBackup{Every: b.cfg.Every.String(), Keep: b.cfg.Keep, Failed: b.failed, Stale: b.staleLocked()}
+	out := &api.StoreBackup{Every: b.cfg.Every.String(), Keep: b.cfg.Keep, Failed: b.failed, Stale: b.staleLocked(), Ahead: b.ahead}
 	if !b.last.IsZero() {
 		last := b.last
 		out.Last = &last

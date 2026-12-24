@@ -793,7 +793,7 @@ func (d *daemon) release() {
 	})
 }
 
-func (d *daemon) certLoop(ctx context.Context, m *tlsutil.Manager) {
+func (d *daemon) certLoop(ctx context.Context, m interface{ Check() }) {
 	m.Check()
 	t := time.NewTicker(certCheckInterval)
 	defer t.Stop()

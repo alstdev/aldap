@@ -45,13 +45,13 @@ func cmdApprovalList(s *session, _ []string) error {
 		return s.printJSON(list)
 	}
 	if len(list) == 0 {
-		fmt.Fprintln(s.out(), "no requests to confirm a sign-in wait")
+		putln(s.out(), "no requests to confirm a sign-in wait")
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "ID\tACCOUNT\tAPPLICATION\tADDRESS\tREQUESTED\tREMAINING")
+	putln(tw, "ID\tACCOUNT\tAPPLICATION\tADDRESS\tREQUESTED\tREMAINING")
 	for _, a := range list {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", safeField(a.ID), safeField(a.Account), safeField(a.Profile), safeField(a.ClientIP),
+		putf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", safeField(a.ID), safeField(a.Account), safeField(a.Profile), safeField(a.ClientIP),
 			fmtTime(a.Requested), fmtDur(a.Expires.Sub(s.app.now())))
 	}
 	return tw.Flush()
@@ -73,6 +73,6 @@ func cmdApprovalCancel(s *session, args []string) error {
 		}
 		return err
 	}
-	fmt.Fprintf(s.out(), "request %s canceled: the sign-in is refused\n", id)
+	putf(s.out(), "request %s canceled: the sign-in is refused\n", id)
 	return nil
 }

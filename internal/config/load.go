@@ -6,11 +6,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"aldap/internal/secret"
 )
 
 // Sentinel errors, matched with errors.Is.
@@ -38,7 +42,8 @@ type document struct {
 // Loader reads configuration with injectable file system and environment
 // accessors, so tests never touch the real ones.
 type Loader struct {
-	// ReadFile defaults to os.ReadFile.
+	// ReadFile defaults to os.ReadFile for the configuration file and to
+	// ReadInclude for the files it includes.
 	ReadFile func(string) ([]byte, error)
 	// Glob defaults to filepath.Glob.
 	Glob func(string) ([]string, error)
@@ -51,6 +56,21 @@ func (l Loader) readFile() func(string) ([]byte, error) {
 		return l.ReadFile
 	}
 	return os.ReadFile
+}
+
+// MaxIncludeBytes bounds an included file, as the API bounds the body of a
+// configuration.
+const MaxIncludeBytes = 4 << 20
+
+// ReadInclude reads a file named by server.include: a regular one of at
+// most MaxIncludeBytes.
+func ReadInclude(path string) ([]byte, error) { return secret.ReadRegular(path, MaxIncludeBytes) }
+
+func (l Loader) readInclude() func(string) ([]byte, error) {
+	if l.ReadFile != nil {
+		return l.ReadFile
+	}
+	return ReadInclude
 }
 
 func (l Loader) glob() func(string) ([]string, error) {
@@ -76,7 +96,7 @@ func (l Loader) Load(path string, required bool) (*Config, error) {
 	cfg := Default()
 	doc := &document{Config: *cfg}
 	if path != "" {
-		if err := l.loadFile(doc, path, true); err != nil {
+		if err := l.loadFile(doc, path); err != nil {
 			if !required && errors.Is(err, fs.ErrNotExist) {
 				cfg = &doc.Config
 				goto overlay
@@ -111,7 +131,7 @@ func ResolvePath(flag string, lookupEnv func(string) (string, bool)) (path strin
 	return DefaultConfigPath, false
 }
 
-func (l Loader) loadFile(doc *document, path string, followIncludes bool) error {
+func (l Loader) loadFile(doc *document, path string) error {
 	data, err := l.readFile()(path)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
@@ -120,12 +140,18 @@ func (l Loader) loadFile(doc *document, path string, followIncludes bool) error 
 		return err
 	}
 	doc.files = append(doc.files, path)
-	if !followIncludes {
-		return nil
+	dir, err := filepath.Abs(filepath.Dir(path))
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
 	}
 	for _, pattern := range doc.Server.Include {
+		given := pattern
 		if !filepath.IsAbs(pattern) {
 			pattern = filepath.Join(filepath.Dir(path), pattern)
+		}
+		pattern = filepath.Clean(pattern) // what is compared is what is read
+		if !within(dir, pattern) {
+			return fmt.Errorf("server.include %q: %w (%s)", given, ErrIncludeOutside, dir)
 		}
 		matches, err := l.glob()(pattern)
 		if err != nil {
@@ -133,15 +159,36 @@ func (l Loader) loadFile(doc *document, path string, followIncludes bool) error 
 		}
 		sort.Strings(matches)
 		for _, m := range matches {
-			if err := l.checkIncludeScope(m); err != nil {
+			data, err := l.readInclude()(m)
+			if err != nil {
+				return fmt.Errorf("read %s: %w", m, err)
+			}
+			if err := checkIncludeScope(m, string(data)); err != nil {
 				return err
 			}
-			if err := l.loadFile(doc, m, false); err != nil {
+			if err := l.decode(doc, m, string(data)); err != nil {
 				return err
 			}
+			doc.files = append(doc.files, m)
 		}
 	}
 	return nil
+}
+
+// ErrIncludeOutside reports a pattern of server.include that names files
+// outside of the directory of the configuration file.
+var ErrIncludeOutside = errors.New("only files in the directory of the configuration file and below it can be included")
+
+// within reports whether pattern names files below dir. The path is
+// compared as written: a link inside of dir is the choice of whoever runs
+// the server, and a call of the API creates none.
+func within(dir, pattern string) bool {
+	abs, err := filepath.Abs(pattern)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(dir, abs)
+	return err == nil && rel != "." && filepath.IsLocal(rel)
 }
 
 func (l Loader) decode(doc *document, path, data string) error {
@@ -301,21 +348,43 @@ var ErrIncludeScope = errors.New("an included file may define only [upstream.<na
 // sections (SPEC §3.4: include is for profiles and upstreams in separate
 // files): a delegated conf.d must not be able to switch rate limiting off,
 // enable the API with its own token or change the log level.
-func (l Loader) checkIncludeScope(path string) error {
-	data, err := l.readFile()(path)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", path, err)
-	}
+//
+// The pattern may name a file that is no configuration, for example a
+// secret, so the error quotes nothing of the file but the names of the
+// sections every configuration has.
+func checkIncludeScope(path, data string) error {
 	var top map[string]any
-	if _, err := toml.Decode(string(data), &top); err != nil {
-		return fmt.Errorf("%s: %w", path, sanitizeTOMLError(err))
+	if _, err := toml.Decode(data, &top); err != nil {
+		var pe toml.ParseError
+		if errors.As(err, &pe) {
+			return fmt.Errorf("%s: line %d: %w", path, pe.Position.Line, errIncludeTOML)
+		}
+		return fmt.Errorf("%s: %w", path, errIncludeTOML)
 	}
 	for k := range top {
-		if k != "upstream" && k != "profile" {
+		if k == "upstream" || k == "profile" {
+			continue
+		}
+		if slices.Contains(sectionNames(), k) {
 			return fmt.Errorf("%s: %w: found [%s]", path, ErrIncludeScope, k)
 		}
+		return fmt.Errorf("%s: %w", path, ErrIncludeScope)
 	}
 	return nil
+}
+
+var errIncludeTOML = errors.New("the included file is not valid TOML")
+
+// sectionNames are the names of the tables of a configuration.
+func sectionNames() []string {
+	t := reflect.TypeFor[Config]()
+	out := make([]string, 0, t.NumField())
+	for i := range t.NumField() {
+		if name, _, _ := strings.Cut(t.Field(i).Tag.Get("toml"), ","); name != "" && name != "-" {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // sanitizeTOMLError keeps a TOML syntax error useful (line, last key, the

@@ -65,10 +65,10 @@ func (s *session) dirImport(update, apply bool) error {
 	}
 	switch {
 	case !apply:
-		fmt.Fprintln(s.out(), "nothing changed; --apply imports this")
+		putln(s.out(), "nothing changed; --apply imports this")
 		return nil
 	case !check.Report.Changes():
-		fmt.Fprintln(s.out(), "nothing to import: the directory already matches the "+s.importOrigin())
+		putf(s.out(), "nothing to import: the directory already matches the %s\n", s.importOrigin())
 		return nil
 	}
 	if err := s.confirm("import " + check.Report.Summary()); err != nil {
@@ -79,7 +79,7 @@ func (s *session) dirImport(update, apply bool) error {
 	res, err := c.dirImport(s, q, data)
 	var changed importChanged
 	if errors.As(err, &changed) && !s.o.json {
-		fmt.Fprintln(s.out(), "the directory changed since the check; nothing was imported. The new check:")
+		putln(s.out(), "the directory changed since the check; nothing was imported. The new check:")
 		return errors.Join(err, s.printReport(changed.res.Report))
 	}
 	if err != nil {
@@ -88,7 +88,7 @@ func (s *session) dirImport(update, apply bool) error {
 	if s.o.json {
 		return s.printJSON(res)
 	}
-	fmt.Fprintln(s.out(), appliedLine(res.Report))
+	putf(s.out(), "%s\n", appliedLine(res.Report))
 	return nil
 }
 
@@ -270,61 +270,61 @@ func (s *session) printReport(r *migrate.Report) error {
 	}
 	w := s.out()
 	tw := table(w)
-	fmt.Fprintln(tw, "\tCREATE\tUPDATE\tUNCHANGED\tSKIP")
+	putln(tw, "\tCREATE\tUPDATE\tUNCHANGED\tSKIP")
 	for _, row := range []struct {
 		name string
 		c    migrate.Counts
 	}{{"units", r.Units}, {"users", r.Users}, {"groups", r.Groups}} {
-		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\n", row.name, row.c.Create, row.c.Update, row.c.Unchanged, row.c.Skip)
+		putf(tw, "%s\t%d\t%d\t%d\t%d\n", row.name, row.c.Create, row.c.Update, row.c.Unchanged, row.c.Skip)
 	}
 	errs := []error{tw.Flush()}
 	if r.Ignored > 0 {
-		fmt.Fprintf(w, "ignored: %d entries (the root, containers, system entries)\n", r.Ignored)
+		putf(w, "ignored: %d entries (the root, containers, system entries)\n", r.Ignored)
 	}
 	if len(r.Roles) > 0 {
-		fmt.Fprintln(w, "roles of the console:")
+		putln(w, "roles of the console:")
 		for _, it := range r.Roles {
-			fmt.Fprintf(w, "  %s: %s of %s\n", it.Name, reason(it.Reason), it.Field)
+			putf(w, "  %s: %s of %s\n", it.Name, reason(it.Reason), it.Field)
 		}
 	}
 	if len(r.Matched) > 0 {
-		fmt.Fprintln(w, "accounts already here with a login of the file; make sure that each is the same person:")
+		putln(w, "accounts already here with a login of the file; make sure that each is the same person:")
 		for _, it := range r.Matched {
-			fmt.Fprintf(w, "  %s: %s\n", it.Name, reason(it.Reason))
+			putf(w, "  %s: %s\n", it.Name, reason(it.Reason))
 		}
 	}
 	if len(r.Skipped) > 0 {
-		fmt.Fprintln(w, "skipped:")
+		putln(w, "skipped:")
 		tw = table(w)
 		for _, it := range r.Skipped {
-			fmt.Fprintf(tw, "  line %d\t%s %s\t%s\n", it.Line, it.Kind, it.Name, itemReason(it))
+			putf(tw, "  line %d\t%s %s\t%s\n", it.Line, it.Kind, it.Name, itemReason(it))
 		}
 		errs = append(errs, tw.Flush())
 	}
 	if len(r.Updated) > 0 {
-		fmt.Fprintln(w, "updated:")
+		putln(w, "updated:")
 		for _, it := range r.Updated {
-			fmt.Fprintf(w, "  %s %s: %s%s\n", it.Kind, it.Name, strings.Join(it.Fields, ", "), stateText(it))
+			putf(w, "  %s %s: %s%s\n", it.Kind, it.Name, strings.Join(it.Fields, ", "), stateText(it))
 		}
 	}
 	printMembers(w, r)
 	if len(r.NotMoved) > 0 {
-		fmt.Fprintln(w, "fields that are not moved:")
+		putln(w, "fields that are not moved:")
 		tw = table(w)
 		for _, n := range r.NotMoved {
-			fmt.Fprintf(tw, "  %s %s\t%d entries\t%s\n", n.Kind, n.Attr, n.Entries, reason(n.Reason))
+			putf(tw, "  %s %s\t%d entries\t%s\n", n.Kind, n.Attr, n.Entries, reason(n.Reason))
 		}
 		errs = append(errs, tw.Flush())
 	}
 	p := r.Passwords
-	fmt.Fprintf(w, "passwords: %d moved, %d kept (already have an Insigno password), %d users without one\n", p.Moved, p.Kept, p.Without)
+	putf(w, "passwords: %d moved, %d kept (already have an Insigno password), %d users without one\n", p.Moved, p.Kept, p.Without)
 	for _, u := range p.Unsafe {
-		fmt.Fprintf(w, "  not moved, %s (%s): %s\n", u.Scheme, reason(u.Reason), strings.Join(u.Accounts, ", "))
+		putf(w, "  not moved, %s (%s): %s\n", u.Scheme, reason(u.Reason), strings.Join(u.Accounts, ", "))
 	}
 	if len(r.Notes) > 0 {
-		fmt.Fprintln(w, "notes:")
+		putln(w, "notes:")
 		for _, it := range r.Notes {
-			fmt.Fprintf(w, "  %s %s: %s\n", it.Kind, it.Name, itemReason(it))
+			putf(w, "  %s %s: %s\n", it.Kind, it.Name, itemReason(it))
 		}
 	}
 	return errors.Join(errs...)
@@ -344,12 +344,12 @@ func printMembers(w io.Writer, r *migrate.Report) {
 	var members, closed []string
 	for _, it := range slices.Concat(r.Created, r.Updated) {
 		if len(it.Added) > 0 {
-			members = append(members, fmt.Sprintf("  %s: %s\n", it.Name, strings.Join(it.Added, ", ")))
+			members = append(members, fmt.Sprintf("%s: %s", it.Name, strings.Join(it.Added, ", ")))
 		}
 	}
 	for _, it := range r.Created {
 		if it.State != "" && it.State != migrate.StateActive {
-			closed = append(closed, fmt.Sprintf("  %s: %s\n", it.Name, it.State))
+			closed = append(closed, fmt.Sprintf("%s: %s", it.Name, it.State))
 		}
 	}
 	for _, l := range []struct {
@@ -357,8 +357,10 @@ func printMembers(w io.Writer, r *migrate.Report) {
 		lines []string
 	}{{"members added to the groups:", members}, {"new users without access:", closed}} {
 		if len(l.lines) > 0 {
-			fmt.Fprintln(w, l.title)
-			fmt.Fprint(w, strings.Join(l.lines, ""))
+			putf(w, "%s\n", l.title)
+			for _, line := range l.lines {
+				putf(w, "  %s\n", line)
+			}
 		}
 	}
 }
@@ -402,9 +404,9 @@ func cmdDirCapture(s *session, args []string) error {
 		return err
 	}
 	if until == nil {
-		fmt.Fprintln(s.out(), "the end of keeping passwords at sign-in is migration.capture_until again")
+		putln(s.out(), "the end of keeping passwords at sign-in is migration.capture_until again")
 		return nil
 	}
-	fmt.Fprintf(s.out(), "passwords are kept at sign-in until %s\n", until.Format("2006-01-02 15:04:05 MST"))
+	putf(s.out(), "passwords are kept at sign-in until %s\n", until.Format("2006-01-02 15:04:05 MST"))
 	return nil
 }

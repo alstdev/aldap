@@ -373,7 +373,7 @@ func TestStore_StatusUnlockBackup(t *testing.T) {
 		t.Errorf("the copy went to %+v", v.caller)
 	}
 	v.backupOK = false
-	if w := e.do("GET", "/v1/store/backup", tokAdmin, ""); w.Code != http.StatusOK || w.Body.Len() != 0 {
+	if w := e.do("GET", "/v1/store/backup", tokAdmin, ""); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("failed backup: %d %q", w.Code, w.Body.String())
 	}
 	v.status.Configured = false

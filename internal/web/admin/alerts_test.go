@@ -94,3 +94,20 @@ func TestAlerts_Refused(t *testing.T) {
 	e.has(r, "overview.refused.title")
 	e.hasNot(r, "overview.alert.directory")
 }
+
+// TestAlerts_CopyOfTheFuture: a copy named with a time still to come has a
+// title and a text of its own, on the alarm and on the card.
+func TestAlerts_CopyOfTheFuture(t *testing.T) {
+	t.Parallel()
+	e := actionEnv(t, core.RoleAdmin)
+	e.core.set(func(f *fakeCore) {
+		f.overview.Store.Backup = &core.StoreBackup{Every: "24h0m0s", Keep: 7, Last: ptr(testNow.Add(-time.Hour)), Ahead: 1}
+		f.alerts = []core.Alert{{Cause: core.AlertBackup, Since: testNow, Reason: "ahead"}}
+	})
+	r := e.get(pathHome)
+	e.has(r, "overview.alert.backup_ahead", "overview.backup.ahead")
+	e.hasNot(r, "overview.alert.backup")
+	if n := strings.Count(r.body, e.text("overview.backup.ahead")); n != 2 {
+		t.Errorf("the text is on the page %d times", n)
+	}
+}

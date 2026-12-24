@@ -8,7 +8,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -77,19 +76,19 @@ func (c *client) PasswordExpiry(ctx context.Context, account, kind string, withi
 // account.
 func writeExpiry(w io.Writer, v expiryView, account string) error {
 	if !v.On {
-		fmt.Fprintln(w, "no limit of the age of passwords is set (vault.policy.max_age, vault.policy.console_max_age, profile.<name>.app_password_max_age)")
+		putln(w, "no limit of the age of passwords is set (vault.policy.max_age, vault.policy.console_max_age, profile.<name>.app_password_max_age)")
 	}
-	fmt.Fprintf(w, "every account: %d expire within the warning period, %d expired, %d must be changed\n", v.Expiring, v.Expired, v.MustChange)
+	putf(w, "every account: %d expire within the warning period, %d expired, %d must be changed\n", v.Expiring, v.Expired, v.MustChange)
 	if len(v.Passwords) == 0 {
 		if account != "" {
-			fmt.Fprintf(w, "%s has no passwords with an age\n", account)
+			putf(w, "%s has no passwords with an age\n", account)
 		} else {
-			fmt.Fprintln(w, "no passwords match")
+			putln(w, "no passwords match")
 		}
 		return nil
 	}
 	t := table(w)
-	fmt.Fprintln(t, "ACCOUNT\tID\tKIND\tPROFILE\tSTATE\tDATE")
+	putln(t, "ACCOUNT\tID\tKIND\tPROFILE\tSTATE\tDATE")
 	must := false
 	for _, e := range v.Passwords {
 		date := "-"
@@ -97,13 +96,13 @@ func writeExpiry(w io.Writer, v expiryView, account string) error {
 			date = fmtTime(*e.Date)
 		}
 		must = must || e.State == ageStateMustChange
-		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\n", e.Account, dash(e.ID), e.Kind, dash(e.Profile), e.State, date)
+		putf(t, "%s\t%s\t%s\t%s\t%s\t%s\n", e.Account, dash(e.ID), e.Kind, dash(e.Profile), e.State, date)
 	}
 	if err := t.Flush(); err != nil {
 		return err
 	}
 	if must {
-		fmt.Fprintln(w, "must_change: the password must be changed before its next use; DATE is the end of its age, if a limit is set")
+		putln(w, "must_change: the password must be changed before its next use; DATE is the end of its age, if a limit is set")
 	}
 	return nil
 }
@@ -189,7 +188,7 @@ func cmdUserRequireChange(s *session, args []string) error {
 	if err := c.UserRequireChange(s.ctx(), account, kind, profile); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "a change of %s is required\n", what)
+	putf(s.out(), "a change of %s is required\n", what)
 	return nil
 }
 
@@ -288,7 +287,7 @@ func writeAgeWarnings(w io.Writer, warnings []string) []string {
 			rest = append(rest, x)
 			continue
 		}
-		fmt.Fprintf(w, "WARNING: %s is set; NIST SP 800-63B-4 advises against regular password changes: ask for a new password only when the current one may be known to someone else\n", key)
+		putf(w, "WARNING: %s is set; NIST SP 800-63B-4 advises against regular password changes: ask for a new password only when the current one may be known to someone else\n", key)
 	}
 	return rest
 }

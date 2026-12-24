@@ -344,6 +344,7 @@ const (
 	alertEnded       = "ended_access"
 
 	backupStale = "stale"
+	backupAhead = "ahead"
 )
 
 // alertView is one alert of /v1/status (SPEC §42.2).

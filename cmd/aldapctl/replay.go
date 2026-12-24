@@ -96,22 +96,22 @@ func cmdReplay(s *session, args []string) error {
 }
 
 func writeReplay(w io.Writer, rep replayReport) {
-	fmt.Fprintf(w, "replayed %d searches against %s: %d same, %d different\n", rep.Total, rep.Profile, rep.Same, len(rep.Diffs))
+	putf(w, "replayed %d searches against %s: %d same, %d different\n", rep.Total, rep.Profile, rep.Same, len(rep.Diffs))
 	const show = 5
 	for _, d := range rep.Diffs {
-		fmt.Fprintf(w, "\nline %d: %s", d.Line, d.Filter)
+		putf(w, "\nline %d: %s", d.Line, d.Filter)
 		if d.Base != "" {
-			fmt.Fprintf(w, " base %s", d.Base)
+			putf(w, " base %s", d.Base)
 		}
-		fmt.Fprintln(w)
+		putln(w, "")
 		if d.Error != "" {
-			fmt.Fprintf(w, "  error: %s\n", d.Error)
+			putf(w, "  error: %s\n", d.Error)
 		}
 		if d.ResultCode != nil {
-			fmt.Fprintf(w, "  result code: %d -> %d\n", d.ResultCode[0], d.ResultCode[1])
+			putf(w, "  result code: %d -> %d\n", d.ResultCode[0], d.ResultCode[1])
 		}
 		if d.Entries != nil {
-			fmt.Fprintf(w, "  entries: %d -> %d\n", d.Entries[0], d.Entries[1])
+			putf(w, "  entries: %d -> %d\n", d.Entries[0], d.Entries[1])
 		}
 		for _, l := range []struct {
 			name string
@@ -119,10 +119,10 @@ func writeReplay(w io.Writer, rep replayReport) {
 		}{{"missing", d.Missing}, {"extra", d.Extra}} {
 			for i, dn := range l.dns {
 				if i == show {
-					fmt.Fprintf(w, "  %s: … %d more\n", l.name, len(l.dns)-show)
+					putf(w, "  %s: … %d more\n", l.name, len(l.dns)-show)
 					break
 				}
-				fmt.Fprintf(w, "  %s: %s\n", l.name, dn)
+				putf(w, "  %s: %s\n", l.name, dn)
 			}
 		}
 	}

@@ -406,7 +406,7 @@ func TestAudit14_A10_IncludeBehavior(t *testing.T) {
 	// refused outright: included files define upstream/profile tables only.
 	write(filepath.Join(cfgDir, "conf.d", "nested.toml"), "[server]\ninclude = [\""+filepath.Join(outside, "up.toml")+"\"]\n[upstream.nested-parent]\nservers=[\"ldaps://a\"]\n")
 	main := filepath.Join(cfgDir, "aldap.toml")
-	write(main, "[server]\ninclude = [\"../escaped.toml\", \""+filepath.Join(outside, "up.toml")+"\", \"conf.d/*.toml\"]\n")
+	write(main, "[server]\ninclude = [\""+cfgDir+"/conf.d/*.toml\"]\n")
 	if _, err := LoadFile(main, true); !errors.Is(err, ErrIncludeScope) {
 		t.Errorf("nested [server] include: err = %v, want ErrIncludeScope", err)
 	}
@@ -417,11 +417,27 @@ func TestAudit14_A10_IncludeBehavior(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	// Documented behavior (not a finding): ../, absolute paths and symlinks
-	// are followed; the configuration directory is the operator's trust zone.
-	for _, name := range []string{"outside-abs", "escaped-dotdot", "via-symlink"} {
-		if _, ok := cfg.Upstreams[name]; !ok {
-			t.Errorf("upstream %s not loaded; got %v", name, sortedKeys(cfg.Upstreams))
+	// An absolute path below the configuration directory and a link in it
+	// are followed: only whoever runs the server makes files there.
+	if _, ok := cfg.Upstreams["via-symlink"]; !ok || len(cfg.Upstreams) != 1 {
+		t.Errorf("got %v", sortedKeys(cfg.Upstreams))
+	}
+	// A pattern that leads out of it is refused, whatever it matches.
+	for _, p := range []string{"../escaped.toml", filepath.Join(outside, "up.toml"), "conf.d/../../escaped.toml", "../*.toml", "/nonexistent/*", ".", ".."} {
+		write(main, "[server]\ninclude = [\""+p+"\"]\n")
+		if _, err := LoadFile(main, true); !errors.Is(err, ErrIncludeOutside) || !strings.Contains(err.Error(), p) {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	// So is a device or a file without end, and nothing waits for it.
+	if err := os.Symlink("/dev/zero", filepath.Join(cfgDir, "conf.d", "zero")); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(cfgDir, "conf.d", "huge"), strings.Repeat("#", MaxIncludeBytes+1))
+	for name, want := range map[string]error{"zero": secret.ErrNotRegular, "huge": secret.ErrTooLarge} {
+		write(main, "[server]\ninclude = [\"conf.d/"+name+"\"]\n")
+		if _, err := LoadFile(main, true); !errors.Is(err, want) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// self include: the main file matched by its own glob is decoded twice

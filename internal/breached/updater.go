@@ -1,18 +1,22 @@
 package breached
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -391,8 +395,9 @@ func (u *Updater) download(ctx context.Context, src *source, maxEntries int) boo
 // fetch downloads into the .partial file, checks its format and renames
 // it over the copy; on any failure the copy stays as it was.
 func (u *Updater) fetch(ctx context.Context, link, id string, m meta, maxEntries int) (fetched, int, *Failure) {
-	if _, err := os.Stat(u.path(id, ".txt")); err != nil {
-		m.ETag, m.Modified = "", "" // no copy: an unconditional request
+	had, err := checkFile(u.path(id, ".txt"), maxEntries)
+	if err != nil {
+		m.ETag, m.Modified = "", "" // no copy that can be read: an unconditional request
 	}
 	partial := u.path(id, ".txt.partial")
 	f, err := os.OpenFile(partial, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
@@ -414,8 +419,13 @@ func (u *Updater) fetch(ctx context.Context, link, id string, m meta, maxEntries
 		return got, 0, failure
 	}
 	entries, err := checkFile(partial, maxEntries)
-	if err != nil {
+	switch {
+	case err != nil:
 		return got, 0, fail(ReasonFormat, "%v", err)
+	case 2*entries < had:
+		// Passwords do not leave such a list by half: this is another
+		// file, or a part of it.
+		return got, 0, fail(ReasonShrunk, "%d entries, the copy has %d", entries, had)
 	}
 	if err := os.Rename(partial, u.path(id, ".txt")); err != nil {
 		return got, 0, fail(ReasonStore, "%v", err)
@@ -429,7 +439,28 @@ func checkFile(path string, maxEntries int) (int, error) {
 		return 0, err
 	}
 	defer f.Close() //nolint:errcheck // read-only
-	return vault.CheckBreached(f, maxEntries)
+	head := make([]byte, sniffed)
+	n, err := io.ReadFull(f, head)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return 0, err
+	}
+	if isMarkup(head[:n]) {
+		return 0, errMarkup
+	}
+	return vault.CheckBreached(io.MultiReader(bytes.NewReader(head[:n]), f), maxEntries)
+}
+
+// sniffed is how much http.DetectContentType looks at.
+const sniffed = 512
+
+// errMarkup: a page, for example the sign-in page of a network, answered
+// in place of the list.
+var errMarkup = errors.New("the file is a page, not a list")
+
+// isMarkup reports a file that begins as an HTML or XML page.
+func isMarkup(head []byte) bool {
+	kind := http.DetectContentType(head)
+	return strings.HasPrefix(kind, "text/html") || strings.HasPrefix(kind, "text/xml")
 }
 
 // Copies are the stored lists of the configured links, in their order.
@@ -447,6 +478,35 @@ func (u *Updater) Copies() []Copy {
 			Version: fmt.Sprintf("%d/%d", st.Size(), st.ModTime().UnixNano())})
 	}
 	return out
+}
+
+// Damaged reports that the copy of a link cannot be read: it counts as
+// never downloaded, and the next request asks for the whole list. The
+// download comes at once, or RetryAfter after the last one, so that a
+// disk that damages every copy starts no endless downloads.
+func (u *Updater) Damaged(id string) {
+	u.mu.Lock()
+	var src *source
+	for _, x := range u.srcs {
+		if x.id == id {
+			src = x
+		}
+	}
+	if src == nil || src.m.Error == ReasonDamaged {
+		u.mu.Unlock()
+		return
+	}
+	src.m = meta{Host: src.m.Host, Attempt: src.m.Attempt, Error: ReasonDamaged}
+	src.due = u.nextDue(src.m, u.o.Now())
+	m := src.m
+	u.mu.Unlock()
+	if err := u.writeMeta(id, m); err != nil {
+		u.o.Log.Error("state of a list of breached passwords not written", "host", m.Host, "err", err)
+	}
+	if u.o.Done != nil {
+		u.o.Done(Result{Host: m.Host, Reason: ReasonDamaged})
+	}
+	u.poke()
 }
 
 // SetUsed records the entries each copy gives the list in force; a copy

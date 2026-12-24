@@ -9,7 +9,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -120,10 +119,10 @@ func onOff(v string) (bool, error) {
 // printSecret prints a technical password: on standard output only, once.
 func (s *session) printSecret(v appSecret, what string) {
 	out := s.out()
-	fmt.Fprintf(out, "%s of %s\n", what, safeField(v.Name))
-	fmt.Fprintf(out, "technical login:    %s\n", safeField(v.BindDN))
-	fmt.Fprintf(out, "technical password: %s\n", safeField(v.Password))
-	fmt.Fprintf(out, "it is not shown again; a new one: aldapctl app password %s\n", safeField(v.Name))
+	putf(out, "%s of %s\n", what, safeField(v.Name))
+	putf(out, "technical login:    %s\n", safeField(v.BindDN))
+	putf(out, "technical password: %s\n", safeField(v.Password))
+	putf(out, "it is not shown again; a new one: aldapctl app password %s\n", safeField(v.Name))
 }
 
 func cmdAppAdd(s *session, args []string) error {
@@ -215,7 +214,7 @@ func cmdAppSet(s *session, args []string) error {
 	if err := c.AppSet(s.ctx(), args[0], req); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "application %s changed\n", args[0])
+	putf(s.out(), "application %s changed\n", args[0])
 	return nil
 }
 
@@ -246,7 +245,7 @@ func cmdAppDelete(s *session, args []string) error {
 	if err := c.AppDelete(s.ctx(), args[0]); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "application %s deleted\n", args[0])
+	putf(s.out(), "application %s deleted\n", args[0])
 	return nil
 }
 
@@ -263,11 +262,10 @@ func cmdAppExport(s *session, args []string) error {
 		if err := s.writeOut([]byte(v.TOML)); err != nil {
 			return err
 		}
-		fmt.Fprintf(s.app.stderr, "aldapctl: the table of %s written to %s\n", args[0], s.o.out)
+		putf(s.app.stderr, "aldapctl: the table of %s written to %s\n", args[0], s.o.out)
 		return nil
 	}
-	_, err = fmt.Fprint(s.out(), v.TOML)
-	return err
+	return s.writeText([]byte(v.TOML))
 }
 
 // ipcOnly refuses --url for a call the core serves on the IPC socket only.
@@ -295,10 +293,10 @@ func cmdAdminLink(s *session, args []string) error {
 	}
 	// The code is printed once and kept nowhere.
 	out := s.out()
-	fmt.Fprintf(out, "code for %s: %s\n", safeField(l.Account), safeField(l.Code))
-	fmt.Fprintf(out, "valid until %s, for one use; it is not shown again\n", fmtTime(l.Expires))
-	fmt.Fprintf(out, "give it to %s: open <address of the admin console>/connect#%s,\n", safeField(l.Account), safeField(l.Code))
-	fmt.Fprintf(out, "or open /connect of the admin console and enter the user name %s and the code\n", safeField(l.Account))
+	putf(out, "code for %s: %s\n", safeField(l.Account), safeField(l.Code))
+	putf(out, "valid until %s, for one use; it is not shown again\n", fmtTime(l.Expires))
+	putf(out, "give it to %s: open <address of the admin console>/connect#%s,\n", safeField(l.Account), safeField(l.Code))
+	putf(out, "or open /connect of the admin console and enter the user name %s and the code\n", safeField(l.Account))
 	return nil
 }
 
@@ -316,7 +314,7 @@ func cmdAdminLinkRevoke(s *session, args []string) error {
 	if err := c.AdminLinkRevoke(s.ctx(), args[0]); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "console link of %s revoked\n", args[0])
+	putf(s.out(), "console link of %s revoked\n", args[0])
 	return nil
 }
 

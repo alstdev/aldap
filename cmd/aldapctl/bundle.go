@@ -130,10 +130,10 @@ func cmdBundle(s *session, _ []string) error {
 	if err := s.writeOut(data); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "wrote %s (%d files", s.o.out, len(files)+1)
+	putf(s.out(), "wrote %s (%d files", s.o.out, len(files)+1)
 	if len(man.Errors) > 0 {
-		fmt.Fprintf(s.out(), ", %d parts failed: see manifest.json", len(man.Errors))
+		putf(s.out(), ", %d parts failed: see manifest.json", len(man.Errors))
 	}
-	fmt.Fprintln(s.out(), ")")
+	putln(s.out(), ")")
 	return nil
 }

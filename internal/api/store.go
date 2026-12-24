@@ -147,6 +147,9 @@ type StoreBackup struct {
 	// Failed is the store_backup_failed reason of the last run when it
 	// failed after the last successful copy.
 	Failed string `json:"failed,omitempty"`
+	// Ahead counts the copies named with a time after the clock of the
+	// server: they count as no copy and are not removed.
+	Ahead int `json:"ahead,omitempty"`
 }
 
 // Store states.
@@ -274,48 +277,71 @@ func (s *Server) handleStoreBackup(w http.ResponseWriter, r *http.Request, _ *ca
 		vaultError(w, ErrNoStore)
 		return
 	}
+	// Each copy takes the size of the store on its disk while it is read.
+	if !s.copying.TryLock() {
+		writeError(w, http.StatusConflict, "backup_running", "another copy of the store is being downloaded: wait until it ends")
+		return
+	}
+	defer s.copying.Unlock()
 	name := "aldap-store-" + s.o.Now().UTC().Format("20060102T150405Z") + ".tar"
 	w.Header().Set("Content-Type", "application/x-tar")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Cache-Control", "no-store")
-	if err := v.StoreBackup(r.Context(), backupWriter(w, r)); err != nil {
-		// The status line may be out already: the client sees a short
-		// archive, the log says why.
+	out := newBackupWriter(w, r, backupTimeout)
+	if err := v.StoreBackup(r.Context(), out); err != nil {
 		s.log.Error("store backup failed", "err", err)
+		if out.wrote {
+			return // the client sees a short archive, the log says why
+		}
+		w.Header().Del("Content-Disposition")
+		vaultError(w, fmt.Errorf("%w: the copy of the store failed: the log says why", ErrUnavailable))
 	}
 }
+
+// backupTimeout bounds the download of one copy of the store.
+const backupTimeout = time.Hour
 
 // backupWriter applies the server's write timeout to each write of a backup
 // rather than to the whole response: a large store takes longer to copy
-// than the timeout, while a client that stops reading is still cut off.
-// Without a server timeout, or with a writer that keeps no deadline, w is
-// used as it is.
-func backupWriter(w http.ResponseWriter, r *http.Request) io.Writer {
-	hs, ok := r.Context().Value(http.ServerContextKey).(*http.Server)
-	if !ok || hs.WriteTimeout <= 0 {
-		return w
-	}
-	rc := http.NewResponseController(w)
-	if err := rc.SetWriteDeadline(time.Now().Add(hs.WriteTimeout)); err != nil {
-		// http.ErrNotSupported: the server's deadline stays; a closed
-		// connection fails on the first write.
-		return w
-	}
-	return &deadlineWriter{w: w, rc: rc, timeout: hs.WriteTimeout}
-}
-
-// deadlineWriter gives every write the whole write timeout anew.
-type deadlineWriter struct {
+// than the timeout, while a client that stops reading is cut off. The
+// whole response has a bound of its own, so that a client that reads a
+// byte at a time is cut off too.
+type backupWriter struct {
 	w       io.Writer
 	rc      *http.ResponseController
 	timeout time.Duration
+	until   time.Time
+	wrote   bool
 }
 
-func (d *deadlineWriter) Write(p []byte) (int, error) {
-	if err := d.rc.SetWriteDeadline(time.Now().Add(d.timeout)); err != nil {
-		return 0, fmt.Errorf("write deadline: %w", err)
+func newBackupWriter(w http.ResponseWriter, r *http.Request, total time.Duration) *backupWriter {
+	b := &backupWriter{w: w, until: time.Now().Add(total)}
+	if hs, ok := r.Context().Value(http.ServerContextKey).(*http.Server); ok {
+		b.timeout = hs.WriteTimeout
 	}
-	return d.w.Write(p)
+	rc := http.NewResponseController(w)
+	if err := rc.SetWriteDeadline(b.until); err == nil {
+		b.rc = rc
+	} // else http.ErrNotSupported: the server's deadline stays; a closed connection fails on the first write
+	return b
+}
+
+func (b *backupWriter) Write(p []byte) (int, error) {
+	now := time.Now()
+	if !now.Before(b.until) {
+		return 0, errors.New("the copy was not read in time")
+	}
+	if b.rc != nil {
+		next := b.until
+		if b.timeout > 0 && now.Add(b.timeout).Before(next) {
+			next = now.Add(b.timeout)
+		}
+		if err := b.rc.SetWriteDeadline(next); err != nil {
+			return 0, fmt.Errorf("write deadline: %w", err)
+		}
+	}
+	b.wrote = true
+	return b.w.Write(p)
 }
 
 func (s *Server) handleBlocks(w http.ResponseWriter, _ *http.Request, _ *call) {

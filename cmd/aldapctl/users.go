@@ -145,17 +145,17 @@ func cmdUserList(s *session, _ []string) error {
 		return s.printJSON(users)
 	}
 	if len(users) == 0 {
-		fmt.Fprintln(s.out(), "no accounts: no profile has a copy of the directory yet")
+		putln(s.out(), "no accounts: no profile has a copy of the directory yet")
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "ACCOUNT\tACCESS\tBLOCKED\tINSIGNO PASSWORD\t2FA\tLINK UNTIL\tPROFILES")
+	putln(tw, "ACCOUNT\tACCESS\tBLOCKED\tINSIGNO PASSWORD\t2FA\tLINK UNTIL\tPROFILES")
 	for _, u := range users {
 		link := "-"
 		if u.Link != nil {
 			link = fmtTime(u.Link.Expires)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", u.Account, u.Access, mark(u.Blocked), mark(u.OwnPassword), mark(u.TOTP), link, strings.Join(u.Profiles, ","))
+		putf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", u.Account, u.Access, mark(u.Blocked), mark(u.OwnPassword), mark(u.TOTP), link, strings.Join(u.Profiles, ","))
 	}
 	return tw.Flush()
 }
@@ -174,7 +174,7 @@ func cmdUserShow(s *session, args []string) error {
 	}
 	tw := table(s.out())
 	for _, r := range userRows(u) {
-		fmt.Fprintf(tw, "%s\t%s\n", r[0], r[1])
+		putf(tw, "%s\t%s\n", r[0], r[1])
 	}
 	return tw.Flush()
 }
@@ -223,11 +223,11 @@ func cmdUserLink(s *session, args []string) error {
 func (s *session) printLink(l userLink) error {
 	// The code is printed once and kept nowhere: not in the store, not in
 	// the events, not in the logs.
-	fmt.Fprintf(s.out(), "code for %s: %s\n", l.Account, l.Code)
+	putf(s.out(), "code for %s: %s\n", l.Account, l.Code)
 	if l.URL != "" {
-		fmt.Fprintf(s.out(), "link: %s\n", l.URL)
+		putf(s.out(), "link: %s\n", l.URL)
 	}
-	fmt.Fprintf(s.out(), "valid until %s, for one use; it is not shown again\n", fmtTime(l.Expires))
+	putf(s.out(), "valid until %s, for one use; it is not shown again\n", fmtTime(l.Expires))
 	return nil
 }
 
@@ -242,7 +242,7 @@ func cmdUserLinkRevoke(s *session, args []string) error {
 	if err := c.UserLinkRevoke(s.ctx(), args[0]); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "link code of %s revoked\n", args[0])
+	putf(s.out(), "link code of %s revoked\n", args[0])
 	return nil
 }
 
@@ -272,7 +272,7 @@ func cmdUserTOTPLinkRevoke(s *session, args []string) error {
 	if err := c.UserTOTPLinkRevoke(s.ctx(), args[0]); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "link code for connecting the 2FA of %s revoked\n", args[0])
+	putf(s.out(), "link code for connecting the 2FA of %s revoked\n", args[0])
 	return nil
 }
 
@@ -287,7 +287,7 @@ func cmdUserTOTPReset(s *session, args []string) error {
 	if err := c.UserTOTPReset(s.ctx(), args[0]); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "2FA of %s disconnected\n", args[0])
+	putf(s.out(), "2FA of %s disconnected\n", args[0])
 	return nil
 }
 
@@ -305,7 +305,7 @@ func cmdUserPasswordRemove(s *session, args []string) error {
 	if err := c.UserPasswordRemove(s.ctx(), args[0]); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "Insigno password of %s removed\n", args[0])
+	putf(s.out(), "Insigno password of %s removed\n", args[0])
 	return nil
 }
 
@@ -334,22 +334,22 @@ func cmdUserAppPasswords(s *session, args []string) error {
 		return s.printJSON(list)
 	}
 	if len(list) == 0 {
-		fmt.Fprintf(s.out(), "%s has no passwords of applications\n", args[0])
+		putf(s.out(), "%s has no passwords of applications\n", args[0])
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "PROFILE\tAPPLICATION\tKIND\tSET\tLAST SIGN-IN\tUNUSED")
+	putln(tw, "PROFILE\tAPPLICATION\tKIND\tSET\tLAST SIGN-IN\tUNUSED")
 	unused := false
 	for _, p := range list {
 		unused = unused || p.Unused
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", p.Profile, dash(p.Title), p.Kind, fmtTime(p.Set), lastSignIn(p.Last), mark(p.Unused))
+		putf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", p.Profile, dash(p.Title), p.Kind, fmtTime(p.Set), lastSignIn(p.Last), mark(p.Unused))
 	}
 	if err := tw.Flush(); err != nil {
 		return err
 	}
 	if unused {
 		// UNUSED is not "never signed in" (that is LAST SIGN-IN "-").
-		fmt.Fprintln(s.out(), "unused: the application no longer takes a password of its own; the record stays until it is revoked")
+		putln(s.out(), "unused: the application no longer takes a password of its own; the record stays until it is revoked")
 	}
 	return nil
 }
@@ -377,7 +377,7 @@ func cmdUserAppPasswordRevoke(s *session, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(s.out(), "passwords of the applications of %s revoked: %d\n", account, n)
+		putf(s.out(), "passwords of the applications of %s revoked: %d\n", account, n)
 		return nil
 	}
 	profile := args[1]
@@ -387,7 +387,7 @@ func cmdUserAppPasswordRevoke(s *session, args []string) error {
 	if err := c.UserAppPasswordRevoke(s.ctx(), account, profile); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "password of the application %s of %s revoked\n", profile, account)
+	putf(s.out(), "password of the application %s of %s revoked\n", profile, account)
 	return nil
 }
 
@@ -465,11 +465,11 @@ func cmdAdmins(s *session, _ []string) error {
 		return s.printJSON(admins)
 	}
 	if len(admins) == 0 {
-		fmt.Fprintln(s.out(), "no administrators: [web.admin] has no role group or no group has members")
+		putln(s.out(), "no administrators: [web.admin] has no role group or no group has members")
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "ACCOUNT\tROLE\tACCESS\tBLOCKED\tCONSOLE PASSWORD\t2FA\tLINK UNTIL\tLAST SIGN-IN")
+	putln(tw, "ACCOUNT\tROLE\tACCESS\tBLOCKED\tCONSOLE PASSWORD\t2FA\tLINK UNTIL\tLAST SIGN-IN")
 	for _, a := range admins {
 		link, last := "-", "-"
 		if a.Link != nil {
@@ -478,7 +478,7 @@ func cmdAdmins(s *session, _ []string) error {
 		if a.LastConsole != nil {
 			last = fmtTime(*a.LastConsole)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", a.Account, a.Role, a.Access, mark(a.Blocked), adminConsolePassword(a), adminTOTP(a), link, last)
+		putf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", a.Account, a.Role, a.Access, mark(a.Blocked), adminConsolePassword(a), adminTOTP(a), link, last)
 	}
 	return tw.Flush()
 }
@@ -507,11 +507,11 @@ func cmdAdminsLost(s *session, _ []string) error {
 		return s.printJSON(lost)
 	}
 	if len(lost) == 0 {
-		fmt.Fprintln(s.out(), "no account lost its role while keeping data here")
+		putln(s.out(), "no account lost its role while keeping data here")
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "ACCOUNT\tROLE\tGROUP\tSTATE\tSINCE\tDATA DELETED")
+	putln(tw, "ACCOUNT\tROLE\tGROUP\tSTATE\tSINCE\tDATA DELETED")
 	for _, l := range lost {
 		group, deletes := l.Group, "-"
 		if group == "" {
@@ -520,7 +520,7 @@ func cmdAdminsLost(s *session, _ []string) error {
 		if l.Deletes != nil {
 			deletes = fmtTime(*l.Deletes)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", l.Account, l.Role, group, lostState(l), fmtTime(l.Since), deletes)
+		putf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", l.Account, l.Role, group, lostState(l), fmtTime(l.Since), deletes)
 	}
 	return tw.Flush()
 }

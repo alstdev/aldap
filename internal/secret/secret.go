@@ -156,9 +156,23 @@ func (r Resolver) readFile() func(string) ([]byte, error) {
 	return readLimited
 }
 
-// readLimited reads at most MaxSecretFileBytes+1 bytes of a regular file so
-// that a device or an oversized file can neither block nor fill memory.
-func readLimited(path string) ([]byte, error) {
+// readLimited reads at most MaxSecretFileBytes+1 bytes: the caller refuses
+// a longer file.
+func readLimited(path string) ([]byte, error) { return readRegular(path, MaxSecretFileBytes) }
+
+// ReadRegular reads the regular file at path; a longer one than limit is
+// ErrTooLarge, and any other kind of file is ErrNotRegular.
+func ReadRegular(path string, limit int64) ([]byte, error) {
+	b, err := readRegular(path, limit)
+	if err == nil && int64(len(b)) > limit {
+		return nil, fmt.Errorf("%s: %w: more than %d bytes", path, ErrTooLarge, limit)
+	}
+	return b, err
+}
+
+// readRegular reads at most limit+1 bytes of a regular file so that a
+// device, a pipe or an oversized file can neither block nor fill memory.
+func readRegular(path string, limit int64) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
@@ -171,7 +185,7 @@ func readLimited(path string) ([]byte, error) {
 	if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s: %w", path, ErrNotRegular)
 	}
-	return io.ReadAll(io.LimitReader(f, MaxSecretFileBytes+1))
+	return io.ReadAll(io.LimitReader(f, limit+1))
 }
 
 func (r Resolver) stat() func(string) (fs.FileInfo, error) {
@@ -219,11 +233,12 @@ func (r Resolver) Resolve(s Source) (Value, []Warning, error) {
 // FIFO or a huge file must not hang the start or exhaust memory.
 const MaxSecretFileBytes = 64 << 10
 
-// ErrNotRegular reports a secret path that is not a regular file.
-var ErrNotRegular = errors.New("secret file is not a regular file")
+// ErrNotRegular reports a path that is not a regular file.
+var ErrNotRegular = errors.New("not a regular file")
 
-// ErrTooLarge reports a secret file above MaxSecretFileBytes.
-var ErrTooLarge = errors.New("secret file is too large")
+// ErrTooLarge reports a file above its bound (MaxSecretFileBytes for a
+// secret).
+var ErrTooLarge = errors.New("the file is too large")
 
 func (r Resolver) resolveFile(path string) (Value, []Warning, error) {
 	var warns []Warning

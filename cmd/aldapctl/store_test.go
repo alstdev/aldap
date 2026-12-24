@@ -504,3 +504,18 @@ func TestStoreAndBlockCommands(t *testing.T) {
 		t.Fatalf("unblock requests: %+v", deletes)
 	}
 }
+
+// TestStoreStatus_CopiesOfTheFuture: copies named with a time to come are
+// told apart from the last successful one.
+func TestStoreStatus_CopiesOfTheFuture(t *testing.T) {
+	var out bytes.Buffer
+	writeStoreBackup(&out, &storeBackupView{Every: "24h", Keep: 7, Stale: true, Ahead: 2})
+	if got := out.String(); !strings.Contains(got, "last successful: none yet") || !strings.Contains(got, "WARNING: 2 copies are named with a time after the clock of the server") {
+		t.Errorf("%s", got)
+	}
+	out.Reset()
+	writeStoreBackup(&out, &storeBackupView{Every: "24h", Keep: 7})
+	if got := out.String(); strings.Contains(got, "WARNING") {
+		t.Errorf("%s", got)
+	}
+}

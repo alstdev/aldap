@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"aldap/internal/api"
 	"aldap/internal/directory"
 	"aldap/internal/privacy"
 	"aldap/internal/store"
@@ -336,5 +337,58 @@ func TestSocketDir_MountsDetect(t *testing.T) {
 		if got := bad.MatchString(line); got != want {
 			t.Errorf("%q: refused = %v, want %v", line, got, want)
 		}
+	}
+}
+
+// TestStage38b_CopyOfTheFuture: a copy named with a time still to come
+// stops no scheduled copy, is told in the state of the store and by an
+// alarm, and the alarm ends with the next copy after the file is gone.
+func TestStage38b_CopyOfTheFuture(t *testing.T) {
+	clk := &webClock{t: time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)}
+	orig := vaultClock
+	vaultClock = clk.now
+	t.Cleanup(func() { vaultClock = orig })
+	bt := newBackupTimer(t, clk)
+	dir := filepath.Join(t.TempDir(), "copies")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	future := filepath.Join(dir, store.BackupName(clk.now().AddDate(10, 0, 0)))
+	if err := os.WriteFile(future, []byte("copy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := startStandalone(t, standaloneConfig(t, newStoreKeys(t), fmt.Sprintf("unique_mail = false\n\n[store.backup]\ndir = %q\nkeep = 1\n", dir)))
+	ctl := r.controller()
+	if b := ctl.StoreStatus().Backup; b == nil || b.Last != nil || b.Ahead != 1 {
+		t.Fatalf("before the first copy: %+v", b)
+	}
+	reason := func() string {
+		if list := r.d.backupAlerts(); len(list) == 1 {
+			return list[0].Reason
+		}
+		return ""
+	}
+	if got := reason(); got != api.BackupAhead {
+		t.Errorf("the alarm says %q", got)
+	}
+	if !strings.Contains(r.logs.String(), "named with a time after the clock") {
+		t.Error("the log does not name the copy")
+	}
+	bt.step(t, store.FirstBackupDelay)
+	waitFor(t, func() bool { b := ctl.StoreStatus().Backup; return b != nil && b.Last != nil })
+	b := ctl.StoreStatus().Backup
+	if !b.Last.Equal(clk.now()) || b.Stale || b.Ahead != 1 {
+		t.Errorf("after the first copy: %+v", b)
+	}
+	if _, err := os.Stat(future); err != nil {
+		t.Errorf("the file was touched: %v", err)
+	}
+	if err := os.Remove(future); err != nil {
+		t.Fatal(err)
+	}
+	bt.step(t, 24*time.Hour)
+	waitFor(t, func() bool { return ctl.StoreStatus().Backup.Ahead == 0 })
+	if got := reason(); got != "" {
+		t.Errorf("the alarm stays: %q", got)
 	}
 }

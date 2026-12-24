@@ -156,17 +156,17 @@ func cmdRequestList(s *session, _ []string) error {
 	}
 	out := s.out()
 	if len(list) == 0 {
-		fmt.Fprintln(out, "no requests of the admin console")
+		putln(out, "no requests of the admin console")
 		return nil
 	}
 	tw := table(out)
-	fmt.Fprintln(tw, "CODE\tKIND\tSTATE\tACCOUNT\tADDRESS\tCREATED\tUNTIL")
+	putln(tw, "CODE\tKIND\tSTATE\tACCOUNT\tADDRESS\tCREATED\tUNTIL")
 	for _, r := range list {
 		until := r.Expires
 		if r.Until != nil {
 			until = *r.Until
 		}
-		fmt.Fprintf(tw, "%s…\t%s\t%s\t%s\t%s\t%s\t%s\n", safeField(r.Prefix), safeField(r.Kind), safeField(r.State), safeField(r.Account),
+		putf(tw, "%s…\t%s\t%s\t%s\t%s\t%s\t%s\n", safeField(r.Prefix), safeField(r.Kind), safeField(r.State), safeField(r.Account),
 			safeField(r.ClientIP), fmtTime(r.Created), fmtTime(until))
 	}
 	return tw.Flush()
@@ -198,24 +198,24 @@ func cmdRequestShow(s *session, args []string) error {
 // writeServerRequest prints who asks, from where and for what.
 func writeServerRequest(s *session, r serverRequestView) {
 	out := s.out()
-	fmt.Fprintf(out, "request %s: %s\n", safeField(r.Code), safeField(r.State))
-	fmt.Fprintf(out, "account:    %s (%s)\n", safeField(r.Account), safeField(r.Role))
-	fmt.Fprintf(out, "address:    %s\n", safeField(r.ClientIP))
-	fmt.Fprintf(out, "signed in:  %s\n", fmtTime(r.SignedIn))
-	fmt.Fprintf(out, "asked:      %s\n", fmtTime(r.Created))
+	putf(out, "request %s: %s\n", safeField(r.Code), safeField(r.State))
+	putf(out, "account:    %s (%s)\n", safeField(r.Account), safeField(r.Role))
+	putf(out, "address:    %s\n", safeField(r.ClientIP))
+	putf(out, "signed in:  %s\n", fmtTime(r.SignedIn))
+	putf(out, "asked:      %s\n", fmtTime(r.Created))
 	switch {
 	case r.Until != nil:
-		fmt.Fprintf(out, "permission: until %s\n", fmtTime(*r.Until))
+		putf(out, "permission: until %s\n", fmtTime(*r.Until))
 	case r.State == "pending":
-		fmt.Fprintf(out, "expires:    %s\n", fmtTime(r.Expires))
+		putf(out, "expires:    %s\n", fmtTime(r.Expires))
 	}
 	switch r.Kind {
 	case kindSession:
-		fmt.Fprintln(out, "what:       level 3 of the admin console for this session until the permission ends")
-		fmt.Fprintln(out, "it can see: the configuration with the origin of every key, the API tokens without their values, the trap accounts")
-		fmt.Fprintln(out, "it can do:  change the keys of the configuration that are not critical, start, stop, download and replay recordings, download the diagnostics, unlock the store")
+		putln(out, "what:       level 3 of the admin console for this session until the permission ends")
+		putln(out, "it can see: the configuration with the origin of every key, the API tokens without their values, the trap accounts")
+		putln(out, "it can do:  change the keys of the configuration that are not critical, start, stop, download and replay recordings, download the diagnostics, unlock the store")
 	case kindChange:
-		fmt.Fprintln(out, "what:       apply the draft of the account to the configuration")
+		putln(out, "what:       apply the draft of the account to the configuration")
 		writeChangeDiff(s, r.Diff)
 	}
 }
@@ -229,8 +229,8 @@ func writeChangeDiff(s *session, d *changeDiff) {
 	}
 	out := s.out()
 	if len(d.Changes) > 0 {
-		fmt.Fprintf(out, "critical:   %d of %d changes\n", d.Critical, len(d.Changes))
-		fmt.Fprintln(out, "difference:")
+		putf(out, "critical:   %d of %d changes\n", d.Critical, len(d.Changes))
+		putln(out, "difference:")
 	}
 	for _, c := range d.Changes {
 		var line string
@@ -263,7 +263,7 @@ func writeChangeDiff(s *session, d *changeDiff) {
 		if len(marks) > 0 {
 			mark = "[" + strings.Join(marks, ", ") + "] "
 		}
-		fmt.Fprintf(out, "  %s%s: %s\n", mark, safeField(c.Key), line)
+		putf(out, "  %s%s: %s\n", mark, safeField(c.Key), line)
 		if items {
 			writeItems(out, c.Items)
 		}
@@ -273,9 +273,9 @@ func writeChangeDiff(s *session, d *changeDiff) {
 		if !ok {
 			text = safeField(d.Problem)
 		}
-		fmt.Fprintf(out, "cannot be approved: %s\n", text)
+		putf(out, "cannot be approved: %s\n", text)
 		for _, e := range d.Errors {
-			fmt.Fprintf(out, "  %s\n", safeField(e))
+			putf(out, "  %s\n", safeField(e))
 		}
 	}
 }
@@ -284,7 +284,7 @@ func writeChangeDiff(s *session, d *changeDiff) {
 // and each key of a table under it.
 func writeItems(out io.Writer, items []item) {
 	for _, it := range items {
-		fmt.Fprintf(out, "    %s: %s\n", safeField(it.State), safeField(it.Item))
+		putf(out, "    %s: %s\n", safeField(it.State), safeField(it.Item))
 		for _, k := range it.Keys {
 			line := diffValue(k.From) + " -> " + diffValue(k.To)
 			switch {
@@ -295,7 +295,7 @@ func writeItems(out io.Writer, items []item) {
 			case it.State == "removed":
 				line = diffValue(k.From)
 			}
-			fmt.Fprintf(out, "      %s: %s\n", safeField(k.Key), line)
+			putf(out, "      %s: %s\n", safeField(k.Key), line)
 		}
 	}
 }
@@ -359,11 +359,11 @@ func cmdRequestApprove(s *session, args []string) error {
 	out := s.out()
 	switch {
 	case r.Until != nil:
-		fmt.Fprintf(out, "approved: the permission of %s lasts until %s or the end of the session\n", safeField(r.Account), fmtTime(*r.Until))
+		putf(out, "approved: the permission of %s lasts until %s or the end of the session\n", safeField(r.Account), fmtTime(*r.Until))
 	case r.Kind == kindChange:
-		fmt.Fprintf(out, "applied: %d keys of the draft of %s\n", len(r.Applied), safeField(r.Account))
+		putf(out, "applied: %d keys of the draft of %s\n", len(r.Applied), safeField(r.Account))
 		if len(r.Restart) > 0 {
-			fmt.Fprintf(out, "after a restart of the core: %s\n", strings.Join(safeFields(r.Restart), ", "))
+			putf(out, "after a restart of the core: %s\n", strings.Join(safeFields(r.Restart), ", "))
 		}
 	}
 	return nil
@@ -396,7 +396,7 @@ func cmdRequestReject(s *session, args []string) error {
 	if err := c.RejectRequest(s.ctx(), code); err != nil {
 		return requestNotFound(err, code)
 	}
-	fmt.Fprintf(s.out(), "request %s rejected\n", code)
+	putf(s.out(), "request %s rejected\n", code)
 	return nil
 }
 
@@ -419,7 +419,7 @@ func cmdRequestRevoke(s *session, args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(s.out(), "%d permissions and requests ended\n", n)
+		putf(s.out(), "%d permissions and requests ended\n", n)
 		return nil
 	}
 	code, err := requestCode("request revoke", args[0])
@@ -432,6 +432,6 @@ func cmdRequestRevoke(s *session, args []string) error {
 	if err := c.RevokePermit(s.ctx(), code); err != nil {
 		return requestNotFound(err, code)
 	}
-	fmt.Fprintf(s.out(), "permission of request %s ended\n", code)
+	putf(s.out(), "permission of request %s ended\n", code)
 	return nil
 }

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/go-ldap/ldap/v3"
 
@@ -433,11 +434,21 @@ func (l *Limiter) HashPassword(password []byte) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func normAccount(a string) string { return strings.ToLower(strings.TrimSpace(a)) }
+// normAccount folds the case of a name and replaces every character that is
+// not printed: no account is told from another by one, and a key with one
+// could neither be shown nor typed to unlock it.
+func normAccount(a string) string {
+	return strings.ToLower(strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return unicode.ReplacementChar
+	}, strings.TrimSpace(a)))
+}
 
 // AccountKey is the key an account is counted under: trimmed and
-// lower-cased, with the realm of a UPN (`user@realm`) and the domain of a
-// `DOMAIN\user` name removed, so that every form of one account shares its
+// lower-cased, with U+FFFD for a character that is not printed and with the
+// realm of a UPN (`user@realm`) and the domain of a `DOMAIN\user` name removed, so that every form of one account shares its
 // failure budget, lock and negative cache. A DN (a client_bind.dn) is kept
 // whole. allow_accounts, lockdown.allow_accounts and the API use the same
 // function, so an entry may be written in any form.

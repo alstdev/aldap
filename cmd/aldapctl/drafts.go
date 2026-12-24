@@ -107,13 +107,13 @@ func cmdDraftList(s *session, _ []string) error {
 	}
 	out := s.out()
 	if len(list) == 0 {
-		fmt.Fprintln(out, "no drafts of the admin console")
+		putln(out, "no drafts of the admin console")
 		return nil
 	}
 	tw := table(out)
-	fmt.Fprintln(tw, "ACCOUNT\tKEY\tCHANGES\tSTARTED\tCHANGED")
+	putln(tw, "ACCOUNT\tKEY\tCHANGES\tSTARTED\tCHANGED")
 	for _, d := range list {
-		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\n", safeField(d.Name), safeField(d.Account), d.Changes, fmtTimePtr(d.Started), fmtTimePtr(d.Changed))
+		putf(tw, "%s\t%s\t%d\t%s\t%s\n", safeField(d.Name), safeField(d.Account), d.Changes, fmtTimePtr(d.Started), fmtTimePtr(d.Changed))
 	}
 	return tw.Flush()
 }
@@ -149,13 +149,13 @@ func cmdDraftShow(s *session, args []string) error {
 // value typed; a secret shows only that it is replaced.
 func writeDraft(s *session, d draftView) {
 	out := s.out()
-	fmt.Fprintf(out, "draft of %s (%s): %d changes, started %s, changed %s\n", safeField(d.Name), safeField(d.Account), d.Changes,
+	putf(out, "draft of %s (%s): %d changes, started %s, changed %s\n", safeField(d.Name), safeField(d.Account), d.Changes,
 		fmtTimePtr(d.Started), fmtTimePtr(d.Changed))
 	if d.Stale {
-		fmt.Fprintln(out, "the configuration changed since the draft started")
+		putln(out, "the configuration changed since the draft started")
 	}
 	tw := table(out)
-	fmt.Fprintln(tw, "KEY\tIN FORCE\tDRAFT\tNOTES")
+	putln(tw, "KEY\tIN FORCE\tDRAFT\tNOTES")
 	for _, e := range d.Entries {
 		cur, val := e.Current, e.Value
 		switch {
@@ -177,11 +177,11 @@ func writeDraft(s *session, d draftView) {
 		if e.Diverged {
 			notes = append(notes, "changed in force since")
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", safeField(e.Key), safeField(cur), safeField(val), joinOr(notes, "-"))
+		putf(tw, "%s\t%s\t%s\t%s\n", safeField(e.Key), safeField(cur), safeField(val), joinOr(notes, "-"))
 	}
 	_ = tw.Flush() //nolint:errcheck // the report goes to the terminal
 	for _, i := range d.Errors {
-		fmt.Fprintf(out, "error: %s: %s\n", safeField(i.Path), safeField(i.Msg))
+		putf(out, "error: %s: %s\n", safeField(i.Path), safeField(i.Msg))
 	}
 }
 
@@ -215,7 +215,7 @@ func cmdDraftDelete(s *session, args []string) error {
 	if err := c.DeleteDraft(s.ctx(), d.Account); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "draft of %s deleted\n", safeField(d.Name))
+	putf(s.out(), "draft of %s deleted\n", safeField(d.Name))
 	return nil
 }
 
@@ -236,11 +236,11 @@ func cmdConsoleValues(s *session, _ []string) error {
 	}
 	out := s.out()
 	if len(list) == 0 {
-		fmt.Fprintln(out, "no values of the console: the configuration file applies")
+		putln(out, "no values of the console: the configuration file applies")
 		return nil
 	}
 	tw := table(out)
-	fmt.Fprintln(tw, "KEY\tVALUE\tCHANGED\tBY\tAPPLIES")
+	putln(tw, "KEY\tVALUE\tCHANGED\tBY\tAPPLIES")
 	for _, v := range list {
 		val := v.Value
 		if v.Secret {
@@ -250,7 +250,7 @@ func cmdConsoleValues(s *session, _ []string) error {
 		if !v.Applies {
 			applies = "no"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", safeField(v.Key), safeField(val), fmtTime(v.Changed), safeField(v.By), applies)
+		putf(tw, "%s\t%s\t%s\t%s\t%s\n", safeField(v.Key), safeField(val), fmtTime(v.Changed), safeField(v.By), applies)
 	}
 	return tw.Flush()
 }
@@ -278,11 +278,11 @@ func cmdConsoleReset(s *session, args []string) error {
 		return err
 	}
 	if len(keys) == 0 {
-		fmt.Fprintln(s.out(), "no values of the console")
+		putln(s.out(), "no values of the console")
 		return nil
 	}
 	for _, k := range keys {
-		fmt.Fprintf(s.out(), "%s: the value of the configuration file applies\n", safeField(k))
+		putf(s.out(), "%s: the value of the configuration file applies\n", safeField(k))
 	}
 	return nil
 }

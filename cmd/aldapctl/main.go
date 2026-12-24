@@ -41,7 +41,7 @@ const (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	a := &app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, interactive: isTerminal(os.Stdin) && isTerminal(os.Stdout),
-		now: time.Now}
+		screen: isTerminal(os.Stdout), now: time.Now}
 	code := a.run(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)
@@ -60,7 +60,9 @@ type app struct {
 	stderr io.Writer
 	// interactive allows y/n prompts and the secret prompt.
 	interactive bool
-	now         func() time.Time
+	// screen: stdout is a terminal.
+	screen bool
+	now    func() time.Time
 	// askSecret reads a line without echo (default: a terminal prompt).
 	askSecret func(ctx context.Context, prompt string, out io.Writer) (string, error)
 	// rekey re-keys the store (default: (*store.Store).Rekey).
@@ -747,17 +749,17 @@ func (a *app) fail(err error, ctx ...context.Context) int {
 	var ab abortedError
 	switch {
 	case errors.As(err, &ue):
-		fmt.Fprintf(a.stderr, "aldapctl: %s\n", ue.msg)
+		putf(a.stderr, "aldapctl: %s\n", ue.msg)
 		return exitUsage
 	case errors.As(err, &ab):
-		fmt.Fprintf(a.stderr, "aldapctl: %s\n", ab.msg)
+		putf(a.stderr, "aldapctl: %s\n", ab.msg)
 		return exitAborted
 	}
 	if len(ctx) > 0 && ctx[0] != nil && ctx[0].Err() != nil && errors.Is(err, context.Canceled) {
-		fmt.Fprintln(a.stderr, "aldapctl: interrupted")
+		putln(a.stderr, "aldapctl: interrupted")
 		return exitAborted
 	}
-	fmt.Fprintf(a.stderr, "aldapctl: %v\n", err)
+	putf(a.stderr, "aldapctl: %s\n", text(err.Error()))
 	return exitError
 }
 
@@ -772,7 +774,7 @@ func (a *app) help(words []string) int {
 			for _, sub := range group(f) {
 				c, _ := lookup(strings.Fields(f + " " + sub))
 				fmt.Fprint(a.stdout, commandHelp(c))
-				fmt.Fprintln(a.stdout)
+				putln(a.stdout, "")
 			}
 			return exitOK
 		}

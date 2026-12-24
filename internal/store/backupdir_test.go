@@ -131,7 +131,7 @@ func TestRotateBackups(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(dir, oldLink)); err != nil {
 		t.Fatal(err)
 	}
-	removed, err := RotateBackups(dir, 2)
+	removed, err := RotateBackups(dir, 2, base.AddDate(0, 1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestRotateBackups(t *testing.T) {
 		t.Fatalf("the target of a link was touched: %v", err)
 	}
 	// keep below 1 still keeps the newest copy.
-	if _, err := RotateBackups(dir, 0); err != nil {
+	if _, err := RotateBackups(dir, 0, base.AddDate(0, 1, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if list, _ := ListBackups(dir); len(list) != 1 || list[0].Name != names[4] {
@@ -461,4 +461,50 @@ func dirNames(t *testing.T, dir string) []string {
 		out = append(out, de.Name())
 	}
 	return out
+}
+
+// TestSchedule_FutureCopy: a copy named with a time ahead of the clock, as
+// a run with a wrong clock leaves it, does not stop the copies, is not
+// taken for a recent one and does not push the others out.
+func TestSchedule_FutureCopy(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	future := BackupName(now.AddDate(10, 0, 0))
+	old := BackupName(now.Add(-30 * time.Hour))
+	writeFile(t, dir, future, "copy")
+	writeFile(t, dir, old, "copy")
+	s := &Schedule{Dir: dir, Every: 24 * time.Hour, Keep: 1, Now: func() time.Time { return now }, Log: slog.New(slog.DiscardHandler),
+		Write: func(_ context.Context, d string, at time.Time) (BackupFile, error) {
+			writeFile(t, d, BackupName(at), "copy")
+			return BackupFile{Name: BackupName(at), Taken: at}, nil
+		},
+		Done: func(BackupFile, []string) {}, Failed: func(string, error) {}}
+	if next := s.Next(now); next.Sub(now) != FirstBackupDelay {
+		t.Errorf("the next copy is due in %v", next.Sub(now))
+	}
+	if _, err := s.RunNow(context.Background()); err != nil {
+		t.Errorf("a copy asked for at once: %v", err)
+	}
+	want := []string{BackupName(now), future}
+	if names := dirNames(t, dir); !slices.Equal(names, want) {
+		t.Errorf("after the copy dir holds %v, want %v", names, want)
+	}
+	if _, err := s.RunNow(context.Background()); !errors.Is(err, ErrBackupRecent) {
+		t.Errorf("a second copy within a minute: %v", err)
+	}
+	if next := s.Next(now); next.Sub(now) != 24*time.Hour {
+		t.Errorf("after the copy the next one is due in %v", next.Sub(now))
+	}
+	list, ahead, err := BackupsBefore(dir, now)
+	if err != nil || ahead != 1 || len(list) != 1 || list[0].Name != BackupName(now) {
+		t.Errorf("list %v, ahead %d, %v", list, ahead, err)
+	}
+	// A clock corrected by some seconds makes no copy a copy of the future.
+	if _, ahead, _ := BackupsBefore(dir, now.Add(-BackupNowGap)); ahead != 1 {
+		t.Errorf("a minute back: %d copies ahead", ahead)
+	}
+	if list, ahead, _ := BackupsBefore(dir, now.AddDate(11, 0, 0)); ahead != 0 || len(list) != 2 {
+		t.Errorf("when its time came: %v, ahead %d", list, ahead)
+	}
 }

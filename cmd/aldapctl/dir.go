@@ -348,13 +348,13 @@ func cmdDirOUList(s *session, _ []string) error {
 		return s.printJSON(nonEmpty(ous))
 	}
 	if len(ous) == 0 {
-		fmt.Fprintln(s.out(), "no units")
+		putln(s.out(), "no units")
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "DN\tENTRIES\tID")
+	putln(tw, "DN\tENTRIES\tID")
 	for _, o := range ous {
-		fmt.Fprintf(tw, "%s\t%d\t%s\n", o.DN, o.Entries, o.ID)
+		putf(tw, "%s\t%d\t%s\n", o.DN, o.Entries, o.ID)
 	}
 	return tw.Flush()
 }
@@ -391,7 +391,7 @@ func cmdDirOUAdd(s *session, args []string) error {
 	if err := s.dirAdd(c, "/v1/dir/ous", "unit", args[0], "ou", map[string]bool{}, nil, nil, &o); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "created %s (id %s)\n", o.DN, o.ID)
+	putf(s.out(), "created %s (id %s)\n", o.DN, o.ID)
 	return nil
 }
 
@@ -429,7 +429,7 @@ func (s *session) dirOUChange(ref string, move bool) error {
 	if err := s.dirChange(c, "/v1/dir/ous", id, "change unit "+ref, body, &o); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "%s (version %d)\n", o.DN, o.Version)
+	putf(s.out(), "%s (version %d)\n", o.DN, o.Version)
 	return nil
 }
 
@@ -457,7 +457,7 @@ func cmdDirOUDelete(s *session, args []string) error {
 	if err := c.sendJSON(s.ctx(), http.MethodDelete, path, nil, nil); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "deleted %s\n", o.DN)
+	putf(s.out(), "deleted %s\n", o.DN)
 	return nil
 }
 
@@ -497,13 +497,13 @@ func cmdDirUserList(s *session, _ []string) error {
 		return s.printJSON(nonEmpty(users))
 	}
 	if len(users) == 0 {
-		fmt.Fprintln(s.out(), "no users")
+		putln(s.out(), "no users")
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "UID\tNAME\tMAIL\tSTATE\tDN")
+	putln(tw, "UID\tNAME\tMAIL\tSTATE\tDN")
 	for _, u := range users {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", u.UID, u.CN, dash(u.Mail), userState(u), u.DN)
+		putf(tw, "%s\t%s\t%s\t%s\t%s\n", u.UID, u.CN, dash(u.Mail), userState(u), u.DN)
 	}
 	return tw.Flush()
 }
@@ -554,7 +554,7 @@ func cmdDirUserAdd(s *session, args []string) error {
 	if err := s.dirAdd(c, "/v1/dir/users", "user", args[0], "uid", userAttrs, fieldsOf(s.ctx(), c, directory.KindUser), nil, &u); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "created %s (id %s)\n", u.DN, u.ID)
+	putf(s.out(), "created %s (id %s)\n", u.DN, u.ID)
 	return nil
 }
 
@@ -589,7 +589,7 @@ func (s *session) dirUserChange(ref string, move bool) error {
 	if err := s.dirChange(c, "/v1/dir/users", id, "change user "+ref, body, &u); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "%s (version %d)\n", u.DN, u.Version)
+	putf(s.out(), "%s (version %d)\n", u.DN, u.Version)
 	return nil
 }
 
@@ -610,13 +610,13 @@ func cmdDirGroupList(s *session, _ []string) error {
 		return s.printJSON(nonEmpty(groups))
 	}
 	if len(groups) == 0 {
-		fmt.Fprintln(s.out(), "no groups")
+		putln(s.out(), "no groups")
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "CN\tMEMBERS\tDN")
+	putln(tw, "CN\tMEMBERS\tDN")
 	for _, g := range groups {
-		fmt.Fprintf(tw, "%s\t%d\t%s\n", g.CN, len(g.Members), g.DN)
+		putf(tw, "%s\t%d\t%s\n", g.CN, len(g.Members), g.DN)
 	}
 	return tw.Flush()
 }
@@ -675,7 +675,7 @@ func cmdDirGroupAdd(s *session, args []string) error {
 	if err := s.dirAdd(c, "/v1/dir/groups", "group", args[0], "cn", groupAttrs, fieldsOf(s.ctx(), c, directory.KindGroup), map[string]any{"members": ms}, &g); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "created %s with %d members (id %s)\n", g.DN, len(g.Members), g.ID)
+	putf(s.out(), "created %s with %d members (id %s)\n", g.DN, len(g.Members), g.ID)
 	return nil
 }
 
@@ -726,7 +726,7 @@ func (s *session) dirGroupChange(ref string, move bool) error {
 	if err := s.dirChange(c, "/v1/dir/groups", id, "change group "+ref, body, &g); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "%s: %d members (version %d)\n", g.DN, len(g.Members), g.Version)
+	putf(s.out(), "%s: %d members (version %d)\n", g.DN, len(g.Members), g.Version)
 	return nil
 }
 
@@ -744,7 +744,7 @@ func (s *session) printEntry(history []directory.Change, rows ...[][2]string) er
 	tw := table(s.out())
 	for _, part := range rows {
 		for _, r := range part {
-			fmt.Fprintf(tw, "%s\t%s\n", r[0], r[1])
+			putf(tw, "%s\t%s\n", r[0], r[1])
 		}
 	}
 	if err := tw.Flush(); err != nil {
@@ -753,10 +753,10 @@ func (s *session) printEntry(history []directory.Change, rows ...[][2]string) er
 	if len(history) == 0 {
 		return nil
 	}
-	fmt.Fprintln(s.out(), "\nhistory (newest first):")
+	putln(s.out(), "\nhistory (newest first):")
 	tw = table(s.out())
 	for _, h := range history {
-		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", fmtTime(h.At), h.By, h.Action, dash(strings.Join(h.Fields, ", ")))
+		putf(tw, "  %s\t%s\t%s\t%s\n", fmtTime(h.At), h.By, h.Action, dash(strings.Join(h.Fields, ", ")))
 	}
 	return tw.Flush()
 }

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.93.0]
+- **`server.include` takes files only from the directory of the configuration file and below it**, each a regular file of at most 4 MiB. A pattern that leads elsewhere, by an absolute path or by `..`, is an error: **move such files before the update** (`aldap check` names them). A link in that directory still works. The error of an included file says its line and quotes nothing of it.
+- **A reload reads the certificates of the API and of the web API again**: the files of the certificate, its key, `api.client_ca` and `tls.min_version`. New connections get them, and the log says «certificate loaded again»; a pair that does not fit leaves the previous one in force.
+- **Lists of breached passwords**: a page instead of a list and a list with less than half of the entries of the one in force are refused, and the list in force stays (`format`, `shrunk`); a copy on disk that no longer reads is downloaded again (`damaged`).
+- **A copy of the store is written beside the store first**, so a slow download of it holds nothing: the store needs free space for one more copy of itself. `GET /v1/store/backup` gives one copy at a time (`409 backup_running`), within an hour, and answers `503` when the copy cannot be made.
+- **Scheduled copies named with a time to come** do not count as copies: the core goes on taking its own, removes none of them and has an alert for the role `admin` («Overview», `aldapctl status`).
+- **`aldapctl` prints every value of another party without control characters**: names of sign-ins, entries of the directory, answers of the server. `--json` escapes them.
+- The key a wrong sign-in is counted under has U+FFFD for a character that is not printed (`/v1/locks`, `/v1/indicators`).
+- `/readyz` in `standalone` answers `200` while the store is unlocked: it no longer asks for a directory server.
+- `docs/openapi.yaml` is valid YAML and has the descriptions that were cut at a comma.
+- Lists of breached passwords are not downloaded from IPv4-compatible IPv6 addresses of the internal network and from `168.63.129.16`.
+
 ## [0.92.0]
 - **A restore from a backup keeps deleted, disabled and blocked people out.** The core keeps a list of them outside the store, in the file `aldap-ended-access.list` of `privacy.seal_dir`. A store restored from an older backup repeats what came after it before the first sign-in: a deleted person is marked again and erased by the next pass of deletion, a disabled one is disabled, a blocked one is blocked. No name is in the file (docs/privacy.md «Deleted and blocked people after a restore»).
 - **For a restore on another host copy that file into `privacy.seal_dir` before the first start.** Groups, passwords, 2FA and browsers taken away after the backup are still taken away again by hand.

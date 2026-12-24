@@ -68,7 +68,7 @@ type Server struct {
 	ShutdownTimeout     Duration `toml:"shutdown_timeout" doc:"Graceful drain timeout on stop or reload."`
 	MaxConnections      int      `toml:"max_connections" doc:"Global limit of concurrent client connections."`
 	DiskFreeWarnPercent int      `toml:"disk_free_warn_percent" doc:"Free space, in percent, below which a volume of the store, of its copies or of the event file raises an alert and the event disk_low (1-50). Checked every minute; Linux only."`
-	Include             []string `toml:"include" doc:"Glob patterns of additional TOML files (profiles, upstreams). Duplicate names are an error."`
+	Include             []string `toml:"include" doc:"Glob patterns of additional TOML files (profiles, upstreams) in the directory of this file or below it, each a regular file of at most 4 MiB. Duplicate names are an error."`
 }
 
 // TLS holds listener TLS settings ([tls] and [profile.<name>.tls]).

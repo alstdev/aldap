@@ -7,7 +7,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
@@ -84,11 +83,11 @@ func cmdConfigChanges(s *session, args []string) error {
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "TIME\tKEY\tBEFORE\tAFTER\tAPPLIES\tBY\tADDRESS")
+	putln(tw, "TIME\tKEY\tBEFORE\tAFTER\tAPPLIES\tBY\tADDRESS")
 	for i := range v.Entries {
 		e := &v.Entries[i]
 		from, to := changedValues(e)
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", fmtTime(e.Time), safeField(e.Key), safeField(from), safeField(to),
+		putf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", fmtTime(e.Time), safeField(e.Key), safeField(from), safeField(to),
 			safeField(dash(e.Origin)), safeField(dash(e.By)), safeField(dash(e.IP)))
 	}
 	if err := tw.Flush(); err != nil {
@@ -112,16 +111,16 @@ func (s *session) changesLimit() error {
 // there are none to print.
 func (s *session) noChanges(days, records int) bool {
 	if days == 0 {
-		fmt.Fprintln(s.out(), "the log of values is off: privacy.change_values_days = 0")
+		putln(s.out(), "the log of values is off: privacy.change_values_days = 0")
 	} else if records == 0 {
-		fmt.Fprintf(s.out(), "no changes in the last %d days\n", days)
+		putf(s.out(), "no changes in the last %d days\n", days)
 	}
 	return records == 0
 }
 
 // olderChanges tells how to read the records before the one with the ID id.
 func (s *session) olderChanges(id string) {
-	fmt.Fprintf(s.app.stderr, "older records: --before %s\n", safeField(id))
+	putf(s.app.stderr, "older records: --before %s\n", safeField(id))
 }
 
 // cardChangesView mirrors api.CardChanges.
@@ -171,13 +170,13 @@ func cmdDirUserChanges(s *session, args []string) error {
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "TIME\tFIELD\tBEFORE\tAFTER\tBY")
+	putln(tw, "TIME\tFIELD\tBEFORE\tAFTER\tBY")
 	for _, e := range v.Entries {
 		from, to := dash(strings.Join(e.From, ", ")), dash(strings.Join(e.To, ", "))
 		if e.Secret {
 			from, to = "(secret)", "(changed)"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", fmtTime(e.At), safeField(e.Field), safeField(from), safeField(to), safeField(dash(e.By)))
+		putf(tw, "%s\t%s\t%s\t%s\t%s\n", fmtTime(e.At), safeField(e.Field), safeField(from), safeField(to), safeField(dash(e.By)))
 	}
 	if err := tw.Flush(); err != nil {
 		return err

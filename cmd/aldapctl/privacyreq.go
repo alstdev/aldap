@@ -127,18 +127,18 @@ func cmdPrivacyRequests(s *session, _ []string) error {
 	}
 	t := table(s.out())
 	if state == "open" {
-		fmt.Fprintln(t, "ID\tUSER\tREQUEST\tSOURCE\tSENT\tCONSIDER BY\tFULFILL BY")
+		putln(t, "ID\tUSER\tREQUEST\tSOURCE\tSENT\tCONSIDER BY\tFULFILL BY")
 		for _, r := range v.Items {
-			fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Account, requestTypes[r.Type], r.Source, r.Created.Local().Format(time.DateOnly), r.Consider, r.Due)
+			putf(t, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Account, requestTypes[r.Type], r.Source, r.Created.Local().Format(time.DateOnly), r.Consider, r.Due)
 		}
 	} else {
-		fmt.Fprintln(t, "ID\tUSER\tREQUEST\tSOURCE\tSENT\tCLOSED\tDECISION")
+		putln(t, "ID\tUSER\tREQUEST\tSOURCE\tSENT\tCLOSED\tDECISION")
 		for _, r := range v.Items {
-			fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Account, requestTypes[r.Type], r.Source, r.Created.Local().Format(time.DateOnly), closedDay(r.Closed), r.Outcome)
+			putf(t, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Account, requestTypes[r.Type], r.Source, r.Created.Local().Format(time.DateOnly), closedDay(r.Closed), r.Outcome)
 		}
 	}
 	_ = t.Flush() //nolint:errcheck // terminal output
-	fmt.Fprintf(s.out(), "waiting for an answer: %d, closed: %d\n", v.Open, v.Closed)
+	putf(s.out(), "waiting for an answer: %d, closed: %d\n", v.Open, v.Closed)
 	return nil
 }
 
@@ -170,7 +170,7 @@ func writeRequest(w io.Writer, r *dataRequest) {
 	t := table(w)
 	row := func(k, v string) {
 		if v != "" {
-			fmt.Fprintf(t, "%s\t%s\n", k, v)
+			putf(t, "%s\t%s\n", k, v)
 		}
 	}
 	row("id", r.ID)
@@ -243,7 +243,7 @@ func cmdPrivacyRequestAdd(s *session, _ []string) error {
 	if s.o.json {
 		return s.printJSON(r)
 	}
-	fmt.Fprintf(s.out(), "request %s registered: consider by %s, fulfill by %s\n", r.ID, r.Consider, r.Due)
+	putf(s.out(), "request %s registered: consider by %s, fulfill by %s\n", r.ID, r.Consider, r.Due)
 	return nil
 }
 
@@ -270,7 +270,7 @@ func cmdPrivacyRequestClose(s *session, args []string) error {
 	if s.o.json {
 		return s.printJSON(r)
 	}
-	fmt.Fprintf(s.out(), "request %s closed: %s\n", r.ID, r.Outcome)
+	putf(s.out(), "request %s closed: %s\n", r.ID, r.Outcome)
 	return nil
 }
 
@@ -298,7 +298,7 @@ func cmdPrivacyRequestCopy(s *session, args []string) error {
 	if s.o.json {
 		return s.printJSON(r)
 	}
-	fmt.Fprintf(s.out(), "request %s closed: copy %s\n", r.ID, copyState(&r))
+	putf(s.out(), "request %s closed: copy %s\n", r.ID, copyState(&r))
 	return nil
 }
 
@@ -316,11 +316,10 @@ func cmdPrivacyRequestDownload(s *session, args []string) error {
 		if err := s.writeOut(b); err != nil {
 			return err
 		}
-		fmt.Fprintf(s.app.stderr, "wrote %s\n", s.o.out)
+		putf(s.app.stderr, "wrote %s\n", s.o.out)
 		return nil
 	}
-	_, err = s.out().Write(b)
-	return err
+	return s.writeText(b)
 }
 
 // cmdPrivacyLog prints the log of actions with personal data of a person.
@@ -348,7 +347,7 @@ func cmdPrivacyLog(s *session, args []string) error {
 		return s.printJSON(all)
 	}
 	t := table(s.out())
-	fmt.Fprintln(t, "WHEN\tWHO\tROLE\tACTION\tPURPOSE")
+	putln(t, "WHEN\tWHO\tROLE\tACTION\tPURPOSE")
 	for _, e := range all.Entries {
 		action := e.Action
 		if len(e.What) > 0 {
@@ -358,10 +357,10 @@ func cmdPrivacyLog(s *session, args []string) error {
 		if e.Request != nil {
 			purpose = fmt.Sprintf("request «%s» of %s", requestTypes[e.Request.Type], e.Request.Created.Local().Format(time.DateOnly))
 		}
-		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\n", e.Time.Local().Format("2006-01-02 15:04"), dash(orSystem(e.By)), dash(e.Role), action, purpose)
+		putf(t, "%s\t%s\t%s\t%s\t%s\n", e.Time.Local().Format("2006-01-02 15:04"), dash(orSystem(e.By)), dash(e.Role), action, purpose)
 	}
 	_ = t.Flush() //nolint:errcheck // terminal output
-	fmt.Fprintf(s.out(), "%d entries of %s\n", all.Total, all.Account)
+	putf(s.out(), "%d entries of %s\n", all.Total, all.Account)
 	return nil
 }
 

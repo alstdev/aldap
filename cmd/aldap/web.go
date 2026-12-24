@@ -19,7 +19,7 @@ import (
 // §20.2). Like the API it outlives reloads: the sessions live in it.
 type webRuntime struct {
 	srv    *webapi.Server
-	tls    *tlsutil.Manager
+	tls    *liveTLS
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 	// listen is the transport the listener was opened with.
@@ -99,7 +99,22 @@ func startWeb(ctx context.Context, d *daemon, ctl *controller) (*webRuntime, err
 // built-in CA (tls.builtin) or an external pair. There is no mode
 // without TLS.
 func (rt *webRuntime) buildTLS(d *daemon) (*tls.Config, error) {
-	w := d.cfg.Web
+	o, on := rt.tlsOptions(d)
+	if !on {
+		return nil, errors.New("web.tls: TLS is mandatory for the web listener")
+	}
+	l := &liveTLS{name: "web", log: d.log}
+	if err := l.load(o); err != nil {
+		return nil, fmt.Errorf("web.tls: %w", err)
+	}
+	rt.tls = l
+	return l.config(), nil
+}
+
+// tlsOptions are the options of the certificate of the web listener with
+// the paths it was opened with; false without TLS.
+func (rt *webRuntime) tlsOptions(d *daemon) (tlsutil.Options, bool) {
+	w := rt.listen
 	o := tlsutil.Options{Profile: "web", KeyType: tlsutil.KeyType(d.cfg.TLS.KeyType), MinVersion: d.cfg.TLS.MinVersion, ClientAuth: "none",
 		AutoRenewBefore: d.cfg.TLS.AutoRenewBefore.D(), ExpiryAlertBefore: d.cfg.TLS.ExpiryAlertBefore.D(), NoPersist: true, Metrics: d.state.metrics, Logger: d.log, Events: d.events}
 	switch {
@@ -109,22 +124,24 @@ func (rt *webRuntime) buildTLS(d *daemon) (*tls.Config, error) {
 	case w.TLS.Cert != "":
 		o.Mode, o.Cert, o.Key = "external", w.TLS.Cert, w.TLS.Key
 	default:
-		return nil, errors.New("web.tls: TLS is mandatory for the web listener")
+		return o, false
 	}
-	m, err := tlsutil.New(o)
-	if err != nil {
-		return nil, fmt.Errorf("web.tls: %w", err)
-	}
-	rt.tls = m
-	return m.Config(), nil
+	return o, true
 }
 
 // reconfigure applies the reloaded web clients, the emergency
-// administrator, the session lifetimes and the sign-in limits; a change
-// of the listener needs a restart.
+// administrator, the session lifetimes and the sign-in limits, and reads
+// the files of the certificate again; a change of the listener needs a
+// restart.
 func (rt *webRuntime) reconfigure(d *daemon) {
 	if err := rt.srv.Configure(d.cfg.Web, d.cfg.Ratelimit, d.opts.Secrets); err != nil {
 		d.log.Error("web clients and administrators not reloaded, keeping the previous ones", "err", err)
+	}
+	if rt.tls != nil {
+		o, _ := rt.tlsOptions(d)
+		if err := rt.tls.load(o); err != nil {
+			d.log.Error("web certificate not loaded again, the previous one stays in force", "err", err)
+		}
 	}
 	if webListenOf(d.cfg) != rt.listen {
 		d.log.Warn("web listen or tls changed: takes effect after a restart")

@@ -256,7 +256,7 @@ components:
         cause: { type: string, enum: [directory_down, store_locked, backup_failed, lockdown, attack, sync_held, disk_low, log_seal, ended_access], description: "a later version may add causes; log_seal and ended_access are for the scope and the role admin only" }
         since: { type: string, format: date-time }
         object: { type: string, description: "what the alert is about: the upstream of directory_down, the profile of sync_held, the kind of the attack, the volume of disk_low (store, backup, seals, events)" }
-        reason: { type: string, description: "directory_down: refused when the directory refuses the service account; store_locked: why the store is locked; backup_failed: dir, write or rotate, stale when the copies are late; log_seal: not_set or unavailable when the seal of the day is not written, mismatch when the last check of the log found one; ended_access: unavailable when the list of deleted and blocked people cannot be written, damaged when it has lines this server did not write, missing for 7 days after the list was found gone or older than the store" }
+        reason: { type: string, description: "directory_down: refused when the directory refuses the service account; store_locked: why the store is locked; backup_failed: dir, write or rotate, stale when the copies are late, ahead when a copy is named with a time after the clock of the server; log_seal: not_set or unavailable when the seal of the day is not written, mismatch when the last check of the log found one; ended_access: unavailable when the list of deleted and blocked people cannot be written, damaged when it has lines this server did not write, missing for 7 days after the list was found gone or older than the store" }
         accounts: { type: integer, description: "attack: how many accounts it tried" }
         addresses: { type: integer, description: "attack: from how many addresses" }
         free_percent: { type: integer, description: "disk_low: the free space of the volume, rounded down" }
@@ -316,6 +316,7 @@ components:
         last: { type: string, format: date-time, description: the last successful copy; absent while there is none }
         stale: { type: boolean, description: "the last successful copy is older than twice every (with none, twice every passed since the start)" }
         failed: { type: string, enum: [dir, write, rotate], description: the reason of the last run when it failed after the last successful copy }
+        ahead: { type: integer, description: "the copies named with a time after the clock of the server: they do not count and are not removed; absent while there are none" }
     BackupCopy:
       type: object
       required: [file, taken, bytes]
@@ -517,7 +518,7 @@ components:
         kind: { type: string, enum: [emergency, directory] }
         username: { type: string }
         password: { type: string }
-        code: { type: string, description: 2FA code, six digits }
+        code: { type: string, description: "2FA code, six digits" }
         key: { type: string, description: "the public half of the ECDSA P-256 key the sign-in page created in the browser: the uncompressed point (65 bytes) in base64url without padding (SPEC §33.7)" }
     WebChallengeRequest:
       type: object
@@ -554,7 +555,7 @@ components:
         role: { type: string, enum: [viewer, operator, admin] }
         expires: { type: string, format: date-time, description: when the session ends if no further call is made }
         step_up_required: { type: boolean, description: a sensitive action would ask for a 2FA code now }
-        version: { type: string, description: version of the core, shown in the bottom line of the panel }
+        version: { type: string, description: "version of the core, shown in the bottom line of the panel" }
         directory_password: { $ref: "#/components/schemas/PasswordName" }
         confirm_until: { type: string, format: date-time, description: "server.mode = standalone: until when a deletion or a mass action of the own directory needs no 2FA code; absent once that time passed" }
         privacy: { type: boolean, description: "the personal data section works (vault, standalone, and proxy with a profile that checks a 2FA code before the password of the directory); its pages are for the role admin" }
@@ -784,7 +785,7 @@ components:
         signed_in: { type: string, format: date-time, description: when the session that asks signed in }
         created: { type: string, format: date-time }
         expires: { type: string, format: date-time, description: when a request without an answer disappears }
-        until: { type: string, format: date-time, description: when the permission ends, once approved }
+        until: { type: string, format: date-time, description: "when the permission ends, once approved" }
         diff: { $ref: "#/components/schemas/ChangeDiff" }
         applied: { type: array, items: { type: string }, description: the keys an approved request of the kind change changed }
         restart: { type: array, items: { type: string }, description: the keys of applied that take effect after a restart }
@@ -920,7 +921,7 @@ components:
       required: [target, key]
       properties:
         target: { type: string, enum: [ip, account] }
-        key: { type: string, description: an IP address, or an account name in any form }
+        key: { type: string, description: "an IP address, or an account name in any form" }
         duration: { type: string, description: "Go duration up to 8760h; default 15m" }
         reason: { type: string, maxLength: 512 }
     WebGuard:
@@ -1059,7 +1060,7 @@ components:
       description: who a profile includes
       properties:
         searches: { type: array, items: { $ref: "#/components/schemas/SelectionSearch" }, description: the searches a sync of the copy sends }
-        sources: { type: array, items: { $ref: "#/components/schemas/SelectionSearch" }, description: the subtrees, each with the filter of its own }
+        sources: { type: array, items: { $ref: "#/components/schemas/SelectionSearch" }, description: "the subtrees, each with the filter of its own" }
         groups: { type: array, items: { type: string }, description: the person is in every group }
         any_groups: { type: array, items: { type: string }, description: the person is in one of the groups }
         nested: { type: boolean, description: nested groups count }
@@ -1103,7 +1104,7 @@ components:
       required: [off, entries, refresh, max_entries, sources, updating, stale]
       properties:
         off: { type: boolean, description: "breached_check = \"off\"" }
-        entries: { type: integer, description: entries in force, every source together without repeats }
+        entries: { type: integer, description: "entries in force, every source together without repeats" }
         refresh: { type: string, description: breached_refresh in force }
         max_entries: { type: integer }
         file:
@@ -1122,9 +1123,9 @@ components:
               last_attempt: { type: string, format: date-time }
               entries: { type: integer }
               size: { type: integer }
-              error: { type: string, enum: [address, redirect, tls, status, too_large, format, timeout, network, store] }
+              error: { type: string, enum: [address, redirect, tls, status, too_large, format, shrunk, damaged, timeout, network, store] }
         updating: { type: boolean }
-        stale: { type: boolean, description: a list is older than twice breached_refresh, or never arrived in that time }
+        stale: { type: boolean, description: "a list is older than twice breached_refresh, or never arrived in that time" }
     PasswordMarks:
       type: object
       description: "the marks of one password (SPEC §31.9); console_password of a card is absent without a console password"
@@ -1347,7 +1348,7 @@ components:
         profile: { type: string }
         title: { type: string }
         via: { type: string, enum: [subtree, source, group, filter] }
-        via_dn: { type: string, description: the subtree, the source or the group }
+        via_dn: { type: string, description: "the subtree, the source or the group" }
     Person:
       type: object
       required: [account, key, dn, access, blocked, via]
@@ -1818,7 +1819,7 @@ components:
       type: object
       required: [code]
       properties:
-        code: { type: string, description: 2FA code, six digits }
+        code: { type: string, description: "2FA code, six digits" }
     PortalLinkCheckRequest:
       type: object
       required: [username, link]
@@ -2122,7 +2123,7 @@ components:
         account: { type: string, description: the user name; absent when it is not known }
         name: { type: string, description: the display name }
         dir_id: { type: string, description: the entryUUID of an entry of the own directory }
-        cause: { type: string, enum: [access, marked], description: the access lost, or the user marked for deletion }
+        cause: { type: string, enum: [access, marked], description: "the access lost, or the user marked for deletion" }
         since: { type: string, format: date-time, description: when the access was lost or the user marked }
         step: { type: string, enum: [secrets, anonymise] }
         days: { type: integer, description: the term the step follows }
@@ -2177,7 +2178,7 @@ components:
       properties:
         secrets: { type: integer, description: accounts whose secrets were deleted }
         anonymised: { type: integer, description: accounts anonymised }
-        skipped: { type: integer, description: steps not run, an open request of the person included }
+        skipped: { type: integer, description: "steps not run, an open request of the person included" }
     BreachFacts:
       type: object
       required: [what, found]
@@ -2300,7 +2301,7 @@ components:
       required: [version, keys]
       description: The own entry of a user of the own directory; only in server.mode = standalone.
       properties:
-        name: { type: string, description: the display name, or the common name }
+        name: { type: string, description: "the display name, or the common name" }
         version: { type: integer, description: "the version of the entry; send it with a change of the details" }
         keys: { type: boolean, description: "directory.posix.self_service_keys: the person adds and removes the own SSH keys" }
         ssh_keys:
@@ -2404,7 +2405,7 @@ components:
         with_password: { type: integer, description: accounts with an Insigno password; absent when the store cannot tell }
         guard_percent: { type: integer, description: directory.guard_percent }
         apps: { type: array, items: { $ref: "#/components/schemas/WebApp" } }
-        events: { type: array, items: { $ref: "#/components/schemas/Event" }, description: the latest events, oldest first }
+        events: { type: array, items: { $ref: "#/components/schemas/Event" }, description: "the latest events, oldest first" }
         warnings:
           type: array
           description: settings weaker than recommended
@@ -3914,10 +3915,15 @@ paths:
       x-scope: admin
       description: |
         A consistent copy of the store taken without stopping (tar with vault.db and replica.db), encrypted
-        with the same key: useless without both key halves.
+        with the same key: useless without both key halves. The copy is collected in the store
+        directory first, so its disk needs room for one more copy of the files. One copy is
+        downloaded at a time (409 backup_running) and within an hour; 503 when it failed before its
+        first byte.
       responses:
         "200": { description: tar archive, content: { application/x-tar: {} } }
         "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
     post:
       x-scope: admin
       description: |
@@ -4135,7 +4141,11 @@ paths:
   /v1/privacy/notice:
     get:
       x-scope: admin
-      description: The state of the data processing notice (SPEC §27.2). 404 not_vault where the personal data section does not work: in proxy mode without a profile that checks a 2FA code before the password of the directory (SPEC §27.1); the same for the other calls of /v1/privacy but the log.
+      description: |
+        The state of the data processing notice (SPEC §27.2). 404 not_vault where the personal data
+        section does not work: in proxy mode without a profile that checks a 2FA code before the
+        password of the directory (SPEC §27.1); the same for the other calls of /v1/privacy but the
+        log.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyNotice" } } } }
         "404": { $ref: "#/components/responses/Err" }
@@ -4809,7 +4819,7 @@ paths:
     get:
       x-scope: dir:read
       parameters:
-        - { name: name, in: path, required: true, schema: { type: string }, description: name of the field, case ignored }
+        - { name: name, in: path, required: true, schema: { type: string }, description: "name of the field, case ignored" }
       description: One field definition.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }

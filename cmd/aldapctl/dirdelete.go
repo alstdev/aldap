@@ -68,9 +68,9 @@ func (s *session) confirmList(action string, items []directory.Ref) error {
 	if !s.app.interactive {
 		return abortedError{action + ": more accounts than privacy.mass_guard; confirm the list on a terminal or through the API"}
 	}
-	fmt.Fprintf(s.app.stderr, "%s changes %d accounts, more than privacy.mass_guard:\n", upperFirst(action), len(items))
+	putf(s.app.stderr, "%s changes %d accounts, more than privacy.mass_guard:\n", upperFirst(action), len(items))
 	for _, r := range items {
-		fmt.Fprintf(s.app.stderr, "  %s\n", r.DN)
+		putf(s.app.stderr, "  %s\n", r.DN)
 	}
 	no := s.o.yes
 	s.o.yes = false
@@ -103,7 +103,7 @@ func cmdDirUserDelete(s *session, args []string) error {
 	if err := c.sendJSON(s.ctx(), http.MethodDelete, path, nil, &u); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "marked %s for deletion; aldapctl dir user restore %s brings it back\n", u.DN, u.UID)
+	putf(s.out(), "marked %s for deletion; aldapctl dir user restore %s brings it back\n", u.DN, u.UID)
 	return nil
 }
 
@@ -158,12 +158,12 @@ func (s *session) dirBulk(action string, refs []string) error {
 		done = "marked for deletion"
 	}
 	for _, r := range res.Changed {
-		fmt.Fprintf(s.out(), "%s %s\n", done, r.DN)
+		putf(s.out(), "%s %s\n", done, r.DN)
 	}
 	for _, r := range res.Unchanged {
-		fmt.Fprintf(s.out(), "unchanged %s\n", r.DN)
+		putf(s.out(), "unchanged %s\n", r.DN)
 	}
-	fmt.Fprintf(s.out(), "%d %s, %d unchanged\n", len(res.Changed), done, len(res.Unchanged))
+	putf(s.out(), "%d %s, %d unchanged\n", len(res.Changed), done, len(res.Unchanged))
 	return nil
 }
 
@@ -172,7 +172,7 @@ func cmdDirUserRestore(s *session, args []string) error {
 	if err := s.dirRestore("/v1/dir/users", directory.KindUser, args[0], &u); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "restored %s (version %d)\n", u.DN, u.Version)
+	putf(s.out(), "restored %s (version %d)\n", u.DN, u.Version)
 	return nil
 }
 
@@ -196,7 +196,7 @@ func cmdDirGroupDelete(s *session, args []string) error {
 	if err := c.sendJSON(s.ctx(), http.MethodDelete, path, nil, &g); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "marked %s for deletion; aldapctl dir group restore %s brings it back\n", g.DN, g.CN)
+	putf(s.out(), "marked %s for deletion; aldapctl dir group restore %s brings it back\n", g.DN, g.CN)
 	return nil
 }
 
@@ -205,7 +205,7 @@ func cmdDirGroupRestore(s *session, args []string) error {
 	if err := s.dirRestore("/v1/dir/groups", directory.KindGroup, args[0], &g); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.out(), "restored %s with %d members (version %d)\n", g.DN, len(g.Members), g.Version)
+	putf(s.out(), "restored %s with %d members (version %d)\n", g.DN, len(g.Members), g.Version)
 	return nil
 }
 

@@ -150,27 +150,27 @@ func cmdProfileShow(s *session, args []string) error {
 	}
 	tw := table(s.out())
 	for _, r := range appRows(v) {
-		fmt.Fprintf(tw, "%s\t%s\n", r[0], r[1])
+		putf(tw, "%s\t%s\n", r[0], r[1])
 	}
 	if err := tw.Flush(); err != nil {
 		return err
 	}
 	if len(v.Fields) > 0 {
-		fmt.Fprintln(s.out())
+		putln(s.out(), "")
 		tw = table(s.out())
-		fmt.Fprintln(tw, "FIELD\tFROM\tCOMPUTED\tMASK")
+		putln(tw, "FIELD\tFROM\tCOMPUTED\tMASK")
 		for _, f := range v.Fields {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", f.Name, dash(f.From), mark(f.Computed), dash(f.Mask))
+			putf(tw, "%s\t%s\t%s\t%s\n", f.Name, dash(f.From), mark(f.Computed), dash(f.Mask))
 		}
 		if err := tw.Flush(); err != nil {
 			return err
 		}
 	}
-	fmt.Fprintln(s.out())
+	putln(s.out(), "")
 	tw = table(s.out())
-	fmt.Fprintln(tw, "KEY\tVALUE\tFROM")
+	putln(tw, "KEY\tVALUE\tFROM")
 	for _, k := range v.Settings {
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", k.Key, k.Value, k.Origin)
+		putf(tw, "%s\t%s\t%s\n", k.Key, k.Value, k.Origin)
 	}
 	return tw.Flush()
 }
@@ -259,23 +259,23 @@ func cmdProfileUsers(s *session, args []string) error {
 	}
 	if len(p.People) == 0 {
 		if s.o.search != "" || p.Total > 0 {
-			fmt.Fprintln(s.out(), "nobody on this page matches")
+			putln(s.out(), "nobody on this page matches")
 		} else {
-			fmt.Fprintln(s.out(), "nobody: the copy of the directory has no people of this application")
+			putln(s.out(), "nobody: the copy of the directory has no people of this application")
 		}
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "ACCOUNT\tACCESS\tBLOCKED\tWITHOUT 2FA\tINCLUDED BY\tFIELDS")
+	putln(tw, "ACCOUNT\tACCESS\tBLOCKED\tWITHOUT 2FA\tINCLUDED BY\tFIELDS")
 	for _, u := range p.People {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", u.Account, u.Access, mark(u.Blocked), mark(u.NoTOTP), viaText(u.Via, u.ViaDN), fieldsText(u.Fields))
+		putf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", u.Account, u.Access, mark(u.Blocked), mark(u.NoTOTP), viaText(u.Via, u.ViaDN), fieldsText(u.Fields))
 	}
 	if err := tw.Flush(); err != nil {
 		return err
 	}
 	first := (p.Page-1)*p.PerPage + 1
 	pages := (p.Total + p.PerPage - 1) / max(p.PerPage, 1)
-	fmt.Fprintf(s.out(), "%d–%d of %d, page %d of %d\n", first, first+len(p.People)-1, p.Total, p.Page, pages)
+	putf(s.out(), "%d–%d of %d, page %d of %d\n", first, first+len(p.People)-1, p.Total, p.Page, pages)
 	return nil
 }
 
@@ -311,27 +311,27 @@ func cmdAppLogins(s *session, _ []string) error {
 		return s.printJSON(ls)
 	}
 	if len(ls) == 0 {
-		fmt.Fprintln(s.out(), "no application has a technical login")
+		putln(s.out(), "no application has a technical login")
 		return nil
 	}
 	tw := table(s.out())
-	fmt.Fprintln(tw, "APPLICATION\tDN\tFROM\tLAST LOGIN\tREFUSED, LAST DAY")
+	putln(tw, "APPLICATION\tDN\tFROM\tLAST LOGIN\tREFUSED, LAST DAY")
 	for _, l := range ls {
 		name := l.Profile
 		if l.Title != "" {
 			name += " (" + l.Title + ")"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\n", name, l.DN, l.Origin, lastLogin(&l), l.Failures)
+		putf(tw, "%s\t%s\t%s\t%s\t%d\n", name, l.DN, l.Origin, lastLogin(&l), l.Failures)
 	}
 	if err := tw.Flush(); err != nil {
 		return err
 	}
 	for _, l := range ls {
 		for _, a := range l.Addresses {
-			fmt.Fprintf(s.out(), "%s: %d refused from %s, the last %s\n", l.Profile, a.Failures, a.Address, fmtTime(a.Last))
+			putf(s.out(), "%s: %d refused from %s, the last %s\n", l.Profile, a.Failures, a.Address, fmtTime(a.Last))
 		}
 	}
-	fmt.Fprintf(s.out(), "recorded since %s; the password is never shown\n", fmtTime(ls[0].Since))
+	putf(s.out(), "recorded since %s; the password is never shown\n", fmtTime(ls[0].Since))
 	return nil
 }
 
@@ -361,9 +361,9 @@ func cmdAppTransition(s *session, args []string) error {
 		return err
 	}
 	if until == nil {
-		fmt.Fprintf(s.out(), "the end of the transition period of %s is transition_until again\n", profile)
+		putf(s.out(), "the end of the transition period of %s is transition_until again\n", profile)
 		return nil
 	}
-	fmt.Fprintf(s.out(), "the transition period of %s ends %s\n", profile, until.Format("2006-01-02 15:04:05 MST"))
+	putf(s.out(), "the transition period of %s ends %s\n", profile, until.Format("2006-01-02 15:04:05 MST"))
 	return nil
 }
