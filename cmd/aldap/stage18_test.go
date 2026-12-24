@@ -74,6 +74,62 @@ func yamlBlocks(lines []string, parent string, indent int) map[string][]string {
 	return out
 }
 
+// yamlPlainFaults lists the lines of a workflow whose unquoted value holds
+// ": ", which ends the file for a YAML reader: GitHub then starts no job at
+// all. Block values (| and >), quoted and flow values are left out.
+func yamlPlainFaults(lines []string) []int {
+	key := regexp.MustCompile(`^( *(?:- +)*)(?:([A-Za-z0-9_.-]+):(?: +(.*))?|.*)$`)
+	var out []int
+	block := -1
+	for i, l := range lines {
+		text := strings.TrimLeft(l, " ")
+		if text == "" || block >= 0 && len(l)-len(text) > block {
+			continue
+		}
+		block = -1
+		m := key.FindStringSubmatch(l)
+		if strings.HasPrefix(text, "#") || m[2] == "" || m[3] == "" {
+			continue
+		}
+		value, _, _ := strings.Cut(m[3], " #")
+		switch value = strings.TrimRight(value, " "); {
+		case strings.ContainsRune("|>", rune(value[0])):
+			block = len(m[1])
+		case strings.ContainsRune(`"'{[&*`, rune(value[0])):
+		case strings.Contains(value, ": ") || strings.HasSuffix(value, ":"):
+			out = append(out, i+1)
+		}
+	}
+	return out
+}
+
+// TestWorkflowsReadable: no workflow has an unquoted value that breaks it.
+func TestWorkflowsReadable(t *testing.T) {
+	for _, f := range workflowFiles(t) {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range yamlPlainFaults(strings.Split(string(b), "\n")) {
+			t.Errorf("%s:%d: quote the value: it holds a colon before a space", filepath.Base(f), n)
+		}
+	}
+	sample := strings.Split(`jobs:
+  a:
+    if: github.event_name == 'schedule'
+    steps:
+      - run: pip install --only-binary=:all: --require-hashes
+      - run: "pip install --only-binary=:all: --require-hashes"
+      - run: |
+          echo a: b
+        name: one: two
+      - with: { ref: develop }
+      - run: true # a: b`, "\n")
+	if got := yamlPlainFaults(sample); !slices.Equal(got, []int{5, 9}) {
+		t.Errorf("faults of the sample at lines %v, want 5 and 9", got)
+	}
+}
+
 // TestWorkflowsHardening: every workflow starts with read-only permissions,
 // cancels superseded pull request runs, every job has a timeout (a job that
 // calls a reusable workflow gets it from the called job), and every checkout

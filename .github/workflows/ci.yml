@@ -114,7 +114,7 @@ jobs:
         with: { go-version-file: go.mod, cache: true }
       - run: sudo apt-get update && sudo apt-get install -y ldap-utils
       # TESTING.md 48 (TestDaemon_Ldap3 skips without it).
-      - run: python3 -m pip install --user --only-binary=:all: --require-hashes -r tools/ldap3/requirements.txt
+      - run: "python3 -m pip install --user --only-binary=:all: --require-hashes -r tools/ldap3/requirements.txt"
       - run: make test
       - run: make integration
       - run: go test -run TestNoSecretsInOutput -tags integration ./...
