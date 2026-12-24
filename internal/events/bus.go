@@ -76,6 +76,8 @@ type Bus struct {
 	subs  map[*Subscription]struct{}
 	// dropped accumulates the counters of sinks that were replaced.
 	dropped map[string]uint64
+	// connected: the bus had its first sinks (SetSinks).
+	connected bool
 }
 
 // rules are what of [events] applies to every event.
@@ -334,6 +336,8 @@ func (b *Bus) AddSink(sink RecordSink, o SinkOptions) {
 }
 
 // SetSinks replaces the sinks; the previous ones are flushed and closed.
+// The first sinks get what the bus holds already: an event of the start,
+// sent before the sinks were connected, is not missing in the logs.
 func (b *Bus) SetSinks(sinks []SinkSpec) {
 	rs := make([]*runner, 0, len(sinks))
 	for _, s := range sinks {
@@ -342,7 +346,19 @@ func (b *Bus) SetSinks(sinks []SinkSpec) {
 	b.mu.Lock()
 	old := b.sinks
 	b.sinks = rs
+	var early []Record
+	if !b.connected && len(rs) > 0 {
+		b.connected = true
+		for i := range b.n {
+			early = append(early, b.ring[(b.head+i)%b.n])
+		}
+	}
 	b.mu.Unlock()
+	for _, rec := range early {
+		for _, r := range rs {
+			r.offer(rec)
+		}
+	}
 	for _, r := range old {
 		r.close()
 	}

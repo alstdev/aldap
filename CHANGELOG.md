@@ -14,6 +14,7 @@
 - **A later last day of keeping passwords at sign-in is confirmed on the server** (SPEC §42.8). The Import page puts it in the draft; `PUT` and `DELETE` of the last day answer `409 change_required`. An earlier day and the end at once work as before.
 - `breached_ca_file` and `breached_allow_private` are set only in the configuration file. A value the console gave them earlier no longer applies: the log names it, and `aldapctl console reset` removes it.
 - The lockout of an address at the sign-in to the console is checked before the name is looked up.
+- An event the core sends while it starts, before its outputs are connected (for example `breached_list_updated`), is no longer missing in the log and the other outputs of the events.
 
 ## [0.80.0]
 - **LDAP answers change for requests with a critical control.** A request with a control that is marked critical and that the server does not support for the operation is answered with `unavailableCriticalExtension` (12) and not performed, as RFC 4511 §4.1.11 asks; before, the control was ignored and the request was performed. The rule covers every operation except unbind and abandon, in every mode, `proxy` included. The only supported control is paged results on a search (`supportedControl` of the root DSE). Controls that are not marked critical are ignored as before: SSSD, `ldapsearch`, `ldap3` and other clients that do not ask for more need no change. An application that starts to get the code 12 has to send its control without the criticality or not at all.
