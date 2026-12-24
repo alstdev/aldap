@@ -52,7 +52,7 @@ func sampleImport() *fakeImport {
 		Format: core.ImportLDIF,
 		Units:  core.ImportCounts{Create: 6, Unchanged: 2},
 		Users:  core.ImportCounts{Create: 371, Update: 3, Unchanged: 9, Skip: 4},
-		Groups: core.ImportCounts{Create: 21, Skip: 1},
+		Groups: core.ImportCounts{Create: 21, Update: 1, Skip: 1},
 		Skipped: []core.ImportItem{
 			{Kind: core.ImportUser, Name: "o.koval", DN: dn("uid=o.koval", "sales"), Reason: "exists", Field: "uid", Value: "o.koval"},
 			{Kind: core.ImportUser, Name: "a.bilyk2", DN: dn("uid=a.bilyk2", "finance"), Reason: "exists", Field: "mail", Value: "a.bilyk@example.org"},
@@ -74,12 +74,16 @@ func sampleImport() *fakeImport {
 			{Kind: core.ImportUser, Name: "m.pavlenko", DN: dn("uid=m.pavlenko", "sales"), Fields: []string{"title", "telephoneNumber"}},
 			{Kind: core.ImportUser, Name: "o.rudenko", DN: dn("uid=o.rudenko", "people"), Fields: []string{"mail"}},
 			{Kind: core.ImportUser, Name: "o.savchuk", DN: dn("uid=o.savchuk", "finance"), Fields: []string{"departmentNumber"}},
+			{Kind: core.ImportGroup, Name: "network-admins", DN: dn("cn=network-admins", "groups"), Fields: []string{"member"}, Added: []string{"n.melnyk"}},
 		},
 		Created: []core.ImportItem{
 			{Kind: core.ImportUnit, Name: "sales", DN: "ou=sales," + testBaseDN},
-			{Kind: core.ImportUser, Name: "n.melnyk", DN: "uid=n.melnyk,ou=sales," + testBaseDN},
+			{Kind: core.ImportUser, Name: "n.melnyk", DN: "uid=n.melnyk,ou=sales," + testBaseDN, State: "active"},
 		},
-		Notes: []core.ImportItem{},
+		Notes:   []core.ImportItem{},
+		Matched: []core.ImportItem{{Kind: core.ImportUser, Name: "t.hrytsenko", DN: "uid=t.hrytsenko,ou=people," + testBaseDN, Reason: "linked"}},
+		Roles: []core.ImportItem{{Kind: core.ImportUser, Name: "n.melnyk", DN: "uid=n.melnyk,ou=sales," + testBaseDN, Reason: "role_gained",
+			Field: "cn=network-admins,ou=groups," + testBaseDN}},
 	}
 	return &fakeImport{
 		info: core.ImportInfo{MaxBytes: 10 << 20, Source: &core.ImportSource{URL: "ldaps://dc1.corp.example.org", Kind: "ad",

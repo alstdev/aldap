@@ -103,6 +103,8 @@ func (s *Server) handleDirImport(w http.ResponseWriter, r *http.Request, c *call
 		writeJSON(w, http.StatusConflict, importRefusal{Error: err.Error(), Code: "changed", Result: res})
 	case errors.As(err, &pe):
 		writeJSON(w, http.StatusBadRequest, formatError{Error: err.Error(), Code: "format", Line: pe.Line})
+	case errors.Is(err, migrate.ErrTooMuch):
+		writeError(w, http.StatusUnprocessableEntity, "too_many", err.Error())
 	case errors.Is(err, migrate.ErrNoSource):
 		writeError(w, http.StatusConflict, "no_source", err.Error())
 	case errors.Is(err, migrate.ErrSourceOptions):

@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 38b, частина 4a: імпорт, версія 0.88.0 (2026-12-24)
+- Імпорт планується на копії каталогу в пам'яті (`Directory.Batch` → `fork`, `collect`, `adopt` у `internal/directory/batch.go`): замок береться лише для копії й запису; каталог змінився тричі поспіль — `ErrBatchChanged`.
+- Індекси каталогу: `ous` (підрозділ за батьком і назвою), `kids` (кількість записів у підрозділі). Новий індекс — у `index`, `unindex`, `reindex`, `fork` і `checkIndexes` тесту.
+- Планувальник: межі — `internal/migrate/record.go`; збіг лише за логіном — `sameLogin` (`plan.go`); ролі до й після — `Tx.RoleHolders`. `context` передається в план: довгий цикл перевіряє `p.ctx.Err()`.
+- `upstream.SearchRequest`: `MaxBytes` (межа значень) і `NameOnly` (значення відкидаються одразу).
+- `Guarded` відхиляє номер Linux, менший за `uid_min`/`gid_min` (`ErrLowNumber`).
+- Далі: 38b-4b — історія входів і події.
+
 ## Stage 38b, частина 3, PR 2: блокування й каталог, версія 0.87.0 (2026-12-24)
 - Ключі записів акаунта — `dirstate.Account` (`ID`, `PrevKey`, `NoID`); хто шукає запис людини, має весь `Account`, а не DN. Блокування — `Blocks.Of(&acct)`, не `Find(key)`.
 - Новий розділ сховища із записами людей — у `accountBuckets` (`cmd/aldap/keymove.go`), інакше `TestAccountBuckets_Complete` падає.

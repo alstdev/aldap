@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"testing"
 
 	"aldap/internal/store"
@@ -21,9 +22,14 @@ func checkIndexes(t *testing.T, d *Directory) {
 		return out
 	}
 	uids, mails, groups, memberOf := maps.Clone(d.uids), norm(d.mails), maps.Clone(d.groups), norm(d.memberOf)
-	uidNums, gidNums, sources := maps.Clone(d.uidNums), maps.Clone(d.gidNums), maps.Clone(d.sources)
+	uidNums, gidNums, sources, ous := maps.Clone(d.uidNums), maps.Clone(d.gidNums), maps.Clone(d.sources), maps.Clone(d.ous)
+	kids := maps.Clone(d.kids)
 	d.reindex()
 	switch {
+	case !maps.Equal(kids, d.kids):
+		t.Errorf("entries of the units %v, rebuilt %v", kids, d.kids)
+	case !maps.Equal(ous, d.ous):
+		t.Errorf("units %v, rebuilt %v", ous, d.ous)
 	case !maps.Equal(uids, d.uids):
 		t.Errorf("uids %v, rebuilt %v", uids, d.uids)
 	case !maps.EqualFunc(mails, norm(d.mails), slices.Equal):
@@ -81,7 +87,7 @@ func TestBatch_WritesOnceAtTheEnd(t *testing.T) {
 		if _, ok := tx.ChildOU(people, "SALES"); !ok {
 			t.Error("ChildOU did not find the new unit")
 		}
-		checkIndexes(t, f.d)
+		checkIndexes(t, tx.d)
 		if evs := f.ev.take(); len(evs) != 0 {
 			t.Errorf("events before the end: %v", evs)
 		}
@@ -181,7 +187,7 @@ func TestBatch_Savepoint(t *testing.T) {
 			t.Fatal(err)
 		}
 		tx.RollbackTo(sp1)
-		checkIndexes(t, f.d)
+		checkIndexes(t, tx.d)
 		if _, ok := tx.UserByUID("b"); ok {
 			t.Error("b is still there")
 		}
@@ -307,5 +313,63 @@ func TestBatch_WriteFails(t *testing.T) {
 	f.d.mu.Unlock()
 	if err := f.d.Batch("import", func(*Tx) error { return nil }); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("not loaded: %v", err)
+	}
+}
+
+// TestBatch_DirectoryStaysOpen: reads and changes go on while a batch runs;
+// a change made meanwhile makes it run again over the new directory.
+func TestBatch_DirectoryStaysOpen(t *testing.T) {
+	f := newFixture(t)
+	people := f.ouID(t, "ou=people,dc=example,dc=org")
+	f.user(t, "first", people)
+	runs := 0
+	err := f.d.Batch("import", func(tx *Tx) error {
+		runs++
+		if _, _, err := f.d.Users(Query{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := tx.UserByUID("meanwhile"); ok != (runs > 1) {
+			t.Errorf("run %d sees the change made meanwhile: %v", runs, ok)
+		}
+		if runs == 1 {
+			f.user(t, "meanwhile", people)
+		}
+		_, _, err := tx.CreateUser(UserInput{UID: sp("imported"), SN: sp("I"), Parent: sp(people)}, "")
+		return err
+	})
+	if err != nil || runs != 2 {
+		t.Fatalf("Batch: %v after %d runs", err, runs)
+	}
+	checkIndexes(t, f.d)
+	f.reopen(t)
+	for _, uid := range []string{"first", "meanwhile", "imported"} {
+		if us, _, err := f.d.Users(Query{Name: uid}); err != nil || len(us) != 1 {
+			t.Errorf("%s after a restart: %d, %v", uid, len(us), err)
+		}
+	}
+}
+
+// TestBatch_ChangedEveryTime: nothing is kept when the directory changes
+// during every run.
+func TestBatch_ChangedEveryTime(t *testing.T) {
+	f := newFixture(t)
+	people := f.ouID(t, "ou=people,dc=example,dc=org")
+	f.ev.take()
+	runs := 0
+	err := f.d.Batch("import", func(tx *Tx) error {
+		runs++
+		f.user(t, "u"+strconv.Itoa(runs), people)
+		f.ev.take()
+		_, _, err := tx.CreateUser(UserInput{UID: sp("imported"), SN: sp("I"), Parent: sp(people)}, "")
+		return err
+	})
+	if !errors.Is(err, ErrBatchChanged) || runs != batchTries {
+		t.Fatalf("Batch: %v after %d runs", err, runs)
+	}
+	if evs := f.ev.take(); len(evs) != 0 {
+		t.Errorf("events: %v", evs)
+	}
+	if us, _, err := f.d.Users(Query{Name: "imported"}); err != nil || len(us) != 0 {
+		t.Errorf("kept: %d, %v", len(us), err)
 	}
 }

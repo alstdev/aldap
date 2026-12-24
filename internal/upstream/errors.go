@@ -16,6 +16,8 @@ var (
 	ErrPoolExhausted = errors.New("connection pool exhausted")
 	// ErrReferral reports a referral result (code 10); referrals are never followed.
 	ErrReferral = errors.New("referral not followed")
+	// ErrTooLarge reports a search whose result exceeds SearchRequest.MaxBytes.
+	ErrTooLarge = errors.New("the result is too large")
 	// ErrConnect wraps every failure to establish a usable connection
 	// (dial, TLS, StartTLS, service bind); it counts against the server.
 	ErrConnect = errors.New("connect failed")

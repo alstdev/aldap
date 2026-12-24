@@ -278,7 +278,9 @@ Numbers:
   entry was renumbered by hand). This holds across restarts. A user or group marked for deletion
   keeps its number.
 - A number set by hand: 1000–2147483647, not `65534`/`65535`, not in use and not given before;
-  otherwise `409 exists`. The old number of the entry is never given again.
+  otherwise `409 exists`. The old number of the entry is never given again. A number below
+  `uid_min` or `gid_min` is set only by the role `admin` (in the API a token with the scope
+  `admin`); others get `400 low_number`, because servers give such numbers to their local accounts.
 - Entries made before Linux fields existed get their numbers on the first start, oldest first;
   each such change has a history record by `aldap`.
 
@@ -387,19 +389,31 @@ Marking, restoring and disabling each send `dir_changed` (`action` = `delete`, `
 ## Import from files
 
 SPEC §26.1. A file of LDIF (RFC 2849) or CSV brings units, users and groups with their members,
-custom fields and password hashes into the own directory. Files up to 10 MiB.
+custom fields and password hashes into the own directory. Files up to 10 MiB with at most
+100,000 entries. More than 10,000 new units, or 10,000 groups in the column `groups`, refuse the
+whole import (`422 too_many`). Units go down to 20 levels: a deeper one is skipped with its entries
+(`depth`).
 
 - Every import is first a check: the report says what would be created, updated, left as it is
   and skipped, and why; nothing changes. The import itself runs only with the confirmation of that
   check, for the same file and options, within 15 minutes. When the directory changed meanwhile so
   that the report would differ, nothing changes and the answer is the new check.
-- The import is one transaction: either every entry of the report is stored, or none.
+- The import is one transaction: either every entry of the report is stored, or none. The
+  directory answers and takes changes while an import is checked. Imports run one at a time, and an
+  import ends when the call that asked for it is broken off.
 - An entry that is already here is changed only with `--update` (`update=true`); without it, an
   entry that differs is skipped with the reason `differs`. An import deletes nothing.
 - A repeat of the same file changes nothing: an entry is found again by the identifier of the
   other directory (`entryUUID`, `objectGUID` or `nsUniqueId`), else by its login (users), its
   name in the same unit (units) or its name (groups). A login here that belongs to another entry
   of the other directory is another person: the entry is skipped with `exists`.
+- A login, or a name of a group or a unit, does not tell that an entry made here is the one of
+  the file. Without `--update` such an entry stays as it is: it gets neither the identifier of the
+  other directory nor the password hash. With `--update` it gets both. The report names these
+  accounts either way; make sure that each is the same person before `--update`.
+- The report names what the import grants: the members each group gets, the state of every account
+  it makes or changes (active, disabled, expired), and the people who get or lose a role of the
+  console through the groups of `[web.admin]`.
 - `dir_import` is sent once per import with the counts (docs/events.md); every created or changed
   entry also sends `dir_changed` and writes its history.
 
@@ -514,8 +528,9 @@ extensionAttribute1 = "badgeRoom" # an attribute of the server → a field here
 - Every entry keeps the identifier it has on the server (`objectGUID` of AD, `entryUUID` or
   `nsUniqueId`): a repeated import finds the same entries, and the sign-in finds the user on the
   server by it.
-- At most 100,000 entries. More, a result the server cuts at its size limit, or a server that does
-  not answer: nothing changes and the answer is `502 source_unavailable` (`aldapctl` exit code 1)
+- At most 100,000 entries and 256 MiB of values; pictures and certificates are not kept and do not
+  count. More, a result the server cuts at its size limit, or a server that does not answer:
+  nothing changes and the answer is `502 source_unavailable` (`aldapctl` exit code 1)
   with the reason.
 
 ```
@@ -597,10 +612,12 @@ only `admin` checks and imports.
    units of the file or all entries in one unit, and with or without updating the entries that
    are already here. «Check the server» reads the server of `[migration]`. Nothing changes.
 2. The report shows the numbers of units, users and groups to create, update, leave as they are
-   and skip, every skipped entry with its reason, the fields that are not moved, the members that
+   and skip, who gets or loses a role of the console, the accounts already here with a login of the
+   file, every skipped entry with its reason, the fields that are not moved, the members that
    are not added, the password hashes and the accounts whose hashes are not moved, the entries to
-   update with their fields, and the entries to create. Each list shows 500 entries and the
-   number of the others.
+   update with their fields, the entries to create, and for both the new members of a group and the
+   state of a user. Each list shows 500 entries, a group 100 new members, and the number of the
+   others.
 3. «Import» imports exactly that check, within 15 minutes of it, with the 2FA code when the last
    one is older than five minutes. When the directory changed meanwhile so that the report differs,
    nothing changes and the page shows the new report to look through. A check that changes nothing
@@ -781,7 +798,8 @@ What the profile does:
   lists the people of the servers in `memberUid`. Another group the server needs is another
   virtual group with one group of the own directory in `members.ad_groups`.
 - `uidNumber` starts at `directory.posix.uid_min` (10000). Local accounts of a server get numbers
-  from 1000 (`UID_MIN` in `/etc/login.defs`): keep the two ranges apart.
+  from 1000 (`UID_MIN` in `/etc/login.defs`): keep the two ranges apart. Only an administrator
+  gives a person a number below `uid_min`.
 
 ### On the server (Debian, Ubuntu)
 

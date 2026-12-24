@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -234,6 +235,7 @@ var reasonText = map[string]string{
 	migrate.ReasonDuplicate:     "the file has it twice",
 	migrate.ReasonComputer:      "a computer account",
 	migrate.ReasonUnit:          "its unit could not be made",
+	migrate.ReasonDepth:         "the unit lies too deep",
 	migrate.ReasonKind:          "the source is another kind of entry here",
 	migrate.ReasonInUse:         "the unit is the search base of a profile",
 	migrate.ReasonRefused:       "refused",
@@ -247,6 +249,10 @@ var reasonText = map[string]string{
 	migrate.ReasonMemberMissing: "a member is neither in the file nor here",
 	migrate.ReasonMemberSkipped: "a member is skipped",
 	migrate.ReasonMembers:       "the members were refused",
+	migrate.ReasonSameLogin:     "left as it is: not linked to the entry of the file, no password moved; --update does both",
+	migrate.ReasonLinked:        "linked to the entry of the file, gets its password when it has no Insigno password",
+	migrate.ReasonRoleGained:    "gets the role",
+	migrate.ReasonRoleLost:      "loses the role",
 }
 
 func reason(code string) string {
@@ -275,6 +281,18 @@ func (s *session) printReport(r *migrate.Report) error {
 	if r.Ignored > 0 {
 		fmt.Fprintf(w, "ignored: %d entries (the root, containers, system entries)\n", r.Ignored)
 	}
+	if len(r.Roles) > 0 {
+		fmt.Fprintln(w, "roles of the console:")
+		for _, it := range r.Roles {
+			fmt.Fprintf(w, "  %s: %s of %s\n", it.Name, reason(it.Reason), it.Field)
+		}
+	}
+	if len(r.Matched) > 0 {
+		fmt.Fprintln(w, "accounts already here with a login of the file; make sure that each is the same person:")
+		for _, it := range r.Matched {
+			fmt.Fprintf(w, "  %s: %s\n", it.Name, reason(it.Reason))
+		}
+	}
 	if len(r.Skipped) > 0 {
 		fmt.Fprintln(w, "skipped:")
 		tw = table(w)
@@ -286,9 +304,10 @@ func (s *session) printReport(r *migrate.Report) error {
 	if len(r.Updated) > 0 {
 		fmt.Fprintln(w, "updated:")
 		for _, it := range r.Updated {
-			fmt.Fprintf(w, "  %s %s: %s\n", it.Kind, it.Name, strings.Join(it.Fields, ", "))
+			fmt.Fprintf(w, "  %s %s: %s%s\n", it.Kind, it.Name, strings.Join(it.Fields, ", "), stateText(it))
 		}
 	}
+	printMembers(w, r)
 	if len(r.NotMoved) > 0 {
 		fmt.Fprintln(w, "fields that are not moved:")
 		tw = table(w)
@@ -309,6 +328,39 @@ func (s *session) printReport(r *migrate.Report) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// stateText names the state a user has after the import.
+func stateText(it migrate.Item) string {
+	if it.State == "" {
+		return ""
+	}
+	return " (" + it.State + " after the import)"
+}
+
+// printMembers lists the members the groups get, and the new users without
+// access.
+func printMembers(w io.Writer, r *migrate.Report) {
+	var members, closed []string
+	for _, it := range slices.Concat(r.Created, r.Updated) {
+		if len(it.Added) > 0 {
+			members = append(members, fmt.Sprintf("  %s: %s\n", it.Name, strings.Join(it.Added, ", ")))
+		}
+	}
+	for _, it := range r.Created {
+		if it.State != "" && it.State != migrate.StateActive {
+			closed = append(closed, fmt.Sprintf("  %s: %s\n", it.Name, it.State))
+		}
+	}
+	for _, l := range []struct {
+		title string
+		lines []string
+	}{{"members added to the groups:", members}, {"new users without access:", closed}} {
+		if len(l.lines) > 0 {
+			fmt.Fprintln(w, l.title)
+			fmt.Fprint(w, strings.Join(l.lines, ""))
+		}
+	}
 }
 
 func itemReason(it migrate.Item) string {

@@ -42,11 +42,11 @@ var importMockups = []dirMockup{
 				"Користувачі без пароля входять із паролем сервера каталогу до 31 січ. 2027 р.; після цього — лише встановивши пароль за посиланням.")),
 		onlyPage: langs(append(slices.Clone(reportNames.page),
 			"The user name «Ivan Petrenko» is not allowed: lowercase Latin letters, digits and . _ -, starting with a letter or _, up to 32 characters.",
-			"Entry", "salesou=sales,dc=example,dc=org", "n.melnykuid=n.melnyk,ou=sales,dc=example,dc=org", "And 396 more entries."),
+			"Entry", "After the import", "salesou=sales,dc=example,dc=org", "n.melnykuid=n.melnyk,ou=sales,dc=example,dc=org", "The account is active", "And 396 more entries."),
 			append(slices.Clone(reportNames.page),
 				"Імʼя користувача «Ivan Petrenko» недопустиме: малі латинські літери, цифри й . _ -, на початку літера або _, до 32 знаків.",
 				"Користувачі без пароля входять із паролем сервера каталогу до 31 січ. 2027; після цього — лише встановивши пароль за посиланням.",
-				"Запис", "salesou=sales,dc=example,dc=org", "n.melnykuid=n.melnyk,ou=sales,dc=example,dc=org", "І ще 396 записів."))},
+				"Запис", "Після імпорту", "salesou=sales,dc=example,dc=org", "n.melnykuid=n.melnyk,ou=sales,dc=example,dc=org", "Обліковий запис діє", "І ще 396 записів."))},
 }
 
 // reportNames: the mockup of a report names entries by display name, the

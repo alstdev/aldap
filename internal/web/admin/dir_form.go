@@ -32,6 +32,9 @@ const (
 	maxFormValue = 16 << 10
 	// customPrefix starts the names of the custom fields in the form.
 	customPrefix = "f-"
+	// codeLowNumber refuses a number of Linux that only an administrator
+	// sets.
+	codeLowNumber = "low_number"
 	// stateDisabled is the value of the state of a disabled user.
 	stateDisabled = "disabled"
 )
@@ -233,6 +236,8 @@ func fieldError(p *panelPage, e *core.Error, name, value string) string {
 		return p.T("dir.form.error.number_taken")
 	case e.Code == "exists":
 		return p.T("dir.form.error.taken")
+	case e.Code == codeLowNumber:
+		return p.T("dir.form.error.number_low")
 	case value == "" || value == "FALSE":
 		return p.T("dir.form.error.required")
 	case name == "dob":
@@ -535,7 +540,7 @@ func (h *Handler) formContext(r *http.Request, p *panelPage) ([]core.DirField, b
 // form; false for a refusal the form does not explain.
 func saveRefusal(p *panelPage, err error, v map[string]string, fields []core.DirField, problems map[string]string) bool {
 	var e *core.Error
-	if !errors.As(err, &e) || (e.Code != "exists" && e.Code != "invalid") {
+	if !errors.As(err, &e) || (e.Code != "exists" && e.Code != "invalid" && e.Code != codeLowNumber) {
 		return false
 	}
 	name := formName(e.Field, fields)

@@ -18,6 +18,34 @@
 </table>
 </div>
 {{if .Ignored}}<span class="small muted">{{.Ignored}}</span>
+{{end}}{{if .Roles.Items}}<section class="box box-warn" aria-labelledby="rl-h">
+{{template "icon-warning"}}<div class="box-body">
+<h2 id="rl-h">{{.Roles.Title}}</h2>
+<div class="table-box">
+<table>
+<thead><tr><th scope="col">{{.T "import.col.user"}}</th><th scope="col">{{.T "import.col.group"}}</th><th scope="col">{{.T "import.col.changes"}}</th></tr></thead>
+<tbody>
+{{range .Roles.Items}}<tr><td>{{template "import-entry" .}}</td><td><span class="mono">{{.Member}}</span></td><td>{{.Text}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{with .Roles.More}}<span class="small muted">{{.}}</span>
+{{end}}</div>
+</section>
+{{end}}{{if .Matched.Items}}<section class="box box-warn" aria-labelledby="mt-h">
+{{template "icon-warning"}}<div class="box-body">
+<h2 id="mt-h">{{.Matched.Title}}</h2>
+<div class="table-box">
+<table>
+<thead><tr><th scope="col">{{.T "import.col.user"}}</th><th scope="col">{{.T "import.col.changes"}}</th></tr></thead>
+<tbody>
+{{range .Matched.Items}}<tr><td>{{template "import-entry" .}}</td><td>{{.Text}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{with .Matched.More}}<span class="small muted">{{.}}</span>
+{{end}}</div>
+</section>
 {{end}}{{if .Skipped.Items}}<section class="box" aria-labelledby="sk-h">
 <h2 id="sk-h">{{.Skipped.Title}}</h2>
 <div class="table-box">
@@ -83,7 +111,7 @@
 <table>
 <thead><tr><th scope="col">{{.T "import.col.entry"}}</th><th scope="col">{{.T "import.col.changes"}}</th></tr></thead>
 <tbody>
-{{range .Updated.Items}}<tr><td>{{template "import-entry" .}}</td><td>{{.Text}}</td></tr>
+{{range .Updated.Items}}<tr><td>{{template "import-entry" .}}</td><td>{{.Text}}{{with .After}}<span class="cell-sub">{{.}}</span>{{end}}</td></tr>
 {{end}}</tbody>
 </table>
 </div>
@@ -94,10 +122,10 @@
 <details class="more">
 <summary>{{.T "import.show_list"}}</summary>
 <div class="table-box">
-<table class="table-short">
-<thead><tr><th scope="col">{{.T "import.col.entry"}}</th></tr></thead>
+<table>
+<thead><tr><th scope="col">{{.T "import.col.entry"}}</th><th scope="col">{{.T "import.col.after"}}</th></tr></thead>
 <tbody>
-{{range .Created.Items}}<tr><td>{{template "import-entry" .}}</td></tr>
+{{range .Created.Items}}<tr><td>{{template "import-entry" .}}</td><td>{{.After}}</td></tr>
 {{end}}</tbody>
 </table>
 </div>

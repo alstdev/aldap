@@ -2568,7 +2568,7 @@ components:
         report: { $ref: "#/components/schemas/DirImportReport" }
         omitted:
           type: object
-          required: [skipped, updated, created, notes, not_moved, accounts]
+          required: [skipped, updated, created, notes, not_moved, accounts, matched, roles]
           properties:
             skipped: { type: integer }
             updated: { type: integer }
@@ -2576,6 +2576,8 @@ components:
             notes: { type: integer }
             not_moved: { type: integer }
             accounts: { type: integer }
+            matched: { type: integer }
+            roles: { type: integer }
     WebDirImportRequest:
       type: object
       required: [id, confirm]
@@ -2930,14 +2932,17 @@ components:
         line: { type: integer, description: "line of the entry in the file" }
         reason:
           type: string
-          enum: [exists, invalid, required, cycle, differs, marked, duplicate, computer, unit, kind, in_use, refused, member_missing, member_skipped, members]
+          enum: [exists, invalid, required, cycle, differs, marked, duplicate, computer, unit, kind, in_use, refused, member_missing, member_skipped, members, depth, same_login, linked, role_gained, role_lost]
         field: { type: string }
         value: { type: string, maxLength: 256, description: "the value the file gives field when it is taken, refused or given twice" }
         message: { type: string }
         fields: { type: array, items: { type: string }, description: "fields an update changes" }
+        added: { type: array, items: { type: string }, description: "logins and group names of the members a group gets" }
+        added_more: { type: integer, description: "in the console: how many names added leaves out" }
+        state: { type: string, enum: [active, disabled, expired], description: "state of a new user, or of one whose state the import changes, after the import" }
     DirImportReport:
       type: object
-      required: [format, units, users, groups, ignored, skipped, not_moved, passwords, updated, created, notes]
+      required: [format, units, users, groups, ignored, skipped, not_moved, passwords, updated, created, notes, matched, roles]
       properties:
         format: { type: string, enum: [ldif, csv, ldap] }
         units: { $ref: "#/components/schemas/DirImportCounts" }
@@ -2976,6 +2981,14 @@ components:
         updated: { type: array, items: { $ref: "#/components/schemas/DirImportItem" } }
         created: { type: array, items: { $ref: "#/components/schemas/DirImportItem" } }
         notes: { type: array, items: { $ref: "#/components/schemas/DirImportItem" } }
+        matched:
+          type: array
+          items: { $ref: "#/components/schemas/DirImportItem" }
+          description: "accounts already here that the file names by the login alone: same_login (left as it is, without update) or linked (gets the source identifier, and the password when it has none)"
+        roles:
+          type: array
+          items: { $ref: "#/components/schemas/DirImportItem" }
+          description: "users who get or lose a role of the console; field is the DN of its group"
     DirImportResult:
       type: object
       required: [report, applied]
@@ -4460,6 +4473,8 @@ paths:
         403 role_protected: without the scope admin a token does not change an entry with a role in
         the console, a group of [web.admin] or a group nested in one (SPEC §21.1); the same holds
         for every call of dir:write.
+        400 low_number: a uidNumber or gidNumber below uid_min or gid_min needs the scope admin
+        (SPEC §25.6).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirUserInput" } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
@@ -4546,6 +4561,7 @@ paths:
           description: "confirm or changed, with the new check; no_source: [migration] names no server (format=ldap)"
           content: { application/json: { schema: { oneOf: [ { $ref: "#/components/schemas/DirImportRefusal" }, { $ref: "#/components/schemas/Error" } ] } } }
         "413": { $ref: "#/components/responses/Err" }
+        "422": { description: "too_many: more than 10,000 new units, or groups of the column groups", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "502": { description: "source_unavailable: the server of [migration] did not answer, refused the reader or returned too much", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { $ref: "#/components/responses/Err" }
   /v1/dir/import/capture:
@@ -6593,6 +6609,7 @@ paths:
         "409": { description: "no_source: [migration] names no server (format=ldap)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "413": { $ref: "#/components/responses/Err" }
         "415": { $ref: "#/components/responses/Err" }
+        "422": { description: "too_many: more than 10,000 new units, or groups of the column groups", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "502": { description: "source_unavailable: the server of [migration] did not answer, refused the reader or returned too much", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/dir/import/check/{id}:

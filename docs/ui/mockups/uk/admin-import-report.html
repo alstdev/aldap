@@ -66,10 +66,40 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 <tbody>
 <tr><th scope="row" style="font-size: 15px; font-weight: 600; color: var(--text)">Підрозділи</th><td style="text-align: right">6</td><td style="text-align: right">0</td><td style="text-align: right">2</td><td style="text-align: right">0</td></tr>
 <tr><th scope="row" style="font-size: 15px; font-weight: 600; color: var(--text)">Користувачі</th><td style="text-align: right">371</td><td style="text-align: right">3</td><td style="text-align: right">9</td><td style="text-align: right">4</td></tr>
-<tr><th scope="row" style="border-bottom: 0; font-size: 15px; font-weight: 600; color: var(--text)">Групи</th><td style="text-align: right; border-bottom: 0">21</td><td style="text-align: right; border-bottom: 0">0</td><td style="text-align: right; border-bottom: 0">0</td><td style="text-align: right; border-bottom: 0">1</td></tr>
+<tr><th scope="row" style="border-bottom: 0; font-size: 15px; font-weight: 600; color: var(--text)">Групи</th><td style="text-align: right; border-bottom: 0">21</td><td style="text-align: right; border-bottom: 0">1</td><td style="text-align: right; border-bottom: 0">0</td><td style="text-align: right; border-bottom: 0">1</td></tr>
 </tbody>
 </table>
 </div>
+
+<section aria-labelledby="rl-h" style="box-sizing: border-box; max-width: 880px; display: flex; gap: 12px; padding: 16px 20px; background: var(--warn-bg); border: 1px solid var(--warn); border-radius: 12px">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 2px; color: var(--warn)"><path d="M11 3l9 16H2z"/><path d="M11 9v4.5M11 16v.5"/></svg>
+<div style="min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<h2 id="rl-h" style="margin: 0; font-size: 17px">Зміни ролей у консолі: 1</h2>
+<div style="box-sizing: border-box; overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px">
+<table style="width: 100%; min-width: 560px; border-collapse: collapse">
+<thead><tr><th scope="col">Користувач</th><th scope="col">Група</th><th scope="col">Що змінюється</th></tr></thead>
+<tbody>
+<tr><td style="border-bottom: 0"><span style="display: block; font-weight: 600">n.melnyk</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">uid=n.melnyk,ou=sales,dc=example,dc=org</span></td><td style="border-bottom: 0"><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 14px">cn=network-admins,ou=groups,dc=example,dc=org</span></td><td style="border-bottom: 0">Отримує роль</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section aria-labelledby="mt-h" style="box-sizing: border-box; max-width: 880px; display: flex; gap: 12px; padding: 16px 20px; background: var(--warn-bg); border: 1px solid var(--warn); border-radius: 12px">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 2px; color: var(--warn)"><path d="M11 3l9 16H2z"/><path d="M11 9v4.5M11 16v.5"/></svg>
+<div style="min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<h2 id="mt-h" style="margin: 0; font-size: 17px">Імена користувачів із файлу, які вже є тут: 1</h2>
+<div style="box-sizing: border-box; overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px">
+<table style="width: 100%; min-width: 560px; border-collapse: collapse">
+<thead><tr><th scope="col">Користувач</th><th scope="col">Що змінюється</th></tr></thead>
+<tbody>
+<tr><td style="border-bottom: 0"><span style="display: block; font-weight: 600">t.hrytsenko</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">uid=t.hrytsenko,ou=people,dc=example,dc=org</span></td><td style="border-bottom: 0">Обліковий запис повʼязується із записом джерела й отримує його пароль, якщо не має пароля Insigno. Переконайтеся, що це та сама людина.</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
 
 <section aria-labelledby="sk-h" style="box-sizing: border-box; max-width: 880px; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px">
 <h2 id="sk-h" style="margin: 0; font-size: 18px">Пропущено: 5</h2>
@@ -127,14 +157,15 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 </section>
 
 <section aria-labelledby="up-h" style="box-sizing: border-box; max-width: 880px; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px">
-<h2 id="up-h" style="margin: 0; font-size: 18px">Оновлено: 3</h2>
+<h2 id="up-h" style="margin: 0; font-size: 18px">Оновлено: 4</h2>
 <div style="align-self: stretch; box-sizing: border-box; overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px">
 <table style="width: 100%; min-width: 560px; border-collapse: collapse">
 <thead><tr><th scope="col">Запис</th><th scope="col">Що змінюється</th></tr></thead>
 <tbody>
 <tr><td><span style="display: block; font-weight: 600">Mykola Pavlenko</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">uid=m.pavlenko,ou=sales,dc=old,dc=example,dc=org</span></td><td>Посада, Телефони</td></tr>
 <tr><td><span style="display: block; font-weight: 600">Oksana Rudenko</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">uid=o.rudenko,ou=people,dc=old,dc=example,dc=org</span></td><td>Електронна пошта</td></tr>
-<tr><td style="border-bottom: 0"><span style="display: block; font-weight: 600">Oleh Savchuk</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">uid=o.savchuk,ou=finance,dc=old,dc=example,dc=org</span></td><td style="border-bottom: 0">Відділ</td></tr>
+<tr><td><span style="display: block; font-weight: 600">Oleh Savchuk</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">uid=o.savchuk,ou=finance,dc=old,dc=example,dc=org</span></td><td>Відділ</td></tr>
+<tr><td style="border-bottom: 0"><span style="display: block; font-weight: 600">network-admins</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13px; color: var(--muted)">cn=network-admins,ou=groups,dc=old,dc=example,dc=org</span></td><td style="border-bottom: 0">Члени<span style="display: block; font-size: 13px; color: var(--muted)">Нові учасники: n.melnyk</span></td></tr>
 </tbody>
 </table>
 </div>
@@ -154,7 +185,7 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 </div>
 
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
-<button type="submit" style="min-height: 44px; padding: 0 16px; font: inherit; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--on-accent); background: var(--accent); border: 0">Імпортувати: створити 398, оновити 3</button>
+<button type="submit" style="min-height: 44px; padding: 0 16px; font: inherit; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--on-accent); background: var(--accent); border: 0">Імпортувати: створити 398, оновити 4</button>
 <button type="button" style="min-height: 44px; padding: 0 16px; font: inherit; border-radius: 8px; cursor: pointer; color: var(--text); background: var(--surface); border: 1px solid var(--field)">Скасувати</button>
 </div>
 

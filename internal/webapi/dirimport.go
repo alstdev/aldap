@@ -13,6 +13,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -105,6 +106,8 @@ type ImportOmitted struct {
 	Notes    int `json:"notes"`
 	NotMoved int `json:"not_moved"`
 	Accounts int `json:"accounts"`
+	Matched  int `json:"matched"`
+	Roles    int `json:"roles"`
 }
 
 // ImportCheck is a check of the Import page, or the import it ran.
@@ -447,8 +450,10 @@ func shownReport(rep *migrate.Report) (*migrate.Report, ImportOmitted) {
 	out := *rep
 	var o ImportOmitted
 	out.Skipped, o.Skipped = first(rep.Skipped)
-	out.Updated, o.Updated = first(rep.Updated)
-	out.Created, o.Created = first(rep.Created)
+	out.Updated, o.Updated = firstItems(rep.Updated)
+	out.Created, o.Created = firstItems(rep.Created)
+	out.Matched, o.Matched = first(rep.Matched)
+	out.Roles, o.Roles = first(rep.Roles)
 	out.Notes, o.Notes = first(rep.Notes)
 	out.NotMoved, o.NotMoved = first(rep.NotMoved)
 	out.Passwords.Unsafe = make([]migrate.Unsafe, 0, min(len(rep.Passwords.Unsafe), maxListed))
@@ -473,6 +478,22 @@ func first[T any](items []T) ([]T, int) {
 		return items, 0
 	}
 	return items[:maxListed:maxListed], len(items) - maxListed
+}
+
+// maxNames bounds the members of a group the panel is sent.
+const maxNames = 100
+
+// firstItems is first for items that name the members a group gets: at
+// most maxNames of each.
+func firstItems(items []migrate.Item) ([]migrate.Item, int) {
+	items, left := first(items)
+	items = slices.Clone(items)
+	for i := range items {
+		if n := len(items[i].Added); n > maxNames {
+			items[i].Added, items[i].AddedMore = items[i].Added[:maxNames:maxNames], n-maxNames
+		}
+	}
+	return items, left
 }
 
 // handleDirImportKept returns the check of the session the page names.
@@ -549,6 +570,8 @@ func (s *Server) importError(w http.ResponseWriter, err error, check *ImportChec
 		writeJSONStatus(w, http.StatusConflict, importRefusal{Error: "the confirmation does not hold: check the new report", Code: "confirm", Import: check})
 	case errors.As(err, &pe):
 		writeJSONStatus(w, http.StatusBadRequest, importFormatError{Error: err.Error(), Code: "format", Line: pe.Line})
+	case errors.Is(err, migrate.ErrTooMuch):
+		writeError(w, http.StatusUnprocessableEntity, "too_many", err.Error())
 	case errors.Is(err, errImportBusy):
 		writeError(w, http.StatusServiceUnavailable, "busy", "too many imports are being checked: try again in a few minutes")
 	case errors.Is(err, migrate.ErrNoSource):

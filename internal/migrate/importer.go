@@ -50,7 +50,7 @@ type Vault interface {
 }
 
 // Importer imports files into the own directory. It is safe for
-// concurrent use; imports run one at a time with the directory locked.
+// concurrent use; imports run one at a time, over a copy of the directory.
 type Importer struct {
 	Dir   Directory
 	Vault Vault
@@ -67,6 +67,21 @@ type Importer struct {
 	keyOnce sync.Once
 	key     []byte
 	keyErr  error
+
+	slotOnce sync.Once
+	slot     chan struct{}
+}
+
+// turn waits until no other import runs: one at a time holds a copy of the
+// directory and the entries of its file.
+func (im *Importer) turn(ctx context.Context) (func(), error) {
+	im.slotOnce.Do(func() { im.slot = make(chan struct{}, 1) })
+	select {
+	case im.slot <- struct{}{}:
+		return func() { <-im.slot }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // Result is the answer of Check and Apply: the report, and for a check
@@ -139,6 +154,11 @@ func (im *Importer) load(ctx context.Context, data []byte, o *Options) ([]*Recor
 
 // Check runs the import of data against the directory and keeps nothing.
 func (im *Importer) Check(ctx context.Context, data []byte, o Options, by string) (Result, error) {
+	done, err := im.turn(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	defer done()
 	recs, mark, err := im.load(ctx, data, &o)
 	if err != nil {
 		return Result{}, err
@@ -153,9 +173,8 @@ func (im *Importer) Check(ctx context.Context, data []byte, o Options, by string
 // errDryRun makes Batch keep nothing.
 var errDryRun = errors.New("dry run")
 
-// run imports recs in one batch. keep decides, with the report in hand
-// and the directory still locked, whether the changes are kept; nil
-// keeps nothing.
+// run imports recs in one batch. keep decides, with the report in hand,
+// whether the changes are kept; nil keeps nothing.
 func (im *Importer) run(ctx context.Context, recs []*Record, o Options, by string, keep func(*Report) error) (*Report, []hashTask, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
@@ -170,7 +189,7 @@ func (im *Importer) run(ctx context.Context, recs []*Record, o Options, by strin
 	}
 	err := batch(by, func(tx *directory.Tx) error {
 		var err error
-		rep, hashes, err = plan(tx, recs, o, im.Vault, im.Account)
+		rep, hashes, err = plan(ctx, tx, recs, o, im.Vault, im.Account)
 		if err != nil {
 			return err
 		}
@@ -190,6 +209,11 @@ func (im *Importer) run(ctx context.Context, recs []*Record, o Options, by strin
 // that does not hold, or a directory that changed since the check, it
 // keeps nothing and returns ErrConfirm or ErrChanged with a new check.
 func (im *Importer) Apply(ctx context.Context, data []byte, o Options, by, confirm string) (Result, error) {
+	done, err := im.turn(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	defer done()
 	recs, mark, err := im.load(ctx, data, &o)
 	if err != nil {
 		return Result{}, err
@@ -201,6 +225,9 @@ func (im *Importer) Apply(ctx context.Context, data []byte, o Options, by, confi
 		}
 		return nil
 	})
+	if refused == nil && errors.Is(err, directory.ErrBatchChanged) {
+		refused = ErrChanged
+	}
 	if refused != nil {
 		res, cerr := im.confirmed(rep, mark, o)
 		if cerr != nil {

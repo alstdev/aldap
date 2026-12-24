@@ -73,7 +73,7 @@ func TestImport_FileCheckAndRun(t *testing.T) {
 		t.Fatalf("report: %d\n%s", r.Code, r.body)
 	}
 	e.has(r, "import.check")
-	if !strings.Contains(r.body, template.HTMLEscapeString(e.text("import.run_both", "created", 398, "updated", 3))) {
+	if !strings.Contains(r.body, template.HTMLEscapeString(e.text("import.run_both", "created", 398, "updated", 4))) {
 		t.Error("the button does not say what the import does")
 	}
 	r = e.act(pathImportRun, url.Values{"id": {testCheckID}, "confirm": {testConfirm}, "code": {testCode}})
@@ -199,6 +199,8 @@ func TestImport_CheckRefusals(t *testing.T) {
 			func(e *env) string { return e.text("import.error.format") }},
 		{"busy", &core.Error{Status: http.StatusServiceUnavailable, Code: "busy"}, false, http.StatusServiceUnavailable,
 			func(e *env) string { return e.text("import.error.busy") }},
+		{"too many", &core.Error{Status: http.StatusUnprocessableEntity, Code: "too_many"}, false, http.StatusUnprocessableEntity,
+			func(e *env) string { return e.text("import.error.too_many") }},
 		{"unit gone", &core.Error{Status: http.StatusNotFound, Code: "not_found"}, false, http.StatusConflict,
 			func(e *env) string { return e.text("import.error.unit") }},
 		{"server down", &core.Error{Status: http.StatusBadGateway, Code: "source_unavailable"}, true, http.StatusServiceUnavailable,
@@ -411,6 +413,7 @@ func TestImport_ReportTexts(t *testing.T) {
 		{core.ImportItem{Kind: user, Name: "u", Reason: "unit"}, "import.why.unit", nil},
 		{core.ImportItem{Kind: user, Name: "u", Reason: "kind"}, "import.why.kind", nil},
 		{core.ImportItem{Kind: core.ImportUnit, Name: "x", Reason: "in_use"}, "import.why.in_use", nil},
+		{core.ImportItem{Kind: core.ImportUnit, Name: "a/b", Reason: "depth"}, "import.why.depth", nil},
 		{core.ImportItem{Kind: user, Name: "u", Reason: "refused", Message: "a message of the core"}, "import.why.refused", nil},
 	}
 	e.core.set(func(f *fakeCore) {
@@ -428,8 +431,12 @@ func TestImport_ReportTexts(t *testing.T) {
 		rep.Passwords = core.ImportPasswords{Moved: 1, Kept: 2, Without: 3, Unsafe: []core.ImportUnsafe{
 			{Scheme: "{PBKDF2}", Reason: "unknown", Accounts: []string{"p.user"}}, {Scheme: "other", Reason: "unknown", Accounts: []string{"o.user"}},
 			{Scheme: "{CRYPT}", Reason: "cost", Accounts: []string{"c.user"}}}}
+		rep.Matched = []core.ImportItem{{Kind: user, Name: "ann", Reason: "same_login"}, {Kind: user, Name: "bob", Reason: "later"}}
+		rep.Roles = []core.ImportItem{{Kind: user, Name: "cid", Reason: "role_lost", Field: "cn=it,dc=example,dc=org"}, {Kind: user, Name: "dee", Reason: "later"}}
+		rep.Updated = []core.ImportItem{{Kind: user, Name: "eve", Fields: []string{"disabled"}, State: "disabled"}, {Kind: user, Name: "fay", Fields: []string{"expires"}, State: "expired"},
+			{Kind: group, Name: "team", Fields: []string{"member"}, Added: []string{"eve", "fay"}, AddedMore: 7}}
 		f.imp.check.Report = &rep
-		f.imp.check.Omitted = core.ImportOmitted{Skipped: 3, NotMoved: 4, Accounts: 5}
+		f.imp.check.Omitted = core.ImportOmitted{Skipped: 3, NotMoved: 4, Accounts: 5, Matched: 6, Roles: 8}
 		f.imp.info.Source = nil
 	})
 	r := e.get(checkHref(testCheckID, false))
@@ -450,6 +457,9 @@ func TestImport_ReportTexts(t *testing.T) {
 		cat.N("import.entries.group", 2), cat.N("import.entries.ou", 1), cat.T("import.nm.more_values"), cat.T("import.nm.bad_value"),
 		cat.T("import.note.member_missing"), cat.T("import.note.member_skipped"), cat.T("import.note.members"), "uid=gone,dc=old,dc=example,dc=org",
 		cat.T("import.pw.kept"), cat.T("import.pw.no_capture"), cat.T("import.pw.unsafe_lead_other"), cat.T("import.pw.unsupported"),
+		cat.T("import.matched.title", "n", 8), cat.T("import.matched.same_login"), cat.T("import.matched.any"), cat.N("import.more", 6),
+		cat.T("import.roles.title", "n", 10), cat.T("import.roles.lost"), cat.T("import.roles.any"), "cn=it,dc=example,dc=org", cat.N("import.more", 8),
+		cat.T("import.state.disabled"), cat.T("import.state.expired"), cat.N("import.members_more", 7, "names", "eve, fay"),
 		cat.T("import.pw.cost"), cat.T("import.pw.unknown"), "{PBKDF2}", cat.T("import.heading_file", "name", "people.ldif"),
 	} {
 		if !strings.Contains(r.body, template.HTMLEscapeString(want)) {

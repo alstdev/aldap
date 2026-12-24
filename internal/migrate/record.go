@@ -34,11 +34,21 @@ const (
 	maxAttrs = 1000
 	// maxValue bounds one value.
 	maxValue = 1 << 20
+	// maxDepth bounds the levels of units an entry lies in; maxUnits the
+	// units one import makes.
+	maxDepth = 20
+	maxUnits = 10000
+	// maxRead bounds the bytes read from the server of [migration].
+	maxRead = 256 << 20
 )
 
 // ErrFormat reports a file that does not parse; ParseError names the
 // line.
 var ErrFormat = errors.New("migrate: the file does not parse")
+
+// ErrTooMuch reports an import with more units or groups than one import
+// makes.
+var ErrTooMuch = errors.New("migrate: the import is too large: split it")
 
 // ParseError names the line of a file that does not parse and why. It
 // never carries a value of the file.

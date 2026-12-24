@@ -7,6 +7,7 @@ package directory
 import (
 	"bytes"
 	"crypto/rsa"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +24,10 @@ const (
 	minNumber = 1000
 	maxNumber = 1<<31 - 1
 )
+
+// ErrLowNumber refuses a number below uid_min or gid_min to a caller below
+// the role admin: servers give such numbers to their local accounts.
+var ErrLowNumber = fmt.Errorf("%w: a number below the first automatic one", ErrInvalid)
 
 func reservedNumber(n int64) bool { return n == 65534 || n == 65535 }
 
@@ -121,6 +126,10 @@ func (d *Directory) setNumber(nums *numbers, e *entry, n *int64) (bool, error) {
 	case n != nil:
 		if err := s.check(*n, e.ID); err != nil {
 			return false, err
+		}
+		if d.guarded && *n < s.first {
+			return false, &FieldError{Field: s.field, Err: ErrLowNumber,
+				Msg: fmt.Sprintf("a number below %d can belong to a local account of a server: only an administrator sets it", s.first)}
 		}
 		s.retire(*cur)
 		*cur = *n

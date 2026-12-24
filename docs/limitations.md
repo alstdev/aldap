@@ -254,6 +254,9 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
 - **Changes run one after another, and each rebuilds the copies of the profiles before it
   returns:** at 10,000 users a change takes under a second (docs/standalone.md «Load»). Many
   entries move with an import in one transaction, not with one change each.
+- **An import from a server holds one page of its answer in memory:** the limit of 256 MiB counts
+  what is kept, and pictures and certificates are dropped after a page (`[upstream.<name>] page_size`,
+  500 entries) has come. A directory with large pictures needs memory for one such page.
 - **Binds with Insigno passwords are bound by the processor:** each computes one hash of `vault.hash`
   (64 MiB, at most `max_parallel` at once); on 4 CPUs about 12 per second. Further binds wait up to
   5 s and are then answered busy.

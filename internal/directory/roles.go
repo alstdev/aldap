@@ -117,7 +117,7 @@ func (d *Directory) checkRoles(c change) error {
 // of the console and a token of the API without the scope admin. It reads
 // everything and makes every change but those ErrRole names; a refused one
 // changes nothing and is reported with admin_denied. The role is checked
-// under the lock of the change itself.
+// against the entries the change is made to.
 type Guarded struct {
 	d *Directory
 }
@@ -271,10 +271,8 @@ func (g *Guarded) RestoreGroup(id, by string) (Group, error) {
 
 // Batch is Directory.Batch; one refused change refuses the whole batch.
 func (g *Guarded) Batch(by string, fn func(tx *Tx) error) error {
-	_, err := guard(g.d, by, func() (struct{}, []events.Event, error) {
-		evs, err := g.d.batchLocked(by, fn)
-		return struct{}{}, evs, err
-	})
+	err := g.d.runBatch(by, true, fn)
+	g.d.denied(err, by)
 	return err
 }
 

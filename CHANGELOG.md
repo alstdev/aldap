@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.88.0]
+- **Import: the same login is not the same person.** Without `--update` an account made here that the file names by its login keeps its password and is not linked to the entry of the source; a group and a unit found by the name are not linked either. The report names these accounts, with `--update` too.
+- **Import: the report shows what it grants**: the members each group gets, the state of new and changed accounts, and who gets or loses a role of the console.
+- **Import: limits**: 10,000 new units, 10,000 groups of the column `groups` (`422 too_many`), units down to 20 levels (deeper ones are skipped), 256 MiB of values from a server. Pictures of a server are not kept in memory.
+- **The directory answers while an import is checked or applied.** Imports run one at a time and end when their call is broken off.
+- **Linux numbers** below `uid_min` or `gid_min` are set only by the role `admin`, in the API with a token of the scope `admin` (`400 low_number`).
+- The event `password_captured` has the level `medium`.
+
 ## [0.87.0]
 - **A change of `id_attribute`** takes every record of a person to the new key: the lock for inactivity, the log of actions with personal data, requests and copies of data, drafts of the console and the planned deletion too. Insigno blocks and locks for inactivity refuse all the while, in applications with and without a copy of the directory. A block of an account that was in no copy at that moment holds by the DN.
 - **Lock for inactivity**: an application without a copy of the directory refuses a locked account by every form of its name, also in a `kind = "generic"` directory. While a limit is in force, an account such an application cannot tell apart, or without a value of `id_attribute`, is refused (`unknown_account`).

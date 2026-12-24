@@ -18,7 +18,6 @@ var binaryAttrs = map[string]bool{"objectguid": true, "objectsid": true, "jpegph
 // byte order mark, CRLF line ends and the «version: 1» line are accepted.
 func ParseLDIF(data []byte) ([]*Record, error) {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
-	lines := strings.Split(string(data), "\n")
 	var (
 		out     []*Record
 		cur     *Record
@@ -34,8 +33,9 @@ func ParseLDIF(data []byte) ([]*Record, error) {
 		logical.Reset()
 		return ldifLine(&out, &cur, line, start)
 	}
-	for i, raw := range lines {
-		n := i + 1
+	n := 0
+	for raw := range strings.SplitSeq(string(data), "\n") {
+		n++
 		raw = strings.TrimSuffix(raw, "\r")
 		switch {
 		case strings.HasPrefix(raw, " "):

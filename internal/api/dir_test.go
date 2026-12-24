@@ -99,6 +99,7 @@ func TestDir_Flow(t *testing.T) {
 		{`{"uid":"olena","sn":"K","parent":""}`, "exists", "uid", http.StatusConflict},
 		{`{"uid":"petro","sn":"K","mail":"Olena@example.org","parent":""}`, "exists", "mail", http.StatusConflict},
 		{`{"uid":"petro","sn":"K"}`, "invalid", "parent", http.StatusBadRequest},
+		{`{"uid":"petro","sn":"K","parent":"","uidNumber":1000}`, "low_number", "uidNumber", http.StatusBadRequest},
 	} {
 		w := e.do("POST", "/v1/dir/users", tokDirW, tc.body)
 		fe := decode[fieldError](t, w)

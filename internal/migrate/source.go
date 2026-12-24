@@ -65,6 +65,7 @@ const maxRanged = 1000
 // Read returns the entries to move: the units (with KeepTree), then the
 // users and the groups. A failure of the server is ErrSource.
 func (s *Source) Read(ctx context.Context) ([]*Record, error) {
+	left := int64(maxRead)
 	units := &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: "objectClass", Value: "organizationalUnit"}
 	var out []*Record
 	seen := map[string]bool{}
@@ -72,8 +73,10 @@ func (s *Source) Read(ctx context.Context) ([]*Record, error) {
 		if f == units && !s.KeepTree {
 			continue
 		}
-		res, err := s.Server.Search(ctx, upstream.SearchRequest{Base: s.BaseDN, Scope: upstream.ScopeSub, Filter: f, Attrs: sourceAttrs, SizeLimit: maxRecords + 1})
+		res, err := s.Server.Search(ctx, upstream.SearchRequest{Base: s.BaseDN, Scope: upstream.ScopeSub, Filter: f, Attrs: sourceAttrs, SizeLimit: maxRecords + 1, MaxBytes: left, NameOnly: binaryNames})
 		switch {
+		case errors.Is(err, upstream.ErrTooLarge):
+			return nil, tooLarge(s.BaseDN)
 		case err != nil:
 			return nil, fmt.Errorf("%w: %w", ErrSource, err)
 		case len(res.Entries) > maxRecords:
@@ -87,9 +90,12 @@ func (s *Source) Read(ctx context.Context) ([]*Record, error) {
 				continue // a filter that matches a unit, a user or a group twice
 			}
 			seen[key] = true
-			r, err := s.record(ctx, e)
+			r, err := s.record(ctx, e, left)
 			if err != nil {
 				return nil, err
+			}
+			if left -= r.size(); left <= 0 {
+				return nil, tooLarge(s.BaseDN)
 			}
 			out = append(out, r)
 			if len(out) > maxRecords {
@@ -100,9 +106,15 @@ func (s *Source) Read(ctx context.Context) ([]*Record, error) {
 	return out, nil
 }
 
+// tooLarge refuses a server that sends more than maxRead bytes.
+func tooLarge(base string) error {
+	return fmt.Errorf("%w: more than %d MiB under %s: narrow base_dn or the filters", ErrSource, maxRead>>20, base)
+}
+
 // record turns an entry of the server into a record: the values that
-// came in ranges are read whole, then the attributes of Map are renamed.
-func (s *Source) record(ctx context.Context, e upstream.Entry) (*Record, error) {
+// came in ranges are read whole, left bytes at most, then the attributes of
+// Map are renamed.
+func (s *Source) record(ctx context.Context, e upstream.Entry, left int64) (*Record, error) {
 	r := newRecord(0, e.DN)
 	names := make([]string, 0, len(e.Attrs))
 	for n := range e.Attrs {
@@ -112,7 +124,7 @@ func (s *Source) record(ctx context.Context, e upstream.Entry) (*Record, error) 
 	for _, n := range names {
 		vals := e.Attrs[n]
 		if base, _, hi, ok := ranged(n); ok {
-			more, err := s.ranges(ctx, e.DN, base, hi, len(vals))
+			more, err := s.ranges(ctx, e.DN, base, hi, len(vals), left)
 			if err != nil {
 				return nil, err
 			}
@@ -157,15 +169,18 @@ func ranged(name string) (base string, lo, hi int, ok bool) {
 }
 
 // ranges reads the parts of attr after the one ending at hi (MS-ADTS
-// 3.1.1.3.1.3.3).
-func (s *Source) ranges(ctx context.Context, dn, attr string, hi, got int) ([]string, error) {
+// 3.1.1.3.1.3.3), left bytes at most.
+func (s *Source) ranges(ctx context.Context, dn, attr string, hi, got int, left int64) ([]string, error) {
 	var out []string
 	for i := 0; hi >= 0; i++ {
 		if i >= maxRanged || got+len(out) > maxValues {
 			return nil, fmt.Errorf("%w: %s: more than %d values of %s", ErrSource, dn, maxValues, attr)
 		}
 		want := fmt.Sprintf("%s;range=%d-*", attr, hi+1)
-		res, err := s.Server.Search(ctx, upstream.SearchRequest{Base: dn, Scope: upstream.ScopeBase, Attrs: []string{want}})
+		res, err := s.Server.Search(ctx, upstream.SearchRequest{Base: dn, Scope: upstream.ScopeBase, Attrs: []string{want}, MaxBytes: left})
+		if errors.Is(err, upstream.ErrTooLarge) {
+			return nil, tooLarge(s.BaseDN)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrSource, err)
 		}
@@ -180,6 +195,12 @@ func (s *Source) ranges(ctx context.Context, dn, attr string, hi, got int) ([]st
 			}
 			out = append(out, vals...)
 			hi, part = next, true
+			for _, v := range vals {
+				left -= int64(len(v))
+			}
+		}
+		if left <= 0 {
+			return nil, tooLarge(s.BaseDN)
 		}
 		if !part {
 			return nil, fmt.Errorf("%w: %s: the server sent no next part of %s", ErrSource, dn, attr)
@@ -210,6 +231,18 @@ func filterString(f *ldapfilter.Filter) string {
 		return ""
 	}
 	return s
+}
+
+// size is the number of bytes the values of the entry take.
+func (r *Record) size() int64 {
+	n := int64(len(r.DN))
+	for k, a := range r.attrs {
+		n += int64(len(k))
+		for _, v := range a.values {
+			n += int64(len(v))
+		}
+	}
+	return n
 }
 
 // rename moves the values of the attribute from into the attribute to,

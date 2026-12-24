@@ -3,8 +3,10 @@ package directory
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"aldap/internal/events"
 	"aldap/internal/store"
@@ -51,64 +53,108 @@ func (a Applied) Changed() bool { return len(a.Actions) > 0 }
 
 // Tx changes the directory inside Batch. Its calls make the same checks as
 // the calls of Directory and see the changes made before them; nothing is
-// stored, and no event is sent, before Batch returns without an error.
+// stored, and no event is sent, before Batch returns without an error. The
+// reads of a Tx see the directory as it was when fn started.
 type Tx struct {
 	d    *Directory
 	by   string
 	done bool
 }
 
-// Batch runs fn with the directory locked. The changes fn makes through
+// batchTries bounds the plans of one Batch: a directory that changes during
+// each of them is ErrBatchChanged.
+const batchTries = 3
+
+// ErrBatchChanged reports that the directory changed during every plan of a
+// Batch; nothing is kept.
+var ErrBatchChanged = errors.New("the directory changed meanwhile")
+
+// Batch runs fn over a copy of the directory in memory, so that sign-ins,
+// the console and the API go on meanwhile. The changes fn makes through
 // the Tx are written in one transaction when fn returns nil; when fn or
-// the write fails, the directory is as before and no event is sent. Other
-// calls wait until Batch returns, so fn calls only the Tx, never the
-// Directory. An import uses it to check a whole file
-// against the directory (fn returns an error to keep nothing) and to
-// apply it.
+// the write fails, the directory is as before and no event is sent. When
+// the directory itself changed while fn ran, fn runs again over the new
+// one; after batchTries runs the error is ErrBatchChanged. An import uses
+// Batch to check a whole file against the directory (fn returns an error
+// to keep nothing) and to apply it.
 func (d *Directory) Batch(by string, fn func(tx *Tx) error) error {
-	evs, err := d.runBatch(by, fn)
-	d.emit(evs)
-	return err
+	return d.runBatch(by, false, fn)
 }
 
-func (d *Directory) runBatch(by string, fn func(tx *Tx) error) ([]events.Event, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.batchLocked(by, fn)
-}
-
-// batchLocked is runBatch for a caller that holds mu.
-func (d *Directory) batchLocked(by string, fn func(tx *Tx) error) ([]events.Event, error) {
-	if !d.loaded {
-		return nil, ErrUnavailable
+func (d *Directory) runBatch(by string, guarded bool, fn func(tx *Tx) error) error {
+	for range batchTries {
+		w, gen, err := d.fork(guarded)
+		if err != nil {
+			return err
+		}
+		b, err := w.collect(by, fn)
+		if err != nil {
+			return err
+		}
+		done, err := d.adopt(w, b, gen)
+		if err != nil {
+			return err
+		}
+		if done {
+			d.emit(b.evs)
+			return nil
+		}
 	}
+	return ErrBatchChanged
+}
+
+// fork returns a copy of the directory in memory and its generation. The
+// entries, the lists of the indexes and the field definitions are shared:
+// a change replaces them and never edits them.
+func (d *Directory) fork(guarded bool) (*Directory, uint64, error) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if !d.loaded {
+		return nil, 0, ErrUnavailable
+	}
+	w := &Directory{o: d.o, loaded: true, guarded: guarded, seq: d.seq, nums: d.nums.clone(), fields: maps.Clone(d.fields),
+		entries: maps.Clone(d.entries), uids: maps.Clone(d.uids), mails: maps.Clone(d.mails), groups: maps.Clone(d.groups),
+		memberOf: maps.Clone(d.memberOf), ous: maps.Clone(d.ous), kids: maps.Clone(d.kids), uidNums: maps.Clone(d.uidNums), gidNums: maps.Clone(d.gidNums),
+		sources: maps.Clone(d.sources)}
+	w.o.OnChange, w.o.Events = nil, events.Discard
+	return w, d.gen, nil
+}
+
+// collect runs fn over the copy w and returns its changes.
+func (d *Directory) collect(by string, fn func(tx *Tx) error) (*batch, error) {
 	b := &batch{}
 	d.batch = b
 	tx := &Tx{d: d, by: by}
-	ok := false
-	defer func() {
-		tx.done = true
-		d.batch = nil
-		if !ok {
-			d.rollback(b, 0)
-			d.reindex()
-		}
-	}()
+	defer func() { tx.done = true }()
 	err := fn(tx)
 	if b.refused != nil {
 		// The caller may not make one of the changes: fn may have gone on
 		// without it, the batch does not.
 		err = b.refused
 	}
+	return b, err
+}
+
+// adopt writes the changes of the copy w and takes its state over; false
+// when the directory is no longer of the generation gen.
+func (d *Directory) adopt(w *Directory, b *batch, gen uint64) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch {
+	case !d.loaded:
+		return false, ErrUnavailable
+	case d.gen != gen:
+		return false, nil
+	case len(b.changes) == 0:
+		return true, nil
+	}
+	seq, err := d.flush(b, w.nums)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
-	if err := d.flush(b); err != nil {
-		return nil, err
-	}
-	ok = true
+	d.seq, d.nums, d.fields, d.entries = seq, w.nums, w.fields, w.entries
 	d.reindex()
-	return b.evs, nil
+	return true, nil
 }
 
 // stage applies c in memory inside a batch and keeps it for flush. The
@@ -196,13 +242,11 @@ func (d *Directory) rollback(b *batch, n int) {
 	}
 }
 
-// flush writes the changes of b in one transaction. The caller holds mu.
-func (d *Directory) flush(b *batch) error {
-	if len(b.changes) == 0 {
-		return nil
-	}
+// flush writes the changes of b in one transaction and returns the last
+// number of the history. The caller holds mu.
+func (d *Directory) flush(b *batch, nums numbers) (uint64, error) {
 	now := d.o.Now().UTC()
-	st := state{Seeded: true, Seq: d.seq, numbers: d.nums}
+	st := state{Seeded: true, Seq: d.seq, numbers: nums}
 	err := d.st.DirectoryUpdate(func(tx *store.DirTx) error {
 		for _, c := range b.changes {
 			if err := writeEntries(tx, c, &st, now); err != nil {
@@ -213,18 +257,20 @@ func (d *Directory) flush(b *batch) error {
 	})
 	if err != nil {
 		if errors.Is(err, store.ErrLocked) {
-			return fmt.Errorf("%w: %w", ErrUnavailable, err)
+			return 0, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
-		return err
+		return 0, err
 	}
-	d.seq = st.Seq
-	return nil
+	return st.Seq, nil
 }
 
 // index adds e to the indexes. Lists are copied, not changed in place.
 // The caller holds mu.
 func (d *Directory) index(e *entry) {
+	d.kids[e.Parent]++
 	switch e.Kind {
+	case KindOU:
+		d.ous[ouKey(e.Parent, e.Name)] = e.ID
 	case KindUser:
 		d.uids[fold(e.Name)] = e.ID
 		if e.User.UIDNumber != 0 {
@@ -254,6 +300,9 @@ func (d *Directory) index(e *entry) {
 
 // unindex removes e from the indexes. The caller holds mu.
 func (d *Directory) unindex(e *entry) {
+	if d.kids[e.Parent]--; d.kids[e.Parent] == 0 {
+		delete(d.kids, e.Parent)
+	}
 	drop := func(m map[string][]string, k string) {
 		rest := slices.DeleteFunc(slices.Clone(m[k]), func(id string) bool { return id == e.ID })
 		if len(rest) == 0 {
@@ -263,6 +312,10 @@ func (d *Directory) unindex(e *entry) {
 		m[k] = rest
 	}
 	switch e.Kind {
+	case KindOU:
+		if k := ouKey(e.Parent, e.Name); d.ous[k] == e.ID {
+			delete(d.ous, k)
+		}
 	case KindUser:
 		if k := fold(e.Name); d.uids[k] == e.ID {
 			delete(d.uids, k)
@@ -287,6 +340,61 @@ func (d *Directory) unindex(e *entry) {
 	if e.Source != "" && d.sources[e.Source] == e.ID {
 		delete(d.sources, e.Source)
 	}
+}
+
+// Now is the clock of the directory.
+func (tx *Tx) Now() time.Time { return tx.d.o.Now() }
+
+// Name is the login of a user, the name of a group or of a unit; "" for an
+// unknown id.
+func (tx *Tx) Name(id string) string {
+	if tx.done {
+		return ""
+	}
+	if e := tx.d.entries[id]; e != nil {
+		return e.Name
+	}
+	return ""
+}
+
+// UserName returns the login and the DN of the user id.
+func (tx *Tx) UserName(id string) (uid, dn string, ok bool) {
+	if tx.done {
+		return "", "", false
+	}
+	e := tx.d.entries[id]
+	if e == nil || e.Kind != KindUser {
+		return "", "", false
+	}
+	return e.Name, tx.d.dnOf(e), true
+}
+
+// Members are the direct members of the group id.
+func (tx *Tx) Members(id string) map[string]bool {
+	out := map[string]bool{}
+	if tx.done {
+		return out
+	}
+	if e := tx.d.entries[id]; e != nil && e.Group != nil {
+		for _, m := range e.Group.Members {
+			out[m] = true
+		}
+	}
+	return out
+}
+
+// RoleHolders lists, by the DN of a role group of [web.admin], the entries
+// that give or have its role: the group itself, the groups nested in it and
+// their users.
+func (tx *Tx) RoleHolders() map[string][]string {
+	out := map[string][]string{}
+	if tx.done {
+		return out
+	}
+	for dn, held := range tx.d.roleHolders() {
+		out[dn] = slices.Sorted(maps.Keys(held))
+	}
+	return out
 }
 
 // Savepoint marks the state RollbackTo returns to.
@@ -439,10 +547,8 @@ func (tx *Tx) ChildOU(parent, name string) (OU, bool) {
 	if tx.done {
 		return OU{}, false
 	}
-	for _, e := range tx.d.entries {
-		if e.Kind == KindOU && e.Parent == parent && fold(e.Name) == fold(name) {
-			return tx.d.ouView(e), true
-		}
+	if e := tx.d.entries[tx.d.ous[ouKey(parent, name)]]; e != nil {
+		return tx.d.ouView(e), true
 	}
 	return OU{}, false
 }

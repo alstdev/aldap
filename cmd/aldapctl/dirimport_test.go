@@ -152,6 +152,15 @@ func TestDirImportCommands(t *testing.T) {
 	if !strings.Contains(out, "update 1 user") {
 		t.Fatalf("dir apply:\n%s", out)
 	}
+	// Whom a group gets, the state of a new account, and the accounts found
+	// by the login alone.
+	more := writeImport(t, "more.csv", "uid,sn,cn,unit,disabled,groups,userPassword\nann,Example,Ann Changed,staff,,,{SSHA}W6ph5Mm5Pz8GgiULbPgzG37mj9hzYWx0\nmia,Example,Mia,staff,true,crew,\n")
+	out = run(0, "", false, "dir", "import", "--file", more, "--update")
+	for _, want := range []string{"members added to the groups:\n  crew: mia\n", "new users without access:\n  mia: disabled\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the check lacks %q:\n%s", want, out)
+		}
+	}
 	if u, err := d.User(users[0].ID); err != nil || u.CN != "Ann Changed" {
 		t.Fatalf("after dir apply: %+v %v", u, err)
 	}

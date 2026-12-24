@@ -330,6 +330,8 @@ func checkRefusal(p *panelPage, err error) (string, int) {
 			return p.T("import.error.format"), http.StatusUnprocessableEntity
 		case "too_large":
 			return p.T("import.error.too_large", "mb", maxImportFile>>20), http.StatusRequestEntityTooLarge
+		case "too_many":
+			return p.T("import.error.too_many"), http.StatusUnprocessableEntity
 		case "empty":
 			return p.T("import.error.empty"), http.StatusUnprocessableEntity
 		case "no_source":

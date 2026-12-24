@@ -186,58 +186,55 @@ func (s *Server) own(w http.ResponseWriter, c *call) (api.Directory, bool) {
 	return s.o.Own, true
 }
 
-// dirErrors are the errors dirError names.
-var dirErrors = []error{errUnknownMember, errAmbiguous, directory.ErrConfirm, directory.ErrNotFound, directory.ErrInvalid,
-	directory.ErrExists, directory.ErrNotEmpty, directory.ErrCycle, directory.ErrChanged, directory.ErrConflict,
-	directory.ErrDeleted, directory.ErrNotDeleted, directory.ErrInUse, directory.ErrRole, directory.ErrUnavailable}
+// dirRefusals are the answers to refusals of the own directory; the first
+// error that matches counts.
+var dirRefusals = []struct {
+	err    error
+	code   string
+	status int
+}{
+	{errUnknownMember, "unknown", http.StatusBadRequest},
+	{errAmbiguous, "ambiguous", http.StatusBadRequest},
+	{directory.ErrConfirm, "confirm", http.StatusConflict},
+	{directory.ErrNotFound, "not_found", http.StatusNotFound},
+	{directory.ErrLowNumber, "low_number", http.StatusBadRequest}, // is ErrInvalid too
+	{directory.ErrInvalid, "invalid", http.StatusBadRequest},
+	{directory.ErrExists, "exists", http.StatusConflict},
+	{directory.ErrNotEmpty, "not_empty", http.StatusConflict},
+	{directory.ErrCycle, "cycle", http.StatusConflict},
+	{directory.ErrChanged, "changed", http.StatusConflict},
+	{directory.ErrConflict, "conflict", http.StatusConflict},
+	{directory.ErrDeleted, "deleted", http.StatusConflict},
+	{directory.ErrNotDeleted, "not_deleted", http.StatusConflict},
+	{directory.ErrInUse, "in_use", http.StatusConflict},
+	{directory.ErrRole, "role_protected", http.StatusForbidden},
+}
 
 // isDirError reports an error of the own directory.
 func isDirError(err error) bool {
-	for _, e := range dirErrors {
-		if errors.Is(err, e) {
+	for _, e := range dirRefusals {
+		if errors.Is(err, e.err) {
 			return true
 		}
 	}
-	return false
+	return errors.Is(err, directory.ErrUnavailable)
 }
 
 // dirError maps the errors of the own directory to answers; a refused
 // value is named.
 func (s *Server) dirError(w http.ResponseWriter, err error) {
-	code, status := "", http.StatusConflict
-	switch {
-	case errors.Is(err, errUnknownMember):
-		code, status = "unknown", http.StatusBadRequest
-	case errors.Is(err, errAmbiguous):
-		code, status = "ambiguous", http.StatusBadRequest
-	case errors.Is(err, directory.ErrConfirm):
-		code = "confirm"
-	case errors.Is(err, directory.ErrNotFound):
-		code, status = "not_found", http.StatusNotFound
-	case errors.Is(err, directory.ErrInvalid):
-		code, status = "invalid", http.StatusBadRequest
-	case errors.Is(err, directory.ErrExists):
-		code = "exists"
-	case errors.Is(err, directory.ErrNotEmpty):
-		code = "not_empty"
-	case errors.Is(err, directory.ErrCycle):
-		code = "cycle"
-	case errors.Is(err, directory.ErrChanged):
-		code = "changed"
-	case errors.Is(err, directory.ErrConflict):
-		code = "conflict"
-	case errors.Is(err, directory.ErrDeleted):
-		code = "deleted"
-	case errors.Is(err, directory.ErrNotDeleted):
-		code = "not_deleted"
-	case errors.Is(err, directory.ErrInUse):
-		code = "in_use"
-	case errors.Is(err, directory.ErrRole):
-		code, status = "role_protected", http.StatusForbidden
-	case errors.Is(err, directory.ErrUnavailable):
+	if errors.Is(err, directory.ErrUnavailable) {
 		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 		return
-	default:
+	}
+	code, status := "", 0
+	for _, e := range dirRefusals {
+		if errors.Is(err, e.err) {
+			code, status = e.code, e.status
+			break
+		}
+	}
+	if code == "" {
 		s.log.Error("own directory call failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "internal error")
 		return

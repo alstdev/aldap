@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -389,6 +390,28 @@ func TestSearch_PagingAndFailover(t *testing.T) {
 	if ctl, _ := ldap.FindControl(last.Controls, ldap.ControlTypePaging).(*ldap.ControlPaging); ctl == nil || ctl.PagingSize != 0 {
 		t.Fatalf("paging not abandoned: %+v", last.Controls)
 	}
+	// A result of more bytes than asked for is refused, and the paging
+	// ends; one within the bound is not.
+	fss[0].reqs = nil
+	if _, err := u.Search(ctx, SearchRequest{Base: "dc=x", MaxBytes: 20}); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("byte limit: %v", err)
+	}
+	last = fss[0].reqs[len(fss[0].reqs)-1]
+	if ctl, _ := ldap.FindControl(last.Controls, ldap.ControlTypePaging).(*ldap.ControlPaging); ctl == nil || ctl.PagingSize != 0 {
+		t.Fatalf("paging not abandoned after the byte limit: %+v", last.Controls)
+	}
+	if res, err = u.Search(ctx, SearchRequest{Base: "dc=x", MaxBytes: 1 << 20}); err != nil || len(res.Entries) != 10 {
+		t.Fatalf("within the byte limit: %+v %v", res, err)
+	}
+	// The values of NameOnly are dropped and do not count.
+	fss[0].answer = func(*ldap.SearchRequest) []*ldap.Entry {
+		return []*ldap.Entry{ldap.NewEntry("cn=p,dc=x", map[string][]string{"cn": {"p"}, "jpegPhoto": {strings.Repeat("x", 100), "y"}})}
+	}
+	res, err = u.Search(ctx, SearchRequest{Base: "dc=x", MaxBytes: 50, NameOnly: []string{"jpegphoto", "audio"}})
+	if err != nil || len(res.Entries) != 1 || !slices.Equal(res.Entries[0].Get("jpegPhoto"), []string{""}) || res.Entries[0].First("cn") != "p" || len(res.Entries[0].Attrs) != 2 {
+		t.Fatalf("name only: %+v %v", res, err)
+	}
+	fss[0].answer = nil
 	// Size limit exceeded from the server.
 	fss[0].noPaging = true
 	res, err = u.Search(ctx, SearchRequest{Base: "dc=x", SizeLimit: 3})

@@ -481,3 +481,46 @@ func TestPosix_UserFields(t *testing.T) {
 		}
 	}
 }
+
+// TestNumbers_LowIsForAdmins: a number below uid_min or gid_min may belong
+// to a local account of a server, so a caller below the role admin does not
+// set one; leaving a number as it is and a higher one stay allowed.
+func TestNumbers_LowIsForAdmins(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	people := f.ouID(t, "ou=people,dc=example,dc=org")
+	groups := f.ouID(t, "ou=groups,dc=example,dc=org")
+	g := f.d.Guarded()
+	low := func(name string, err error, field string) {
+		t.Helper()
+		if !isField(err, field, ErrLowNumber) || !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v, want ErrLowNumber of %s", name, err, field)
+		}
+	}
+	ann := f.user(t, "ann", people)
+	team := f.group(t, "team", groups)
+	for _, n := range []int64{1000, 9999} {
+		_, err := g.CreateUser(UserInput{UID: sp("bob"), SN: sp("B"), Parent: sp(people), UIDNumber: i64(n)}, "op")
+		low("create user", err, "uidNumber")
+		_, err = g.UpdateUser(ann.ID, UserInput{UIDNumber: i64(n)}, "op")
+		low("update user", err, "uidNumber")
+		_, err = g.CreateGroup(GroupInput{CN: sp("ops"), Parent: sp(groups), GIDNumber: i64(n)}, "op")
+		low("create group", err, "gidNumber")
+		_, err = g.UpdateGroup(team.ID, GroupInput{GIDNumber: i64(n)}, "op")
+		low("update group", err, "gidNumber")
+		low("batch", g.Batch("op", func(tx *Tx) error {
+			_, _, err := tx.UpdateUser(ann.ID, UserInput{UIDNumber: i64(n)}, "")
+			return err
+		}), "uidNumber")
+	}
+	if u, err := g.UpdateUser(ann.ID, UserInput{UIDNumber: i64(20000)}, "op"); err != nil || u.UIDNumber != 20000 {
+		t.Errorf("a number above uid_min: %d %v", u.UIDNumber, err)
+	}
+	if u, err := f.d.UpdateUser(ann.ID, UserInput{UIDNumber: i64(1500)}, "admin"); err != nil || u.UIDNumber != 1500 {
+		t.Errorf("an administrator: %d %v", u.UIDNumber, err)
+	}
+	// The form of a user sends the number it shows.
+	if u, err := g.UpdateUser(ann.ID, UserInput{UIDNumber: i64(1500), Title: sp("Lead")}, "op"); err != nil || u.Title != "Lead" {
+		t.Errorf("a change that keeps the number: %+v %v", u.Title, err)
+	}
+}

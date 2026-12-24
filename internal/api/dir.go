@@ -76,6 +76,8 @@ func dirError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, directory.ErrNotFound):
 		code, status = "not_found", http.StatusNotFound
+	case errors.Is(err, directory.ErrLowNumber):
+		code, status = "low_number", http.StatusBadRequest
 	case errors.Is(err, directory.ErrInvalid):
 		code, status = "invalid", http.StatusBadRequest
 	case errors.Is(err, directory.ErrExists):

@@ -17,12 +17,13 @@ type importReportPage struct {
 	Ignored string
 	Skipped importList
 	// NotMoved are the attributes of the file that are not moved.
-	NotMoved     []importNotMovedView
-	NotMovedMore string
-	Notes        importList
-	Passwords    *importPasswordsView
-	Updated      importList
-	Created      importList
+	Roles, Matched importList
+	NotMoved       []importNotMovedView
+	NotMovedMore   string
+	Notes          importList
+	Passwords      *importPasswordsView
+	Updated        importList
+	Created        importList
 	// ID and Confirm name the check the form imports; Confirm is empty
 	// when the import changes nothing.
 	ID, Confirm string
@@ -46,10 +47,10 @@ type importList struct {
 }
 
 // importItemView is one entry of a list of a report: Sub is its DN or
-// its line; Member the member a note is about; Text the reason or what
-// changes.
+// its line; Member the member a note is about, or the group of a role; Text
+// the reason or what changes; After the members or the state it leads to.
 type importItemView struct {
-	Name, Sub, Member, Text string
+	Name, Sub, Member, Text, After string
 }
 
 // importNotMovedView is an attribute of the file that is not moved.
@@ -90,8 +91,17 @@ const (
 // whyKeys are the texts of the reasons that need no value of a field.
 var whyKeys = map[string]string{
 	"cycle": "import.why.cycle", "computer": "import.why.computer", "unit": "import.why.unit", "kind": "import.why.kind",
-	"in_use": "import.why.in_use",
+	"in_use": "import.why.in_use", "depth": "import.why.depth",
 }
+
+// matchedKeys are the texts of the accounts found by the login; importRoleKeys
+// those of the changes of the roles of the console; importStateKeys those of the
+// state of a user after the import.
+var (
+	matchedKeys     = map[string]string{"same_login": "import.matched.same_login", "linked": "import.matched.linked"}
+	importRoleKeys  = map[string]string{"role_gained": "import.roles.gained", "role_lost": "import.roles.lost"}
+	importStateKeys = map[string]string{"active": "import.state.active", "disabled": "import.state.disabled", "expired": "import.state.expired"}
+)
 
 // notMovedKeys are the texts of the reasons an attribute is not moved.
 var notMovedKeys = map[string]string{
@@ -164,10 +174,19 @@ func (h *Handler) reportPage(w http.ResponseWriter, r *http.Request, base *panel
 	p.Updated = p.list("import.updated", rep.Updated, check.Omitted.Updated, func(it core.ImportItem) importItemView {
 		v := itemView(p.panelPage, it)
 		v.Text = labels(it.Kind, it.Fields)
+		v.After = p.after(it)
 		return v
 	})
 	p.Created = p.list("import.created", rep.Created, check.Omitted.Created, func(it core.ImportItem) importItemView {
-		return itemView(p.panelPage, it)
+		v := itemView(p.panelPage, it)
+		v.After = p.after(it)
+		return v
+	})
+	p.Roles = p.list("import.roles.title", rep.Roles, check.Omitted.Roles, func(it core.ImportItem) importItemView {
+		return importItemView{Name: it.Name, Sub: it.DN, Member: it.Field, Text: p.text(importRoleKeys, it.Reason, "import.roles.any")}
+	})
+	p.Matched = p.list("import.matched.title", rep.Matched, check.Omitted.Matched, func(it core.ImportItem) importItemView {
+		return importItemView{Name: it.Name, Sub: it.DN, Text: p.text(matchedKeys, it.Reason, "import.matched.any")}
 	})
 	p.Notes = p.list("import.notes", rep.Notes, check.Omitted.Notes, func(it core.ImportItem) importItemView {
 		v := importItemView{Name: it.Name, Member: it.DN, Text: p.T("import.note.any")}
@@ -182,6 +201,29 @@ func (h *Handler) reportPage(w http.ResponseWriter, r *http.Request, base *panel
 		p.confirmation(check)
 	}
 	h.render.Render(w, status, "import_report", p)
+}
+
+// text is the text of a reason, or unknown when the page has none for it.
+func (p *importReportPage) text(keys map[string]string, reason, unknown string) string {
+	if key, ok := keys[reason]; ok {
+		return p.T(key)
+	}
+	return p.T(unknown)
+}
+
+// after says whom a group gets and in which state a user is after the
+// import.
+func (p *importReportPage) after(it core.ImportItem) string {
+	switch {
+	case len(it.Added) > 0 && it.AddedMore > 0:
+		return p.N("import.members_more", it.AddedMore, "names", strings.Join(it.Added, ", "))
+	case len(it.Added) > 0:
+		return p.T("import.members", "names", strings.Join(it.Added, ", "))
+	}
+	if key, ok := importStateKeys[it.State]; ok {
+		return p.T(key)
+	}
+	return ""
 }
 
 // heading names what a check read.

@@ -166,7 +166,7 @@ account is the envelope field `account`.
 |---|---|---|
 | `password_set` | low | `via`: `link`, `self_enroll` |
 | `password_changed` | low | `via`: `change` (the user page), `ldap` (Password Modify or a replace of `userPassword`, SPEC §26.4) |
-| `password_captured` | low | `via`: `ldap` (a bind of an application; `profile` names its profile), `web` (the user page). A password the directory the account was moved from accepted, kept as its Insigno password until `migration.capture_until` (SPEC §26.3) |
+| `password_captured` | medium | `via`: `ldap` (a bind of an application; `profile` names its profile), `web` (the user page). A password the directory the account was moved from accepted, kept as its Insigno password until `migration.capture_until` (SPEC §26.3) |
 | `password_link_created` | medium | `purpose` (`password`; `console`: a console link, SPEC §32.1; `totp`: a link for connecting 2FA, SPEC §35.4), `by` (`ipc` for a console link of `aldapctl admin link`, SPEC §33.2), `expires` (RFC 3339) |
 | `password_link_used` | low | `purpose`, `by` (who created the link), `expires` |
 | `password_link_revoked` | low; medium for `attempts` | `purpose`, `by`, `expires`, `reason`: `replaced`, `attempts`, `expired`, `revoked`, `upgrade` (a link for the 2FA of the admin console made before one 2FA per account), `role` (a console link of an account that lost its role in the admin console) |

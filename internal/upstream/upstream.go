@@ -482,6 +482,12 @@ type SearchRequest struct {
 	Attrs []string
 	// SizeLimit caps the number of entries (0 = unlimited).
 	SizeLimit int
+	// MaxBytes caps the bytes of the DNs and values of the result (0 =
+	// unlimited): a larger one is ErrTooLarge.
+	MaxBytes int64
+	// NameOnly lists attributes in lower case whose values are dropped as
+	// they come: the entry has one empty value in their place.
+	NameOnly []string
 	// TimeLimit is sent to the server (0 = none).
 	TimeLimit time.Duration
 }
@@ -560,6 +566,7 @@ func (u *Upstream) searchOn(ctx context.Context, s *server, req SearchRequest, f
 	}
 	paging := ldap.NewControlPaging(pageSize)
 	timeLimit := int(req.TimeLimit / time.Second)
+	var size int64
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -570,19 +577,17 @@ func (u *Upstream) searchOn(ctx context.Context, s *server, req SearchRequest, f
 			if ldap.IsErrorWithCode(err, ldap.LDAPResultReferral) {
 				return nil, fmt.Errorf("%w: %w", ErrReferral, err)
 			}
-			if isConnError(err) {
-				healthy = false
-			}
+			healthy = !isConnError(err)
 			return nil, err
 		}
-		if err != nil {
-			res.Truncated = true
-		}
+		res.Truncated = err != nil
 		res.Pages++
 		if sr != nil {
 			res.Referrals += len(sr.Referrals)
-			for _, e := range sr.Entries {
-				res.Entries = append(res.Entries, convertEntry(e))
+			size += res.add(sr.Entries, req.NameOnly)
+			if req.MaxBytes > 0 && size > req.MaxBytes {
+				u.abandonPaging(c, lr, sr)
+				return nil, ErrTooLarge
 			}
 		}
 		if req.SizeLimit > 0 && len(res.Entries) >= req.SizeLimit {
@@ -600,6 +605,34 @@ func (u *Upstream) searchOn(ctx context.Context, s *server, req SearchRequest, f
 		}
 		paging.SetCookie(ctl.Cookie)
 	}
+}
+
+// add appends the entries of one answer without the values of nameOnly and
+// returns their bytes.
+func (r *Result) add(entries []*ldap.Entry, nameOnly []string) int64 {
+	var size int64
+	for _, e := range entries {
+		entry := convertEntry(e)
+		for _, n := range nameOnly {
+			if _, ok := entry.Attrs[n]; ok {
+				entry.Attrs[n] = []string{""}
+			}
+		}
+		r.Entries = append(r.Entries, entry)
+		size += entry.size()
+	}
+	return size
+}
+
+// size is the number of bytes of the DN and the values of e.
+func (e Entry) size() int64 {
+	n := int64(len(e.DN))
+	for _, vals := range e.Attrs {
+		for _, v := range vals {
+			n += int64(len(v))
+		}
+	}
+	return n
 }
 
 // abandonPaging tells the server to drop the paging cursor (page size 0).

@@ -75,6 +75,11 @@ type ImportItem struct {
 	Value   string   `json:"value,omitempty"`
 	Message string   `json:"message,omitempty"`
 	Fields  []string `json:"fields,omitempty"`
+	// Added names the members a group gets, AddedMore how many more;
+	// State is the state a user has after the import.
+	Added     []string `json:"added,omitempty"`
+	AddedMore int      `json:"added_more,omitempty"`
+	State     string   `json:"state,omitempty"`
 }
 
 // ImportNotMoved is an attribute of the file that is not moved.
@@ -115,6 +120,11 @@ type ImportReport struct {
 	Updated   []ImportItem     `json:"updated"`
 	Created   []ImportItem     `json:"created"`
 	Notes     []ImportItem     `json:"notes"`
+	// Matched are the accounts that are already here with the login of a
+	// user of the file; Roles the users who get or lose a role of the
+	// console.
+	Matched []ImportItem `json:"matched"`
+	Roles   []ImportItem `json:"roles"`
 }
 
 // ImportOmitted counts the items each list of a report leaves out.
@@ -125,6 +135,8 @@ type ImportOmitted struct {
 	Notes    int `json:"notes"`
 	NotMoved int `json:"not_moved"`
 	Accounts int `json:"accounts"`
+	Matched  int `json:"matched"`
+	Roles    int `json:"roles"`
 }
 
 // ImportCheck is a check of an import, or the import it ran.

@@ -29,6 +29,7 @@ const (
 	ReasonDuplicate = "duplicate" // the file has Field twice
 	ReasonComputer  = "computer"  // a computer account
 	ReasonUnit      = "unit"      // the unit of the entry could not be made
+	ReasonDepth     = "depth"     // the unit lies too deep
 	ReasonKind      = "kind"      // the source identifier is of another kind of entry here
 	ReasonInUse     = "in_use"    // the unit is the search base of a profile
 	ReasonRefused   = "refused"   // another refusal of the directory, in Message
@@ -45,6 +46,20 @@ const (
 	ReasonMemberMissing = "member_missing" // a member is neither in the file nor here
 	ReasonMemberSkipped = "member_skipped" // a member is skipped
 	ReasonMembers       = "members"        // the members were refused, Message says why
+	// An account that is already here has the login of a user of the file,
+	// and nothing else tells that they are one person (Report.Matched).
+	ReasonSameLogin = "same_login" // left as it is: Options.Update is not given
+	ReasonLinked    = "linked"     // linked to the entry of the file, with its password when it had none
+	// The change of who has a role of the console (Report.Roles).
+	ReasonRoleGained = "role_gained"
+	ReasonRoleLost   = "role_lost"
+)
+
+// States of an account (Item.State).
+const (
+	StateActive   = "active"
+	StateDisabled = "disabled"
+	StateExpired  = "expired"
 )
 
 // Counts are the numbers of entries of one kind.
@@ -59,7 +74,9 @@ type Counts struct {
 // a group or the path of a unit; DN is its DN in the file (skipped) or
 // here (created, updated); Line is its line in the file. Value is the
 // value the file gives Field when that value is taken, refused or given
-// twice (bounded to MaxValue bytes).
+// twice (bounded to MaxValue bytes). Added names the members a group gets;
+// State is the state a user has after the import, when the user is new or
+// the import changes it.
 type Item struct {
 	Kind    string   `json:"kind"`
 	Name    string   `json:"name"`
@@ -70,6 +87,10 @@ type Item struct {
 	Value   string   `json:"value,omitempty"`
 	Message string   `json:"message,omitempty"`
 	Fields  []string `json:"fields,omitempty"`
+	Added   []string `json:"added,omitempty"`
+	// AddedMore counts the names Added leaves out in the console.
+	AddedMore int    `json:"added_more,omitempty"`
+	State     string `json:"state,omitempty"`
 }
 
 // MaxValue bounds the value of a field a report repeats.
@@ -126,6 +147,14 @@ type Report struct {
 	Updated   []Item     `json:"updated"`
 	Created   []Item     `json:"created"`
 	Notes     []Item     `json:"notes"`
+	// Matched are the accounts that are already here and that the file
+	// names by the login alone; Roles the users who get or lose a role of
+	// the console, Field is the DN of its group.
+	Matched []Item `json:"matched"`
+	Roles   []Item `json:"roles"`
+
+	// at finds the lines of NotMoved and Passwords.Unsafe.
+	at map[string]int
 }
 
 // Changes reports whether importing the report changes anything: an
@@ -182,6 +211,7 @@ func count(n int, one, more string) string {
 
 func newReport(format string) *Report {
 	return &Report{Format: format, Skipped: []Item{}, NotMoved: []NotMoved{}, Updated: []Item{}, Created: []Item{}, Notes: []Item{},
+		Matched: []Item{}, Roles: []Item{}, at: map[string]int{},
 		Passwords: Passwords{Unsafe: []Unsafe{}}}
 }
 
@@ -218,25 +248,24 @@ func (r *Report) unchanged(kind string) { r.counts(kind).Unchanged++ }
 
 // notMoved counts an attribute of one entry that is not moved.
 func (r *Report) notMoved(kind, attr, reason string) {
-	for i := range r.NotMoved {
-		n := &r.NotMoved[i]
-		if n.Kind == kind && n.Attr == attr && n.Reason == reason {
-			n.Entries++
-			return
-		}
+	key := "nm/" + kind + "/" + reason + "/" + attr
+	if i, ok := r.at[key]; ok {
+		r.NotMoved[i].Entries++
+		return
 	}
+	r.at[key] = len(r.NotMoved)
 	r.NotMoved = append(r.NotMoved, NotMoved{Kind: kind, Attr: attr, Entries: 1, Reason: reason})
 }
 
 // unsafe lists an account whose hash is not moved.
 func (r *Report) unsafe(scheme, reason, account string) {
-	for i := range r.Passwords.Unsafe {
+	key := "pw/" + reason + "/" + scheme
+	if i, ok := r.at[key]; ok {
 		u := &r.Passwords.Unsafe[i]
-		if u.Scheme == scheme && u.Reason == reason {
-			u.Accounts = append(u.Accounts, account)
-			return
-		}
+		u.Accounts = append(u.Accounts, account)
+		return
 	}
+	r.at[key] = len(r.Passwords.Unsafe)
 	r.Passwords.Unsafe = append(r.Passwords.Unsafe, Unsafe{Scheme: scheme, Reason: reason, Accounts: []string{account}})
 }
 

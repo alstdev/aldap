@@ -326,6 +326,17 @@ func TestDirectory_FormKeepsInput(t *testing.T) {
 		t.Error("a value is written as markup")
 	}
 
+	// A number of Linux that only an administrator sets.
+	op := dirAs(t, core.RoleOperator)
+	form = newUserForm()
+	form.Set("uid", "o.novak")
+	form.Set("uidn", "1000")
+	if r := op.act(pathDirUserNew, form); r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.body, `id="uidn-error"`) || !strings.Contains(r.body, `value="1000"`) {
+		t.Errorf("a low number: %d", r.Code)
+	} else {
+		op.has(r, "dir.form.error.number_low")
+	}
+
 	// A value the panel converts is checked first; the core is not asked.
 	form = newUserForm()
 	form.Set("uid", "n.new")

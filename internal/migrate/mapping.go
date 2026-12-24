@@ -78,14 +78,11 @@ var serviceAttrs = func() map[string]bool {
 	return m
 }()
 
-// binaryAttr reports pictures and certificates: the directory keeps none.
-func binaryAttr(k string) bool {
-	switch k {
-	case "jpegphoto", "thumbnailphoto", "photo", "usercertificate", "usersmimecertificate", "cacertificate", "audio":
-		return true
-	}
-	return false
-}
+// binaryNames are pictures and certificates: the directory keeps none, so
+// the server of [migration] is read without their values.
+var binaryNames = []string{"jpegphoto", "thumbnailphoto", "photo", "usercertificate", "usersmimecertificate", "cacertificate", "audio"}
+
+func binaryAttr(k string) bool { return slices.Contains(binaryNames, k) }
 
 // userInput is a user of the file as an input of the directory.
 type userInput struct {
@@ -354,6 +351,10 @@ func dateOrTime(v string) (string, bool) {
 // word, or an attribute counted as not moved.
 func (p *planner) extra(kind string, r *Record, k string, fields map[string][]string) {
 	vs := r.Values(k)
+	if binaryAttr(k) && len(vs) == 1 && vs[0] == "" { // read without its values
+		p.rep.notMoved(kind, r.written(k), ReasonBinary)
+		return
+	}
 	if f, ok := p.fields[kind+"/"+k]; ok {
 		v := slices.Clone(vs)
 		if p.csv && f.Multi {

@@ -852,8 +852,9 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
   again, and in `POST dir/import` with `confirm`, which imports it. Another session does not see
   the check (`409 expired`). A check that changes nothing has no `confirm` and is not imported.
   When the directory changed since the check, nothing changes and `409 changed` carries the new
-  check in `import`. Each list of the report holds at most 500 items, and the unsafe passwords at
-  most 500 accounts in all; `omitted` counts what each leaves out.
+  check in `import`. Each list of the report holds at most 500 items, the unsafe passwords at most
+  500 accounts in all, and `added` of a group at most 100 names (`added_more` counts the others);
+  `omitted` counts what each leaves out.
 - The passwords of moved users (`SPEC.md` §26.3): `GET dir/import` counts the users moved from
   another directory (`passwords`: `moved`, `own`, `without`, `must_change`); `source` has
   `capture_until`, the end of keeping passwords at sign-in in force, and `capture_stored` when it
@@ -881,10 +882,12 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
 | Code | Status | Meaning |
 |---|---|---|
 | `invalid` | 400 | a value is refused; `field` names it |
+| `low_number` | 400 | a `uidNumber` or `gidNumber` below `uid_min` or `gid_min`: only the role `admin` sets it |
 | `unknown`, `ambiguous` | 400 | no user or group has the name of a member, or a user and a group both have it |
 | `exists`, `changed`, `conflict`, `cycle`, `deleted`, `not_deleted`, `not_empty`, `in_use`, `confirm`, `expired`, `no_source` | 409 | the state does not allow the change |
 | `empty`, `format` | 400 | the file is empty, or it does not parse; `line` is its line |
 | `too_large` | 413 | the file is larger than `max_bytes` |
+| `too_many` | 422 | the import would make more than 10,000 units, or 10,000 groups of the column `groups` |
 | `source_unavailable` | 502 | the server of `[migration]` did not answer, refused the reader or returned too much |
 | `busy` | 503 | the core keeps as many checks as it can: try again in a few minutes |
 | `code_required`, `invalid_code` | 403 | a 2FA code is needed, or it was not accepted |

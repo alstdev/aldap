@@ -12,36 +12,39 @@ import (
 // a user or another group, not the group itself, and no member group may
 // hold the group, directly or below (SPEC §25.4). The caller holds mu.
 func (d *Directory) members(id string, cur []string, in GroupInput) ([]string, error) {
-	out := slices.Clone(cur)
+	all := slices.Clone(cur)
 	if in.Members != nil {
-		out = trimList(in.Members)
+		all = trimList(in.Members)
 	}
 	for _, m := range in.AddMembers {
-		if m = strings.TrimSpace(m); m != "" && !slices.Contains(out, m) {
+		if m = strings.TrimSpace(m); m != "" {
+			all = append(all, m)
+		}
+	}
+	drop := map[string]bool{}
+	for _, m := range in.RemoveMembers {
+		drop[strings.TrimSpace(m)] = true
+	}
+	out := all[:0]
+	for _, m := range all {
+		if !drop[m] {
+			drop[m] = true
 			out = append(out, m)
 		}
 	}
-	for _, m := range in.RemoveMembers {
-		out = slices.DeleteFunc(out, func(x string) bool { return x == strings.TrimSpace(m) })
-	}
-	seen := map[string]bool{}
-	dedup := out[:0]
-	for _, m := range out {
-		if !seen[m] {
-			seen[m] = true
-			dedup = append(dedup, m)
-		}
-	}
-	out = dedup
 	if len(out) > maxMembers {
 		return nil, invalid("member", "at most %d direct members", maxMembers)
+	}
+	had := make(map[string]bool, len(cur))
+	for _, m := range cur {
+		had[m] = true
 	}
 	for _, m := range out {
 		me := d.entries[m]
 		if me == nil || me.Kind == KindOU {
 			return nil, invalid("member", "must be ids of users and groups")
 		}
-		if me.marked() && !slices.Contains(cur, m) {
+		if me.marked() && !had[m] {
 			return nil, &FieldError{Field: "member", Msg: "an entry marked for deletion cannot become a member: restore it first", Err: ErrDeleted}
 		}
 		if m == id || (me.Kind == KindGroup && id != "" && d.holds(m, id)) {

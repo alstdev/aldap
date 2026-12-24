@@ -1,8 +1,11 @@
 package migrate
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -55,10 +58,13 @@ type groupJob struct {
 	isNew bool
 	in    directory.GroupInput
 	src   string
+	// item is the place of a new group in Report.Created.
+	item int
 }
 
 // planner runs the records of a file through a Tx and fills the report.
 type planner struct {
+	ctx     context.Context //nolint:containedctx // lives as long as one plan
 	tx      *directory.Tx
 	o       Options
 	csv     bool
@@ -80,8 +86,10 @@ type planner struct {
 	// could not be made.
 	units    map[string]string
 	unitFail map[string]bool
-	hashes   []hashTask
-	jobs     []*groupJob
+	// made counts the units the import makes.
+	made   int
+	hashes []hashTask
+	jobs   []*groupJob
 	// tableGroups are the groups of the column «groups», in order.
 	tableGroups []string
 	tableUsers  map[string][]string
@@ -99,8 +107,8 @@ func (e errAbort) Unwrap() error { return e.err }
 
 // plan imports recs through tx and returns the report and the hashes to
 // keep.
-func plan(tx *directory.Tx, recs []*Record, o Options, pw Vault, account func(directory.User) vault.Account) (*Report, []hashTask, error) {
-	p := &planner{tx: tx, o: o, csv: o.Format == FormatCSV, rep: newReport(o.Format), pw: pw, account: account,
+func plan(ctx context.Context, tx *directory.Tx, recs []*Record, o Options, pw Vault, account func(directory.User) vault.Account) (*Report, []hashTask, error) {
+	p := &planner{ctx: ctx, tx: tx, o: o, csv: o.Format == FormatCSV, rep: newReport(o.Format), pw: pw, account: account,
 		fields: map[string]directory.Field{}, byDN: map[string]string{}, skipped: map[string]bool{}, seen: map[string]bool{},
 		uidIDs: map[string]string{}, units: map[string]string{}, unitFail: map[string]bool{}, tableUsers: map[string][]string{}}
 	for _, f := range tx.Fields() {
@@ -145,7 +153,12 @@ func plan(tx *directory.Tx, recs []*Record, o Options, pw Vault, account func(di
 			p.rep.Ignored++
 		}
 	}
-	slices.SortStableFunc(units, func(a, b *Record) int { return depth(a.DN) - depth(b.DN) })
+	depths := make(map[*Record]int, len(units))
+	for _, r := range units {
+		depths[r] = depth(r.DN)
+	}
+	slices.SortStableFunc(units, func(a, b *Record) int { return depths[a] - depths[b] })
+	roles := tx.RoleHolders()
 	steps := []func([]*Record) error{p.importUnits, p.importUsers, p.importGroups, p.groupMembers, p.tableGroupMembers}
 	lists := [][]*Record{units, users, groups, nil, nil}
 	for i, step := range steps {
@@ -153,8 +166,38 @@ func plan(tx *directory.Tx, recs []*Record, o Options, pw Vault, account func(di
 			return nil, nil, err
 		}
 	}
+	p.roles(roles)
 	p.rep.sort()
 	return p.rep, p.hashes, nil
+}
+
+// roles lists the users who get or lose a role of the console by the
+// import; before are the holders of the roles without it.
+func (p *planner) roles(before map[string][]string) {
+	after := p.tx.RoleHolders()
+	add := func(group, reason string, from, to []string) {
+		had := make(map[string]bool, len(from))
+		for _, id := range from {
+			had[id] = true
+		}
+		for _, id := range to {
+			if had[id] {
+				continue
+			}
+			if name, dn, ok := p.tx.UserName(id); ok {
+				p.rep.Roles = append(p.rep.Roles, Item{Kind: KindUser, Name: name, DN: dn, Reason: reason, Field: group})
+			}
+		}
+	}
+	for _, group := range slices.Sorted(maps.Keys(after)) {
+		add(group, ReasonRoleGained, before[group], after[group])
+	}
+	for _, group := range slices.Sorted(maps.Keys(before)) {
+		add(group, ReasonRoleLost, after[group], before[group])
+	}
+	slices.SortStableFunc(p.rep.Roles, func(a, b Item) int {
+		return cmp.Or(cmp.Compare(a.Field, b.Field), cmp.Compare(a.Reason, b.Reason), cmp.Compare(a.Name, b.Name))
+	})
 }
 
 func depth(dn string) int {
@@ -209,12 +252,19 @@ func pathKey(path []string) string { return strings.ToLower(strings.Join(path, "
 
 // ensureUnit finds or makes the units of path and returns the last; the
 // root for an empty path.
-func (p *planner) ensureUnit(path []string) (string, bool) {
+func (p *planner) ensureUnit(path []string) (string, bool, error) {
+	if len(path) > maxDepth {
+		if key := pathKey(path); !p.unitFail[key] {
+			p.unitFail[key] = true
+			p.rep.skip(tooDeep(Item{Kind: KindUnit, Name: clip(strings.Join(path, "/"))}))
+		}
+		return "", false, nil
+	}
 	parent := ""
 	for i := range path {
 		key := pathKey(path[:i+1])
 		if p.unitFail[key] {
-			return "", false
+			return "", false, nil
 		}
 		if id, ok := p.units[key]; ok {
 			parent = id
@@ -231,13 +281,30 @@ func (p *planner) ensureUnit(path []string) (string, bool) {
 			p.unitFail[key] = true
 			reason, field, msg := refusal(err)
 			p.rep.skip(Item{Kind: KindUnit, Name: strings.Join(path[:i+1], "/"), Reason: reason, Field: field, Message: msg})
-			return "", false
+			return "", false, nil
+		}
+		if err := p.unitMade(); err != nil {
+			return "", false, err
 		}
 		p.rep.created(Item{Kind: KindUnit, Name: strings.Join(path[:i+1], "/"), DN: ou.DN})
 		p.units[key] = ou.ID
 		parent = ou.ID
 	}
-	return parent, true
+	return parent, true, nil
+}
+
+// tooDeep refuses a unit below maxDepth levels.
+func tooDeep(it Item) Item {
+	it.Reason, it.Message = ReasonDepth, fmt.Sprintf("more than %d levels of units", maxDepth)
+	return it
+}
+
+// unitMade counts a unit of the import and stops one that makes too many.
+func (p *planner) unitMade() error {
+	if p.made++; p.made > maxUnits {
+		return fmt.Errorf("%w: more than %d organizational units", ErrTooMuch, maxUnits)
+	}
+	return nil
 }
 
 // topUnit returns the top-level unit named name, else the root.
@@ -326,11 +393,21 @@ func (p *planner) source(r *Record, it Item) (string, bool) {
 func (p *planner) importUnits(recs []*Record) error {
 	p.cur = nil
 	for _, r := range recs {
+		if err := p.ctx.Err(); err != nil {
+			return err
+		}
 		path := p.treePath(r.DN, true)
 		it := Item{Kind: KindUnit, Name: strings.Join(path, "/"), DN: r.DN, Line: r.Line}
 		key := canon(r.DN)
 		if len(path) == 0 {
 			p.rep.Ignored++
+			continue
+		}
+		if len(path) > maxDepth {
+			it.Name = clip(it.Name)
+			p.rep.skip(tooDeep(it))
+			p.skipped[key] = true
+			p.unitFail[pathKey(path)] = true
 			continue
 		}
 		if !p.once("unit/" + pathKey(path)) {
@@ -345,7 +422,10 @@ func (p *planner) importUnits(recs []*Record) error {
 			continue
 		}
 		p.unitAttrs(r)
-		parent, ok := p.ensureUnit(path[:len(path)-1])
+		parent, ok, err := p.ensureUnit(path[:len(path)-1])
+		if err != nil {
+			return err
+		}
 		if !ok {
 			it.Reason = ReasonUnit
 			p.rep.skip(it)
@@ -354,7 +434,7 @@ func (p *planner) importUnits(recs []*Record) error {
 			continue
 		}
 		name := path[len(path)-1]
-		id := ""
+		id, bind := "", src
 		if f, found := p.tx.BySource(src); found {
 			if f.Kind != directory.KindOU {
 				it.Reason = ReasonKind
@@ -366,6 +446,9 @@ func (p *planner) importUnits(recs []*Record) error {
 			id = f.ID
 		} else if ou, found := p.tx.ChildOU(parent, name); found {
 			id = ou.ID
+			if !p.o.Update {
+				bind = ""
+			}
 		}
 		if id == "" {
 			ou, _, err := p.tx.CreateOU(directory.OUInput{Name: &name, Parent: &parent}, src)
@@ -377,6 +460,9 @@ func (p *planner) importUnits(recs []*Record) error {
 				}
 				continue
 			}
+			if err := p.unitMade(); err != nil {
+				return err
+			}
 			it.DN = ou.DN
 			p.rep.created(it)
 			p.units[pathKey(path)], p.byDN[key] = ou.ID, ou.ID
@@ -386,8 +472,8 @@ func (p *planner) importUnits(recs []*Record) error {
 		if cur, _ := p.tx.OU(id); !strings.EqualFold(cur.Name, name) {
 			in.Name = &name
 		}
-		done, err := p.update(it, func() (string, directory.Applied, error) {
-			ou, a, err := p.tx.UpdateOU(id, in, src)
+		done, err := p.update(&it, func() (string, directory.Applied, error) {
+			ou, a, err := p.tx.UpdateOU(id, in, bind)
 			return ou.DN, a, err
 		})
 		if err != nil {
@@ -407,22 +493,22 @@ func (p *planner) importUnits(recs []*Record) error {
 // kept only with Options.Update, else undone and listed as differing.
 // It reports whether the entry is here as the file has it or stays as
 // it is here (differs): false when the change was refused.
-func (p *planner) update(it Item, fn func() (string, directory.Applied, error)) (bool, error) {
+func (p *planner) update(it *Item, fn func() (string, directory.Applied, error)) (bool, error) {
 	sp := p.tx.Savepoint()
 	dn, a, err := fn()
 	if err != nil {
-		return false, p.skipErr(it, err)
+		return false, p.skipErr(*it, err)
 	}
 	switch {
 	case !a.Changed():
 		p.rep.unchanged(it.Kind)
 	case !p.o.Update:
 		p.tx.RollbackTo(sp)
-		it.Reason, it.Fields = ReasonDiffers, a.Fields
-		p.rep.skip(it)
+		it.Reason, it.Fields, it.Added, it.State = ReasonDiffers, a.Fields, nil, ""
+		p.rep.skip(*it)
 	default:
 		it.DN, it.Fields = dn, a.Fields
-		p.rep.updated(it)
+		p.rep.updated(*it)
 	}
 	return true, nil
 }
@@ -479,6 +565,9 @@ func (p *planner) importUsers(recs []*Record) error {
 		defUnit = p.topUnit(defaultUserUnit)
 	}
 	for _, r := range recs {
+		if err := p.ctx.Err(); err != nil {
+			return err
+		}
 		p.cur = nil
 		u := p.userInput(r)
 		it := Item{Kind: KindUser, Name: u.uid, DN: r.DN, Line: r.Line}
@@ -501,61 +590,131 @@ func (p *planner) importUsers(recs []*Record) error {
 			p.skipped[key] = true
 			continue
 		}
-		parent, ok := p.parentOf(r, u.unit, defUnit)
+		parent, ok, err := p.parentOf(r, u.unit, defUnit)
+		if err != nil {
+			return err
+		}
 		if !ok {
 			skip(ReasonUnit, "")
 			continue
 		}
-		id, reason := p.matchUser(src, u.uid)
+		id, byLogin, reason := p.matchUser(src, u.uid)
 		if reason != "" {
 			skip(reason, "uid")
 			continue
 		}
-		in := u.in
-		in.UID = &u.uid
-		p.cur = &in
 		if id == "" {
-			in.Parent = &parent
-			user, _, err := withRetry(p, KindUser, p.userOptional(&in), func() (directory.User, directory.Applied, error) {
-				return p.tx.CreateUser(in, src)
-			})
-			if err != nil {
-				p.skipped[key] = true
-				if err := p.skipErr(it, err); err != nil {
-					return err
-				}
-				continue
-			}
-			it.DN = user.DN
-			p.rep.created(it)
-			p.entryDone(key, u, user)
-			continue
+			err = p.newUser(it, key, src, parent, u)
+		} else {
+			err = p.oldUser(it, key, id, src, parent, u, byLogin)
 		}
-		if p.o.Unit == "" {
-			in.Parent = &parent
-		}
-		var user directory.User
-		done, err := p.update(it, func() (string, directory.Applied, error) {
-			v, a, err := withRetry(p, KindUser, p.userOptional(&in), func() (directory.User, directory.Applied, error) {
-				return p.tx.UpdateUser(id, in, src)
-			})
-			user = v
-			return v.DN, a, err
-		})
 		if err != nil {
 			return err
 		}
-		if !done {
-			p.skipped[key] = true
-			continue
-		}
-		if p.differs(KindUser, u.uid) {
-			p.byDN[key], p.uidIDs[u.uid] = id, id
-			continue
-		}
-		p.entryDone(key, u, user)
 	}
 	return nil
+}
+
+// newUser makes a user of the file.
+func (p *planner) newUser(it Item, key, src, parent string, u userInput) error {
+	in := u.in
+	in.UID, in.Parent = &u.uid, &parent
+	p.cur = &in
+	user, _, err := withRetry(p, KindUser, p.userOptional(&in), func() (directory.User, directory.Applied, error) {
+		return p.tx.CreateUser(in, src)
+	})
+	if err != nil {
+		p.skipped[key] = true
+		return p.skipErr(it, err)
+	}
+	it.DN, it.State = user.DN, p.state(user)
+	p.rep.created(it)
+	if err := p.entryDone(key, u, user); err != nil {
+		return err
+	}
+	p.password(u, user)
+	return nil
+}
+
+// oldUser changes the user id, which is here already, to what the file
+// has; byLogin: only the login says that it is the user of the file.
+func (p *planner) oldUser(it Item, key, id, src, parent string, u userInput, byLogin bool) error {
+	in := u.in
+	in.UID = &u.uid
+	p.cur = &in
+	if p.o.Unit == "" {
+		in.Parent = &parent
+	}
+	bind := src
+	if byLogin && !p.o.Update {
+		bind = ""
+	}
+	var user directory.User
+	done, err := p.update(&it, func() (string, directory.Applied, error) {
+		v, a, err := withRetry(p, KindUser, p.userOptional(&in), func() (directory.User, directory.Applied, error) {
+			return p.tx.UpdateUser(id, in, bind)
+		})
+		user = v
+		if slices.Contains(a.Fields, "disabled") || slices.Contains(a.Fields, "expires") {
+			it.State = p.state(v)
+		}
+		return v.DN, a, err
+	})
+	if err != nil {
+		return err
+	}
+	if !done {
+		p.skipped[key] = true
+		return nil
+	}
+	if p.differs(KindUser, u.uid) {
+		p.byDN[key], p.uidIDs[u.uid] = id, id
+		return nil
+	}
+	if err := p.entryDone(key, u, user); err != nil {
+		return err
+	}
+	if byLogin {
+		p.sameLogin(it, src, u, user)
+		return nil
+	}
+	p.password(u, user)
+	return nil
+}
+
+// state names the state of a user.
+func (p *planner) state(u directory.User) string {
+	switch {
+	case u.Disabled:
+		return StateDisabled
+	case u.Expires != nil && !p.tx.Now().Before(*u.Expires):
+		return StateExpired
+	}
+	return StateActive
+}
+
+// sameLogin settles an account that was here before and that the file
+// names by the login alone. The login does not tell that they are one
+// person: without Options.Update the account is neither linked to the entry
+// nor given its password. The report names it when that matters.
+func (p *planner) sameLogin(it Item, src string, u userInput, user directory.User) {
+	it.DN, it.Fields, it.State, it.Reason = user.DN, nil, "", ReasonLinked
+	if !p.o.Update {
+		it.Reason = ReasonSameLogin
+		withheld := u.hash != "" && !p.own(user)
+		if !withheld {
+			p.password(u, user)
+		}
+		if src != "" || withheld {
+			p.rep.Matched = append(p.rep.Matched, it)
+		}
+		return
+	}
+	moved := p.rep.Passwords.Moved
+	p.password(u, user)
+	if src != "" || p.rep.Passwords.Moved > moved {
+		p.rep.Matched = append(p.rep.Matched, it)
+	}
 }
 
 // differs reports whether the last item skipped is the entry name, left
@@ -566,10 +725,10 @@ func (p *planner) differs(kind, name string) bool {
 }
 
 // parentOf is the unit a user or group of the file goes into.
-func (p *planner) parentOf(r *Record, unit, def string) (string, bool) {
+func (p *planner) parentOf(r *Record, unit, def string) (string, bool, error) {
 	switch {
 	case p.o.Unit != "":
-		return p.o.Unit, true
+		return p.o.Unit, true, nil
 	case p.csv && strings.TrimSpace(unit) != "":
 		var path []string
 		for _, s := range strings.Split(unit, "/") {
@@ -579,40 +738,40 @@ func (p *planner) parentOf(r *Record, unit, def string) (string, bool) {
 		}
 		return p.ensureUnit(path)
 	case p.csv:
-		return def, true
+		return def, true, nil
 	}
 	return p.ensureUnit(p.treePath(r.DN, false))
 }
 
 // matchUser finds the user here that a user of the file is: by its
-// source identifier, else by the login. A login here bound to another
-// source is another person.
-func (p *planner) matchUser(src, uid string) (string, string) {
+// source identifier, else by the login (byLogin). A login here bound to
+// another source is another person.
+func (p *planner) matchUser(src, uid string) (id string, byLogin bool, reason string) {
 	if f, ok := p.tx.BySource(src); ok {
 		switch {
 		case f.Kind != directory.KindUser:
-			return "", ReasonKind
+			return "", false, ReasonKind
 		case f.Deleted:
-			return "", ReasonMarked
+			return "", false, ReasonMarked
 		}
-		return f.ID, ""
+		return f.ID, false, ""
 	}
 	u, ok := p.tx.UserByUID(uid)
 	if !ok {
-		return "", ""
+		return "", false, ""
 	}
 	switch {
 	case u.Deleted != nil:
-		return "", ReasonMarked
+		return "", false, ReasonMarked
 	case src != "" && p.tx.SourceOf(u.ID) != "" && p.tx.SourceOf(u.ID) != src:
-		return "", ReasonExists
+		return "", false, ReasonExists
 	}
-	return u.ID, ""
+	return u.ID, true, ""
 }
 
 // entryDone records a user that is here as the file has it: its DN for
-// the members of groups, its groups of a table and its password hash.
-func (p *planner) entryDone(key string, u userInput, user directory.User) {
+// the members of groups and its groups of a table.
+func (p *planner) entryDone(key string, u userInput, user directory.User) error {
 	if key != "" {
 		p.byDN[key] = user.ID
 	}
@@ -620,22 +779,32 @@ func (p *planner) entryDone(key string, u userInput, user directory.User) {
 	for _, g := range u.groups {
 		k := strings.ToLower(g)
 		if _, ok := p.tableUsers[k]; !ok {
+			if len(p.tableGroups) >= maxUnits {
+				return fmt.Errorf("%w: more than %d groups in the column «%s»", ErrTooMuch, maxUnits, ColGroups)
+			}
 			p.tableGroups = append(p.tableGroups, g)
 		}
 		p.tableUsers[k] = append(p.tableUsers[k], user.ID)
 	}
-	p.password(u, user)
+	return nil
+}
+
+// own reports whether a user already has a password here.
+func (p *planner) own(user directory.User) bool {
+	if p.pw == nil || p.account == nil {
+		return false
+	}
+	own, err := p.pw.HasOwn(p.account(user).Key)
+	return err == nil && own
 }
 
 // password counts the hash of a user and keeps it for after the import.
 // A user who already has an own password here keeps it: the hash of the
 // file, safe or not, is not moved.
 func (p *planner) password(u userInput, user directory.User) {
-	if p.pw != nil && p.account != nil {
-		if own, err := p.pw.HasOwn(p.account(user).Key); err == nil && own {
-			p.rep.Passwords.Kept++
-			return
-		}
+	if p.own(user) {
+		p.rep.Passwords.Kept++
+		return
 	}
 	if u.hash == "" {
 		p.rep.Passwords.Without++

@@ -141,6 +141,10 @@ type Directory struct {
 	mails    map[string][]string
 	groups   map[string]string
 	memberOf map[string][]string
+	// ous index the organizational units by parent and name (ouKey).
+	ous map[string]string
+	// kids counts the entries right in a unit by its id.
+	kids map[string]int
 	// uidNums and gidNums index users by uidNumber and groups by
 	// gidNumber.
 	uidNums map[int64]string
@@ -151,7 +155,10 @@ type Directory struct {
 	// bulkKey signs the confirmations of mass actions; it is made on the
 	// first one and lives as long as the process.
 	bulkKey []byte
-	// batch collects the changes while Batch runs.
+	// gen counts the changes of the entries, the numbers and the settings:
+	// a Batch keeps its plan only over the directory it was made for.
+	gen uint64
+	// batch collects the changes of the copy a Batch works on.
 	batch *batch
 	// guarded refuses the changes of ErrRole while a call of Guarded runs.
 	guarded bool
@@ -184,6 +191,7 @@ func (d *Directory) Configure(s Settings) {
 	d.mu.Lock()
 	changed := d.o.BaseDN != s.BaseDN || d.o.NestedMemberOf != s.NestedMemberOf || d.o.Posix != s.Posix
 	d.o.Settings = s
+	d.gen++
 	loaded := d.loaded
 	d.mu.Unlock()
 	if changed && loaded {
@@ -482,16 +490,22 @@ func (d *Directory) newID() (string, error) {
 	}
 }
 
-// reindex rebuilds the indexes from the entries. The caller holds mu.
+// reindex rebuilds the indexes from the entries, which changed. The
+// caller holds mu.
 func (d *Directory) reindex() {
+	d.gen++
+	d.ous, d.kids = map[string]string{}, map[string]int{}
 	d.uids, d.mails, d.groups, d.memberOf = map[string]string{}, map[string][]string{}, map[string]string{}, map[string][]string{}
 	d.uidNums, d.gidNums = map[int64]string{}, map[int64]string{}
 	d.sources = map[string]string{}
 	for id, e := range d.entries {
+		d.kids[e.Parent]++
 		if e.Source != "" {
 			d.sources[e.Source] = id
 		}
 		switch e.Kind {
+		case KindOU:
+			d.ous[ouKey(e.Parent, e.Name)] = id
 		case KindUser:
 			d.uids[fold(e.Name)] = id
 			if e.User.UIDNumber != 0 {

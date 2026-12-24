@@ -497,6 +497,9 @@ func (f *fakeCore) AdminDirUserCreate(_ context.Context, who core.Caller, in cor
 			return core.DirUser{}, &core.Error{Status: http.StatusConflict, Code: "exists", Field: "uid", Message: "exists"}
 		}
 	}
+	if in.UIDNumber != nil && *in.UIDNumber < 10000 && f.role != core.RoleAdmin {
+		return core.DirUser{}, &core.Error{Status: http.StatusBadRequest, Code: codeLowNumber, Field: "uidNumber", Message: "low"}
+	}
 	return core.DirUser{ID: idNew, UID: deref(in.UID)}, nil
 }
 

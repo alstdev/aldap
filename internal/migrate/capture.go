@@ -109,7 +109,7 @@ func (c *Capture) Check(ctx context.Context, id string, a vault.Account, passwor
 		return false, err
 	}
 	if c.Events != nil {
-		c.Events.Emit(events.Event{Event: events.PasswordCaptured, Level: events.LevelLow, Account: a.Name, Profile: profile,
+		c.Events.Emit(events.Event{Event: events.PasswordCaptured, Level: events.LevelMedium, Account: a.Name, Profile: profile,
 			Data: map[string]any{"via": via}})
 	}
 	return must, nil

@@ -110,6 +110,9 @@ func cycles(groups []*Record) map[string]bool {
 func (p *planner) importGroups(recs []*Record) error {
 	cyclic := cycles(recs)
 	for _, r := range recs {
+		if err := p.ctx.Err(); err != nil {
+			return err
+		}
 		in, cn := p.groupInput(r)
 		p.cur = &in
 		it := Item{Kind: KindGroup, Name: cn, DN: r.DN, Line: r.Line}
@@ -135,34 +138,20 @@ func (p *planner) importGroups(recs []*Record) error {
 			p.skipped[key] = true
 			continue
 		}
-		parent, ok := p.parentOf(r, "", "")
+		parent, ok, err := p.parentOf(r, "", "")
+		if err != nil {
+			return err
+		}
 		if !ok {
 			skip(ReasonUnit, "")
 			continue
 		}
-		id := ""
-		if f, found := p.tx.BySource(src); found {
-			switch {
-			case f.Kind != directory.KindGroup:
-				skip(ReasonKind, "")
-				continue
-			case f.Deleted:
-				skip(ReasonMarked, "")
-				continue
-			}
-			id = f.ID
-		} else if g, found := p.tx.GroupByCN(cn); found {
-			switch {
-			case g.Deleted != nil:
-				skip(ReasonMarked, "cn")
-				continue
-			case src != "" && p.tx.SourceOf(g.ID) != "" && p.tx.SourceOf(g.ID) != src:
-				skip(ReasonExists, "cn")
-				continue
-			}
-			id = g.ID
+		id, bind, reason, field := p.matchGroup(src, cn)
+		if reason != "" {
+			skip(reason, field)
+			continue
 		}
-		job := &groupJob{rec: r, id: id, name: cn, src: src}
+		job := &groupJob{rec: r, id: id, name: cn, src: bind}
 		if id != "" {
 			in.CN = &cn
 			if p.o.Unit == "" {
@@ -186,11 +175,40 @@ func (p *planner) importGroups(recs []*Record) error {
 		}
 		it.DN = g.DN
 		p.rep.created(it)
-		job.id, job.isNew = g.ID, true
+		job.id, job.isNew, job.item = g.ID, true, len(p.rep.Created)-1
 		p.jobs = append(p.jobs, job)
 		p.byDN[key] = g.ID
 	}
 	return nil
+}
+
+// matchGroup finds the group here that a group of the file is: by its
+// source identifier, else by the name. bind is the identifier the group
+// gets: none when only the name says that they are one group and
+// Options.Update is not given.
+func (p *planner) matchGroup(src, cn string) (id, bind, reason, field string) {
+	if f, found := p.tx.BySource(src); found {
+		switch {
+		case f.Kind != directory.KindGroup:
+			return "", "", ReasonKind, ""
+		case f.Deleted:
+			return "", "", ReasonMarked, ""
+		}
+		return f.ID, src, "", ""
+	}
+	g, found := p.tx.GroupByCN(cn)
+	if !found {
+		return "", src, "", ""
+	}
+	switch {
+	case g.Deleted != nil:
+		return "", "", ReasonMarked, "cn"
+	case src != "" && p.tx.SourceOf(g.ID) != "" && p.tx.SourceOf(g.ID) != src:
+		return "", "", ReasonExists, "cn"
+	case !p.o.Update:
+		return g.ID, "", "", ""
+	}
+	return g.ID, src, "", ""
 }
 
 // members resolves the members of a group of the file to entries here.
@@ -235,21 +253,29 @@ func (p *planner) members(job *groupJob) []string {
 // here, with its attributes.
 func (p *planner) groupMembers([]*Record) error {
 	for _, job := range p.jobs {
+		if err := p.ctx.Err(); err != nil {
+			return err
+		}
 		ids := p.members(job)
 		it := Item{Kind: KindGroup, Name: job.name, DN: job.rec.DN, Line: job.rec.Line}
 		if job.isNew {
-			if err := p.addMembers(job.id, job.name, job.rec.Line, ids); err != nil {
+			added, err := p.addMembers(job.id, job.name, job.rec.Line, ids)
+			if err != nil {
 				return err
 			}
+			p.rep.Created[job.item].Added = p.names(added)
 			continue
 		}
 		in := job.in
 		in.AddMembers = ids
 		p.cur = &in
-		if _, err := p.update(it, func() (string, directory.Applied, error) {
-			return groupResult(withRetry(p, KindGroup, p.groupOptional(&in), func() (directory.Group, directory.Applied, error) {
+		had := p.tx.Members(job.id)
+		if _, err := p.update(&it, func() (string, directory.Applied, error) {
+			g, a, err := withRetry(p, KindGroup, p.groupOptional(&in), func() (directory.Group, directory.Applied, error) {
 				return p.tx.UpdateGroup(job.id, in, job.src)
-			}))
+			})
+			it.Added = p.names(without(ids, had))
+			return g.DN, a, err
 		}); err != nil {
 			return err
 		}
@@ -257,36 +283,83 @@ func (p *planner) groupMembers([]*Record) error {
 	return nil
 }
 
-func groupResult(g directory.Group, a directory.Applied, err error) (string, directory.Applied, error) {
-	return g.DN, a, err
-}
-
-// addMembers adds members to a group made by the import. When the
-// directory refuses them together, each is tried alone and every refusal
-// becomes a note.
-func (p *planner) addMembers(id, name string, line int, ids []string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	sp := p.tx.Savepoint()
-	_, _, err := p.tx.UpdateGroup(id, directory.GroupInput{AddMembers: ids}, "")
-	if err == nil {
-		return nil
-	}
-	if fatal(err) {
-		return errAbort{err}
-	}
-	p.tx.RollbackTo(sp)
-	for _, m := range ids {
-		if _, _, err := p.tx.UpdateGroup(id, directory.GroupInput{AddMembers: []string{m}}, ""); err != nil {
-			if fatal(err) {
-				return errAbort{err}
-			}
-			_, _, msg := refusal(err)
-			p.rep.Notes = append(p.rep.Notes, Item{Kind: KindGroup, Name: name, Line: line, Reason: ReasonMembers, Message: msg})
+// without returns the ids that are not in had.
+func without(ids []string, had map[string]bool) []string {
+	var out []string
+	for _, id := range ids {
+		if !had[id] {
+			out = append(out, id)
 		}
 	}
-	return nil
+	return out
+}
+
+// names are the logins of the users and the names of the groups ids, in
+// order.
+func (p *planner) names(ids []string) []string {
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if n := p.tx.Name(id); n != "" {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// addMembers adds members to a group made by the import and returns those
+// added. When the directory refuses them together, each is tried alone:
+// every refusal becomes a note, and the others are added.
+func (p *planner) addMembers(id, name string, line int, ids []string) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	try := func(m []string) (string, error) {
+		_, _, err := p.tx.UpdateGroup(id, directory.GroupInput{AddMembers: m}, "")
+		if err == nil {
+			return "", nil
+		}
+		if fatal(err) {
+			return "", errAbort{err}
+		}
+		_, _, msg := refusal(err)
+		return msg, nil
+	}
+	note := func(msg string) {
+		p.rep.Notes = append(p.rep.Notes, Item{Kind: KindGroup, Name: name, Line: line, Reason: ReasonMembers, Message: msg})
+	}
+	msg, err := try(ids)
+	if err != nil || msg == "" {
+		return ids, err
+	}
+	var fit []string
+	for _, m := range ids {
+		if err := p.ctx.Err(); err != nil {
+			return nil, err
+		}
+		sp := p.tx.Savepoint()
+		msg, err := try([]string{m})
+		if err != nil {
+			return nil, err
+		}
+		p.tx.RollbackTo(sp)
+		if msg != "" {
+			note(msg)
+			continue
+		}
+		fit = append(fit, m)
+	}
+	if len(fit) == 0 {
+		return nil, nil
+	}
+	if msg, err = try(fit); err != nil {
+		return nil, err
+	}
+	if msg != "" {
+		note(msg)
+		return nil, nil
+	}
+	return fit, nil
 }
 
 // tableGroupMembers makes the groups of the column «groups» of a table
@@ -301,6 +374,9 @@ func (p *planner) tableGroupMembers([]*Record) error {
 		parent = p.topUnit(defaultGroupUnit)
 	}
 	for _, name := range p.tableGroups {
+		if err := p.ctx.Err(); err != nil {
+			return err
+		}
 		p.cur = nil
 		ids := p.tableUsers[strings.ToLower(name)]
 		it := Item{Kind: KindGroup, Name: name}
@@ -310,8 +386,10 @@ func (p *planner) tableGroupMembers([]*Record) error {
 				p.rep.skip(it)
 				continue
 			}
-			if _, err := p.update(it, func() (string, directory.Applied, error) {
-				return groupResult(p.tx.UpdateGroup(g.ID, directory.GroupInput{AddMembers: ids}, ""))
+			it.Added = p.names(without(ids, p.tx.Members(g.ID)))
+			if _, err := p.update(&it, func() (string, directory.Applied, error) {
+				g, a, err := p.tx.UpdateGroup(g.ID, directory.GroupInput{AddMembers: ids}, "")
+				return g.DN, a, err
 			}); err != nil {
 				return err
 			}
@@ -326,7 +404,7 @@ func (p *planner) tableGroupMembers([]*Record) error {
 			}
 			continue
 		}
-		it.DN = g.DN
+		it.DN, it.Added = g.DN, p.names(ids)
 		p.rep.created(it)
 	}
 	return nil

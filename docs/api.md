@@ -197,8 +197,8 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
   for the server of `[migration]` (SPEC §26.2, docs/standalone.md «Import from a server»):
   `409 no_source` without `migration.url`, `400 bad_request` with a body or `unit`,
   `502 source_unavailable` when the server does not answer, refuses the reader or returns more
-  than 100,000 entries. `update=true` changes existing
-  entries that differ; `unit=<entryUUID>` puts every entry into that unit. Without `apply=true` it
+  than 100,000 entries or 256 MiB; `422 too_many` when the import would make more than 10,000
+  units or 10,000 groups of the column `groups`. `update=true` changes existing entries that differ; `unit=<entryUUID>` puts every entry into that unit. Without `apply=true` it
   is a check: `{"report": …, "applied": false, "confirm": …, "expires": …}` and nothing changes.
   `apply=true&confirm=<value>` with the same file and options imports exactly the checked entries in
   one transaction and answers `{"report": …, "applied": true}` with `passwords.stored` and
@@ -207,7 +207,12 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
   the new check. A file that does not parse is `400 format` with `"line"`. The report lists the
   counts per kind, `skipped` (with `line`, `reason`, `field`), `not_moved` (attribute, number of
   entries, reason), `passwords` (moved, kept, without, `unsafe` by scheme with the accounts),
-  `updated` (with the fields), `created` and `notes`. Password hashes are never in an answer.
+  `updated` (with the fields), `created` and `notes`; an updated or created group has the new
+  members in `added`, a user `state` (`active`, `disabled`, `expired`) when it is new or changes.
+  `matched` names the accounts already here that the file names by the login alone: `same_login`
+  (left as it is) or, with `update=true`, `linked` (gets the identifier of the source, and the
+  password when it has none). `roles` names who gets (`role_gained`) or loses (`role_lost`) a role
+  of the console, `field` is its group. Password hashes are never in an answer.
 - End of keeping passwords at sign-in (SPEC §26.3): `PUT /v1/dir/import/capture {"until": "2026-12-31T23:59:59Z"}`
   sets it in place of `migration.capture_until`, `DELETE` returns to the configuration: `204`;
   `400 bad_request` without `until`, `409 no_source` without `migration.url`. An end later than the

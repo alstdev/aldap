@@ -12,13 +12,13 @@ import (
 // sibling returns an organizational unit named name (case ignored) under
 // parent, other than except. The caller holds mu.
 func (d *Directory) sibling(parent, name, except string) bool {
-	for id, e := range d.entries {
-		if e.Kind == KindOU && e.Parent == parent && id != except && fold(e.Name) == fold(name) {
-			return true
-		}
-	}
-	return false
+	id, ok := d.ous[ouKey(parent, name)]
+	return ok && id != except
 }
+
+// ouKey is the key of an organizational unit in the index: one parent has
+// no two units of one name, case ignored.
+func ouKey(parent, name string) string { return parent + "/" + fold(name) }
 
 // under reports whether id is ou or lies below it. The caller holds mu.
 func (d *Directory) under(id, ou string) bool {
@@ -213,13 +213,7 @@ func (d *Directory) OU(id string) (OU, error) {
 
 // ouView is the API form of e. The caller holds mu.
 func (d *Directory) ouView(e *entry) OU {
-	n := 0
-	for _, x := range d.entries {
-		if x.Parent == e.ID {
-			n++
-		}
-	}
-	return OU{ID: e.ID, DN: d.dnOf(e), Name: e.Name, Parent: e.Parent, Created: e.Created, Modified: e.Modified, Version: e.Version, Entries: n}
+	return OU{ID: e.ID, DN: d.dnOf(e), Name: e.Name, Parent: e.Parent, Created: e.Created, Modified: e.Modified, Version: e.Version, Entries: d.kids[e.ID]}
 }
 
 // compareDN orders DNs from the root down, so a unit comes before what
