@@ -5,7 +5,7 @@
 {{template "pinned" .}}
 <div class="head">
 <h1>{{.T "overview.title"}}</h1>
-<span class="muted">{{.T "overview.lead"}}</span>
+<span class="muted">{{if .Admin}}{{.T "overview.lead"}}{{else}}{{.T "overview.lead_people"}}{{end}}</span>
 </div>
 {{if .Error}}{{template "alert" .Error}}{{end}}
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
@@ -65,7 +65,7 @@
 </section>
 {{end}}
 {{if .Loaded}}<div class="cards">
-<section class="card card-gap" aria-labelledby="ds-h">
+{{if .Admin}}<section class="card card-gap" aria-labelledby="ds-h">
 <h2 id="ds-h">{{.T "overview.servers.title"}}</h2>
 {{range .Servers}}<div class="card-item">
 <span class="mono">{{.Host}}</span>
@@ -83,7 +83,13 @@
 <span class="small muted">{{.Copy.Note}}</span>
 {{else}}<span class="muted">{{.Copy.Empty}}</span>
 {{end}}</section>
-{{if .ShowStore}}<section class="card" aria-labelledby="st-h">
+{{else}}<section class="card" aria-labelledby="pe-h">
+<h2 id="pe-h">{{.T "users.title"}}</h2>
+<span class="big">{{.People}}</span>
+{{if .Passwords}}<span>{{.Passwords}}</span>{{end}}
+<a class="link" href="/users">{{.T "overview.people.all"}}</a>
+</section>
+{{end}}{{if .ShowStore}}<section class="card" aria-labelledby="st-h">
 <h2 id="st-h">{{.T "overview.store.title"}}</h2>
 {{template "chip" .Store.State}}
 {{if .Store.Passwords}}<span>{{.Store.Passwords}}</span>{{end}}
@@ -113,7 +119,7 @@
 {{with .Marks}}<section class="card" aria-labelledby="pm-h">
 <h2 id="pm-h">{{$.T "overview.marks.title"}}</h2>
 <a class="link{{if .Bad}} strong{{end}}" href="{{.MustChangeHref}}">{{.MustChange}}</a>
-<a class="link" href="{{.BreachedHref}}">{{.Breached}}</a>
+{{if .Breached}}<a class="link" href="{{.BreachedHref}}">{{.Breached}}</a>{{end}}
 </section>{{end}}
 <section class="card" aria-labelledby="bl-h">
 <h2 id="bl-h">{{.T "overview.blocks.title"}}</h2>
@@ -140,7 +146,7 @@
 {{end}}</ul>
 </section>
 </section>{{end}}
-<section class="section" aria-labelledby="ap-h">
+{{if .Admin}}<section class="section" aria-labelledby="ap-h">
 <div class="section-head">
 <h2 id="ap-h">{{.T "overview.apps.title"}}</h2>
 <span class="small muted">{{.T "overview.apps.lead"}}</span>
@@ -166,7 +172,7 @@
 </div>
 <a class="link link-start" href="/events">{{.T "overview.events.all"}}</a>
 </section>
-{{end}}
+{{end}}{{end}}
 </main>
 </div>
 {{template "foot" .}}{{end}}

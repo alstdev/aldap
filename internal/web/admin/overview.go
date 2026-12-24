@@ -102,6 +102,9 @@ type overviewPage struct {
 	ShowStore bool
 	Blocks    string
 	Locks     string
+	// People is the tile of the roles below admin with the number of
+	// accounts; Passwords says how many have an own password.
+	People, Passwords string
 	// Age counts the passwords whose age ends soon or ended; nil without
 	// a limit. Marks counts the passwords that must be changed and those
 	// found in the list of breached passwords; nil while there are none
@@ -128,6 +131,20 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 	base.Mode = ov.Mode
 	p := overviewPage{panelPage: base, Loaded: true}
 	cat := p.Catalog()
+	p.Blocks = p.Num(ov.Blocks)
+	p.Age = ageTile(base, ov.PasswordAge)
+	p.Marks = marksTile(base, ov.PasswordMarks)
+	p.Inactive = inactiveTile(base, ov.Inactivity)
+	p.Locks = p.T("overview.blocks.locks", "accounts", p.N("count.accounts", ov.LockAccounts), "addresses", p.N("count.addresses", ov.LockAddresses))
+	if !p.Admin() {
+		// The state of the server is for the role admin (SPEC §42.1).
+		p.People = cat.N("overview.copy.users", ov.Users)
+		if ov.WithPassword != nil && p.Vault() {
+			p.Passwords = cat.N("overview.store.passwords", ov.Users, "with", *ov.WithPassword)
+		}
+		h.render.Render(w, http.StatusOK, "overview", p)
+		return
+	}
 	if base.otherVersion {
 		unknown := p.T("overview.versions.unknown")
 		p.Versions = p.T("overview.versions.text", "core", orText(base.Version, unknown), "web", orText(h.version, unknown))
@@ -155,11 +172,6 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 	p.Backup, p.KX, p.Weaker = backupOf(cat, ov.Store.Backup, p.Now), kxOf(cat, ov.KeyExchange), weakerOf(cat, ov)
 	p.Store, p.ShowStore = storeOf(cat, ov), p.Vault() || ov.Store.Configured
 	p.Store.Retry = ov.Store.State == "locked" && p.Admin()
-	p.Blocks = p.Num(ov.Blocks)
-	p.Age = ageTile(base, ov.PasswordAge)
-	p.Marks = marksTile(base, ov.PasswordMarks)
-	p.Inactive = inactiveTile(base, ov.Inactivity)
-	p.Locks = p.T("overview.blocks.locks", "accounts", p.N("count.accounts", ov.LockAccounts), "addresses", p.N("count.addresses", ov.LockAddresses))
 
 	for _, a := range ov.Apps {
 		p.Apps = append(p.Apps, appOf(cat, a, p.Now))

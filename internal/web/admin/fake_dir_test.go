@@ -473,6 +473,10 @@ func (f *fakeCore) AdminDirUser(_ context.Context, who core.Caller, id string) (
 	if !ok {
 		return core.DirUserCard{}, errDirNotFound
 	}
+	if c.Account != nil {
+		acct := shownTo(f.role, *c.Account)
+		c.Account = &acct
+	}
 	return c, nil
 }
 

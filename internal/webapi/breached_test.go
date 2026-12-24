@@ -27,8 +27,8 @@ func sampleBreached() api.BreachedStatus {
 		}, Stale: true}
 }
 
-// TestBreached_Calls: every role reads the state of the lists; only the
-// role admin downloads them now, without a fresh code, audited with
+// TestBreached_Calls: only the role admin reads the state of the lists
+// (SPEC §42.1) and downloads them now, without a fresh code, audited with
 // admin_action breached_update; console_read_only refuses the download;
 // without a link the answer is not_found (SPEC §31.8).
 func TestBreached_Calls(t *testing.T) {
@@ -39,7 +39,10 @@ func TestBreached_Calls(t *testing.T) {
 	dir.add(carol)
 	viewerSession := e.sessionOf(carol)
 
-	r := e.as(viewerSession, "GET", "breached", nil)
+	if r := e.as(viewerSession, "GET", "breached", nil); r.status != http.StatusForbidden || r.code() != "forbidden" {
+		t.Errorf("the lists to the role viewer: %d %s", r.status, r.body)
+	}
+	r := e.as(alice, "GET", "breached", nil)
 	var got api.BreachedStatus
 	if r.status != http.StatusOK || json.Unmarshal(r.body, &got) != nil || len(got.Sources) != 2 || got.Sources[1].Error != "tls" || !got.Stale {
 		t.Fatalf("GET breached: %d %s", r.status, r.body)

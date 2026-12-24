@@ -96,6 +96,14 @@ func (e *env) askCode(l Login) string {
 	return p.Code
 }
 
+// permit gives the session of l the permission of the server.
+func (e *env) permit(l Login) {
+	e.t.Helper()
+	if _, err := e.s.ApproveRequest(context.Background(), e.askCode(l), 20*time.Minute, "ipc"); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 // pass moves the clock by d while the console page of l stays open: the
 // page calls the core every five minutes, so the session stays alive.
 func (e *env) pass(l Login, d time.Duration) {

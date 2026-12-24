@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 38b, частина 1b, PR 1: що бачать ролі, версія 0.82.0 (2026-12-24)
+- Відповіді для ролей нижче `admin` складає `internal/webapi/rolefilter.go`: `roleViews` — поля для кожного виклику; новий виклик нижче `admin` без рядка там відповідає відмовою (`TestRoleViews_EveryCall`).
+- `withoutPermit` там само прибирає з відповідей ролі `admin` значення рівня 3, доки немає дозволу сервера.
+- Новий тип події позначити в `internal/events/subject.go` (`TestSubjects_EveryKind`).
+- Консоль: `navKeys` і `eventGroups` мають позначку `admin`; назви застосунків для фільтрів — `AdminAppNames`, а не `AdminApps`; картка людини з роллю для нижчих ролей має `Restricted`.
+- Тести: `cmd/aldap/audit38_views_test.go`, `internal/web/admin/roleviews_test.go`.
+- Чекає рішення власника: токен ролі для `aldapctl` (`docs/DECISIONS.md`, «Role token for aldapctl», OPEN).
+- Далі: PR 2 — тривоги (§42.2), PR 3 — журнал значень (§42.3).
+
 ## Stage 38b, частина 1a: права й рівні консолі, версія 0.81.0 (2026-12-24)
 - Хто має роль у консолі, змінює лише `admin`: `directory.Guarded` (`internal/directory/roles.go`) — каталог для нижчих ролей і токенів без права `admin`. Нову зміну каталогу додавати й туди.
 - Відмова за роллю — подія `admin_denied` (`s.denied`, `internal/webapi`).

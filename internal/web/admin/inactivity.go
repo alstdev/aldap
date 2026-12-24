@@ -152,7 +152,7 @@ func (h *Handler) inactiveTitles(r *http.Request, p *panelPage, list []core.Inac
 	if !slices.ContainsFunc(list, func(e core.InactiveEntry) bool { return e.Kind == core.InactiveKindApp }) {
 		return out
 	}
-	apps, err := h.core.AdminApps(r.Context(), p.who)
+	apps, err := h.core.AdminAppNames(r.Context(), p.who)
 	if err != nil {
 		h.log.Warn("applications not read for the list of the lock for inactivity", "err", err)
 		return out
@@ -238,7 +238,7 @@ func (p *userPage) inactivity(card *core.UserCard) {
 		}
 		if e.State == core.InactiveLocked && p.Operator() {
 			switch {
-			case e.Kind == core.InactiveKindAccount && card.PanelRole != "" && !p.Admin():
+			case e.Kind == core.InactiveKindAccount && card.Restricted:
 				v.Note = p.T("user.inactive.admin_only")
 			default:
 				v.Restore = true

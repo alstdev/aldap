@@ -16,7 +16,10 @@ info:
     over TCP (403 ipc_only), and every call emits api_call.
     Paths under /v1/web/ are served by the [web] listener, not by [api]: the bearer token
     is the one of a [[web.client]], and x-scope names its role as web:<role>. The rules of
-    these calls (headers, sessions, refusals) are in docs/web-api.md.
+    these calls (headers, sessions, refusals) are in docs/web-api.md. The schemas under
+    /v1/web/admin/ describe the answers for the role admin with the permission of the server;
+    any other session gets the fields its role and its level see (docs/web-api.md «Calls of the
+    panel», SPEC §42.1), so a field named required may be absent there.
 servers:
   - url: https://127.0.0.1:8636
 security:
@@ -890,6 +893,8 @@ components:
         - type: object
           required: [locked]
           properties:
+            panel_role: { type: string, description: "the role of the account in the panel, for the role admin; absent without one" }
+            restricted: { type: boolean, description: "in place of panel_role for the roles below admin: the 2FA and the links of the account are left out" }
             locked: { type: boolean, description: the account has a temporary lock }
             locked_until: { type: string, format: date-time, description: the end of the temporary lock }
             last_login: { type: string, format: date-time, description: the last successful bind found in the event buffer }
@@ -2464,6 +2469,7 @@ components:
       required: [url, kind, base_dn, user_filter, group_filter, keep_tree]
       description: "The server of [migration]; never the password of the reader."
       properties:
+        hidden: { type: boolean, description: "the session has no permission of the server: the address, the bases and the filters are empty" }
         url: { type: string }
         kind: { type: string, enum: [ad, generic] }
         base_dn: { type: string }
@@ -4828,7 +4834,7 @@ paths:
       x-scope: web:admin
       description: |
         The explanations of the console the administrator of the session closed (SPEC §33.10):
-        approve_mode. Role viewer; 409 no_store without the store, 503 while it is locked.
+        approve_mode. Role admin; 409 no_store without the store, 503 while it is locked.
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [seen], properties: { seen: { type: array, items: { type: string, enum: [approve_mode] } } } } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -4841,7 +4847,7 @@ paths:
         - { name: name, in: path, required: true, schema: { type: string, enum: [approve_mode] } }
       description: |
         Closes an explanation for the administrator of the session only; nothing else changes.
-        Role viewer; 404 for an unknown name, 409 no_store without the store.
+        Role admin; 404 for an unknown name, 409 no_store without the store.
       responses:
         "204": { description: closed }
         "401": { $ref: "#/components/responses/Err" }
@@ -5305,7 +5311,7 @@ paths:
   /v1/web/admin/guard:
     get:
       x-scope: web:admin
-      description: The protection mode (lockdown) and the learning of the baseline. Role viewer.
+      description: The protection mode (lockdown) and the learning of the baseline. Role admin.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebGuard" } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -5327,7 +5333,7 @@ paths:
   /v1/web/admin/indicators:
     get:
       x-scope: web:admin
-      description: Suspicious addresses and accounts with scores, as GET /v1/indicators. Role viewer.
+      description: Suspicious addresses and accounts with scores, as GET /v1/indicators. Role admin.
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WebIndicator" } } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -5428,7 +5434,7 @@ paths:
   /v1/web/admin/console/app-form:
     get:
       x-scope: web:admin
-      description: What the form of a new application offers. Role viewer.
+      description: What the form of a new application offers. Role admin.
       responses:
         "200":
           description: OK
@@ -5442,10 +5448,30 @@ paths:
                   totp: { type: boolean }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/app-names:
+    get:
+      x-scope: web:admin
+      description: The names of the applications in use, for the filters of the pages about people. Role viewer.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [name]
+                  properties:
+                    name: { type: string }
+                    title: { type: string, description: "the name for people, when one is set" }
+                    copy: { type: boolean, description: "the application answers from a copy of the directory" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
   /v1/web/admin/apps:
     get:
       x-scope: web:admin
-      description: The profiles. Role viewer.
+      description: The profiles. Role admin.
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WebApp" } } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -5473,7 +5499,7 @@ paths:
       description: |
         The page of an application, as GET /v1/profiles/{name}. Without the permission of the
         server the settings of level 3 are absent (SPEC §33.3); with it the trap accounts are
-        shown as they are. A secret never has a value. Role viewer.
+        shown as they are. A secret never has a value. Role admin.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebAppPage" } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -5547,7 +5573,7 @@ paths:
       parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
       description: |
         An application of the console as a table of the configuration file, to move it there; no
-        password and no hash. Role viewer.
+        password and no hash. Role admin.
       responses:
         "200":
           description: OK
@@ -5689,7 +5715,7 @@ paths:
   /v1/web/admin/logins:
     get:
       x-scope: web:admin
-      description: The technical logins of the applications, as GET /v1/apps/logins. Role viewer.
+      description: The technical logins of the applications, as GET /v1/apps/logins. Role admin.
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TechLogin" } } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -5726,7 +5752,7 @@ paths:
   /v1/web/admin/admins:
     get:
       x-scope: web:admin
-      description: The accounts that have a role by the groups of the directory. Role viewer.
+      description: The accounts that have a role by the groups of the directory. Role admin.
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WebAdmin" } } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -5736,7 +5762,7 @@ paths:
   /v1/web/admin/admins/lost:
     get:
       x-scope: web:admin
-      description: The accounts that lost their role and keep traces of activity here, the latest first. Role viewer.
+      description: The accounts that lost their role and keep traces of activity here, the latest first. Role admin.
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LostAdmin" } } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -5776,7 +5802,7 @@ paths:
   /v1/web/admin/settings:
     get:
       x-scope: web:admin
-      description: The settings the panel may change. Role viewer.
+      description: The settings the panel may change. Role admin.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettings" } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -6141,7 +6167,7 @@ paths:
       description: |
         The state of the lists of breached passwords, as GET /v1/breached (SPEC §31.8); a list is
         named by its position and host, never by its link. server.mode = vault or standalone only.
-        Role viewer.
+        Role admin.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/BreachedStatus" } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -6185,7 +6211,7 @@ paths:
     get:
       x-scope: web:admin
       parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
-      description: The snapshot the sync guard keeps for review. Role viewer.
+      description: The snapshot the sync guard keeps for review. Role admin.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/HeldSnapshot" } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -6403,7 +6429,7 @@ paths:
   /v1/web/admin/dir/import:
     get:
       x-scope: web:admin
-      description: What the Import page shows before a check, server.mode = standalone only. Role viewer.
+      description: What the Import page shows before a check, server.mode = standalone only. Role admin.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebDirImportInfo" } } } }
         "401": { $ref: "#/components/responses/Err" }

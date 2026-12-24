@@ -39,9 +39,18 @@ func TestStage25f_LinkForPanelRole(t *testing.T) {
 		t.Fatalf("sign-in of dan.davis: %d %+v", status, dan.SessionInfo)
 	}
 
-	// The card names the role, so the panel hides the button.
-	var card webapi.UserCard
+	// The card marks the account, so the panel hides the button; the role
+	// itself is for the role admin (SPEC §42.1).
+	var card struct {
+		PanelRole  string `json:"panel_role"`
+		Restricted bool   `json:"restricted"`
+	}
 	status, body := p.do(t, http.MethodGet, "users/kate.king", dan, nil, &card)
+	want(t, "card of a viewer", status, body, http.StatusOK, "")
+	if card.PanelRole != "" || !card.Restricted {
+		t.Fatalf("kate.king for an operator: %+v, want the mark without the role", card)
+	}
+	status, body = p.do(t, http.MethodGet, "users/kate.king", alice, nil, &card)
 	want(t, "card of a viewer", status, body, http.StatusOK, "")
 	if card.PanelRole != config.RoleViewer {
 		t.Fatalf("panel_role of kate.king = %q, want %q", card.PanelRole, config.RoleViewer)

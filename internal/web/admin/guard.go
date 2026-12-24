@@ -228,14 +228,20 @@ func (h *Handler) syncNow(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// The page of the applications is for the role admin; an operator
+	// refreshes a copy on the page of the users.
+	back := pathUsers
+	if p.Admin() {
+		back = pathApps
+	}
 	profile := r.PostForm.Get("app")
 	if !profileOK(profile) {
 		h.Fail(w, r, http.StatusBadRequest)
 		return
 	}
-	switch h.run(w, r, p, pathApps, func() error { return h.core.AdminSync(r.Context(), p.who, profile) }) {
+	switch h.run(w, r, p, back, func() error { return h.core.AdminSync(r.Context(), p.who, profile) }) {
 	case done:
-		web.Redirect(w, withNotice(pathApps, "sync-started"))
+		web.Redirect(w, withNotice(back, "sync-started"))
 	case invalid:
 		h.Fail(w, r, http.StatusBadRequest)
 	case answered:

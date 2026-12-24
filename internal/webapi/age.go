@@ -13,7 +13,7 @@ import (
 // errNoAge refuses the list outside vault and standalone.
 var errNoAge = fmt.Errorf("%w: the age of passwords needs server.mode = vault or standalone", api.ErrNotVault)
 
-func (s *Server) handlePasswordExpiry(w http.ResponseWriter, r *http.Request, _ *call) {
+func (s *Server) handlePasswordExpiry(w http.ResponseWriter, r *http.Request, c *call) {
 	p, ok := s.panel(w)
 	if !ok {
 		return
@@ -27,10 +27,14 @@ func (s *Server) handlePasswordExpiry(w http.ResponseWriter, r *http.Request, _ 
 		s.panelError(w, err)
 		return
 	}
-	q.Console = true
+	q.Console, q.NoConsole = true, c.lowerRole()
 	switch r.URL.Query().Get("breached") {
 	case "":
 	case "1":
+		if !c.seesWeakness() {
+			s.refuseView(w, c, "passwords/expiry", "breached")
+			return
+		}
 		q.Breached = true
 	default:
 		s.panelError(w, fmt.Errorf("%w: breached must be 1", api.ErrBadRequest))

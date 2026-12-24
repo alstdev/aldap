@@ -389,6 +389,10 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 		return webapi.UserPage{}, err
 	}
 	filters, counts := listFilters(st, standalone)
+	roles, err := d.panelRoles()
+	if err != nil {
+		return webapi.UserPage{}, err
+	}
 	rc := d.newRowContext()
 	accts := d.listedAccounts()
 	rows := make([]webapi.UserRow, 0, len(accts))
@@ -398,6 +402,8 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 			continue
 		}
 		row := d.userRow(&accts[i], st)
+		row.PanelRole = roles[row.Key]
+		row.NoTOTP = row.NoTOTP && (!q.Lower || row.PanelRole == "")
 		if q.Q != "" {
 			row.Fields = rc.userFields(&accts[i])
 		}
@@ -661,13 +667,23 @@ func (c *controller) Events(q webapi.EventQuery) []events.Record {
 	}
 	out := []events.Record{}
 	c.daemon().state.bus.Each(q.After, func(r events.Record) bool {
-		if types == nil || types[r.Event] {
+		if (types == nil || types[r.Event]) && (q.Keep == nil || q.Keep(&r)) {
 			out = append(out, r)
 		}
 		return q.Tail || len(out) < q.Limit
 	})
 	if n := len(out); q.Tail && n > q.Limit {
 		out = out[n-q.Limit:]
+	}
+	return out
+}
+
+// AppNames implements webapi.Panel.
+func (c *controller) AppNames() []webapi.AppName {
+	d := c.daemon()
+	out := make([]webapi.AppName, 0, len(d.profiles))
+	for _, sp := range d.profiles {
+		out = append(out, webapi.AppName{Name: sp.name, Title: sp.cfg.Title, Copy: sp.cache != nil && sp.cache.replica != nil})
 	}
 	return out
 }

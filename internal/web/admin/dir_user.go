@@ -165,7 +165,7 @@ func (h *Handler) dirCard(w http.ResponseWriter, r *http.Request, base *panelPag
 		p.Open = ""
 		p.Marked = p.markedText(u)
 	} else {
-		if p.Operator() && (p.Admin() || card.Account == nil || card.Account.PanelRole == "") {
+		if p.Operator() && (card.Account == nil || !card.Account.Restricted) {
 			p.EditHref = formHref(u.ID)
 		}
 		if p.Open == openDelete && !p.Admin() || p.Open == openKey && !p.Operator() {

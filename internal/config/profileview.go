@@ -40,6 +40,12 @@ type ProfileSetting struct {
 // settings without the permission of the server must not learn them.
 var decoySettings = map[string]bool{"honeytokens": true, "honeytoken_template": true}
 
+// trustKeys are the last names of the keys that say whom the server trusts
+// or never limits: the networks of the trusted proxies, the addresses and
+// the accounts without limits (SPEC §33.3: shown with the permission of
+// the server only).
+var trustKeys = map[string]bool{"trusted_cidrs": true, "allow_cidrs": true, "allow_accounts": true, "ignore_cidrs": true}
+
 // Settings lists the keys of the profile in the order of the model: every
 // key the file or the environment set, and every other key whose value
 // is not empty. Secrets render as "***"; the trap accounts are marked
@@ -74,7 +80,7 @@ type settingsWalk struct {
 func (w *settingsWalk) marked() []ProfileSetting {
 	for i := range w.out {
 		s := &w.out[i]
-		s.Level3 = s.Secret || s.Decoy || isFileKey(s.Key) || isSecretSource(w.p, s.Key)
+		s.Level3 = s.Secret || s.Decoy || trustKeys[s.Key[strings.LastIndex(s.Key, ".")+1:]] || isFileKey(s.Key) || isSecretSource(w.p, s.Key)
 	}
 	return w.out
 }

@@ -33,6 +33,9 @@ wiring in `cmd/aldap/control.go`.
 - Scopes: `events:read`, `locks:read`, `locks:write`, `status:read`, `dir:read`, `dir:write`, `admin`;
   **`admin` implies every scope**. `dir:write` does not include `dir:read`: a token that changes the own
   directory and reads it back has both.
+- A scope is not a role of the console: it opens everything it names, `events:read` every event, the ones
+  about the server included. A token is for a system or for an administrator of the server; a person whose
+  role in the console is lower than `admin` works in the console (SPEC §42.1).
 - Comparison is constant-time: the presented token is hashed (SHA-256) and compared with every
   configured token hash with `crypto/subtle`, without an early exit. Token values are not kept in memory.
 - Answers: no or unknown token → `401` + `WWW-Authenticate: Bearer`; source outside `allow_cidrs` →

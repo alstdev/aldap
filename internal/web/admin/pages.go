@@ -64,15 +64,18 @@ func (h *Handler) locksPage(w http.ResponseWriter, r *http.Request, base *panelP
 		h.refused(w, r, err)
 		return
 	}
-	guard, err := h.core.AdminGuard(r.Context(), base.who)
-	if err != nil {
-		h.refused(w, r, err)
-		return
-	}
-	suspects, err := h.core.AdminIndicators(r.Context(), base.who)
-	if err != nil {
-		h.refused(w, r, err)
-		return
+	// The protection and the suspicious addresses and accounts are about
+	// the server: the role admin sees them (SPEC §42.1).
+	var guard core.Guard
+	var suspects []core.Indicator
+	if base.Admin() {
+		if guard, err = h.core.AdminGuard(r.Context(), base.who); err == nil {
+			suspects, err = h.core.AdminIndicators(r.Context(), base.who)
+		}
+		if err != nil {
+			h.refused(w, r, err)
+			return
+		}
 	}
 	approvals, err := h.core.Approvals(r.Context(), base.who)
 	if err != nil {
@@ -133,20 +136,22 @@ func (h *Handler) locksPage(w http.ResponseWriter, r *http.Request, base *panelP
 const eventsShown = 200
 
 // eventGroups are the filters of the page of events: a name of the
-// address and the event types behind it.
+// address and the event types behind it; admin marks the events about the
+// server, which the role admin alone sees (SPEC §42.1).
 var eventGroups = []struct {
 	value, key string
 	types      []string
+	admin      bool
 }{
-	{"", "events.show.all", nil},
-	{showSignins, "events.show.signins", nil}, // a selection of the sign-in history (signins.go)
-	{"blocks", "events.show.blocks", []string{"lock", "unlock", "local_block_set", "local_block_removed", "lockdown", "rate_limited", "tarpit", "approval_paused"}},
-	{"attacks", "events.show.attacks", []string{"attack_start", "attack_summary", "attack_end", "recon", "anomaly", "honeytoken"}},
-	{"passwords", "events.show.passwords", []string{"password_set", "password_changed", "password_removed", "password_captured", "password_link_created", "password_link_used",
+	{value: "", key: "events.show.all"},
+	{value: showSignins, key: "events.show.signins"}, // a selection of the sign-in history (signins.go)
+	{value: "blocks", key: "events.show.blocks", types: []string{"lock", "unlock", "local_block_set", "local_block_removed", "lockdown", "rate_limited", "tarpit", "approval_paused"}},
+	{value: "attacks", key: "events.show.attacks", admin: true, types: []string{"attack_start", "attack_summary", "attack_end", "recon", "anomaly", "honeytoken"}},
+	{value: "passwords", key: "events.show.passwords", types: []string{"password_set", "password_changed", "password_removed", "password_captured", "password_link_created", "password_link_used",
 		"password_link_revoked", "totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
 		"app_password_set", "app_password_revoked", "password_breached", "password_must_change", "breached_passwords_found"}},
-	{"administrators", "events.show.admins", []string{"admin_action", "server_request", "config_changed", "settings_changed", "dir_changed", "dir_import", "api_call", "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning"}},
-	{"service", "events.show.service", []string{"startup", "shutdown", "config_reload", "insecure_config", "upstream_down", "upstream_up", "upstream_service_bind_suspended",
+	{value: "administrators", key: "events.show.admins", admin: true, types: []string{"admin_action", "server_request", "config_changed", "settings_changed", "dir_changed", "dir_import", "api_call", "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning"}},
+	{value: "service", key: "events.show.service", admin: true, types: []string{"startup", "shutdown", "config_reload", "insecure_config", "upstream_down", "upstream_up", "upstream_service_bind_suspended",
 		"stale_served", "replica_synced", "replica_sync_failed", "cert_expiring", "cert_renewed", "store_locked", "store_unlocked", "store_keys_migrated",
 		"store_backup_done", "store_backup_failed", "breached_list_updated", "breached_list_failed"}},
 }
@@ -193,7 +198,7 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 	q := core.EventQuery{Limit: eventsShown}
 	known := false
 	for _, g := range eventGroups {
-		if g.value == show {
+		if g.value == show && (!g.admin || base.Admin()) {
 			known, q.Types = true, g.types
 		}
 	}

@@ -255,8 +255,8 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: adminPrefix + "config", App: AppAdmin, Session: true, MinRole: admin, Permit: true}, h: (*Server).handleConfigView},
 	{Route: Route{Method: "GET", Path: adminPrefix + "config/key", App: AppAdmin, Session: true, MinRole: admin, Permit: true}, h: (*Server).handleConfigKey},
 	{Route: Route{Method: "POST", Path: adminPrefix + "config/reset", App: AppAdmin, Session: true, MinRole: admin, Permit: true, Sensitive: true}, h: (*Server).handleValueReset},
-	{Route: Route{Method: "GET", Path: adminPrefix + "guides", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleGuides},
-	{Route: Route{Method: "POST", Path: adminPrefix + "guides/{name}/seen", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleGuideSeen},
+	{Route: Route{Method: "GET", Path: adminPrefix + "guides", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleGuides},
+	{Route: Route{Method: "POST", Path: adminPrefix + "guides/{name}/seen", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleGuideSeen},
 	{Route: Route{Method: "GET", Path: adminPrefix + "draft", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleDraft},
 	{Route: Route{Method: "PUT", Path: adminPrefix + "draft", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleDraftSave},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "draft", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleDraftDelete},
@@ -282,9 +282,9 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: adminPrefix + "locks", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleLocks},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "locks/{target}/{key}", App: AppAdmin, Session: true, MinRole: operator}, h: (*Server).handleUnlock},
 	{Route: Route{Method: "POST", Path: adminPrefix + "locks", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleLock},
-	{Route: Route{Method: "GET", Path: adminPrefix + "guard", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleGuard},
+	{Route: Route{Method: "GET", Path: adminPrefix + "guard", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleGuard},
 	{Route: Route{Method: "POST", Path: adminPrefix + "lockdown", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleLockdownSet},
-	{Route: Route{Method: "GET", Path: adminPrefix + "indicators", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleIndicators},
+	{Route: Route{Method: "GET", Path: adminPrefix + "indicators", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleIndicators},
 	{Route: Route{Method: "POST", Path: adminPrefix + "baseline/learn", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleLearn},
 	{Route: Route{Method: "GET", Path: adminPrefix + "blocks", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleBlocks},
 	{Route: Route{Method: "GET", Path: adminPrefix + "events", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleEvents},
@@ -292,8 +292,9 @@ var routeTable = []route{
 	// admin exports with a fresh code for each file.
 	{Route: Route{Method: "GET", Path: adminPrefix + "sign-ins", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleSignins},
 	{Route: Route{Method: "POST", Path: adminPrefix + "sign-ins/export", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleSigninExport},
-	{Route: Route{Method: "GET", Path: adminPrefix + "apps", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleApps},
-	{Route: Route{Method: "GET", Path: adminPrefix + "apps/{profile}", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleApp},
+	{Route: Route{Method: "GET", Path: adminPrefix + "app-names", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleAppNames},
+	{Route: Route{Method: "GET", Path: adminPrefix + "apps", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleApps},
+	{Route: Route{Method: "GET", Path: adminPrefix + "apps/{profile}", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleApp},
 	{Route: Route{Method: "POST", Path: adminPrefix + "apps/{profile}/test", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleAppTest},
 	// The recording of the client searches (SPEC §33.8): level 3, the
 	// download with a fresh code as well.
@@ -302,26 +303,26 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: adminPrefix + "apps/{profile}/record/{index}", App: AppAdmin, Session: true, MinRole: admin, Permit: true, Sensitive: true}, h: (*Server).handleRecordingFile},
 	{Route: Route{Method: "POST", Path: adminPrefix + "apps/{profile}/replay", App: AppAdmin, Session: true, MinRole: admin, Permit: true}, h: (*Server).handleReplay},
 	{Route: Route{Method: "GET", Path: adminPrefix + "diagnostics", App: AppAdmin, Session: true, MinRole: admin, Permit: true, Sensitive: true}, h: (*Server).handleDiagnostics},
-	{Route: Route{Method: "GET", Path: adminPrefix + "logins", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleTechLogins},
+	{Route: Route{Method: "GET", Path: adminPrefix + "logins", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleTechLogins},
 	{Route: Route{Method: "PUT", Path: adminPrefix + "apps/{profile}/transition", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleTransitionSet},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "apps/{profile}/transition", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleTransitionReset},
 	{Route: Route{Method: "POST", Path: adminPrefix + "apps/{profile}/sync", App: AppAdmin, Session: true, MinRole: operator}, h: (*Server).handleSyncStart},
-	{Route: Route{Method: "GET", Path: adminPrefix + "console/app-form", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleAppForm},
+	{Route: Route{Method: "GET", Path: adminPrefix + "console/app-form", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleAppForm},
 	{Route: Route{Method: "POST", Path: adminPrefix + "apps", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleAppCreate},
 	{Route: Route{Method: "PUT", Path: adminPrefix + "apps/{profile}", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleAppUpdate},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "apps/{profile}", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleAppDelete},
 	{Route: Route{Method: "PUT", Path: adminPrefix + "apps/{profile}/console", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleAppEdit},
 	{Route: Route{Method: "POST", Path: adminPrefix + "apps/{profile}/password", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleAppPassword},
-	{Route: Route{Method: "GET", Path: adminPrefix + "apps/{profile}/toml", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleAppExport},
+	{Route: Route{Method: "GET", Path: adminPrefix + "apps/{profile}/toml", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleAppExport},
 	{Route: Route{Method: "POST", Path: adminPrefix + "console/notice/close", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleNoticeClose},
-	{Route: Route{Method: "GET", Path: adminPrefix + "admins", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleAdmins},
-	{Route: Route{Method: "GET", Path: adminPrefix + "admins/lost", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleLostAdmins},
+	{Route: Route{Method: "GET", Path: adminPrefix + "admins", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleAdmins},
+	{Route: Route{Method: "GET", Path: adminPrefix + "admins/lost", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleLostAdmins},
 	{Route: Route{Method: "POST", Path: adminPrefix + "admins/{account}/link", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleAdminLink},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "admins/{account}/link", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleAdminLinkRevoke},
 	{Route: Route{Method: "POST", Path: adminPrefix + "reload", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleReload},
 	{Route: Route{Method: "POST", Path: adminPrefix + "store/backup", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleBackupNow},
 	{Route: Route{Method: "POST", Path: adminPrefix + "store/unlock", App: AppAdmin, Session: true, MinRole: admin, Permit: true}, h: (*Server).handleStoreUnlock},
-	{Route: Route{Method: "GET", Path: adminPrefix + "settings", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleSettings},
+	{Route: Route{Method: "GET", Path: adminPrefix + "settings", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleSettings},
 	{Route: Route{Method: "PUT", Path: adminPrefix + "settings", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleSettingsPut},
 	{Route: Route{Method: "GET", Path: adminPrefix + "privacy/notice", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleNoticeAdmin},
 	{Route: Route{Method: "PUT", Path: adminPrefix + "privacy/notice", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleNoticeDraft},
@@ -347,11 +348,11 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: adminPrefix + "approvals", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleApprovals},
 	{Route: Route{Method: "POST", Path: adminPrefix + "approvals/{id}/cancel", App: AppAdmin, Session: true, MinRole: operator}, h: (*Server).handleApprovalCancel},
 	{Route: Route{Method: "POST", Path: adminPrefix + "upstreams/check", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleUpstreamCheck},
-	{Route: Route{Method: "GET", Path: adminPrefix + "breached", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleBreached},
+	{Route: Route{Method: "GET", Path: adminPrefix + "breached", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleBreached},
 	{Route: Route{Method: "POST", Path: adminPrefix + "breached/update", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleBreachedUpdate},
 	{Route: Route{Method: "GET", Path: adminPrefix + "passwords/expiry", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handlePasswordExpiry},
 	{Route: Route{Method: "GET", Path: adminPrefix + "inactivity", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleInactivity},
-	{Route: Route{Method: "GET", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleHeld},
+	{Route: Route{Method: "GET", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleHeld},
 	{Route: Route{Method: "POST", Path: adminPrefix + "sync/{profile}/held", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleHeldDecide},
 
 	{Route: Route{Method: "GET", Path: adminPrefix + "dir/info", App: AppAdmin, Own: true, Session: true, MinRole: viewer}, h: (*Server).handleDirInfo},
@@ -368,7 +369,7 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: adminPrefix + "dir/users/{id}/groups", App: AppAdmin, Own: true, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleDirUserGroups},
 	{Route: Route{Method: "POST", Path: adminPrefix + "dir/bulk/check", App: AppAdmin, Own: true, Session: true, MinRole: operator}, h: (*Server).handleDirBulkCheck},
 	{Route: Route{Method: "POST", Path: adminPrefix + "dir/bulk", App: AppAdmin, Own: true, Session: true, MinRole: operator, Confirm: true}, h: (*Server).handleDirBulk},
-	{Route: Route{Method: "GET", Path: adminPrefix + "dir/import", App: AppAdmin, Own: true, Session: true, MinRole: viewer}, h: (*Server).handleDirImportInfo},
+	{Route: Route{Method: "GET", Path: adminPrefix + "dir/import", App: AppAdmin, Own: true, Session: true, MinRole: admin}, h: (*Server).handleDirImportInfo},
 	{Route: Route{Method: "POST", Path: adminPrefix + "dir/import/check", App: AppAdmin, Own: true, Session: true, MinRole: admin}, h: (*Server).handleDirImportCheck},
 	{Route: Route{Method: "GET", Path: adminPrefix + "dir/import/check/{id}", App: AppAdmin, Own: true, Session: true, MinRole: admin}, h: (*Server).handleDirImportKept},
 	{Route: Route{Method: "POST", Path: adminPrefix + "dir/import", App: AppAdmin, Own: true, Session: true, MinRole: admin, Confirm: true}, h: (*Server).handleDirImport},
@@ -764,6 +765,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	// Password hashing for a page keeps to the web share of the queue, so
 	// the binds of applications always have room (vault.WebCall).
+	if app == AppAdmin {
+		s.answer(w, r.WithContext(ctx), c, rt)
+		return
+	}
 	rt.h(s, w, r.WithContext(ctx), c)
 }
 

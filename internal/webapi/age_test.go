@@ -155,9 +155,14 @@ func TestAge_ExpiryList(t *testing.T) {
 	p := &fakePanel{ages: api.PasswordExpiryList{On: true, Expiring: 2, Expired: 1, MustChange: 3, Breached: 4,
 		Passwords: []api.PasswordExpiry{{Account: "bob", Kind: api.AgeKindApp, Profile: "mail", State: api.AgeExpired, Date: &date}}}}
 	e, dir := dirEnv(t, withPanel(p), withMode("vault"))
-	viewer := &fakeAdmin{key: "k-viewer", name: "the-viewer", role: viewer, secret: aliceSecret, enrolled: true}
-	dir.add(viewer)
-	s := e.sessionOf(viewer)
+	helper := &fakeAdmin{key: "k-helper", name: "the-helper", role: operator, secret: aliceSecret, enrolled: true}
+	reader := &fakeAdmin{key: "k-viewer", name: "the-viewer", role: viewer, secret: aliceSecret, enrolled: true}
+	dir.add(helper)
+	dir.add(reader)
+	s := e.sessionOf(helper)
+	if r := e.as(e.sessionOf(reader), "GET", "passwords/expiry?breached=1", nil); r.status != http.StatusForbidden || len(p.noted()) != 0 {
+		t.Fatalf("the known passwords to the role viewer: %d %v", r.status, p.noted())
+	}
 	r := e.as(s, "GET", "passwords/expiry?kind=app&within=720h&account=bob", nil)
 	var got api.PasswordExpiryList
 	if r.status != http.StatusOK || json.Unmarshal(r.body, &got) != nil || len(got.Passwords) != 1 || got.Passwords[0].Profile != "mail" {

@@ -25,11 +25,18 @@ func sampleApprovals() []core.Approval {
 func TestApprovals_Locks(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.core.role = core.RoleOperator
 	e.signIn()
 	e.hasNot(e.get(pathLocks), "locks.approvals.title")
 	e.core.set(func(f *fakeCore) { f.guard.Approvals = true })
 	e.has(e.get(pathLocks), "locks.approvals.title", "locks.approvals.none")
+
+	// An operator sees the requests that wait; whether an application asks
+	// for them is about the server.
+	e = newEnv(t)
+	e.core.role = core.RoleOperator
+	e.signIn()
+	e.core.set(func(f *fakeCore) { f.guard.Approvals = true })
+	e.hasNot(e.get(pathLocks), "locks.approvals.title")
 
 	e.core.set(func(f *fakeCore) { f.guard.Approvals, f.approvals = false, sampleApprovals() })
 	r := e.get(pathLocks)
@@ -164,7 +171,7 @@ func TestGuide_ApproveMode(t *testing.T) {
 		}
 	}
 
-	bare := consoleEnv(t, core.RoleViewer)
+	bare := consoleEnv(t, core.RoleAdmin)
 	bare.core.set(func(f *fakeCore) { f.noStore, f.drafts.seen = true, nil })
 	if r := bare.get(app); strings.Contains(r.body, open) {
 		t.Error("an explanation nobody can close")

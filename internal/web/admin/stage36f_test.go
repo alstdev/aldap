@@ -67,9 +67,10 @@ func TestSettings_PagePassword(t *testing.T) {
 		}
 	}
 
-	// Who may not change it sees the risk while it is in force only.
+	// A console that may not change it shows the risk while it is in
+	// force only.
 	e := newEnv(t)
-	e.core.role = core.RoleOperator
+	e.core.set(func(f *fakeCore) { f.settings.Editable = nil })
 	e.signIn()
 	withPagePassword(e, core.PagePasswordAldap, core.PagePasswordAldap)
 	e.hasNot(e.get(pathSettings), prefix+"warning")
@@ -77,7 +78,7 @@ func TestSettings_PagePassword(t *testing.T) {
 	r := e.get(pathSettings)
 	e.has(r, prefix+"warning", prefix+"directory")
 	if strings.Contains(r.body, `name="page_password"`) {
-		t.Error("an operator gets the field")
+		t.Error("a console that may not change it has the field")
 	}
 }
 

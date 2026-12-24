@@ -11,7 +11,9 @@
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
 <section class="box" aria-labelledby="src-h">
 <h2 id="src-h">{{.T "import.server.title"}}</h2>
-{{with .Source}}<dl class="values">
+{{with .Source}}{{if .Hidden}}<span>{{$.T "import.server.hidden"}}</span>
+<a class="link link-start" href="/settings/config">{{$.T "permit.need.ask"}}</a>
+{{else}}<dl class="values">
 <div><dt>{{$.T "import.server.url"}}</dt><dd><span class="mono">{{.URL}}</span></dd></div>
 <div><dt>{{$.T "import.server.kind"}}</dt><dd>{{.Kind}}</dd></div>
 <div><dt>{{$.T "import.server.base"}}</dt><dd><span class="mono">{{.BaseDN}}</span></dd></div>
@@ -19,7 +21,7 @@
 <div><dt>{{$.T "import.server.groups"}}</dt><dd><span class="mono">{{.GroupFilter}}</span></dd></div>
 <div><dt>{{$.T "import.server.units"}}</dt><dd>{{if .KeepTree}}{{$.T "import.server.units_same"}}{{else}}<span class="mono">{{.TargetOU}}</span>{{end}}</dd></div>
 </dl>
-<span class="small muted">{{$.T "import.server.note"}}</span>
+{{end}}<span class="small muted">{{$.T "import.server.note"}}</span>
 {{if $.Admin}}{{if $.ServerError}}{{template "alert" $.ServerError}}
 {{end}}<form class="form-stack" method="post" action="/import/server" data-once>
 {{template "csrf" $}}
@@ -65,7 +67,6 @@
 </div>
 </form>
 </section>
-{{else}}<span class="muted">{{.T "import.admin_only"}}</span>
 {{end}}{{with .Moved}}<section class="box" aria-labelledby="pw-h">
 <h2 id="pw-h">{{$.T "import.moved.title"}}</h2>
 {{if .Capture}}<span class="small muted">{{$.T "import.moved.lead"}}</span>
@@ -74,8 +75,7 @@
 <div><dt>{{$.T "import.moved.own"}}</dt><dd>{{.Own}}</dd></div>
 <div><dt>{{$.T "import.moved.without"}}</dt><dd>{{.Without}}{{if .ShowHref}} · <a href="{{.ShowHref}}">{{$.T "import.moved.show"}}</a>{{end}}</dd></div>
 <div><dt>{{$.T "import.moved.must_change"}}</dt><dd>{{.MustChange}}</dd></div>
-{{if and .Capture (not $.Admin)}}<div><dt>{{$.T "import.moved.label"}}</dt><dd>{{.Until}}</dd></div>
-{{end}}</dl>
+</dl>
 {{if and .Capture $.Admin}}<form class="form-stack" method="post" action="/import/capture">
 {{template "csrf" $}}
 <div class="field field-start">

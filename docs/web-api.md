@@ -232,7 +232,7 @@ The console sign-in of the signed-in account of the directory:
 - An account that loses its role loses its console password and its console link at the next
   sync of the selection (`console_password_removed`); a role given again needs a new console link.
 
-The list of administrators (`GET /v1/web/admin/admins`, role viewer; `GET /v1/admins` with the
+The list of administrators (`GET /v1/web/admin/admins`, role admin; `GET /v1/admins` with the
 scope `admin`, `aldapctl admins`) gives for each account the role, the access, the app and its
 origin, when the console password was set and the valid console link. Only the role `admin`
 resets the authenticator app of an account with a role (`DELETE /v1/users/{account}/totp` of an
@@ -242,6 +242,32 @@ API token included: `403`).
 
 All paths are under `/v1/web/admin/`. `{account}` is the account name, the UPN, `DOMAIN\user` or
 the DN, percent-encoded. A sensitive action needs a 2FA check not older than `step_up_after`.
+
+What the roles below `admin` see (SPEC §42.1): people and what concerns them, never the server. The
+core composes their answers from a list of allowed fields for each call (`roleViews` in
+`internal/webapi/rolefilter.go`); a field that is not on the list is left out, and a call without a
+list is refused.
+
+- `viewer` and `operator`: the accounts, their sign-ins, blocks and locks, the requests to confirm a
+  sign-in, the age of passwords, the lock for inactivity, the names of the applications of a person
+  and, in `standalone`, the entries of the own directory with the history of their changes.
+- `GET overview` has the counts about people only.
+- An account with a role in the console has `"restricted": true` in place of `panel_role`; its 2FA
+  and its links are left out.
+- The weak points of a person — 2FA not connected (`totp`, `no_totp`, the filter `no_totp`), a
+  password found in the list of breached passwords or breaking the rules — are for `operator` and
+  above; the selection of breached passwords (`GET passwords/expiry?breached=1`) is `403` for
+  `viewer`. The filter `moved_no_password` is for `admin`.
+- `GET events` and `GET sign-ins` give the events about people only (every type of event is marked
+  as about people, about their weak points or about the server in `internal/events/subject.go`),
+  with the values of their line in `detail` and without `data`. A type the role does not see is
+  left out of `types`; when none is left, the answer is `403`.
+- A refusal has `error`, `code` and the fields a form needs, no more.
+
+What `admin` sees without the permission of the server (SPEC §33.3): every value of the key of
+level 3 is left out of `overview`, `session`, `users/{account}`, `events`, `sign-ins`, `locks` and
+`indicators`; an account or a sign of a trap reads as an ordinary refusal of the detector (`ids`);
+the source of `GET dir/import` has `"hidden": true` in place of its address, bases and filters.
 
 | Call | Role | Sensitive |
 |---|---|---|
@@ -259,30 +285,31 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `GET locks` | viewer | |
 | `POST locks` | operator | yes |
 | `DELETE locks/{target}/{key}` | operator | |
-| `GET guard`, `GET indicators` | viewer | |
+| `GET guard`, `GET indicators` | admin | |
 | `POST lockdown` | admin | yes |
 | `POST baseline/learn` | admin | yes |
 | `GET blocks` | viewer | |
 | `GET events` (`after`, `limit`, `types`, `tail`) | viewer | |
 | `GET sign-ins` (`account`, `address`, `app`, `result`, `since`, `until`, `limit`) | viewer | |
 | `POST sign-ins/export` | admin | a 2FA code every time |
-| `GET apps`, `GET apps/{profile}`, `GET logins` | viewer | |
+| `GET app-names` | viewer | |
+| `GET apps`, `GET apps/{profile}`, `GET logins` | admin | |
 | `POST apps/{profile}/test` | admin | |
 | `PUT apps/{profile}/transition`, `DELETE apps/{profile}/transition` | admin | yes |
-| `GET console/app-form`, `GET apps/{profile}/toml` | viewer | |
+| `GET console/app-form`, `GET apps/{profile}/toml` | admin | |
 | `POST apps`, `PUT apps/{profile}`, `DELETE apps/{profile}`, `POST apps/{profile}/password` | admin | yes |
 | `PUT apps/{profile}/console` | admin | yes |
 | `POST console/notice/close` | admin | |
 | `POST apps/{profile}/sync` | operator | |
-| `GET admins`, `GET admins/lost` | viewer | |
+| `GET admins`, `GET admins/lost` | admin | |
 | `POST admins/{account}/link`, `DELETE admins/{account}/link` | admin | yes |
 | `POST reload`, `POST store/backup` | admin | yes |
 | `POST store/unlock` | admin, permission of the server | |
 | `GET apps/{profile}/record`, `POST apps/{profile}/record`, `POST apps/{profile}/replay` | admin, permission of the server | |
 | `GET apps/{profile}/record/{index}`, `GET diagnostics` | admin, permission of the server | yes |
-| `GET settings` | viewer | |
+| `GET settings` | admin | |
 | `PUT settings` | admin | yes |
-| `GET sync/{profile}/held` | viewer | |
+| `GET sync/{profile}/held` | admin | |
 | `POST sync/{profile}/held` | admin | yes |
 | `GET privacy/notice`, `PUT privacy/notice` | admin | |
 | `POST privacy/notice/publish`, `POST privacy/acknowledgements` | admin | a 2FA code every time |
@@ -294,7 +321,7 @@ the DN, percent-encoded. A sensitive action needs a 2FA check not older than `st
 | `POST privacy/register` | admin | a 2FA code every time |
 | `GET privacy/compliance`, `POST privacy/compliance/backup` | admin | |
 | `POST upstreams/check` | admin | |
-| `GET breached` | viewer | |
+| `GET breached` | admin | |
 | `POST breached/update` | admin | |
 | `GET passwords/expiry` | viewer | |
 | `GET inactivity` | viewer | |
@@ -615,7 +642,7 @@ restart of the core and a rejected request.
 
 - `GET guides` names the explanations of the console the administrator closed, `POST
   guides/{name}/seen` closes one for this administrator only (SPEC §33.10; `approve_mode`). Role
-  `viewer`. The mark is kept beside the drafts and goes with the role in the console.
+  `admin`. The mark is kept beside the drafts and goes with the role in the console.
 - `GET config/key?key=<key>` (level 3) gives one key: `type`, `value` (JSON text; absent for a
   secret), `origin`, `secret`, `critical` and `restart`. A key of the start (`[store]`,
   `server.mode`, the IPC socket, `server.include`, the listener and TLS of the web, the link to
@@ -763,7 +790,8 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
 
 | Call | Role | Check |
 |---|---|---|
-| `GET dir/info`, `GET dir/ous`, `GET dir/entries` (`parent`, `show`, `page`, `per_page`), `GET dir/users/{id}`, `GET dir/groups` (`q`, `name`, `show`, `page`, `per_page`), `GET dir/groups/{id}` (`page`), `GET dir/fields` (`kind`), `GET dir/fields/{name}`, `GET dir/import` | viewer | |
+| `GET dir/info`, `GET dir/ous`, `GET dir/entries` (`parent`, `show`, `page`, `per_page`), `GET dir/users/{id}`, `GET dir/groups` (`q`, `name`, `show`, `page`, `per_page`), `GET dir/groups/{id}` (`page`), `GET dir/fields` (`kind`), `GET dir/fields/{name}` | viewer | |
+| `GET dir/import` | admin | |
 | `POST dir/users`, `PATCH dir/users/{id}`, `POST dir/users/{id}/groups`, `POST dir/groups/{id}/members` | operator | sensitive |
 | `POST dir/bulk/check` | operator; admin for `delete` | |
 | `POST dir/bulk` | operator; admin for `delete` | confirmation |

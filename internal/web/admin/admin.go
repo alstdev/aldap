@@ -76,6 +76,7 @@ type Core interface {
 	AdminSignins(ctx context.Context, who core.Caller, q core.SigninQuery) (core.SigninList, error)
 	AdminSigninExport(ctx context.Context, who core.Caller, q core.SigninQuery, code string) (core.SigninList, error)
 	AdminApps(ctx context.Context, who core.Caller) ([]core.App, error)
+	AdminAppNames(ctx context.Context, who core.Caller) ([]core.AppName, error)
 	AdminApp(ctx context.Context, who core.Caller, name string) (core.AppPage, error)
 	AdminTechLogins(ctx context.Context, who core.Caller) ([]core.TechLogin, error)
 	AdminAppTest(ctx context.Context, who core.Caller, name string, req core.AppTest) (core.AppTestResult, error)
@@ -532,17 +533,18 @@ func (p *panelPage) Pills(label string, items []filterView) pillsView {
 func (p *panelPage) Vault() bool { return core.OwnPasswords(p.Mode) }
 
 // navKeys is the main menu in its order; own marks the pages of the own
-// directory, which exist in standalone only, and privacy the section of
-// personal data, which an administrator sees where it works.
+// directory, which exist in standalone only, privacy the section of
+// personal data, which exists where it works, and admin the pages about
+// the server, which the role admin alone sees (SPEC §42.1).
 var navKeys = []struct {
-	href, key    string
-	own, privacy bool
+	href, key           string
+	own, privacy, admin bool
 }{
-	{pathHome, "nav.overview", false, false}, {pathUsers, "nav.users", false, false}, {pathDir, "nav.directory", true, false},
-	{pathGroupList, "nav.groups", true, false}, {pathFieldList, "nav.fields", true, false},
-	{pathImport, "nav.import", true, false}, {pathLocks, "nav.locks", false, false}, {pathEvents, "nav.events", false, false},
-	{pathApps, "nav.apps", false, false}, {pathAdmins, "nav.admins", false, false}, {pathPrivacy, "nav.privacy", false, true},
-	{pathSettings, "nav.settings", false, false},
+	{href: pathHome, key: "nav.overview"}, {href: pathUsers, key: "nav.users"}, {href: pathDir, key: "nav.directory", own: true},
+	{href: pathGroupList, key: "nav.groups", own: true}, {href: pathFieldList, key: "nav.fields", own: true},
+	{href: pathImport, key: "nav.import", own: true, admin: true}, {href: pathLocks, key: "nav.locks"}, {href: pathEvents, key: "nav.events"},
+	{href: pathApps, key: "nav.apps", admin: true}, {href: pathAdmins, key: "nav.admins", admin: true}, {href: pathPrivacy, key: "nav.privacy", privacy: true, admin: true},
+	{href: pathSettings, key: "nav.settings", admin: true},
 }
 
 var roleKeys = map[string]string{core.RoleAdmin: "role.admin", core.RoleOperator: "role.operator", core.RoleViewer: "role.viewer"}
@@ -585,7 +587,7 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 		return p, true
 	}
 	for _, n := range navKeys {
-		if (n.own && !p.Standalone()) || (n.privacy && (!sess.Privacy || sess.Role != core.RoleAdmin)) {
+		if (n.own && !p.Standalone()) || (n.privacy && !sess.Privacy) || (n.admin && !p.Admin()) {
 			continue
 		}
 		current := r.URL.Path == n.href || (n.href != pathHome && strings.HasPrefix(r.URL.Path, n.href+"/"))
@@ -609,6 +611,10 @@ func (h *Handler) refused(w http.ResponseWriter, r *http.Request, err error) {
 		h.Fail(w, r, http.StatusForbidden)
 	case errors.Is(err, core.ErrRole):
 		h.failRole(w, r)
+	case errors.Is(err, core.ErrForbidden):
+		// The page is about the server: the role admin alone opens it
+		// (SPEC §42.1).
+		h.fail(w, r, http.StatusForbidden, "error.role.title", "error.role.page")
 	case errors.Is(err, core.ErrNotFound):
 		h.Fail(w, r, http.StatusNotFound)
 	case errors.Is(err, core.ErrUnavailable), errors.Is(err, core.ErrBusy):

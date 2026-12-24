@@ -344,27 +344,32 @@ func (c *controller) AdminRole(key string) string {
 // panelRole returns the role an account of the directory copy has in the
 // panel by the groups of the directory ("" for none), whatever its access
 // state: a blocked or disabled administrator gets the role back with its
-// access. Without [web.admin] role groups no account has one. A selection
-// that cannot be read is an error, never "no role".
+// access.
 func (d *daemon) panelRole(a *dirstate.Account) (string, error) {
+	roles, err := d.panelRoles()
+	return roles[a.Key()], err
+}
+
+// panelRoles returns the roles in the panel by account key. Without
+// [web.admin] role groups no account has one. A selection that cannot be
+// read is an error, never "no role".
+func (d *daemon) panelRoles() (map[string]string, error) {
 	v := d.state.vault
 	if v == nil || len(d.cfg.Web.Admin.Groups()) == 0 {
-		return "", nil
+		return nil, nil //nolint:nilnil // nobody has a role
 	}
 	if v.Locked() {
-		return "", api.ErrStoreLocked
+		return nil, api.ErrStoreLocked
 	}
 	admins, err := v.selection()
 	if err != nil {
-		return "", vaultAPIError(err)
+		return nil, vaultAPIError(err)
 	}
-	key := a.Key()
+	roles := make(map[string]string, len(admins))
 	for i := range admins {
-		if admins[i].Account.Key() == key {
-			return admins[i].Role, nil
-		}
+		roles[admins[i].Account.Key()] = admins[i].Role
 	}
-	return "", nil
+	return roles, nil
 }
 
 // enrolAccount resolves the administrator of a console link: nil for a

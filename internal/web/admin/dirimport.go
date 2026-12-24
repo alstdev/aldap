@@ -121,6 +121,8 @@ func longAnswer(w http.ResponseWriter, read time.Duration) {
 type importSourceView struct {
 	URL, Kind, BaseDN, UserFilter, GroupFilter, TargetOU string
 	KeepTree                                             bool
+	// Hidden: the values are shown with the permission of the server.
+	Hidden bool
 }
 
 // importState is what the forms of the Import page were sent with, and
@@ -142,8 +144,8 @@ type movedView struct {
 	ShowHref string
 	// Capture: a server is set, so passwords can be kept at sign-in.
 	Capture bool
-	// Date is the value of the date field, Until the day as text.
-	Date, Until, Hint string
+	// Date is the value of the date field.
+	Date, Hint string
 	// Stored: the day was set here.
 	Stored    bool
 	DateError string
@@ -211,7 +213,7 @@ func (h *Handler) importForm(w http.ResponseWriter, r *http.Request, base *panel
 			kind = p.T(key)
 		}
 		p.Source = &importSourceView{URL: s.URL, Kind: kind, BaseDN: s.BaseDN, UserFilter: s.UserFilter, GroupFilter: s.GroupFilter,
-			TargetOU: s.TargetOU, KeepTree: s.KeepTree}
+			TargetOU: s.TargetOU, KeepTree: s.KeepTree, Hidden: s.Hidden}
 	}
 	if pw := info.Passwords; pw != nil && (pw.Moved > 0 || info.Source != nil) {
 		p.Moved = p.moved(info, st)
@@ -233,7 +235,7 @@ func (h *Handler) importForm(w http.ResponseWriter, r *http.Request, base *panel
 func (p *importPage) moved(info core.ImportInfo, st importState) *movedView {
 	pw := info.Passwords
 	v := &movedView{Moved: p.Num(pw.Moved), Own: p.Num(pw.Own), Without: p.Num(pw.Without), MustChange: p.Num(pw.MustChange),
-		Until: "—", Hint: p.T("import.moved.unset"), DateError: st.CaptureError}
+		Hint: p.T("import.moved.unset"), DateError: st.CaptureError}
 	if pw.Without > 0 {
 		v.ShowHref = usersHref("", core.FilterMovedNoPassword, "", 1)
 	}
@@ -249,7 +251,7 @@ func (p *importPage) moved(info core.ImportInfo, st importState) *movedView {
 		v.Hint = p.T("import.moved.configured")
 	}
 	if s.CaptureUntil != nil {
-		v.Date, v.Until = dateValue(*s.CaptureUntil), p.Catalog().DayYear(*s.CaptureUntil)
+		v.Date = dateValue(*s.CaptureUntil)
 	}
 	if st.CaptureError != "" {
 		v.Date = st.CaptureDate

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -141,6 +142,8 @@ type Panel interface {
 	// account in the answer.
 	SignIns(ctx context.Context, q signin.Query, export bool) (SigninList, error)
 	Apps() []App
+	// AppNames lists the applications in use by their names only.
+	AppNames() []AppName
 	// AppPage describes one application for its page (SPEC §32.9):
 	// ErrNotFound for an unknown name.
 	AppPage(name string) (AppPage, error)
@@ -390,6 +393,10 @@ type UserQuery struct {
 	App     string
 	Page    int
 	PerPage int
+	// Lower: a role below admin asks. The 2FA of an account with a role in
+	// the console is for the role admin only, so such an account is not
+	// among those without 2FA (SPEC §42.1).
+	Lower bool
 }
 
 // UserRow is one account in the list.
@@ -417,6 +424,11 @@ type UserRow struct {
 	// ID is the entryUUID of a user of the own directory (server.mode =
 	// standalone): its card is the card of the directory.
 	ID string `json:"id,omitempty"`
+	// PanelRole is the role the account has in the panel by the groups of
+	// the directory ("" without one): a password link for it needs the
+	// role admin (SPEC §18.5). The roles below admin get the mark that
+	// the actions of the account are not for them instead (SPEC §42.1).
+	PanelRole string `json:"panel_role,omitempty"`
 	// Apps are the applications of the account and how it is included
 	// (SPEC §32.9); Fields are the attributes of [web.admin] user_fields
 	// the copies keep (SPEC §32.10). The list answers them for the
@@ -454,10 +466,6 @@ type UserCard struct {
 	// where they come from, like SigninList.Source.
 	SignIns     []events.Record `json:"sign_ins"`
 	SignInsFrom string          `json:"sign_ins_from"`
-	// PanelRole is the role the account has in the panel by the groups of
-	// the directory ("" without one): a password link for it needs the
-	// role admin (SPEC §18.5).
-	PanelRole string `json:"panel_role,omitempty"`
 	// Password describes the own password, if any (vault and standalone).
 	Password *PasswordInfo `json:"password,omitempty"`
 	// PasswordRemovable: an administrator with the role admin may remove
@@ -535,6 +543,18 @@ type EventQuery struct {
 	Types []string
 	// Tail returns the newest Limit records instead of the oldest.
 	Tail bool
+	// Keep selects the records the role of the session sees (nil = all);
+	// the others do not count towards Limit.
+	Keep func(r *events.Record) bool
+}
+
+// AppName is one application as every role sees it: what the lists of
+// people name it, and whether it answers from a copy of the directory
+// (SPEC §42.1).
+type AppName struct {
+	Name  string `json:"name"`
+	Title string `json:"title,omitempty"`
+	Copy  bool   `json:"copy,omitempty"`
 }
 
 // App is one profile as the panel shows it: no secret, no filter text.
@@ -708,7 +728,7 @@ func (s *Server) action(c *call, action, target string) {
 		Data: map[string]any{"action": action, "target": cleanName(target), "by": c.sess.account, "role": c.sess.role}})
 }
 
-func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, _ *call) {
+func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, c *call) {
 	p, ok := s.panel(w)
 	if !ok {
 		return
@@ -723,7 +743,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, _ *call)
 		// §31.8).
 		st := p.BreachedStatus()
 		out.Breached = &st
-		if ages, err := p.PasswordExpiry(r.Context(), api.ExpiryQuery{Console: true}); err == nil {
+		if ages, err := p.PasswordExpiry(r.Context(), api.ExpiryQuery{Console: true, NoConsole: c.lowerRole()}); err == nil {
 			if ages.On {
 				out.PasswordAge = &OverviewAge{Expiring: ages.Expiring, Expired: ages.Expired}
 			}
@@ -760,12 +780,12 @@ func pageParams(w http.ResponseWriter, r *http.Request) (page, perPage int, ok b
 	return page, perPage, ok
 }
 
-func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, _ *call) {
+func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, c *call) {
 	p, ok := s.panel(w)
 	if !ok {
 		return
 	}
-	q := UserQuery{Q: strings.TrimSpace(r.URL.Query().Get("q")), Filter: r.URL.Query().Get("filter"), App: r.URL.Query().Get("app")}
+	q := UserQuery{Q: strings.TrimSpace(r.URL.Query().Get("q")), Filter: r.URL.Query().Get("filter"), App: r.URL.Query().Get("app"), Lower: c.lowerRole()}
 	if len(q.App) > maxParamLen {
 		writeError(w, http.StatusBadRequest, "bad_request", "app is too long")
 		return
@@ -777,6 +797,10 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request, _ *call) {
 	case FilterAll, FilterBlocked, FilterDisabled, FilterNoPassword, FilterLocked, FilterMovedNoPassword, FilterInactive, FilterNoTOTP:
 	default:
 		writeError(w, http.StatusBadRequest, "bad_request", "filter must be all, blocked, disabled, no_password, locked, moved_no_password, inactive or no_totp")
+		return
+	}
+	if q.Filter == FilterNoTOTP && !c.seesWeakness() || q.Filter == FilterMovedNoPassword && c.lowerRole() {
+		s.refuseView(w, c, "users", q.Filter)
 		return
 	}
 	if len(q.Q) > maxQueryLen {
@@ -1040,7 +1064,7 @@ func (s *Server) handleBlocks(w http.ResponseWriter, _ *http.Request, _ *call) {
 	writeJSON(w, out)
 }
 
-func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, _ *call) {
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, c *call) {
 	p, ok := s.panel(w)
 	if !ok {
 		return
@@ -1071,11 +1095,33 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, _ *call) {
 		writeError(w, http.StatusBadRequest, "bad_request", "too many types")
 		return
 	}
+	if c.lowerRole() {
+		weak := c.seesWeakness()
+		if len(eq.Types) > 0 && !slices.ContainsFunc(eq.Types, func(t string) bool { return (&personRecord{event: t}).shown(weak) }) {
+			s.refuseView(w, c, "events", "")
+			return
+		}
+		eq.Keep = personEvent(weak)
+	}
 	out := p.Events(eq)
 	if out == nil {
 		out = []events.Record{}
 	}
 	writeJSON(w, out)
+}
+
+// refuseView refuses a selection that the role does not see (SPEC §42.1).
+func (s *Server) refuseView(w http.ResponseWriter, c *call, what, target string) {
+	s.denied(c, http.MethodGet+" "+what, target)
+	writeError(w, http.StatusForbidden, "forbidden", "the role does not see this selection")
+}
+
+func (s *Server) handleAppNames(w http.ResponseWriter, _ *http.Request, _ *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	writeJSON(w, p.AppNames())
 }
 
 func (s *Server) handleApps(w http.ResponseWriter, _ *http.Request, _ *call) {

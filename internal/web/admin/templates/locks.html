@@ -8,22 +8,22 @@
 <span class="muted">{{.T "locks.lead"}}</span>
 </div>
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
-<section class="section" aria-labelledby="pm-h">
+{{if .Admin}}<section class="section" aria-labelledby="pm-h">
 <h2 id="pm-h">{{.T "locks.mode.title"}}</h2>
 <div class="card">
 {{template "chip" .Guard.State}}
 <span>{{.Guard.Text}}</span>
 {{if .Guard.Auto}}<span class="small muted">{{.T "locks.mode.auto"}}</span>
-{{end}}{{if .Admin}}<form method="post" action="/locks/mode">
+{{end}}<form method="post" action="/locks/mode">
 {{template "csrf" .}}
 {{if .Guard.On}}<input type="hidden" name="state" value="off">
 <button class="btn" type="submit">{{.T "locks.mode.turn_off"}}</button>
 {{else}}<input type="hidden" name="state" value="on">
 <button class="btn-plain btn-danger" type="submit">{{.T "locks.mode.turn_on"}}</button>
-{{end}}</form>{{end}}
+{{end}}</form>
 </div>
 </section>
-<section class="section" aria-labelledby="tl-h">
+{{end}}<section class="section" aria-labelledby="tl-h">
 <h2 id="tl-h">{{.T "locks.temp.title"}}</h2>
 <div class="table-box">
 {{if .Locks}}<table class="table-wide">
@@ -76,7 +76,7 @@
 </div>
 </form>
 </section>{{end}}
-<section class="section" aria-labelledby="sp-h">
+{{if .Admin}}<section class="section" aria-labelledby="sp-h">
 <h2 id="sp-h">{{.T "locks.suspects.title"}}</h2>
 <span class="muted">{{.T "locks.suspects.lead"}}</span>
 <div class="table-box">
@@ -88,7 +88,7 @@
 </table>{{else}}<div class="empty">{{.T "locks.suspects.none"}}</div>{{end}}
 </div>
 </section>
-{{if .ShowBlocks}}<section class="section" aria-labelledby="bh-h">
+{{end}}{{if .ShowBlocks}}<section class="section" aria-labelledby="bh-h">
 <h2 id="bh-h">{{.T "locks.blocks.title"}}</h2>
 <div class="table-box">
 {{if .Blocks}}<table class="table-wide">

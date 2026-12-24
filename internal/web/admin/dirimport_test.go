@@ -273,18 +273,18 @@ func TestImport_Server(t *testing.T) {
 	}
 }
 
-// TestImport_Roles: only the role Administrator checks and imports; the
-// other roles see the settings of the server.
+// TestImport_Roles: only the role Administrator opens the page, checks
+// and imports (SPEC §42.1).
 func TestImport_Roles(t *testing.T) {
 	t.Parallel()
 	for _, role := range []string{core.RoleViewer, core.RoleOperator} {
 		e := importEnv(t, "en")
 		e.core.set(func(f *fakeCore) { f.role = role; f.imp.kept = true })
 		r := e.get(pathImport)
-		if r.Code != http.StatusOK || strings.Contains(r.body, "<form class=\"form-stack\"") {
-			t.Errorf("%s: %d, forms shown", role, r.Code)
+		if r.Code != http.StatusForbidden || strings.Contains(r.body, "<form class=\"form-stack\"") {
+			t.Errorf("%s: %d, or forms shown", role, r.Code)
 		}
-		e.has(r, "import.admin_only", "import.server.title")
+		e.hasNot(r, "import.server.title", "import.moved.title")
 		if r := e.act(pathImportServer, url.Values{}); r.Code != http.StatusForbidden {
 			t.Errorf("%s: server check %d", role, r.Code)
 		}
@@ -573,18 +573,13 @@ func TestImport_Capture(t *testing.T) {
 	}
 }
 
-// TestImport_CaptureRoles: other roles see the day but do not change it;
-// outside standalone the form does not exist.
+// TestImport_CaptureRoles: other roles do not change the day; outside
+// standalone the form does not exist.
 func TestImport_CaptureRoles(t *testing.T) {
 	t.Parallel()
 	for _, role := range []string{core.RoleViewer, core.RoleOperator} {
 		e := importEnv(t, "en")
 		e.core.set(func(f *fakeCore) { f.role = role })
-		r := e.get(pathImport)
-		e.has(r, "import.moved.label", "import.moved.note")
-		if strings.Contains(r.body, `action="/import/capture"`) || !strings.Contains(r.body, "31 Jan 2027") {
-			t.Errorf("%s: a form of the day, or no day", role)
-		}
 		if r := e.act(pathImportCapture, url.Values{"until": {"2027-02-15"}}); r.Code != http.StatusForbidden || e.core.called("import-capture") != 0 {
 			t.Errorf("%s: %d", role, r.Code)
 		}

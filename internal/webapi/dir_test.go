@@ -250,8 +250,9 @@ var spec258 = map[string]struct {
 
 // adminViews are the readings of the own directory open to the role
 // admin alone: a check of an import belongs to the administrator who
-// made it.
-var adminViews = map[string]bool{"GET dir/import/check/{id}": true}
+// made it, and the source of an import is part of the server (SPEC
+// §42.1).
+var adminViews = map[string]bool{"GET dir/import/check/{id}": true, "GET dir/import": true}
 
 // TestRouteTable_SPEC258 pins the roles of the calls of the own directory
 // to the table of SPEC §25.8; every one of them exists only in standalone.
@@ -268,7 +269,7 @@ func TestRouteTable_SPEC258(t *testing.T) {
 				want = admin
 			}
 			if rt.MinRole != want || rt.Sensitive || rt.Confirm {
-				t.Errorf("%s: viewing is open to every role without a fresh code", name)
+				t.Errorf("%s: viewing: role %s sensitive %v, want role %s without a fresh code", name, rt.MinRole, rt.Sensitive, want)
 			}
 			continue
 		}

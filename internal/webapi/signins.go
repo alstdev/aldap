@@ -50,7 +50,7 @@ func (r *SigninExportRequest) values() url.Values {
 	return v
 }
 
-func (s *Server) handleSignins(w http.ResponseWriter, r *http.Request, _ *call) {
+func (s *Server) handleSignins(w http.ResponseWriter, r *http.Request, c *call) {
 	p, ok := s.panel(w)
 	if !ok {
 		return
@@ -62,6 +62,9 @@ func (s *Server) handleSignins(w http.ResponseWriter, r *http.Request, _ *call) 
 	}
 	if q.Limit, ok = intParam(w, r, "limit", DefaultEventLimit, MaxEventLimit); !ok {
 		return
+	}
+	if c.lowerRole() {
+		q.Keep = personEvent(c.seesWeakness())
 	}
 	out, err := p.SignIns(r.Context(), q, false)
 	if err != nil {

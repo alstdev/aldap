@@ -66,6 +66,9 @@ type ImportSource struct {
 	// CaptureStored reports that CaptureUntil was set in the panel and
 	// takes precedence over the configuration file.
 	CaptureStored bool `json:"capture_stored"`
+	// Hidden: the address, the base, the filters and the unit are left out
+	// because the session has no permission of the server (SPEC §33.3).
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // MovedPasswords counts the users moved from another directory by their

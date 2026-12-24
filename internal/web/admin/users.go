@@ -72,9 +72,13 @@ type usersPage struct {
 	App        string
 	AppOptions []optionView
 	Users      []userView
-	// Codes: an application asks for a 2FA code, so the list shows who
-	// has connected 2FA in every mode.
+	// Codes: the list shows who has connected 2FA, to the roles that see
+	// the weak points of people: with own passwords, and in every mode
+	// while an application asks for a 2FA code.
 	Codes bool
+	// Syncs are the applications whose copy of the directory a role that
+	// has no page of the application refreshes here.
+	Syncs []optionView
 	Range string
 	Prev  string
 	Next  string
@@ -110,7 +114,7 @@ func cardHref(dn string) string {
 
 // userQuery reads the search, the filter and the page of the list from
 // its address; false for an address the page never links.
-func userQuery(in url.Values, vault, standalone bool) (core.UserQuery, bool) {
+func userQuery(in url.Values, p *panelPage) (core.UserQuery, bool) {
 	q := core.UserQuery{Q: strings.TrimSpace(in.Get("q")), Filter: in.Get("filter"), App: in.Get("app"), Page: 1, PerPage: usersPerPage}
 	if len(q.Q) > maxSearchLen || len(q.App) > 128 {
 		return q, false
@@ -120,8 +124,17 @@ func userQuery(in url.Values, vault, standalone bool) (core.UserQuery, bool) {
 		known = known || f.value == q.Filter
 	}
 	// Without own passwords nothing tells who has none; only the own
-	// directory has moved users.
-	if !known || ((q.Filter == core.FilterNoPassword || q.Filter == core.FilterInactive) && !vault) || (q.Filter == core.FilterMovedNoPassword && !standalone) {
+	// directory has moved users. Who has no 2FA is for the role operator
+	// and above, a moved user without a password for admin (SPEC §42.1).
+	switch q.Filter {
+	case core.FilterNoPassword, core.FilterInactive:
+		known = p.Vault()
+	case core.FilterMovedNoPassword:
+		known = p.Standalone() && p.Admin()
+	case core.FilterNoTOTP:
+		known = p.Operator()
+	}
+	if !known {
 		return q, false
 	}
 	if q.Filter == "" {
@@ -142,12 +155,12 @@ func (h *Handler) users(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	q, ok := userQuery(r.URL.Query(), base.Vault(), base.Standalone())
+	q, ok := userQuery(r.URL.Query(), base)
 	if !ok {
 		h.Fail(w, r, http.StatusNotFound)
 		return
 	}
-	apps, err := h.core.AdminApps(r.Context(), base.who)
+	apps, err := h.core.AdminAppNames(r.Context(), base.who)
 	if err != nil {
 		h.refused(w, r, err)
 		return
@@ -170,7 +183,9 @@ func (h *Handler) users(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p := usersPage{panelPage: base, Query: q.Q, Filter: q.Filter, App: q.App, AppOptions: appOptions(base, apps, q.App)}
-	_, p.Codes = list.Counts[core.FilterNoTOTP]
+	_, codes := list.Counts[core.FilterNoTOTP]
+	p.Codes = p.Operator() && (codes || p.Vault())
+	p.syncs(apps)
 	p.filters(q, list.Counts)
 	for i := range list.Users {
 		u := &list.Users[i]
@@ -194,6 +209,19 @@ func (h *Handler) users(w http.ResponseWriter, r *http.Request) {
 	h.render.Render(w, http.StatusOK, "users", p)
 }
 
+// syncs offers the refresh of the copies of the applications to an
+// operator; an administrator has it on the page of the applications.
+func (p *usersPage) syncs(apps []core.AppName) {
+	if !p.Operator() || p.Admin() {
+		return
+	}
+	for _, a := range apps {
+		if a.Copy {
+			p.Syncs = append(p.Syncs, optionView{Value: a.Name, Label: orName(a.Title, a.Name)})
+		}
+	}
+}
+
 // filters are the filters of the list with their counts.
 func (p *usersPage) filters(q core.UserQuery, counts map[string]int) {
 	for _, f := range filterKeys {
@@ -210,7 +238,7 @@ func (p *usersPage) filters(q core.UserQuery, counts map[string]int) {
 
 // appOptions are the choices of the application of the list: all, then
 // each application by its name and its name for people.
-func appOptions(p *panelPage, apps []core.App, current string) []optionView {
+func appOptions(p *panelPage, apps []core.AppName, current string) []optionView {
 	out := make([]optionView, 0, len(apps)+1)
 	out = append(out, optionView{Label: p.T("users.app_all"), Checked: current == ""})
 	for _, a := range apps {
@@ -661,7 +689,7 @@ func (p *userPage) account(card *core.UserCard) {
 	p.Password = passwordText(cat, u, p.Now)
 	p.PasswordNote = passwordNote(cat, card, p.Now)
 	p.HasLink = u.Link != nil && u.Link.Purpose == purposePassword
-	p.LinkAdminOnly = card.PanelRole != "" && !p.Admin()
+	p.LinkAdminOnly = card.Restricted
 	p.AppAdminOnly = p.LinkAdminOnly
 	p.ownPassword(card)
 	p.app(card)
@@ -688,7 +716,7 @@ func (p *userPage) app(card *core.UserCard) {
 		p.App = p.T("users.app.connected")
 	}
 	p.AppByLink, p.HasAppLink = card.TOTPByLink, u.TOTPLink != nil
-	p.AppCard = !p.Left && card.PanelRole == "" && (p.Vault() || p.AppByLink || p.HasAppLink || u.TOTP || u.NoTOTP)
+	p.AppCard = !p.Left && p.Operator() && !card.Restricted && card.PanelRole == "" && (p.Vault() || p.AppByLink || p.HasAppLink || u.TOTP || u.NoTOTP)
 	if u.TOTPLink != nil {
 		p.AppLink = p.T("user.app.link.valid", "time", p.Catalog().ClockOrDay(u.TOTPLink.Expires, p.Now))
 	}

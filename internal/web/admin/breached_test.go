@@ -326,15 +326,19 @@ func TestBreached_State(t *testing.T) {
 		}
 	}
 
-	// A viewer sees the state and the links as the core shows them, and
-	// no form.
-	e := actionEnv(t, core.RoleViewer)
+	// A console that may not change them shows the state and the links as
+	// the core shows them, and no form.
+	e := actionEnv(t, core.RoleAdmin)
+	e.core.set(func(f *fakeCore) {
+		f.settings.Editable = nil
+		f.con.info = &core.ConsoleInfo{ReadOnly: true}
+	})
 	r := e.get(pathSettings)
 	if !strings.Contains(r.body, `aria-labelledby="bp-h"`) || strings.Contains(r.body, `action="/settings/breached/update"`) {
-		t.Error("a viewer: the state is missing or the form is offered")
+		t.Error("read only: the state is missing or the form is offered")
 	}
 	if !strings.Contains(r.body, `<span class="mono pre-line break">`+sampleShownLinks[0]+"\n"+sampleShownLinks[1]+`</span>`) {
-		t.Error("a viewer: the links are not listed")
+		t.Error("read only: the links are not listed")
 	}
 
 	// Without own passwords there are no lists; a core that does not

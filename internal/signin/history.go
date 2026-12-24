@@ -319,6 +319,8 @@ type Query struct {
 	Types []string
 	// Limit bounds the answer: the newest Limit records.
 	Limit int
+	// Keep selects the records a role of the console sees (nil = all).
+	Keep func(r *events.Record) bool
 }
 
 // Person reports a selection by a person.
@@ -331,7 +333,7 @@ func (q *Query) Match(r *events.Record) bool {
 	if res == "" || (q.Result != "" && res != q.Result) || (len(q.Types) > 0 && !slices.Contains(q.Types, r.Event)) {
 		return false
 	}
-	if q.App != "" && r.Profile != q.App {
+	if q.App != "" && r.Profile != q.App || q.Keep != nil && !q.Keep(r) {
 		return false
 	}
 	if q.Address.IsValid() {

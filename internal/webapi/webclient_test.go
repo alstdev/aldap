@@ -261,6 +261,10 @@ func TestWebClient_AdminContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Nor does it show the values of the weaker settings (SPEC §42.1).
+	for i := range panel.overview.Warnings {
+		panel.overview.Warnings[i].Message = ""
+	}
 	if got, want := generic(t, ov), generic(t, panel.overview); !reflect.DeepEqual(got, want) {
 		t.Fatalf("overview differs:\n got %v\nwant %v", got, want)
 	}

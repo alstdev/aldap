@@ -80,7 +80,7 @@ func TestOverview_CoreFailures(t *testing.T) {
 		{"busy", "overview", coreError(503, "busy"), http.StatusServiceUnavailable, "error.down.title"},
 		{"internal", "overview", coreError(500, "internal"), http.StatusServiceUnavailable, "error.down.title"},
 		{"storage locked", "overview", coreError(503, "store_locked"), http.StatusInternalServerError, "error.failed.title"},
-		{"forbidden", "overview", coreError(403, "forbidden"), http.StatusInternalServerError, "error.failed.title"},
+		{"forbidden", "overview", coreError(403, "forbidden"), http.StatusForbidden, "error.role.title"},
 		{"token mismatch", "overview", coreError(403, "csrf_failed"), http.StatusForbidden, "error.refused.title"},
 		{"not found", "overview", coreError(404, "not_found"), http.StatusNotFound, "error.notfound.title"},
 	}
@@ -163,7 +163,6 @@ func TestOverview_States(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.core.set(func(f *fakeCore) {
-		f.role = core.RoleViewer
 		f.overview.Upstreams = nil
 		f.overview.Replicas = nil
 		f.overview.Store = core.Store{Mode: core.ModeVault, Configured: true, State: "locked"}
@@ -174,12 +173,9 @@ func TestOverview_States(t *testing.T) {
 	})
 	e.signIn()
 	r := e.get(pathHome)
-	e.has(r, "role.viewer", "overview.servers.none", "overview.copy.unused", "overview.store.locked", "overview.store.locked_note",
+	e.has(r, "role.admin", "overview.servers.none", "overview.copy.unused", "overview.store.locked", "overview.store.locked_note",
 		"overview.apps.none", "overview.events.none", "overview.warnings.title")
 	e.hasNot(r, "overview.held.title")
-	if strings.Contains(r.body, "· "+e.text("role.admin")+"<") || !strings.Contains(r.body, "· "+e.text("role.viewer")+"<") {
-		t.Error("the role of the administrator is not the one of the session")
-	}
 	if !strings.Contains(r.body, "<code>vault.policy.min_length</code>") || !strings.Contains(r.body, "&lt;b&gt;shorter&lt;/b&gt; than 15") {
 		t.Error("the warning of a setting is not shown, or not escaped")
 	}
@@ -188,14 +184,13 @@ func TestOverview_States(t *testing.T) {
 	// with both halves in files.
 	e = newEnv(t)
 	e.core.set(func(f *fakeCore) {
-		f.role = core.RoleOperator
 		f.overview.Replicas = []core.Replica{{Profile: "chat"}}
 		f.overview.Upstreams[0].Servers = []core.UpstreamServer{{URL: "ldaps://dc1.example.org:636", State: "unknown"}, {URL: "not a url", State: "up"}, {URL: "ldaps://dc3.example.org", State: "down"}}
 		f.overview.Store.Half2 = "file"
 	})
 	e.signIn()
 	r = e.get(pathHome)
-	e.has(r, "role.operator", "overview.copy.none", "overview.servers.unknown", "overview.servers.up", "overview.servers.down", "overview.store.key_file")
+	e.has(r, "overview.copy.none", "overview.servers.unknown", "overview.servers.up", "overview.servers.down", "overview.store.key_file")
 	if !strings.Contains(r.body, "not a url") {
 		t.Error("an address that is not a URL is not shown as it is")
 	}

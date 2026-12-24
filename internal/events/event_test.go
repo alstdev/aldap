@@ -116,3 +116,18 @@ func TestEventKindsInSync(t *testing.T) {
 		}
 	}
 }
+
+// TestSubjects_EveryKind: each type of events is marked as one about
+// people or about the server (SPEC §42.1), so a new one is not shown to
+// the lower roles of the console by accident.
+func TestSubjects_EveryKind(t *testing.T) {
+	t.Parallel()
+	for _, kind := range config.EventKinds {
+		if _, known := SubjectOf(kind); !known {
+			t.Errorf("the event type %s has no subject: add it to the list in subject.go", kind)
+		}
+	}
+	if s, known := SubjectOf("made_up"); known || s != AboutServer {
+		t.Errorf("an unknown type: subject %v, known %v; want one about the server", s, known)
+	}
+}

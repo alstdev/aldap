@@ -23,6 +23,9 @@ const (
 
 // ImportSource is the directory server of [migration].
 type ImportSource struct {
+	// Hidden: the values of the server are shown with the permission of
+	// the server only (SPEC §42.1); KeepTree and the days are given.
+	Hidden      bool   `json:"hidden,omitempty"`
 	URL         string `json:"url"`
 	Kind        string `json:"kind"`
 	BaseDN      string `json:"base_dn"`

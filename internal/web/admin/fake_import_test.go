@@ -98,6 +98,9 @@ func (f *fakeCore) AdminImportInfo(_ context.Context, who core.Caller) (core.Imp
 	if err := f.dirRead(who, "import-info"); err != nil {
 		return core.ImportInfo{}, err
 	}
+	if f.lower() {
+		return core.ImportInfo{}, coreError(http.StatusForbidden, "forbidden")
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.imp.info, nil

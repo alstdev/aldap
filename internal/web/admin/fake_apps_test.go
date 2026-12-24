@@ -12,7 +12,7 @@ import (
 // The pages of the applications in the fake core (SPEC §32.9).
 
 func (f *fakeCore) AdminApp(_ context.Context, who core.Caller, name string) (core.AppPage, error) {
-	if err := f.read(who, "app "+name); err != nil {
+	if err := f.readAdmin(who, "app "+name); err != nil {
 		return core.AppPage{}, err
 	}
 	f.mu.Lock()
@@ -35,7 +35,7 @@ func (f *fakeCore) AdminApp(_ context.Context, who core.Caller, name string) (co
 }
 
 func (f *fakeCore) AdminTechLogins(_ context.Context, who core.Caller) ([]core.TechLogin, error) {
-	if err := f.read(who, "logins"); err != nil {
+	if err := f.readAdmin(who, "logins"); err != nil {
 		return nil, err
 	}
 	f.mu.Lock()

@@ -249,6 +249,10 @@ func weakerText(cat *ui.Catalog, w core.SettingWarning, hosts map[string]string)
 	case len(parts) == 3 && parts[0] == "upstream" && parts[2] == "disabled_filter" && hosts[parts[1]] != "":
 		return weakerView{Code: "[[upstream]] " + parts[1], Text: cat.T("overview.weaker.disabled_filter", "host", hosts[parts[1]])}
 	}
+	if w.Message == "" {
+		// Without the permission of the server the core names the key only.
+		return weakerView{Code: w.Key, Text: cat.T("overview.weaker.unnamed")}
+	}
 	return weakerView{Code: w.Key, Text: w.Message, Lang: "en"}
 }
 

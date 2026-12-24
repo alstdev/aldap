@@ -397,6 +397,9 @@ type Event struct {
 	UpstreamServer string         `json:"upstream_server,omitempty"`
 	DurationMS     *float64       `json:"duration_ms,omitempty"`
 	Data           map[string]any `json:"data"`
+	// Detail holds the values a role below admin gets in place of Data;
+	// the client moves them there.
+	Detail map[string]any `json:"detail,omitempty"`
 }
 
 // Time parses the time of the event; the zero time when it is not valid.

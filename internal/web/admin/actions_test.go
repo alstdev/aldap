@@ -3,6 +3,7 @@ package admin
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -208,7 +209,9 @@ func offered(body string) map[string]bool {
 func TestActions_Offered(t *testing.T) {
 	t.Parallel()
 	pages := []string{cardHref(dnKoval), cardHref(dnKoval) + "&open=block", cardHref(dnBlocked), cardHref(dnBlocked) + "&open=app", cardHref(dnLinked),
-		pathLocks, pathApps, appHref("chat"), appHref("wiki"), pathTechLogins, pathAdmins, pathSettings, pathSync + "?app=chat", pathHome}
+		pathUsers, pathLocks, pathHome}
+	// The pages about the server are for the role admin (SPEC §42.1).
+	server := []string{pathApps, appHref("chat"), appHref("wiki"), pathTechLogins, pathAdmins, pathSettings, pathSync + "?app=chat"}
 	want := map[string][]string{
 		core.RoleViewer:   nil,
 		core.RoleOperator: {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock, pathLock, pathSyncNow, pathApprovalCancel},
@@ -217,8 +220,19 @@ func TestActions_Offered(t *testing.T) {
 	}
 	for role, forms := range want {
 		e := actionEnv(t, role)
-		got := map[string]bool{}
-		for _, pg := range pages {
+		got, opens := map[string]bool{}, slices.Clone(pages)
+		if role != core.RoleAdmin {
+			for _, pg := range server {
+				r := e.get(pg)
+				if r.Code != http.StatusForbidden || len(offered(r.body)) != 0 {
+					t.Errorf("%s as %s: %d", pg, role, r.Code)
+				}
+				e.has(r, "error.role.title", "error.role.page")
+			}
+		} else {
+			opens = append(opens, server...)
+		}
+		for _, pg := range opens {
 			r := e.get(pg)
 			if r.Code != http.StatusOK {
 				t.Fatalf("%s as %s: %d", pg, role, r.Code)
@@ -248,8 +262,8 @@ func TestActions_Offered(t *testing.T) {
 			}
 		}
 	}
-	// The overview leads an administrator of any role to the held update.
-	e := actionEnv(t, core.RoleViewer)
+	// The overview leads an administrator to the held update.
+	e := actionEnv(t, core.RoleAdmin)
 	e.core.set(func(f *fakeCore) { f.overview.Replicas[0].Held = true })
 	if r := e.get(pathHome); !strings.Contains(r.body, `href="/sync?app=chat"`) {
 		t.Error("the overview does not lead to the held update")
@@ -848,11 +862,10 @@ func TestAppLink_Card(t *testing.T) {
 			})
 		}
 	}
-	// A viewer sees the state and no action.
+	// A viewer sees nothing about the app of a person (SPEC §42.1).
 	e := actionEnv(t, core.RoleViewer)
 	r := e.get(cardHref(dnAppLinked))
-	e.has(r, "user.app.title")
-	e.hasNot(r, "user.app.link.create", "user.link.cancel")
+	e.hasNot(r, "user.app.title", "user.app.link.create", "user.link.cancel")
 	// Accounts of the other kinds are offered no such link.
 	e = actionEnv(t, core.RoleAdmin)
 	e.hasNot(e.get(cardHref(dnKoval)), "user.app.link.create", "user.app.note_link")
@@ -1002,13 +1015,13 @@ func TestTransition_Form(t *testing.T) {
 		t.Error("the stored date is not shown with its button")
 	}
 
-	// An operator and a viewer see the date without the form.
+	// An operator and a viewer do not open the page.
 	for _, role := range []string{core.RoleOperator, core.RoleViewer} {
 		e := actionEnv(t, role)
 		r := e.get(appHref("chat"))
-		e.has(r, "apps.date.title")
-		if strings.Contains(r.body, `action="/apps/transition"`) {
-			t.Errorf("%s: the page offers the date", role)
+		e.hasNot(r, "apps.date.title")
+		if r.Code != http.StatusForbidden || strings.Contains(r.body, `action="/apps/transition"`) {
+			t.Errorf("%s: %d, or the page offers the date", role, r.Code)
 		}
 	}
 }

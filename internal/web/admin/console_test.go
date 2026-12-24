@@ -195,14 +195,19 @@ func TestCard_ConsoleSignIn(t *testing.T) {
 	}
 
 	// An app connected on the user page alone does not open the
-	// console; an operator sees the state and no action.
+	// console.
+	e = newEnv(t)
+	role(e, "self")
+	e.signIn()
+	e.has(e.get(cardHref(dnKoval)), "console.title", "console.app.self")
+	// An operator sees neither the console sign-in of a person nor their
+	// 2FA (SPEC §42.1).
 	e = newEnv(t)
 	e.core.role = core.RoleOperator
 	role(e, "self")
 	e.signIn()
 	r = e.get(cardHref(dnKoval))
-	e.has(r, "console.title", "console.app.self")
-	e.hasNot(r, "console.link.create", "console.reset")
+	e.hasNot(r, "console.title", "console.app.self", "console.link.create", "console.reset", "user.app.title")
 	if r := e.act(pathAdminLink, url.Values{"account": {"o.koval"}, "card": {dnKoval}}); r.Code != http.StatusForbidden {
 		t.Errorf("operator creates a console link: %d", r.Code)
 	}

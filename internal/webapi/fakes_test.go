@@ -483,6 +483,11 @@ func (p *fakePanel) SignIns(_ context.Context, q signin.Query, export bool) (Sig
 	return out, p.note("sign-ins %v", export)
 }
 
+func (p *fakePanel) AppNames() []AppName {
+	_ = p.note("app names")
+	return []AppName{{Name: "app", Title: "Example", Copy: true}}
+}
+
 func (p *fakePanel) Apps() []App {
 	_ = p.note("apps")
 	return nil

@@ -121,7 +121,7 @@ func TestPages_CoreFailures(t *testing.T) {
 		{"down", core.ErrUnavailable, http.StatusServiceUnavailable, "error.down.title"},
 		{"busy", coreError(503, "busy"), http.StatusServiceUnavailable, "error.down.title"},
 		{"locked", coreError(503, "store_locked"), http.StatusInternalServerError, "error.failed.title"},
-		{"forbidden", coreError(403, "forbidden"), http.StatusInternalServerError, "error.failed.title"},
+		{"forbidden", coreError(403, "forbidden"), http.StatusForbidden, "error.role.title"},
 	}
 	pages := append([]struct{ path, call, nav string }{}, panelPages...)
 	// Blocks are read for the list of users and for the page of locks.
@@ -683,9 +683,10 @@ func TestLock_Form(t *testing.T) {
 		t.Error("a refused form switched the mode or started learning")
 	}
 
-	// Updating a copy that is not kept: the page shows what is true now.
+	// Updating a copy that is not kept: the page of the users, where the
+	// role operator updates a copy, shows what is true now.
 	r = e.act(pathSyncNow, url.Values{"app": {"wiki"}})
-	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathApps+"?notice=changed" {
+	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathUsers+"?notice=changed" {
 		t.Errorf("sync of a copy that is not kept: %d %q", r.Code, r.Header().Get("Location"))
 	}
 	if r = e.act(pathSyncNow, url.Values{"app": {""}}); r.Code != http.StatusBadRequest {
@@ -931,12 +932,19 @@ func TestAdmins_States(t *testing.T) {
 	e.has(r, "admins.none", "admins.note")
 }
 
-// TestSettings_States: an administrator who may not change the settings
-// sees the values in force, without a field.
+// TestSettings_States: a console that may not change the settings shows
+// the values in force, without a field; a role below admin does not open
+// the page.
 func TestSettings_States(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.core.role = core.RoleOperator
+	e.signIn()
+	if r := e.get(pathSettings); r.Code != http.StatusForbidden {
+		t.Errorf("an operator: %d", r.Code)
+	}
+	e = newEnv(t)
+	e.core.set(func(f *fakeCore) { f.settings.Editable = nil })
 	e.signIn()
 	r := e.get(pathSettings)
 	for _, want := range []string{
@@ -957,14 +965,15 @@ func TestSettings_States(t *testing.T) {
 		t.Error("the page has a field")
 	}
 
-	// Values weaker than recommended carry their warnings; the effective
-	// values are shown, not the configured ones.
+	// Values weaker than recommended carry their warnings.
 	e.core.set(func(f *fakeCore) {
 		p := f.settings.Policy
 		p.Effective = core.Policy{MinLength: 8, MaxLength: 64, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true, ASCIIOnly: true}
+		p.Configured = p.Effective
 		p.Warnings = []string{"min_length", "breached_check", "something new"}
-		f.settings.Link.EffectiveS = 7200
+		f.settings.Link.EffectiveS, f.settings.Link.ConfiguredS = 7200, 7200
 		f.settings.Page.Effective = core.UserPageSettings{Generator: core.Generator{Kind: "chars", Words: 4, Length: 24}}
+		f.settings.Page.Configured = f.settings.Page.Effective
 	})
 	r = e.get(pathSettings)
 	for _, want := range []string{
@@ -980,7 +989,7 @@ func TestSettings_States(t *testing.T) {
 		t.Errorf("%d switches on and %d off", yes, no)
 	}
 	if strings.Contains(r.body, "something new") || strings.Contains(r.body, "15 characters<") {
-		t.Error("the page shows an unknown warning or a configured value")
+		t.Error("the page shows an unknown warning or a value that is not in force")
 	}
 
 	// Without a storage the lifetime of links is all the core answers.

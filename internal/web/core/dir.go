@@ -490,7 +490,11 @@ func (c *Client) AdminDirEntries(ctx context.Context, who Caller, q DirEntryQuer
 // AdminDirUser returns the card of a user.
 func (c *Client) AdminDirUser(ctx context.Context, who Caller, id string) (DirUserCard, error) {
 	var out DirUserCard
-	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"dir/users/"+seg(id), nil, &out)
+	err := c.do(ctx, who, http.MethodGet, adminPrefix+"dir/users/"+seg(id), nil, &out)
+	if out.Account != nil {
+		out.Account.detailed()
+	}
+	return out, err
 }
 
 // AdminDirUserCreate creates a user. A refused value is an *Error with

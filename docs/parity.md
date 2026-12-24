@@ -81,7 +81,7 @@ or adds a row with the reason.
 
 | Action | Level | API | Console | CLI | Exception |
 |---|---|---|---|---|---|
-| List the applications (profiles) | 1 | `GET /v1/profiles`, `GET /v1/web/admin/apps` | `GET /apps` | `profiles` | — |
+| List the applications (profiles); their names for the filters of the pages about people (SPEC §42.1) | 1 | `GET /v1/profiles`, `GET /v1/web/admin/apps`, `GET /v1/web/admin/app-names` | `GET /apps` | `profiles` | — |
 | Page of an application: who it includes, the fields it gets, its technical login, every key and where it comes from (SPEC §32.9) | 1 | `GET /v1/profiles/{name}`, `GET /v1/web/admin/apps/{profile}` | `GET /apps/app` | `profile show` | — |
 | People of an application and how each is included | 1 | `GET /v1/profiles/{name}/users`, `GET /v1/web/admin/apps/{profile}` | `GET /apps/app` | `profile users` | — |
 | Technical logins of the applications: last sign-in, refused sign-ins; never a password | 1 | `GET /v1/apps/logins`, `GET /v1/web/admin/logins` | `GET /apps/logins` | `app logins` | — |

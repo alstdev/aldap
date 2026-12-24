@@ -264,8 +264,8 @@ func TestRequireChange_Console(t *testing.T) {
 	withMarks(o)
 	withConsoleRole(o)
 	r = o.get(cardHref(dnKoval))
-	o.has(r, "user.password.breached", "console.password.breached_note")
-	o.hasNot(r, "console.require")
+	o.has(r, "user.password.breached")
+	o.hasNot(r, "console.password.breached_note", "console.require")
 	if strings.Contains(r.body, `href="`+requireOpen(core.AgeKindMain, "")+`"`) || strings.Contains(r.body, `href="`+requireOpen(core.AgeKindConsole, "")+`"`) {
 		t.Error("an operator is offered a change on an account with a role")
 	}

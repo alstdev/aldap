@@ -600,14 +600,16 @@ func (f *fakeCore) AdminOverview(_ context.Context, who core.Caller) (core.Overv
 	}
 	ov := f.overview
 	ov.Mode = f.mode
+	if f.lower() {
+		// The counts about people only.
+		ov = core.Overview{Mode: ov.Mode, Users: ov.Users, WithPassword: ov.WithPassword, Blocks: ov.Blocks, LockAccounts: ov.LockAccounts,
+			LockAddresses: ov.LockAddresses, PasswordAge: ov.PasswordAge, PasswordMarks: ov.PasswordMarks, Inactivity: ov.Inactivity}
+	}
 	return ov, nil
 }
 
 func (f *fakeCore) AdminHeld(_ context.Context, who core.Caller, profile string) (core.HeldSnapshot, error) {
-	if err := f.note(who, "held "+profile); err != nil {
-		return core.HeldSnapshot{}, err
-	}
-	if err := f.session(who, false); err != nil {
+	if err := f.readAdmin(who, "held "+profile); err != nil {
 		return core.HeldSnapshot{}, err
 	}
 	h, ok := f.held[profile]
@@ -623,6 +625,26 @@ func (f *fakeCore) read(who core.Caller, call string) error {
 		return err
 	}
 	return f.session(who, false)
+}
+
+// readAdmin is read of a call about the server: the core refuses it to
+// every role below admin (SPEC §42.1).
+func (f *fakeCore) readAdmin(who core.Caller, call string) error {
+	f.mu.Lock()
+	lower := f.role != core.RoleAdmin
+	f.mu.Unlock()
+	if lower {
+		_ = f.note(who, "refused "+call)
+		return coreError(http.StatusForbidden, "forbidden")
+	}
+	return f.read(who, call)
+}
+
+// lower reports a role below admin.
+func (f *fakeCore) lower() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.role != core.RoleAdmin
 }
 
 var errNoStore = &core.Error{Status: http.StatusConflict, Code: "no_store", Message: "no store is configured"}
@@ -659,7 +681,16 @@ func (f *fakeCore) AdminUser(_ context.Context, who core.Caller, account string)
 	if !ok {
 		return core.UserCard{}, &core.Error{Status: http.StatusNotFound, Code: "not_found", Message: "no such account"}
 	}
-	return c, nil
+	return shownTo(f.role, c), nil
+}
+
+// shownTo hides the role of an account, its 2FA and its links from the
+// roles below admin, as the core does.
+func shownTo(role string, c core.UserCard) core.UserCard {
+	if role != core.RoleAdmin && c.PanelRole != "" {
+		c.PanelRole, c.Restricted, c.TOTP, c.NoTOTP, c.TOTPByLink, c.Link, c.TOTPLink = "", true, false, false, false, nil, nil
+	}
+	return c
 }
 
 func (f *fakeCore) AdminLocks(_ context.Context, who core.Caller) ([]core.Lock, error) {
@@ -714,11 +745,19 @@ func (f *fakeCore) AdminSigninExport(_ context.Context, who core.Caller, q core.
 }
 
 func (f *fakeCore) AdminApps(_ context.Context, who core.Caller) ([]core.App, error) {
-	return f.apps, f.read(who, "apps")
+	return f.apps, f.readAdmin(who, "apps")
+}
+
+func (f *fakeCore) AdminAppNames(_ context.Context, who core.Caller) ([]core.AppName, error) {
+	out := make([]core.AppName, 0, len(f.apps))
+	for _, a := range f.apps {
+		out = append(out, core.AppName{Name: a.Name, Title: a.Title, Copy: a.Cache == "replica"})
+	}
+	return out, f.read(who, "app-names")
 }
 
 func (f *fakeCore) AdminAdmins(_ context.Context, who core.Caller) ([]core.Admin, error) {
-	if err := f.read(who, "admins"); err != nil {
+	if err := f.readAdmin(who, "admins"); err != nil {
 		return nil, err
 	}
 	if f.noStore {
@@ -728,7 +767,7 @@ func (f *fakeCore) AdminAdmins(_ context.Context, who core.Caller) ([]core.Admin
 }
 
 func (f *fakeCore) AdminLostAdmins(_ context.Context, who core.Caller) ([]core.LostAdmin, error) {
-	if err := f.read(who, "admins"); err != nil {
+	if err := f.readAdmin(who, "admins"); err != nil {
 		return nil, err
 	}
 	if f.noStore {
@@ -738,7 +777,7 @@ func (f *fakeCore) AdminLostAdmins(_ context.Context, who core.Caller) ([]core.L
 }
 
 func (f *fakeCore) AdminSettings(_ context.Context, who core.Caller) (core.Settings, error) {
-	if err := f.read(who, "settings"); err != nil {
+	if err := f.readAdmin(who, "settings"); err != nil {
 		return core.Settings{}, err
 	}
 	s := f.settings
@@ -1184,7 +1223,7 @@ func (f *fakeCore) AdminReplay(_ context.Context, who core.Caller, app string, i
 }
 
 func (f *fakeCore) AdminBreached(_ context.Context, who core.Caller) (core.BreachedStatus, error) {
-	if err := f.read(who, "breached"); err != nil {
+	if err := f.readAdmin(who, "breached"); err != nil {
 		return core.BreachedStatus{}, err
 	}
 	f.mu.Lock()
@@ -1290,11 +1329,11 @@ func (f *fakeCore) AdminBreachedUpdate(_ context.Context, who core.Caller) error
 }
 
 func (f *fakeCore) AdminGuard(_ context.Context, who core.Caller) (core.Guard, error) {
-	return f.guard, f.read(who, "guard")
+	return f.guard, f.readAdmin(who, "guard")
 }
 
 func (f *fakeCore) AdminIndicators(_ context.Context, who core.Caller) ([]core.Indicator, error) {
-	return f.indicators, f.read(who, "indicators")
+	return f.indicators, f.readAdmin(who, "indicators")
 }
 
 // AdminLock refuses a key the core would refuse: an address that is not

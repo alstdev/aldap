@@ -197,15 +197,15 @@ func TestRouteTable_ConsoleAccount(t *testing.T) {
 	}
 }
 
-// TestRouteTable_Guides: every role closes explanations of the console for
-// itself; nothing else changes, so neither a fresh code nor the permission
-// of the server is asked (SPEC §33.10).
+// TestRouteTable_Guides: the explanations stand on the pages of the role
+// admin (SPEC §42.1); closing one changes nothing else, so neither a fresh
+// code nor the permission of the server is asked (SPEC §33.10).
 func TestRouteTable_Guides(t *testing.T) {
 	var got []string
 	for _, rt := range Routes() {
 		if strings.HasPrefix(rt.Path, adminPrefix+"guides") {
 			got = append(got, rt.Method+" "+strings.TrimPrefix(rt.Path, adminPrefix))
-			if rt.MinRole != viewer || !rt.Session || rt.Sensitive || rt.Permit || rt.App != AppAdmin {
+			if rt.MinRole != admin || !rt.Session || rt.Sensitive || rt.Permit || rt.App != AppAdmin {
 				t.Errorf("%+v", rt)
 			}
 		}
@@ -232,6 +232,12 @@ func TestRouteTable_UserLog(t *testing.T) {
 	}
 }
 
+// serverViews are the readings about the server: the role admin alone
+// makes them (SPEC §42.1). Every role makes the others.
+var serverViews = map[string]bool{"GET guard": true, "GET indicators": true, "GET apps": true, "GET apps/{profile}": true, "GET apps/{profile}/toml": true,
+	"GET logins": true, "GET console/app-form": true, "GET admins": true, "GET admins/lost": true, "GET settings": true, "GET breached": true,
+	"GET sync/{profile}/held": true}
+
 // TestRouteTable_SPEC211 pins the roles and the sensitive actions of the
 // route table to the table of SPEC §21.1.
 func TestRouteTable_SPEC211(t *testing.T) {
@@ -239,8 +245,12 @@ func TestRouteTable_SPEC211(t *testing.T) {
 	for _, rt := range panelRoutes() {
 		name := rt.Method + " " + strings.TrimPrefix(rt.Path, adminPrefix)
 		if rt.Method == http.MethodGet {
-			if rt.MinRole != viewer || rt.Sensitive {
-				t.Errorf("%s: viewing is open to every role without a fresh code", name)
+			want := viewer
+			if serverViews[name] {
+				want = admin
+			}
+			if rt.MinRole != want || rt.Sensitive {
+				t.Errorf("%s: viewing: role %s sensitive %v, want role %s without a fresh code", name, rt.MinRole, rt.Sensitive, want)
 			}
 			continue
 		}
@@ -541,7 +551,7 @@ func TestPanel_Errors(t *testing.T) {
 	} {
 		p.err = fmt.Errorf("wrapped: %w", tc.err)
 		for _, rt := range panelRoutes() {
-			if rt.Method == http.MethodGet && (rt.Path == adminPrefix+"locks" || rt.Path == adminPrefix+"events" || rt.Path == adminPrefix+"apps" ||
+			if rt.Method == http.MethodGet && (rt.Path == adminPrefix+"locks" || rt.Path == adminPrefix+"app-names" || rt.Path == adminPrefix+"events" || rt.Path == adminPrefix+"apps" ||
 				rt.Path == adminPrefix+"guard" || rt.Path == adminPrefix+"indicators" || rt.Path == adminPrefix+"logins" || rt.Path == adminPrefix+"breached" || rt.Path == adminPrefix+"approvals") {
 				continue // lists and states that cannot fail
 			}

@@ -102,6 +102,11 @@ type User struct {
 	// included; Fields the attributes of the copies the list shows.
 	Apps   []UserApp   `json:"apps,omitempty"`
 	Fields []UserField `json:"fields,omitempty"`
+	// PanelRole is the role of the account in the panel ("" for none);
+	// a role below admin gets Restricted instead: the 2FA and the links
+	// of the account are for the role admin.
+	PanelRole  string `json:"panel_role,omitempty"`
+	Restricted bool   `json:"restricted,omitempty"`
 }
 
 // UserQuery selects a page of the list of users.
@@ -188,8 +193,6 @@ type UserCard struct {
 	// SignInsFrom is SourceHistory or SourceBuffer.
 	SignIns     []Event `json:"sign_ins"`
 	SignInsFrom string  `json:"sign_ins_from"`
-	// PanelRole is the role of the account in the panel ("" for none).
-	PanelRole string `json:"panel_role,omitempty"`
 	// Password is how the own password was set, if there is one.
 	Password *PasswordInfo `json:"password,omitempty"`
 	// PasswordRemovable: the role admin may remove the own password.
@@ -522,7 +525,9 @@ func (c *Client) AdminUsers(ctx context.Context, who Caller, q UserQuery) (UserP
 // directory copies hold no such account.
 func (c *Client) AdminUser(ctx context.Context, who Caller, account string) (UserCard, error) {
 	var out UserCard
-	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"users/"+seg(account), nil, &out)
+	err := c.do(ctx, who, http.MethodGet, adminPrefix+"users/"+seg(account), nil, &out)
+	out.detailed()
+	return out, err
 }
 
 // AdminLocks returns the temporary locks.
@@ -561,7 +566,26 @@ func (c *Client) AdminEvents(ctx context.Context, who Caller, q EventQuery) ([]E
 		v.Set("types", strings.Join(q.Types, ","))
 	}
 	var out []Event
-	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"events"+query(v), nil, &out)
+	err := c.do(ctx, who, http.MethodGet, adminPrefix+"events"+query(v), nil, &out)
+	detailed(out)
+	return out, err
+}
+
+// detailed gives the events a role below admin gets, which carry the
+// values of their line only, the form of the full ones.
+func detailed(list []Event) {
+	for i := range list {
+		if list[i].Data == nil {
+			list[i].Data = list[i].Detail
+		}
+		list[i].Detail = nil
+	}
+}
+
+// detailed does it for the events of a card.
+func (u *UserCard) detailed() {
+	detailed(u.History)
+	detailed(u.SignIns)
 }
 
 // Sources of sign-ins: the history kept in the store, or the recent
@@ -608,7 +632,9 @@ type SigninList struct {
 // them, oldest first.
 func (c *Client) AdminSignins(ctx context.Context, who Caller, q SigninQuery) (SigninList, error) {
 	var out SigninList
-	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"sign-ins"+query(q.values()), nil, &out)
+	err := c.do(ctx, who, http.MethodGet, adminPrefix+"sign-ins"+query(q.values()), nil, &out)
+	detailed(out.Records)
+	return out, err
 }
 
 // AdminSigninExport returns a selection of sign-ins for a file after the
@@ -620,6 +646,21 @@ func (c *Client) AdminSigninExport(ctx context.Context, who Caller, q SigninQuer
 	}{q, code}
 	var out SigninList
 	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"sign-ins/export", in, &out)
+}
+
+// AppName is one application as every role sees it.
+type AppName struct {
+	Name string `json:"name"`
+	// Title is the name of the application for people.
+	Title string `json:"title,omitempty"`
+	// Copy: the application answers from a copy of the directory.
+	Copy bool `json:"copy,omitempty"`
+}
+
+// AdminAppNames returns the names of the applications in use.
+func (c *Client) AdminAppNames(ctx context.Context, who Caller) ([]AppName, error) {
+	var out []AppName
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"app-names", nil, &out)
 }
 
 // AdminApps returns the applications without secrets.

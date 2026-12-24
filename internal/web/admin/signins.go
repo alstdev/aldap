@@ -183,7 +183,7 @@ func (h *Handler) signIns(w http.ResponseWriter, r *http.Request, p *eventsPage,
 	f, field, errKey := readSigninForm(v)
 	s := &signinView{Form: f, Reset: signinsHref(), Fields: f.fields(), Export: p.Admin()}
 	p.Signin = s
-	apps, err := h.core.AdminApps(r.Context(), p.who)
+	apps, err := h.core.AdminAppNames(r.Context(), p.who)
 	if err != nil {
 		h.refused(w, r, err)
 		return
@@ -403,6 +403,9 @@ func lockPlace(cat *ui.Catalog, e core.Event) string {
 func (h *Handler) eventsPageOf(base *panelPage, show string) *eventsPage {
 	p := &eventsPage{panelPage: base}
 	for _, g := range eventGroups {
+		if g.admin && !base.Admin() {
+			continue
+		}
 		href := pathEvents
 		if g.value != "" {
 			href += "?" + url.Values{"show": {g.value}}.Encode()

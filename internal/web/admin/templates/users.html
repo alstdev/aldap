@@ -14,6 +14,7 @@
 {{if and .Standalone .Operator}}<a class="btn" href="/directory/user/new">{{.T "users.create"}}</a>
 {{end}}</div>
 {{end}}</div>
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
 <div class="tools">
 <form class="tools" method="get" action="/users" role="search">
 <div class="field search">
@@ -31,13 +32,13 @@
 </div>
 <div class="table-box">
 {{if .Users}}<table class="table-wide">
-<thead><tr><th scope="col">{{.T "users.col.user"}}</th><th scope="col">{{.T "users.col.apps"}}</th><th scope="col">{{.T "users.col.access"}}</th>{{if .Vault}}<th scope="col">{{.T "users.col.password"}}</th>{{end}}{{if or .Vault .Codes}}<th scope="col">{{.T "users.col.app"}}</th>{{end}}<th scope="col">{{.T "users.col.last"}}</th><th scope="col">{{.T "users.col.actions"}}</th></tr></thead>
+<thead><tr><th scope="col">{{.T "users.col.user"}}</th><th scope="col">{{.T "users.col.apps"}}</th><th scope="col">{{.T "users.col.access"}}</th>{{if .Vault}}<th scope="col">{{.T "users.col.password"}}</th>{{end}}{{if .Codes}}<th scope="col">{{.T "users.col.app"}}</th>{{end}}<th scope="col">{{.T "users.col.last"}}</th><th scope="col">{{.T "users.col.actions"}}</th></tr></thead>
 <tbody>
 {{range .Users}}<tr>
 <td><span class="cell-name">{{.Name}}</span>{{range $i, $l := .Lines}}<span class="{{if $i}}cell-sub{{else}}cell-line small{{end}}">{{$l}}</span>{{end}}{{if .Sub}}<span class="cell-sub mono">{{.Sub}}</span>{{end}}</td>
 <td>{{.Apps}}</td>
 <td>{{template "chip" .Access}}{{if .AccessNote}}<span class="cell-sub">{{.AccessNote}}</span>{{end}}</td>
-{{if or $.Vault $.Codes}}{{if $.Vault}}<td>{{.Password}}</td>{{end}}<td>{{.App}}</td>{{end}}
+{{if $.Vault}}<td>{{.Password}}</td>{{end}}{{if $.Codes}}<td>{{.App}}</td>{{end}}
 <td>{{if .LastISO}}<time datetime="{{.LastISO}}">{{.LastSignIn}}</time>{{else}}{{.LastSignIn}}{{end}}</td>
 <td><a class="strong" href="{{.Href}}" aria-label="{{.OpenLabel}}">{{$.T "users.open"}}</a></td>
 </tr>
@@ -51,6 +52,13 @@
 {{if .Next}}<a class="btn-plain" href="{{.Next}}">{{.T "users.next"}}</a>{{else}}<span class="btn-plain" aria-disabled="true">{{.T "users.next"}}</span>{{end}}
 </div>
 </div>{{end}}
-</main>
+{{if .Syncs}}<section class="section" aria-labelledby="sy-h">
+<h2 id="sy-h">{{.T "users.copy.title"}}</h2>
+<span class="muted">{{.T "users.copy.lead"}}</span>
+<div class="actions">
+{{range .Syncs}}<form method="post" action="/apps/sync">{{template "csrf" $}}<input type="hidden" name="app" value="{{.Value}}"><button class="btn-plain" type="submit">{{$.T "users.copy.sync" "app" .Label}}</button></form>
+{{end}}</div>
+</section>
+{{end}}</main>
 </div>
 {{template "foot" .}}{{end}}

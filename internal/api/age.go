@@ -52,6 +52,9 @@ type ExpiryQuery struct {
 	// the mark.
 	Console  bool
 	Breached bool
+	// NoConsole leaves out the passwords of the console, in the list and
+	// in the counts: a role of the console below admin asks (SPEC §42.1).
+	NoConsole bool
 }
 
 // PasswordExpiryList is GET /v1/passwords/expiry.

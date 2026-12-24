@@ -47,11 +47,12 @@ return out.join('; ')})()`
 func TestBrowser_ConsoleLook(t *testing.T) {
 	vault := []string{pathLocks, pathAdmins, pathSettings, editHref("ratelimit.ip.window"), pathDraft, pathUsers, appHref("chat")}
 	directory := []string{pathLocks, pathUsers, pathDir, pathDirUserNew, pathGroupNew, pathFieldList, pathFieldNew, pathRequests, pathBreaches}
+	people := []string{pathHome, pathUsers, pathLocks, pathEvents}
 	for _, tc := range []struct {
-		mode  string
-		pages []string
-	}{{core.ModeVault, vault}, {core.ModeStandalone, directory}} {
-		t.Run(tc.mode, func(t *testing.T) {
+		mode, role string
+		pages      []string
+	}{{core.ModeVault, core.RoleAdmin, vault}, {core.ModeStandalone, core.RoleAdmin, directory}, {core.ModeVault, core.RoleOperator, people}} {
+		t.Run(tc.mode+" "+tc.role, func(t *testing.T) {
 			e, base, spki := consoleSite(t)
 			e.core.realKeys(60)
 			if tc.mode == core.ModeStandalone {
@@ -60,6 +61,7 @@ func TestBrowser_ConsoleLook(t *testing.T) {
 				e.now = dirNow
 			}
 			e.core.set(func(f *fakeCore) {
+				f.role, f.apps[0].Cache = tc.role, "replica"
 				f.guard.Lockdown = true
 				f.drafts.keys = sampleDraftKeys()
 			})

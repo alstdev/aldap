@@ -29,7 +29,7 @@ func (o *ownEnv) checkFile(who, query, data string) resp {
 // audited.
 func TestDirImport_CheckAndApply(t *testing.T) {
 	o := newOwnEnv(t)
-	info := decodeBody[ImportInfo](t, o.as(o.sessions[viewer], http.MethodGet, "dir/import", nil))
+	info := decodeBody[ImportInfo](t, o.as(o.sessions[admin], http.MethodGet, "dir/import", nil))
 	if info.MaxBytes != migrate.MaxFile || info.Source != nil {
 		t.Errorf("info: %+v", info)
 	}
@@ -196,16 +196,23 @@ func TestDirImport_CheckRefusals(t *testing.T) {
 	}
 }
 
-// TestDirImport_Source: the Import page shows the server of [migration].
+// TestDirImport_Source: the Import page tells the role admin that there is
+// a server of [migration]; its address, base and filters need the
+// permission of the server (SPEC §33.3).
 func TestDirImport_Source(t *testing.T) {
 	o := newOwnEnv(t)
 	until := time.Date(2027, 1, 31, 18, 0, 0, 0, time.UTC)
 	o.s.o.ImportSource = func() *ImportSource {
 		return &ImportSource{URL: "ldaps://dc1.example.org", Kind: "ad", BaseDN: "dc=example,dc=org", CaptureUntil: &until}
 	}
-	info := decodeBody[ImportInfo](t, o.as(o.sessions[viewer], http.MethodGet, "dir/import", nil))
-	if info.Source == nil || info.Source.URL != "ldaps://dc1.example.org" || !info.Source.CaptureUntil.Equal(until) {
-		t.Errorf("info: %+v", info)
+	info := decodeBody[ImportInfo](t, o.as(o.sessions[admin], http.MethodGet, "dir/import", nil))
+	if info.Source == nil || info.Source.Kind != "ad" || !info.Source.CaptureUntil.Equal(until) || !info.Source.Hidden || info.Source.URL != "" || info.Source.BaseDN != "" {
+		t.Errorf("without the permission: %+v", info.Source)
+	}
+	o.permit(o.sessions[admin])
+	info = decodeBody[ImportInfo](t, o.as(o.sessions[admin], http.MethodGet, "dir/import", nil))
+	if info.Source == nil || info.Source.URL != "ldaps://dc1.example.org" || info.Source.BaseDN != "dc=example,dc=org" || info.Source.Hidden {
+		t.Errorf("with the permission: %+v", info.Source)
 	}
 }
 
@@ -222,7 +229,7 @@ func TestDirImport_Capture(t *testing.T) {
 	}
 	moved := MovedPasswords{Moved: 412, Own: 287, Without: 125, MustChange: 14}
 	o.s.o.MovedPasswords = func() (MovedPasswords, error) { return moved, nil }
-	info := decodeBody[ImportInfo](t, o.as(o.sessions[viewer], http.MethodGet, "dir/import", nil))
+	info := decodeBody[ImportInfo](t, o.as(o.sessions[admin], http.MethodGet, "dir/import", nil))
 	if info.Passwords == nil || *info.Passwords != moved {
 		t.Fatalf("info: %+v", info)
 	}
@@ -260,7 +267,7 @@ func TestDirImport_Capture(t *testing.T) {
 	}
 	// A locked store: the counts are not available.
 	o.s.o.MovedPasswords = func() (MovedPasswords, error) { return MovedPasswords{}, api.ErrStoreLocked }
-	if r := o.as(o.sessions[viewer], http.MethodGet, "dir/import", nil); r.status != http.StatusServiceUnavailable || r.code() != "store_locked" {
+	if r := o.as(o.sessions[admin], http.MethodGet, "dir/import", nil); r.status != http.StatusServiceUnavailable || r.code() != "store_locked" {
 		t.Errorf("locked: %d %s", r.status, r.body)
 	}
 	if n := o.ev.count(events.AdminAction, ""); n != 2 {

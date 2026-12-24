@@ -433,7 +433,9 @@ func TestStage23b_DirectoryAdmins_Proxy(t *testing.T) {
 		status       int
 	}{
 		{"viewer", grace, http.MethodGet, "users", nil, http.StatusOK},
-		{"viewer", grace, http.MethodGet, "admins", nil, http.StatusOK},
+		{"viewer", grace, http.MethodGet, "admins", nil, http.StatusForbidden},
+		{"operator", bob, http.MethodGet, "admins", nil, http.StatusForbidden},
+		{"admin", alice, http.MethodGet, "admins", nil, http.StatusOK},
 		{"viewer", grace, http.MethodPost, "users/kate.king/block", webapi.BlockRequest{Reason: "test"}, http.StatusForbidden},
 		{"viewer", grace, http.MethodDelete, "locks/account/kate.king", nil, http.StatusForbidden},
 		{"operator", bob, http.MethodPost, "admins/dan.davis/link", nil, http.StatusForbidden},

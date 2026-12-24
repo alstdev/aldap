@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.82.0]
+- **The roles `viewer` and `operator` see people, not the server** (SPEC §42.1): the accounts, their sign-ins, blocks and locks, the requests to confirm a sign-in, the age of passwords, the lock for inactivity and, in `standalone`, the own directory. «Applications», «Administrators», «Settings» and «Import» are left out of their menu, and the calls answer `403`. «Overview» shows them the counts about people. The answers of the core to these roles hold only the fields listed for each call.
+- Events: these roles see the events about people only, as a line without the raw data; every type of event is marked as about people or about the server.
+- The weak points of people — 2FA that is not connected, a password found in the list of breached passwords — are shown from the role `operator` on. The role, the 2FA and the links of a person with a role in the console are shown to the role `admin` only.
+- «Update now» for the copy of the directory of an application is on the page of the users for the role `operator`.
+- **More values wait for the permission of the server** (SPEC §33.3): the networks and the accounts without limits, the trusted proxies, the address and the selections of the directory an import reads, the texts of the warnings about settings, the values inside events about the configuration, and every sign of a decoy account. The console names what is hidden where the administrator needs to know.
+- A page that only an administrator opens says so instead of «Something went wrong».
+- API of the console: `GET /v1/web/admin/app-names`; `restricted` in place of `panel_role` and `detail` in place of `data` for the roles below `admin`. Tokens of `[[api.token]]` keep their scopes.
+
 ## [0.81.0]
 - **`standalone`: only an administrator changes who has a role in the console.** The groups of `[web.admin]`, the groups nested in them and the cards of people with a role are changed by the role `admin`; an operator gets `403 role_protected` and an explanation on the page. The same holds for the API: a token with `dir:write` needs the scope `admin` as well. The date of birth is in the form of an administrator only.
 - New event `admin_denied`: an action the role does not allow, with the account, the role and the action; the log has a line too. Webhooks and channels that name their events have to add it.

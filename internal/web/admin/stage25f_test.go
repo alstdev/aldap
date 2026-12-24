@@ -59,7 +59,7 @@ var footPages = []string{pathHome, pathUsers, cardHref(dnKoval), pathLocks, path
 // overview warns (SPEC §21.3, TESTING 159).
 func TestFooter_Panel(t *testing.T) {
 	t.Parallel()
-	e := actionEnv(t, core.RoleViewer)
+	e := actionEnv(t, core.RoleAdmin)
 	for _, path := range footPages {
 		r := e.get(path)
 		if r.Code != http.StatusOK {
@@ -88,7 +88,7 @@ func TestFooter_Panel(t *testing.T) {
 		{"v0.18.1", "v0.19.0", "<span>Insigno ALDAP 0.18.1</span>\n<span>Panel 0.19.0</span>", "Service: 0.18.1. Panel: 0.19.0."},
 		{"", "v0.19.0", "<footer class=\"panel-foot\">\n<span>Panel 0.19.0</span>", "Service: unknown. Panel: 0.19.0."},
 	} {
-		e := actionEnv(t, core.RoleViewer)
+		e := actionEnv(t, core.RoleAdmin)
 		e.core.mu.Lock()
 		e.core.version = tc.coreVersion
 		e.core.mu.Unlock()

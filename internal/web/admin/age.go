@@ -267,7 +267,7 @@ func (h *Handler) appTitles(r *http.Request, p *panelPage, list []ageEntry) map[
 	if !slices.ContainsFunc(list, func(e ageEntry) bool { return e.Kind == core.AgeKindApp }) {
 		return out
 	}
-	apps, err := h.core.AdminApps(r.Context(), p.who)
+	apps, err := h.core.AdminAppNames(r.Context(), p.who)
 	if err != nil {
 		h.log.Warn("applications not read for the list of the age of passwords", "err", err)
 		return out

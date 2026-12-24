@@ -305,7 +305,11 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 		Data: map[string]any{"app": c.app, "kind": sess.kind}})
 	s.touch(sess, true)
 	s.learnBrowser(c, sess, browsers.PlaceConsole)
-	writeJSON(w, Login{Session: id, CSRF: csrf, SessionInfo: s.info(c, sess, now)})
+	out := Login{Session: id, CSRF: csrf, SessionInfo: s.info(c, sess, now)}
+	// The answer is for the role that has just signed in.
+	opened := *sess
+	c.sess = &opened
+	writeJSON(w, out)
 }
 
 // emergencySession checks a sign-in of the emergency administrator and

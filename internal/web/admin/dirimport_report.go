@@ -188,7 +188,7 @@ func (h *Handler) reportPage(w http.ResponseWriter, r *http.Request, base *panel
 func (p *importReportPage) heading(check core.ImportCheck, src *core.ImportSource) string {
 	server := check.Format == core.ImportServer
 	switch {
-	case server && src != nil:
+	case server && src != nil && !src.Hidden:
 		return p.T("import.heading_server", "url", src.URL)
 	case server:
 		return p.T("import.heading_server_any")
@@ -244,6 +244,8 @@ func (p *importReportPage) confirmation(check core.ImportCheck) {
 func (p *importReportPage) subLine(check core.ImportCheck, src *core.ImportSource, t *dirTree) string {
 	parts := []string{p.T("import.checked_at", "time", p.Catalog().Clock(check.Checked))}
 	switch {
+	case check.Format == core.ImportServer && src != nil && !src.KeepTree && src.Hidden:
+		parts = append(parts, p.T("import.tree.server_unit"))
 	case check.Format == core.ImportServer && src != nil && !src.KeepTree:
 		parts = append(parts, p.T("import.tree.unit", "unit", src.TargetOU))
 	case check.Format == core.ImportServer:
