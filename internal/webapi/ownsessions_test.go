@@ -151,12 +151,13 @@ func TestOwnSessions_List(t *testing.T) {
 func TestOwnSessions_AddressIsShownOnly(t *testing.T) {
 	e, _ := pageEnv(t)
 	l := e.keySignIn("uma", umaPass, testKey, browserIP)
+	desk := e.userFrom("uma", umaPass, browserIP, deskName)
 	const elsewhere = "203.0.113.200"
 	for range 2 {
 		if r := e.pageFrom(l, elsewhere, "GET", "session", nil); r.status != http.StatusOK {
 			t.Fatalf("the page elsewhere: %d", r.status)
 		}
-		if list, _ := e.openOf(e.userFrom("uma", umaPass, browserIP, deskName)); len(list) < 2 || list[1].Address != elsewhere {
+		if list, _ := e.openOf(desk); len(list) != 2 || list[1].Address != elsewhere {
 			t.Fatalf("the list: %+v", list)
 		}
 		if r := e.pageFrom(l, elsewhere, "POST", "session/challenge", struct{}{}); r.status != http.StatusConflict || r.code() != EndAddressChanged {
