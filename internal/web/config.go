@@ -221,8 +221,15 @@ func (c *Config) validateListener(fail failFunc) {
 	if (c.TLS.Cert == "") != (c.TLS.Key == "") {
 		fail("tls", "set both tls.cert and tls.key, or neither")
 	}
-	if _, err := ParsePrefixes(c.TrustedProxies); err != nil {
+	trusted, err := ParsePrefixes(c.TrustedProxies)
+	if err != nil {
 		fail("trusted_proxies", "%v", err)
+	}
+	for _, p := range trusted {
+		// Whoever is in the list names the address the limits apply to.
+		if tooWide(p) {
+			fail("trusted_proxies", "%s is too wide: name the addresses of the reverse proxies", p)
+		}
 	}
 	if !c.OwnTLS() && len(c.TrustedProxies) == 0 {
 		fail("trusted_proxies", "is required without tls.cert and tls.key: the listener then serves only a reverse proxy that speaks HTTPS to the browser")
@@ -340,6 +347,15 @@ func validName(host string) bool {
 		}
 	}
 	return true
+}
+
+// tooWide reports a network wider than any private one (10.0.0.0/8,
+// fc00::/7): it holds addresses of strangers.
+func tooWide(p netip.Prefix) bool {
+	if p.Addr().Is4() {
+		return p.Bits() < 8
+	}
+	return p.Bits() < 7
 }
 
 // ParsePrefixes parses addresses and networks in CIDR form.

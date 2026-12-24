@@ -43,6 +43,10 @@ const AppGeneratedLen = 24
 // is the own password of the account.
 const RuleMainPassword Rule = "main_password"
 
+// RuleAppPassword is the rule broken when a new own password is the
+// password of one of the applications of the account.
+const RuleAppPassword Rule = "app_password"
+
 // RuleDirectoryPassword is the rule broken when a new password is the
 // password of the directory (SPEC §35.7), which the store never keeps.
 const RuleDirectoryPassword Rule = "directory_password"
@@ -227,7 +231,7 @@ func (v *Vault) CheckApp(ctx context.Context, key, profile string, password []by
 		return Wrong, err
 	}
 	if !ok {
-		v.equalize(ctx, p.Hash, start)
+		v.equalize(ctx, p.Hash, start, len(password))
 		return Wrong, nil
 	}
 	if stale {
@@ -273,8 +277,11 @@ func (v *Vault) rehashApp(ctx context.Context, key, profile, old string, passwor
 		v.log.Warn("app password hash not recomputed", "err", err)
 		return
 	}
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	unlock, ok := v.passwords.tryLock(key)
+	if !ok {
+		return // they are being changed; else the next sign-in does it
+	}
+	defer unlock()
 	r, err := v.appRecord(key)
 	if err != nil {
 		return
@@ -291,7 +298,8 @@ func (v *Vault) rehashApp(ctx context.Context, key, profile, old string, passwor
 
 // TouchApp marks a sign-in with the password of the application of
 // profile: the time is written at most once per appTouchEvery. A failure
-// is only logged: the sign-in already succeeded.
+// is only logged: the sign-in already succeeded. It never waits for a
+// password change of the account: the next sign-in is marked instead.
 func (v *Vault) TouchApp(key, profile string) {
 	now := v.now().UTC()
 	id := key + "\x00" + profile
@@ -300,10 +308,14 @@ func (v *Vault) TouchApp(key, profile string) {
 		v.appTouch.mu.Unlock()
 		return
 	}
+	unlock, free := v.passwords.tryLock(key)
+	if !free {
+		v.appTouch.mu.Unlock()
+		return
+	}
+	defer unlock()
 	v.appTouch.written[id] = now
 	v.appTouch.mu.Unlock()
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
 	r, err := v.appRecord(key)
 	if err != nil {
 		return
@@ -333,8 +345,7 @@ func (v *Vault) GenerateAppPassword(ctx context.Context, a Account, profile stri
 	if err != nil {
 		return "", err
 	}
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	defer v.passwords.lock(a.Key)()
 	if err := v.keepApp(a.Key, profile, &appPassword{Hash: hash, Set: v.now().UTC(), Kind: AppGenerated}); err != nil {
 		return "", err
 	}
@@ -363,8 +374,7 @@ func (v *Vault) SetAppPassword(ctx context.Context, a Account, profile string, p
 	if len(rules) > 0 {
 		return &PolicyError{Rules: rules}
 	}
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	defer v.passwords.lock(a.Key)()
 	past, err := v.appPast(ctx, a.Key, profile, password, pol.History)
 	if err != nil {
 		return err
@@ -395,7 +405,7 @@ func (v *Vault) SetAppPassword(ctx context.Context, a Account, profile string, p
 
 // appPast returns the hash and the history of the password of the
 // application of profile, at most history of them, and a PolicyError when
-// password is one of them. pwMu is held.
+// password is one of them. The lock of the account is held.
 func (v *Vault) appPast(ctx context.Context, key, profile string, password []byte, history int) ([]string, error) {
 	var past []string
 	if p, err := v.appPassword(key, profile); err == nil {
@@ -418,8 +428,31 @@ func (v *Vault) appPast(ctx context.Context, key, profile string, password []byt
 	return past, nil
 }
 
+// notOfApp refuses password as an own password when it is the password of
+// one of the applications of the account (RuleAppPassword): what one of
+// them keeps would open the account. The lock of the account is held.
+func (v *Vault) notOfApp(ctx context.Context, key string, password []byte) error {
+	r, err := v.appRecord(key)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, p := range r.Profiles {
+		same, err := v.sameAs(ctx, p.Hash, password)
+		if err != nil {
+			return err
+		}
+		if same {
+			return &PolicyError{Rules: []Rule{RuleAppPassword}}
+		}
+	}
+	return nil
+}
+
 // notMain refuses password when it is the own password of the account
-// (RuleMainPassword). pwMu is held.
+// (RuleMainPassword). The lock of the account is held.
 func (v *Vault) notMain(ctx context.Context, key string, password []byte) error {
 	main, err := v.password(key)
 	if errors.Is(err, ErrNotFound) {
@@ -438,7 +471,8 @@ func (v *Vault) notMain(ctx context.Context, key string, password []byte) error 
 	return nil
 }
 
-// keepApp puts p as the password of profile. pwMu is held.
+// keepApp puts p as the password of profile. The lock of the account is
+// held.
 func (v *Vault) keepApp(key, profile string, p *appPassword) error {
 	r, err := v.appRecord(key)
 	switch {
@@ -467,8 +501,7 @@ func (v *Vault) appSet(a Account, profile, kind string) {
 // by names who revoked it (an administrator, or the account itself).
 // ErrNotFound: there is none.
 func (v *Vault) RevokeAppPassword(a Account, profile, by string) error {
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	defer v.passwords.lock(a.Key)()
 	r, err := v.appRecord(a.Key)
 	if err != nil {
 		return err
@@ -487,8 +520,7 @@ func (v *Vault) RevokeAppPassword(a Account, profile, by string) error {
 // RevokeAppPasswords deletes every password of applications of the
 // account and returns how many there were; by names who revoked them.
 func (v *Vault) RevokeAppPasswords(a Account, by string) (int, error) {
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	defer v.passwords.lock(a.Key)()
 	r, err := v.appRecord(a.Key)
 	if errors.Is(err, ErrNotFound) {
 		return 0, nil

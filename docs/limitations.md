@@ -189,12 +189,19 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   a hash cheaper than the placeholder is answered after the time of the placeholder, so the answer
   time does not tell it from an unknown name, but it uses less processor time. Only a process that
   watches the load of the same host can see the difference.
-- **A slow moved hash answers later than an unknown name** (`standalone`): the placeholder has the
-  costs of argon2id hashes only. A moved `{CRYPT}` hash whose check takes longer than the
-  placeholder (bcrypt with a high cost, SHA-crypt with many rounds) answers a wrong password later
-  than an unknown name, so the answer time tells that the account has such a hash, until its user
-  signs in and the hash is replaced. Raising `[vault.hash]` until a hash computation takes
-  longer than the check of the moved hashes closes it.
+- **A slow moved hash makes every refusal wait** (`standalone`): while a moved `{CRYPT}` hash takes
+  longer to check than the placeholder, a refused sign-in waits as long as the slowest of them, also
+  for an unknown name. The core only waits, so the load does not grow, and a process that watches the
+  load of the same host can tell waiting from computing. The wait ends when the users of these hashes
+  have signed in.
+- **The place of an attempt on the user page is a network, not a person**: whoever shares the network
+  of a person (one office, one mobile operator) can use up the limit of that network and close the page
+  for the person for `lock_duration`. A trusted browser has a limit of its own. After a restart of the
+  core the networks are unknown until the next sign-in, and a person without a trusted browser shares
+  the limit with everybody.
+- **A password link does not know the password of the directory**: a person who sets the first
+  Insigno password with a link can type the password of the directory. The core never saw it there and
+  cannot refuse it.
 - **A re-key does not change the data key:** `aldapctl store rekey` writes `vault.db` anew with
   the data key wrapped by the new halves, so the live file keeps no older wrapping. A copy of
   `vault.db` or a backup taken before the re-key, together with the retired halves, still gives the

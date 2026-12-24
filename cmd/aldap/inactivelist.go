@@ -250,7 +250,9 @@ func (d *daemon) restoreInactive(ctx context.Context, v *vaultState, key, name, 
 // PortalRestoreAccess implements webapi.Portal: the person gives the own
 // access to the application profile back with a code of 2FA (SPEC
 // §34.4), where inactive_restore = "self". The code is checked only for
-// an access that is locked, and used up then.
+// an access that is locked, and used up then. The 2FA must have been
+// connected before the access was taken away (restoresSelf): one
+// connected since proves the password only.
 func (c *controller) PortalRestoreAccess(ctx context.Context, key, profile, code string) error {
 	v, u, err := c.portalSelf(key)
 	if err != nil {
@@ -263,18 +265,13 @@ func (c *controller) PortalRestoreAccess(ctx context.Context, key, profile, code
 	if p := d.cfg.Profiles[profile]; p == nil || p.InactiveRestoreBy() != config.InactiveRestoreSelf {
 		return webapi.ErrRestoreByAdmin
 	}
-	enrolled, err := v.pw.TOTPEnrolled(key)
-	if err != nil {
-		return vaultAPIError(err)
-	}
-	role, linked, err := v.consoleTOTP(key)
-	if err != nil {
-		return vaultAPIError(err)
-	}
-	if !enrolled || (role && !linked) {
-		// An account with a role in the console confirms with the 2FA
-		// connected with a link only (SPEC §32.1).
-		return webapi.ErrNoTOTP
+	for _, l := range v.inactive.LocksOf(key) {
+		if l.Profile != profile {
+			continue
+		}
+		if err := v.restoresSelf(key, l.Date); err != nil {
+			return err
+		}
 	}
 	ok, err := v.pw.CheckTOTP(key, code)
 	switch {
@@ -284,6 +281,28 @@ func (c *controller) PortalRestoreAccess(ctx context.Context, key, profile, code
 		return webapi.ErrCode
 	}
 	return d.restoreInactive(ctx, v, key, u.acct.Name(), profile, u.acct.Name(), api.RestoreSourcePortal)
+}
+
+// restoresSelf is nil when the person may give back an access taken away at
+// the moment at: with a 2FA connected before it. webapi.ErrNoTOTP without
+// 2FA, also for an account with a role in the console and a 2FA not
+// connected with a link (SPEC §32.1); webapi.ErrRestoreByAdmin with a 2FA
+// connected later.
+func (v *vaultState) restoresSelf(key string, at time.Time) error {
+	t, enrolled, err := v.pw.TOTPOf(key)
+	if err != nil {
+		return vaultAPIError(err)
+	}
+	role, linked, err := v.consoleTOTP(key)
+	switch {
+	case err != nil:
+		return vaultAPIError(err)
+	case !enrolled || (role && !linked):
+		return webapi.ErrNoTOTP
+	case !t.Enrolled.Before(at):
+		return webapi.ErrRestoreByAdmin
+	}
+	return nil
 }
 
 // portalInactivity is the lock for inactivity of the account key for the
@@ -303,6 +322,9 @@ func (d *daemon) portalInactivity(v *vaultState, key string) []webapi.PortalInac
 				if p.Title != "" {
 					x.Title = p.Title
 				}
+			}
+			if s.Locked && v.restoresSelf(key, s.Date) != nil {
+				x.Restore = config.InactiveRestoreAdmin
 			}
 		}
 		out = append(out, x)

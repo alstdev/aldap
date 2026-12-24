@@ -138,7 +138,7 @@ func TestStage35b_PageShowsLocks(t *testing.T) {
 	// The directory password opens the page to set the own password,
 	// which then opens the account screen.
 	first := p.pageSignIn(t, "bob.brown", "bob.brown-pass")
-	status, body := p.page(t, http.MethodPost, "password/set", first, webapi.SetPasswordRequest{Password: bobOwn}, nil)
+	status, body := p.page(t, http.MethodPost, "password/set", first, webapi.SetPasswordRequest{Current: "bob.brown-pass", Password: bobOwn}, nil)
 	want(t, "password/set", status, body, http.StatusNoContent, "")
 	l := p.pageSignIn(t, "bob.brown", bobOwn)
 	var acct webapi.PortalAccount

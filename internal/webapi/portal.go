@@ -335,7 +335,10 @@ type Portal interface {
 	// PortalSetPassword sets the first own password of an account that
 	// signed in with the password of the directory; ErrRefused when the
 	// step is not open any more (a password exists, the period ended).
-	PortalSetPassword(ctx context.Context, key, password string) error
+	// That password, current, is typed again: ErrPassword for a wrong one,
+	// and a new one equal to it breaks a rule. current is not looked at
+	// for a password that must be changed.
+	PortalSetPassword(ctx context.Context, key, current, password string) error
 	// PortalChangePassword changes the own password: ErrPassword for a
 	// wrong current one, ErrCode for a wrong 2FA code of an account with
 	// 2FA. The code is used up only for a password that is accepted.
@@ -467,8 +470,11 @@ type TOTPLinkConfirmRequest struct {
 	Code     string `json:"code"`
 }
 
-// SetPasswordRequest sets the first own password.
+// SetPasswordRequest sets the first own password, or a new one for a
+// password that must be changed. Current is the password of the directory
+// the person signed in with, for the first own password only.
 type SetPasswordRequest struct {
+	Current  string `json:"current,omitempty"`
 	Password string `json:"password"`
 }
 
@@ -563,25 +569,19 @@ func (s *Server) EndAccount(key string) {
 // access are deleted after privacy.grace_days (SPEC §27.5). It returns
 // how many counters it dropped.
 func (s *Server) ForgetAccount(key string, names ...string) int {
-	all := make([]string, 0, 2*len(names))
+	all := make([]string, 0, 4*len(names))
 	for _, n := range names {
 		all = append(all, n)
 		if key != "" {
-			all = append(all, accountCounter(n, key))
+			n = accountCounter(n, key)
+			all = append(all, n, n+placeBrowser, n+placeNetwork)
 		}
 	}
 	if key != "" {
 		s.endAccount(key)
+		s.networks.forget(key)
 	}
 	return s.counters.forgetAccount(all...)
-}
-
-// userName is countName for a name typed in the user page.
-func (s *Server) userName(typed string) string {
-	if s.o.Portal == nil {
-		return normalizeName(typed)
-	}
-	return countName(s.o.Portal.PortalName, typed)
 }
 
 // userEvent reports a refused check of a user of the page.
@@ -643,7 +643,7 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		fail(ReasonBlocked, false)
 		return
 	}
-	name = s.userName(req.Username)
+	name = s.userCounter(c, req.Username, keyID)
 	var allowed bool
 	end, allowed = s.counters.begin(c.app, c.ip, name, c.st.lim, now)
 	defer end()
@@ -753,6 +753,7 @@ func afterCode(required bool, then string) string {
 // signedIn records a complete sign-in of a user.
 func (s *Server) signedIn(c *call, sess *session, name string) {
 	s.counters.succeed(c.app, name)
+	s.networks.add(sess.key, c.ip, s.o.Now())
 	s.o.Events.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: c.ip, Account: sess.account,
 		Data: map[string]any{"app": c.app, "kind": KindUser}})
 	s.touch(sess, false)
@@ -770,7 +771,7 @@ func (s *Server) handlePortalCode(w http.ResponseWriter, r *http.Request, c *cal
 		return
 	}
 	now := s.o.Now()
-	name := sessionCounter(c.sess)
+	name := s.personCounter(c)
 	ok := false
 	end, allowed := s.counters.begin(c.app, c.ip, name, c.st.lim, now)
 	defer end()
@@ -873,7 +874,7 @@ func (s *Server) handlePortalLinkCheck(w http.ResponseWriter, r *http.Request, c
 		return
 	}
 	var out LinkCheck
-	_, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() (err error) {
+	_, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.linkCounter(c), func() (err error) {
 		name := strings.TrimSpace(req.Username)
 		if out.Code, err = s.o.Portal.PortalLinkCheck(r.Context(), name, req.Link); err != nil {
 			return err
@@ -895,7 +896,7 @@ func (s *Server) handlePortalLinkPassword(w http.ResponseWriter, r *http.Request
 		return
 	}
 	key := ""
-	name, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() (err error) {
+	name, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.linkCounter(c), func() (err error) {
 		typed := strings.TrimSpace(req.Username)
 		if s.section() != nil {
 			// The notice is read before the new password (SPEC §27.2); the
@@ -917,6 +918,7 @@ func (s *Server) handlePortalLinkPassword(w http.ResponseWriter, r *http.Request
 	})
 	if ok {
 		s.counters.succeed(c.app, name)
+		s.networks.add(key, c.ip, s.o.Now())
 		s.endAccount(key)
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -930,23 +932,19 @@ func (s *Server) handlePortalSetPassword(w http.ResponseWriter, r *http.Request,
 	if !decode(w, r, &req) {
 		return
 	}
-	p, ok := s.portal(w)
-	if !ok {
+	if !c.sess.bound.Contains(c.addr) {
+		// The step gives the account to whoever holds its session, so it is
+		// held to the address of the sign-in, as the signed actions are
+		// (SPEC §36.6). The session goes on where it was opened.
+		writeError(w, http.StatusConflict, EndAddressChanged, "the address is not the one of the sign-in; sign in again")
 		return
 	}
-	err := p.PortalSetPassword(r.Context(), c.sess.key, req.Password)
-	var pe *vault.PolicyError
-	switch {
-	case err == nil:
+	ok := s.userStep(w, c, true, func(p Portal) error {
+		return p.PortalSetPassword(r.Context(), c.sess.key, bounded(req.Current), req.Password)
+	})
+	if ok {
 		s.endAccount(c.sess.key)
 		w.WriteHeader(http.StatusNoContent)
-	case errors.As(err, &pe):
-		writePolicy(w, pe)
-	case errors.Is(err, ErrRefused):
-		s.sessions.end(c.sid)
-		writeError(w, http.StatusUnauthorized, "session_required", "sign in again")
-	default:
-		s.panelError(w, err)
 	}
 }
 
@@ -960,7 +958,7 @@ func (s *Server) userStep(w http.ResponseWriter, c *call, uniform bool, step fun
 		return false
 	}
 	now := s.o.Now()
-	name := sessionCounter(c.sess)
+	name := s.personCounter(c)
 	refuse := func() {
 		writeError(w, http.StatusForbidden, ReasonInvalid, "the password or the code was not accepted")
 	}
@@ -1043,6 +1041,8 @@ func (s *Server) handlePortalTOTPStart(w http.ResponseWriter, _ *http.Request, c
 	writeJSON(w, out)
 }
 
+// handlePortalTOTPConfirm connects 2FA in a session. The other sessions
+// of the account end: the next sign-in takes a code.
 func (s *Server) handlePortalTOTPConfirm(w http.ResponseWriter, r *http.Request, c *call) {
 	var req TOTPConfirmRequest
 	if !decode(w, r, &req) {
@@ -1052,6 +1052,9 @@ func (s *Server) handlePortalTOTPConfirm(w http.ResponseWriter, r *http.Request,
 		return p.PortalTOTPConfirm(r.Context(), c.sess.key, bounded(req.Password), req.Code)
 	})
 	if ok {
+		// The sessions opened with the password alone end; this one goes on
+		// and gets a new cookie with the next page (sessions.renew).
+		s.sessions.endOthers(c.sess.key, c.sid)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

@@ -32,7 +32,7 @@ func everyAnswer(e *env) []resp {
 	)
 	e.core.set(func(f *fakeCore) { f.step = core.StepSetPassword })
 	out = append(out, e.post(pathSignIn, signInForm(testUser, testPassword)), e.get(pathNew),
-		e.act(pathNew, passwordForm("short", "other")), e.act(pathNew, passwordForm(newPassword, newPassword)))
+		e.act(pathNew, firstForm("short", "other")), e.act(pathNew, firstForm(newPassword, newPassword)))
 	// The pages of a signed-in person: an authenticator app, the code of
 	// the next sign-in and a change of the password.
 	out = append(out, e.post(pathSignIn, signInForm(testUser, newPassword)), e.get(pathApp), e.act(pathApp, nil),
@@ -200,7 +200,7 @@ func TestNoSecretsInOutput(t *testing.T) {
 			e.post(pathSignIn, signInForm(testUser, current))
 			e.get(pathHome)
 			e.core.set(func(f *fakeCore) { f.step = core.StepSetPassword })
-			e.act(pathNew, passwordForm(newPassword, newPassword))
+			e.act(pathNew, firstForm(newPassword, newPassword))
 			e.act(pathSignOut, nil)
 			e.post(pathLink, linkForm(testUser, testLink))
 			e.post(pathLinkNew, linkPasswordForm(testUser, testLink, testPassword))

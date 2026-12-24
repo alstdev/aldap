@@ -219,7 +219,7 @@ func countName(resolve func(string) (string, string), typed string) string {
 // same sAMAccountName).
 func accountCounter(name, key string) string {
 	n := normalizeName(name)
-	if room := max(maxNameLen-len(key)-1, 0); len(n) > room {
+	if room := max(maxNameLen-len(key)-1-maxPlaceLen, 0); len(n) > room {
 		n = strings.ToValidUTF8(n[:room], "")
 	}
 	return n + "/" + key

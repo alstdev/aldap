@@ -51,8 +51,7 @@ func (f passwordFlags) public() Flags { return Flags(f) }
 // reports a change; ErrNotFound without the password. fn gets when the
 // password was set and whether the core generated it.
 func (v *Vault) editFlags(key, kind string, fn func(f *passwordFlags, set time.Time, generated bool) bool) error {
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	defer v.passwords.lock(key)()
 	switch kind {
 	case AgeMain:
 		r, err := v.password(key)

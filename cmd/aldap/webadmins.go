@@ -13,6 +13,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/dirstate"
+	"aldap/internal/ratelimit"
 	"aldap/internal/store"
 	"aldap/internal/totp"
 	"aldap/internal/upstream"
@@ -196,30 +197,26 @@ func (c *controller) AdminSignIn(ctx context.Context, name, password, code strin
 		return webapi.SignIn{}, err
 	}
 	if !ok {
-		// In vault mode an unknown name costs one hash, like a wrong password.
-		if v.pw != nil && password != "" {
-			if err := v.pw.Dummy(ctx, []byte(password)); err != nil {
-				return webapi.SignIn{}, err
-			}
-			return webapi.SignIn{Reason: webapi.ReasonInvalid, Checked: true}, nil
-		}
-		return webapi.SignIn{Reason: webapi.ReasonInvalid}, nil
+		return v.adminUnseen(ctx, password, webapi.ReasonInvalid)
 	}
 	acct := &adm.Account
 	if !d.adminAllowed(v, acct) {
-		return webapi.SignIn{Reason: webapi.ReasonNoAccess}, nil
+		return v.adminUnseen(ctx, password, webapi.ReasonNoAccess)
 	}
 	linked, err := v.linkedTOTP(acct.Key())
 	if err != nil {
 		return webapi.SignIn{}, err
 	}
 	if !linked {
-		return webapi.SignIn{Reason: webapi.ReasonNotEnrolled}, nil
+		return v.adminUnseen(ctx, password, webapi.ReasonNotEnrolled)
 	}
 	if password == "" {
 		return webapi.SignIn{Reason: webapi.ReasonInvalid}, nil
 	}
 	out, err := c.adminPassword(ctx, d, v, acct, password)
+	if errors.Is(err, webapi.ErrLocked) {
+		return webapi.SignIn{Reason: webapi.ReasonBlocked}, nil
+	}
 	if err != nil {
 		return webapi.SignIn{}, err
 	}
@@ -245,6 +242,19 @@ func (c *controller) AdminSignIn(ctx context.Context, name, password, code strin
 		return webapi.SignIn{Checked: true}, api.ErrServiceRefused
 	}
 	return v.adminSignedIn(acct, adm.Role, password), nil
+}
+
+// adminUnseen is the refusal of a sign-in whose password is not looked at.
+// With a store of passwords it costs the same hash as a wrong password, so
+// its time does not tell the name of an administrator from an unknown one.
+func (v *vaultState) adminUnseen(ctx context.Context, password, reason string) (webapi.SignIn, error) {
+	if v.pw == nil || password == "" {
+		return webapi.SignIn{Reason: reason}, nil
+	}
+	if err := v.pw.Dummy(ctx, []byte(password)); err != nil {
+		return webapi.SignIn{}, err
+	}
+	return webapi.SignIn{Reason: reason, Checked: true}, nil
 }
 
 // adminSignedIn is the answer to a right console password and code. It is
@@ -275,7 +285,9 @@ func (v *vaultState) linkedTOTP(key string) (bool, error) {
 // adminPassword checks the password of an administrator: the console
 // password in vault and standalone mode (SPEC §32.2), a bind to the
 // directory of [web.admin] in proxy mode (SPEC §19.2). The password of the
-// directory is used for this one bind and kept nowhere.
+// directory is used for this one bind and kept nowhere. The lock of the
+// directory applies to it and a refused one counts towards that lock, as
+// for a bind (SPEC §38.1): webapi.ErrLocked while the account is locked.
 func (c *controller) adminPassword(ctx context.Context, d *daemon, v *vaultState, a *dirstate.Account, password string) (vault.Outcome, error) {
 	if v.pw != nil {
 		out, err := v.pw.CheckConsolePassword(ctx, a.Key(), []byte(password))
@@ -294,12 +306,21 @@ func (c *controller) adminPassword(ctx context.Context, d *daemon, v *vaultState
 	if up == nil {
 		return vault.Wrong, fmt.Errorf("%w: the directory of [web.admin] is not configured", api.ErrUnavailable)
 	}
-	err := up.UserBind(ctx, a.DN, password)
+	page, err := d.state.limiter.UserPage(d.cfg.Ratelimit)
+	if err != nil {
+		return vault.Wrong, fmt.Errorf("%w: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
+	}
+	key := ratelimit.AccountKey(a.Name())
+	if _, locked := page.PageLocked(key, true); locked {
+		return vault.Wrong, webapi.ErrLocked
+	}
+	err = up.UserBind(ctx, a.DN, password)
 	var be *upstream.BindError
 	switch {
 	case err == nil:
 		return vault.OK, nil
 	case errors.As(err, &be) && be.Reason != upstream.ReasonUpstreamError:
+		page.PageFailed(key, true)
 		return vault.Wrong, nil
 	}
 	return vault.Wrong, fmt.Errorf("%w: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text

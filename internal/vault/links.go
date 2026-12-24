@@ -263,8 +263,7 @@ func (v *Vault) CreateLink(a Account, purpose, by string) (Link, error) {
 	now := v.now().UTC()
 	rec := &linkRecord{MAC: mac, Purpose: purpose, Account: a.Name, By: by, Created: now, Expires: now.Add(v.LinkTTL())}
 	bucket := linkBucket(purpose)
-	v.linkMu.Lock()
-	defer v.linkMu.Unlock()
+	defer v.links.lock(a.Key)()
 	old, err := v.link(bucket, a.Key)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return Link{}, err
@@ -317,8 +316,7 @@ func (v *Vault) Links(purpose string) (map[string]LinkInfo, error) {
 // when it has none.
 func (v *Vault) RevokeLink(a Account, purpose, by string) error {
 	bucket := linkBucket(purpose)
-	v.linkMu.Lock()
-	defer v.linkMu.Unlock()
+	defer v.links.lock(a.Key)()
 	r, err := v.link(bucket, a.Key)
 	if err != nil {
 		return err
@@ -329,30 +327,44 @@ func (v *Vault) RevokeLink(a Account, purpose, by string) error {
 // SweepLinks removes the links of every purpose whose time has passed at
 // now.
 func (v *Vault) SweepLinks(now time.Time) int {
-	v.linkMu.Lock()
-	defer v.linkMu.Unlock()
+	past := func(r *linkRecord) bool { return !now.Before(r.Expires) }
 	n := 0
 	for _, bucket := range linkBuckets {
-		expired := map[string]*linkRecord{}
+		var expired []string
 		err := v.st.ForEach(bucket, func(k string, raw []byte) error {
 			var r linkRecord
-			if json.Unmarshal(raw, &r) == nil && !now.Before(r.Expires) {
-				expired[k] = &r
+			if json.Unmarshal(raw, &r) == nil && past(&r) {
+				expired = append(expired, k)
 			}
 			return nil
 		})
 		if err != nil {
 			return n // locked or unreadable: the next sweep tries again
 		}
-		for k, r := range expired {
-			if err := v.revoke(bucket, k, r, "", RevokedExpired); err != nil {
+		for _, k := range expired {
+			switch gone, err := v.revokeIf(bucket, k, RevokedExpired, past); {
+			case err != nil:
 				v.log.Warn("expired link not removed", "err", err)
-				continue
+			case gone:
+				n++
 			}
-			n++
 		}
 	}
 	return n
+}
+
+// revokeIf removes the link of one account when match holds for it as it
+// is now (nil: always); false without such a link.
+func (v *Vault) revokeIf(bucket, key, reason string, match func(r *linkRecord) bool) (bool, error) {
+	defer v.links.lock(key)()
+	r, err := v.link(bucket, key)
+	if errors.Is(err, ErrNotFound) || err == nil && match != nil && !match(r) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, v.revoke(bucket, key, r, "", reason)
 }
 
 // verifyLink checks the pair of account and code for a purpose. Every
@@ -361,7 +373,8 @@ func (v *Vault) SweepLinks(now time.Time) int {
 // record that cannot match. A wrong code counts against the link; after
 // max_attempts of them the link is revoked. A refusal without a link
 // writes a record that no code matches in place of that count, so that
-// the answer time does not tell which names have a link. linkMu is held.
+// the answer time does not tell which names have a link. The lock of the
+// links of the account is held.
 func (v *Vault) verifyLink(a *Account, code, purpose string) error {
 	canonical, perr := ParseCode(code)
 	bucket := linkBucket(purpose)
@@ -431,8 +444,9 @@ func (v *Vault) RedeemLink(a *Account, code, purpose string, action func() error
 	if !validPurpose(purpose) {
 		return fmt.Errorf("vault: unknown link purpose %q", purpose)
 	}
-	v.linkMu.Lock()
-	defer v.linkMu.Unlock()
+	if a != nil {
+		defer v.links.lock(a.Key)()
+	}
 	if err := v.verifyLink(a, code, purpose); err != nil {
 		return err
 	}

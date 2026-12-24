@@ -25,12 +25,21 @@ type fakeVault struct {
 	hashes map[string]string
 	own    map[string]bool
 	fail   bool
+	// costly is a value above the limits of [vault.hash].
+	costly string
 }
 
 func (v *fakeVault) HasOwn(key string) (bool, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	return v.own[key], nil
+}
+
+func (v *fakeVault) ImportedScheme(value string) (string, error) {
+	if v.costly != "" && value == v.costly {
+		return "{ARGON2}", vault.ErrHashCost
+	}
+	return vault.ImportedScheme(value)
 }
 
 func (v *fakeVault) ImportHash(a vault.Account, value string) (bool, error) {
@@ -672,6 +681,8 @@ func TestImport_IntoOneUnitAndHashes(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.v.own["k-"+own.ID] = true
+	// Above the limits of [vault.hash] in force (fakeVault).
+	const heavy = "{ARGON2}$argon2id$v=19$m=1048576,t=16,p=1$c29tZXNhbHRzb21lc2FsdA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 	data := sampleLDIF + `
 dn: uid=own,ou=x,dc=example,dc=org
 objectClass: person
@@ -690,7 +701,14 @@ objectClass: person
 uid: other
 sn: C
 userPassword: {PBKDF2}xyz
+
+dn: uid=heavy,ou=x,dc=example,dc=org
+objectClass: person
+uid: heavy
+sn: H
+userPassword: ` + heavy + `
 `
+	f.v.costly = heavy
 	rep := f.apply(t, data, Options{Format: FormatLDIF, Unit: target.ID})
 	if rep.Ignored != 3 || rep.Units.Create != 0 {
 		t.Errorf("units: %+v ignored %d", rep.Units, rep.Ignored)
@@ -707,14 +725,15 @@ userPassword: {PBKDF2}xyz
 		t.Error("the group is not in the unit")
 	}
 	p := rep.Passwords
-	if p.Moved != 1 || p.Kept != 1 || p.Stored != 1 || len(p.Unsafe) != 3 {
+	if p.Moved != 1 || p.Kept != 1 || p.Stored != 1 || len(p.Unsafe) != 4 {
 		t.Errorf("passwords: %+v", p)
 	}
 	reasons := map[string]string{}
 	for _, u := range p.Unsafe {
 		reasons[u.Scheme+" "+u.Reason] = strings.Join(u.Accounts, ",")
 	}
-	if reasons["{MD5} weak"] != "olena" || reasons["{CRYPT} cost"] != "costly" || reasons["{PBKDF2} unknown"] != "other" {
+	if reasons["{MD5} weak"] != "olena" || reasons["{CRYPT} cost"] != "costly" || reasons["{PBKDF2} unknown"] != "other" ||
+		reasons["{ARGON2} cost"] != "heavy" {
 		t.Errorf("unsafe: %v", reasons)
 	}
 	if _, err := f.im.Check(context.Background(), []byte(data), Options{Format: FormatLDIF, Unit: "missing"}, "admin"); !errors.Is(err, directory.ErrNotFound) {

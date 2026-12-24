@@ -312,7 +312,7 @@ func TestNewPassword_Transition(t *testing.T) {
 	if !strings.Contains(r.body, what) {
 		t.Errorf("the page does not say what the new password is for:\n%s", r.body)
 	}
-	if r := e.act(pathNew, passwordForm(newPassword, "other")); !strings.Contains(r.body, what) {
+	if r := e.act(pathNew, firstForm(newPassword, "other")); !strings.Contains(r.body, what) {
 		t.Error("the page does not say what the new password is for after a refusal")
 	}
 	if strings.Contains(r.body, "Step 2 of 2") || !strings.Contains(r.body, `action="/new-password"`) || strings.Contains(r.body, `name="code"`) {
@@ -324,11 +324,11 @@ func TestNewPassword_Transition(t *testing.T) {
 	if r := e.act(pathNew, map[string][]string{"csrf": {"wrong"}, "new-password": {newPassword}, "repeat-password": {newPassword}}); r.Code != http.StatusForbidden {
 		t.Errorf("wrong token: %d", r.Code)
 	}
-	if r := e.act(pathNew, passwordForm(newPassword, "other")); r.Code != http.StatusUnprocessableEntity {
+	if r := e.act(pathNew, firstForm(newPassword, "other")); r.Code != http.StatusUnprocessableEntity {
 		t.Errorf("mismatch: %d", r.Code)
 	}
 	e.core.set(func(f *fakeCore) { f.broken = []string{core.RuleUpper} })
-	r = e.act(pathNew, passwordForm(newPassword, newPassword))
+	r = e.act(pathNew, firstForm(newPassword, newPassword))
 	if r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.body, `data-rule="require_upper" data-state="bad"`) || strings.Contains(r.body, newPassword) {
 		t.Errorf("policy: %d", r.Code)
 	}
@@ -336,7 +336,23 @@ func TestNewPassword_Transition(t *testing.T) {
 		t.Errorf("%d calls", n)
 	}
 	e.core.set(func(f *fakeCore) { f.broken = nil })
-	r = e.act(pathNew, passwordForm(newPassword, newPassword))
+	// The password the person signed in with confirms the step; the new one
+	// must differ from it.
+	e.has(e.get(pathNew), "portal.change.current", "portal.password.yours", "portal.new.note.work")
+	for what, current := range map[string]string{"nothing": "", "a wrong one": "Not-The-Password-7"} {
+		form := firstForm(newPassword, newPassword)
+		form.Set("current", current)
+		if r := e.act(pathNew, form); r.Code != http.StatusUnauthorized || !strings.Contains(r.body, e.text("portal.change.failed.password")) || strings.Contains(r.body, newPassword) {
+			t.Errorf("%s as the current password: %d", what, r.Code)
+		}
+	}
+	if r := e.act(pathNew, firstForm(testPassword, testPassword)); r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.body, "This is your work password.") {
+		t.Errorf("the work password again: %d", r.Code)
+	}
+	if n := e.core.called("set-password"); n != 3 {
+		t.Errorf("%d calls, want 3: without a current password the core is not asked", n)
+	}
+	r = e.act(pathNew, firstForm(newPassword, newPassword))
 	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathSignIn+"?notice=saved" || e.cookies[cookieSession] != "" {
 		t.Fatalf("saved: %d %q, cookie %q", r.Code, r.Header().Get("Location"), e.cookies[cookieSession])
 	}
@@ -353,7 +369,7 @@ func TestNewPassword_Sessions(t *testing.T) {
 		if method == http.MethodGet {
 			r = e.get(pathNew)
 		} else {
-			r = e.act(pathNew, passwordForm(newPassword, newPassword))
+			r = e.act(pathNew, firstForm(newPassword, newPassword))
 		}
 		if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathSignIn {
 			t.Errorf("%s without a session: %d %q", method, r.Code, r.Header().Get("Location"))
@@ -364,12 +380,12 @@ func TestNewPassword_Sessions(t *testing.T) {
 	if r := e.get(pathNew); r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathHome {
 		t.Errorf("signed in: %d %q", r.Code, r.Header().Get("Location"))
 	}
-	if r := e.act(pathNew, passwordForm(newPassword, newPassword)); r.Code != http.StatusSeeOther || e.core.called("set-password") != 0 {
+	if r := e.act(pathNew, firstForm(newPassword, newPassword)); r.Code != http.StatusSeeOther || e.core.called("set-password") != 0 {
 		t.Errorf("signed in, form: %d", r.Code)
 	}
 	// The session ended while the page was open.
 	e.core.set(func(f *fakeCore) { f.step = core.StepSetPassword; f.signedIn = false })
-	r := e.act(pathNew, passwordForm(newPassword, newPassword))
+	r := e.act(pathNew, firstForm(newPassword, newPassword))
 	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathSignIn+"?notice=ended" || e.cookies[cookieSession] != "" {
 		t.Errorf("ended session: %d %q", r.Code, r.Header().Get("Location"))
 	}
@@ -377,11 +393,11 @@ func TestNewPassword_Sessions(t *testing.T) {
 	e.core.set(func(f *fakeCore) { f.step = core.StepSetPassword })
 	e.signIn()
 	e.core.failWith("set-password", core.ErrUnavailable)
-	if r := e.act(pathNew, passwordForm(newPassword, newPassword)); r.Code != http.StatusServiceUnavailable || strings.Contains(r.body, newPassword) {
+	if r := e.act(pathNew, firstForm(newPassword, newPassword)); r.Code != http.StatusServiceUnavailable || strings.Contains(r.body, newPassword) {
 		t.Errorf("core down: %d", r.Code)
 	}
 	e.core.failWith("set-password", coreError(http.StatusForbidden, "wrong_step"))
-	if r := e.act(pathNew, passwordForm(newPassword, newPassword)); r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathHome {
+	if r := e.act(pathNew, firstForm(newPassword, newPassword)); r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathHome {
 		t.Errorf("wrong step: %d %q", r.Code, r.Header().Get("Location"))
 	}
 }

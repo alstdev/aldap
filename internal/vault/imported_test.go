@@ -136,13 +136,13 @@ func TestImportHash_ReplacedAtSignIn(t *testing.T) {
 		if own, _ := f.v.HasOwn(alice.Key); own {
 			t.Error("HasOwn: an imported hash is not an own password")
 		}
-		if f.v.DummyCost() != 0 {
+		if f.v.DummyCost(8) != 0 {
 			t.Fatal("a placeholder hash before the check")
 		}
 		if out, err := f.v.Check(ctx, alice.Key, []byte(importPW+"!")); out != Wrong || err != nil {
 			t.Fatalf("wrong password: %v %v", out, err)
 		}
-		if f.v.DummyCost() == 0 {
+		if f.v.DummyCost(8) == 0 {
 			t.Error("a wrong password for an imported hash costs no own hash computation")
 		}
 		if out, err := f.v.Check(ctx, alice.Key, []byte(importPW)); out != OK || err != nil {

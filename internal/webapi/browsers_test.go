@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -43,6 +44,12 @@ func (f *fakeBrowsers) Learn(place string, acct browsers.Account, b browsers.See
 		return time.Time{}, nil
 	}
 	return f.now().Add(f.set.Idle), nil
+}
+
+func (f *fakeBrowsers) Knows(place, account, id string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.ContainsFunc(f.got, func(l learned) bool { return l.place == place && l.acct.Key == account && l.seen.ID == id })
 }
 
 func (f *fakeBrowsers) count() int {

@@ -22,6 +22,10 @@ type memVault struct {
 	hashes map[string]string
 }
 
+func (v *memVault) ImportedScheme(value string) (string, error) {
+	return vault.ImportedScheme(value)
+}
+
 func (v *memVault) HasOwn(string) (bool, error) { return false, nil }
 
 func (v *memVault) ImportHash(a vault.Account, value string) (bool, error) {

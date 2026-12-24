@@ -63,14 +63,14 @@ func TestInactive_Account(t *testing.T) {
 		}
 	}
 
-	// Without 2FA the person is told to connect it; a locked account is
-	// said as such.
+	// Without 2FA the person is told to ask IT support, not to connect 2FA
+	// here; a locked account is said as such.
 	e := newEnv(t)
 	withInactive(e, false)
 	e.core.account.Inactivity = append(e.core.account.Inactivity[:1], core.PortalInactive{Locked: true, Date: testNow.AddDate(0, 0, -1)})
 	e.signIn()
 	r := e.get(pathHome)
-	e.has(r, "portal.inactive.no_app")
+	e.has(r, "portal.inactive.by_it")
 	e.hasNot(r, "portal.inactive.banner")
 	if strings.Contains(r.body, `href="/restore?`) {
 		t.Error("giving access back is offered without 2FA")
@@ -83,7 +83,7 @@ func TestInactive_Account(t *testing.T) {
 	// Without a lock the screen says nothing about it.
 	e = newEnv(t)
 	e.signIn()
-	e.hasNot(e.get(pathHome), "portal.inactive.banner", "portal.inactive.by_it", "portal.inactive.no_app")
+	e.hasNot(e.get(pathHome), "portal.inactive.banner", "portal.inactive.by_it")
 }
 
 // TestInactive_Restore: the person gives the access to an application

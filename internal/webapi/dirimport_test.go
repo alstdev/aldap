@@ -16,6 +16,10 @@ import (
 // noVault is a vault of an import whose files carry no password hashes.
 type noVault struct{}
 
+func (noVault) ImportedScheme(value string) (string, error) {
+	return vault.ImportedScheme(value)
+}
+
 func (noVault) HasOwn(string) (bool, error)                    { return false, nil }
 func (noVault) ImportHash(vault.Account, string) (bool, error) { return true, nil }
 

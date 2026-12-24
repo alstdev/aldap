@@ -586,7 +586,7 @@ func (f *fakeCore) PortalCloseMerged(_ context.Context, who core.Caller) error {
 	return nil
 }
 
-func (f *fakeCore) PortalSetPassword(_ context.Context, who core.Caller, password string) error {
+func (f *fakeCore) PortalSetPassword(_ context.Context, who core.Caller, current, password string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.note(who, "set-password"); err != nil {
@@ -597,6 +597,13 @@ func (f *fakeCore) PortalSetPassword(_ context.Context, who core.Caller, passwor
 	}
 	if f.step != core.StepSetPassword {
 		return coreError(http.StatusForbidden, "wrong_step")
+	}
+	switch {
+	case f.required:
+	case current == "" || current != testPassword:
+		return coreError(http.StatusForbidden, "invalid_credentials")
+	case password == current:
+		return &core.Error{Status: http.StatusBadRequest, Code: "policy", Rules: []string{core.RuleDirectoryPassword}}
 	}
 	return f.accept(password)
 }
@@ -826,6 +833,14 @@ func (e *env) holds(id string) bool {
 
 func signInForm(username, password string) url.Values {
 	return url.Values{"username": {username}, "password": {password}}
+}
+
+// firstForm is passwordForm of the first own password: the password the
+// person signed in with confirms it.
+func firstForm(password, repeat string) url.Values {
+	f := passwordForm(password, repeat)
+	f.Set("current", testPassword)
+	return f
 }
 
 func linkForm(username, code string) url.Values {

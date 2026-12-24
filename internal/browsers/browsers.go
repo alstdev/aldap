@@ -287,6 +287,20 @@ func (s *Service) List(key string) (map[string][]Browser, error) {
 	return r.Browsers, nil
 }
 
+// Knows reports whether the browser id of the account signed in at place
+// within [trusted_browsers] idle; false when the store cannot be read.
+func (s *Service) Knows(place, account, id string) bool {
+	if account == "" || id == "" {
+		return false
+	}
+	r, err := s.load(account)
+	if err != nil {
+		return false
+	}
+	now, idle := s.now(), s.Settings().Idle
+	return slices.ContainsFunc(r.Browsers[place], func(b Browser) bool { return b.ID == id && now.Sub(b.Used) < idle })
+}
+
 // Prune removes the browsers of every account without a sign-in for
 // [trusted_browsers] idle and returns their count. It runs in every mode:
 // what the mode «learn» recorded is not kept longer once it is off.

@@ -33,8 +33,9 @@ type OwnPasswords interface {
 	// Dummy spends one hash computation: what a refusal without a hash
 	// costs.
 	Dummy(ctx context.Context, password []byte) error
-	// DummyCost is the average time of Dummy; 0 before the first.
-	DummyCost() time.Duration
+	// DummyCost is the average time of Dummy for a password of n bytes; 0
+	// before the first.
+	DummyCost(n int) time.Duration
 	// Has reports whether the account has an own password; it
 	// computes nothing.
 	Has(key string) (bool, error)
@@ -383,7 +384,7 @@ func (d *Directory) rekeyLocal(b *bindCtx, account, key string) bool {
 func (d *Directory) localStay(ctx context.Context, b *bindCtx, password []byte) listener.Result {
 	lp := d.o.Local.Passwords
 	n := d.refusalHashes(password)
-	if cost := lp.DummyCost(); cost > 0 {
+	if cost := lp.DummyCost(len(password)); cost > 0 {
 		d.o.Sleep(ctx, time.Duration(n)*cost)
 		return invalidCredentials
 	}

@@ -450,6 +450,8 @@ func (c *controller) UserTOTPResetAs(ctx context.Context, account, by, role stri
 		}
 		return vaultAPIError(err)
 	}
+	// A session opened with the lost 2FA does not outlive it.
+	d.endWebSessions(ca.acct.Key())
 	d.recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActDelete, What: []string{whatTOTP}})
 	return nil
 }

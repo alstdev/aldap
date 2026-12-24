@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.85.0]
+- **The first Insigno password** (transition period): the page «New password» asks for the password of the directory once more, and the new one must differ from it. The step is accepted only from the address the person signed in from. `POST /v1/web/portal/password/set` takes `current`.
+- **2FA ends sessions**: connecting, replacing or resetting 2FA and asking for a password change end the sessions of the account on the user page and in the console; the page where the person connected 2FA stays open.
+- **Access taken away for inactivity** with `inactive_restore = "self"` comes back with a code of a 2FA connected before that; anybody else is told to contact IT support (SPEC §42.5).
+- **Limits of the user page**: failed sign-ins are counted apart for a trusted browser, for a network the person signed in from in the last 30 days and for everything else.
+- **The console** with the password of the directory follows the lock before the directory locks the account, together with the user page.
+- **Password change over LDAP** (`ldap_password_change`) needs a connection opened with the Insigno password; the password of an application gets `unwillingToPerform`.
+- A new Insigno password must differ from the passwords of the applications of the account (rule `app_password`).
+- **Imported hashes**: `{ARGON2}` with more than four times the memory or the work of `[vault.hash]` is not imported (`cost`). While bcrypt or SHA-crypt hashes are stored, every refused sign-in takes as long as the slowest of them.
+- **Reverse proxy**: `aldap-web` refuses forms from an address of `trusted_proxies` without `X-Forwarded-For`. Before the update, check that the proxy sends it. A network wider than `/8` (IPv6 `/7`) in `trusted_proxies` stops the start.
+- `aldap check` warns of a network wider than `/8` (IPv6 `/7`) and of an address with host bits in the lists of networks.
+
 ## [0.84.0]
 - **Changes of settings** (SPEC §42.3): the store keeps the value of a setting before and after each change made in the console, through its API or with `aldapctl`, with who changed it, when and from which address. New page «Changes of settings» (from «Configuration of the service») for the role `admin` with the permission of the server, and `aldapctl config changes [key]` on the server. A secret is only named, a link shows its host. New key `privacy.change_values_days` (default 90, 0–3650, not more than `anonymise_after_days`; `0` keeps no log), also on «Settings».
 - **The event `config_changed` names the keys only**: the field `changes` with the values is gone from the event, the webhooks and the log files.

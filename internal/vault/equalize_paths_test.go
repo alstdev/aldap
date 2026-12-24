@@ -93,8 +93,8 @@ func TestEqualize_Imported_WaitsNotComputes(t *testing.T) {
 	if out, err := f.v.Check(ctx, alice.Key, wrong); err != nil || out != Wrong {
 		t.Fatalf("check: %v %v", out, err)
 	}
-	if got := w.take(); len(got) != 0 || f.v.DummyCost() == 0 {
-		t.Fatalf("before the first placeholder: waits %v, average %v", got, f.v.DummyCost())
+	if got := w.take(); len(got) != 0 || f.v.DummyCost(8) == 0 {
+		t.Fatalf("before the first placeholder: waits %v, average %v", got, f.v.DummyCost(8))
 	}
 
 	// With an average: the rest of it, nothing computed (the average stays).
@@ -108,7 +108,7 @@ func TestEqualize_Imported_WaitsNotComputes(t *testing.T) {
 	if got := w.take(); len(got) != 1 || got[0] > time.Hour || got[0] < time.Hour-spent {
 		t.Fatalf("waits after a placeholder of an hour, the check took %v: %v", spent, got)
 	}
-	if got := f.v.DummyCost(); got != time.Hour {
+	if got := f.v.DummyCost(8); got != time.Hour {
 		t.Fatalf("a placeholder was computed: average %v", got)
 	}
 }

@@ -129,7 +129,7 @@ func TestSignIn_BreachedWarn(t *testing.T) {
 	if err != nil || res.Reason != "" || !res.Required || res.Expired || res.Cause != webapi.CauseAdmin || res.Step != webapi.StepSetPassword {
 		t.Fatalf("sign-in of the user page: %+v %v", res, err)
 	}
-	if err := p.ctl.PortalSetPassword(ctx, key, breachedNext); err != nil {
+	if err := p.ctl.PortalSetPassword(ctx, key, "", breachedNext); err != nil {
 		t.Fatalf("new password: %v", err)
 	}
 	if err := p.r.userBind(t, "bob.brown@test.aldap", breachedNext); err != nil {
@@ -170,7 +170,7 @@ func TestSignIn_BreachedMustChange(t *testing.T) {
 	if err := p.r.userBind(t, "bob.brown@test.aldap", bobOwn); ldapCode(err) != ldap.LDAPResultInvalidCredentials {
 		t.Fatalf("bind after must_change: %v", err)
 	}
-	if err := p.ctl.PortalSetPassword(ctx, key, breachedNext); err != nil {
+	if err := p.ctl.PortalSetPassword(ctx, key, "", breachedNext); err != nil {
 		t.Fatalf("new password: %v", err)
 	}
 	if err := p.r.userBind(t, "bob.brown@test.aldap", breachedNext); err != nil {

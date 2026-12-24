@@ -225,9 +225,14 @@ func (c *controller) PortalTOTPLinkStart(ctx context.Context, name, link, passwo
 // webapi.ErrPassword for a refused one, webapi.ErrLocked while the
 // account is locked.
 func (c *controller) directoryPassword(ctx context.Context, u *portalUser, password string) error {
+	return c.passwordOf(ctx, c.daemon().state.vault.pageProfile(u), u, password)
+}
+
+// passwordOf is directoryPassword with the directory of the profile sp.
+func (c *controller) passwordOf(ctx context.Context, sp *servedProfile, u *portalUser, password string) error {
 	d := c.daemon()
 	var up *upstream.Upstream
-	if sp := d.state.vault.pageProfile(u); sp != nil {
+	if sp != nil {
 		up = d.upstreams[sp.cfg.Upstream]
 	}
 	if up == nil {

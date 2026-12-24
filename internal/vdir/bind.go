@@ -94,7 +94,7 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 		d.o.Sleep(ctx, wait)
 	}
 	if ok {
-		c.SetBound(listener.Bound{Kind: b.kind, Name: name, UpstreamDN: b.upstreamDN})
+		c.SetBound(listener.Bound{Kind: b.kind, Name: name, UpstreamDN: b.upstreamDN, Password: b.password})
 		d.bindOK(b, start)
 		d.markBound(b)
 		return res

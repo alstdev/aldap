@@ -46,8 +46,17 @@ func (r MergeReport) Changed() bool { return r != MergeReport{} }
 // account by its key for the events; it may return "". A store already
 // moved is left as it is, so the pass runs at every unlock.
 func (v *Vault) MergeTOTP(nameOf func(key string) string) (MergeReport, error) {
-	v.linkMu.Lock()
-	defer v.linkMu.Unlock()
+	rep, err := v.mergeSecrets(nameOf)
+	if err != nil {
+		return rep, err
+	}
+	n, err := v.revokeLegacyLinks()
+	rep.Links = n
+	return rep, err
+}
+
+// mergeSecrets is the part of MergeTOTP for the 2FA records.
+func (v *Vault) mergeSecrets(nameOf func(key string) string) (MergeReport, error) {
 	v.totpMu.Lock()
 	defer v.totpMu.Unlock()
 	var rep MergeReport
@@ -102,31 +111,40 @@ func (v *Vault) MergeTOTP(nameOf func(key string) string) (MergeReport, error) {
 		}
 		rep.Self++
 	}
-	n, err := v.revokeLegacyLinks()
-	rep.Links = n
-	return rep, err
+	return rep, nil
 }
 
 // revokeLegacyLinks removes the links for connecting the console 2FA made
-// before one 2FA per account. linkMu is held.
+// before one 2FA per account.
 func (v *Vault) revokeLegacyLinks() (int, error) {
-	old := map[string]*linkRecord{}
+	var old []string
+	legacy := func(key string, r *linkRecord) bool {
+		return r.Purpose == legacyConsolePurpose || strings.HasPrefix(key, legacyConsolePrefix)
+	}
 	err := v.st.ForEach(store.BucketLinks, func(key string, raw []byte) error {
 		var r linkRecord
-		if json.Unmarshal(raw, &r) == nil && (r.Purpose == legacyConsolePurpose || strings.HasPrefix(key, legacyConsolePrefix)) {
-			old[key] = &r
+		if json.Unmarshal(raw, &r) == nil && legacy(key, &r) {
+			old = append(old, key)
 		}
 		return nil
 	})
 	if err != nil {
 		return 0, storeErr(err)
 	}
-	for key, r := range old {
-		// The event names the purpose the link would have now.
-		r.Purpose = PurposeConsole
-		if err := v.revoke(store.BucketLinks, key, r, "", RevokedUpgrade); err != nil {
+	n := 0
+	for _, key := range old {
+		gone, err := v.revokeIf(store.BucketLinks, key, RevokedUpgrade, func(r *linkRecord) bool {
+			was := legacy(key, r)
+			// The event names the purpose the link would have now.
+			r.Purpose = PurposeConsole
+			return was
+		})
+		if err != nil {
 			return 0, err
 		}
+		if gone {
+			n++
+		}
 	}
-	return len(old), nil
+	return n, nil
 }

@@ -69,6 +69,9 @@ type newPage struct {
 	// Create marks the page of the first own password of a person who
 	// signs in with the password of the directory: it says what changes.
 	Create bool
+	// Confirm asks for the password the person signed in with: it
+	// confirms the first own password, which must differ from it.
+	Confirm bool
 	// view is the template of the page: the new password or its change.
 	view string
 }
@@ -283,6 +286,7 @@ var refusalKeys = map[string]string{
 	core.RuleEncoding: "portal.new.error.encoding", core.RuleUsername: "portal.new.error.username", core.RuleSeparator: "portal.new.error.separator",
 	core.RuleBreached: "portal.new.error.breached", core.RuleHistory: "portal.new.error.history",
 	core.RuleMainPassword: "portal.apps.own.error_main", core.RuleDirectoryPassword: "portal.new.error.work",
+	core.RuleAppPassword: "portal.new.error.app",
 }
 
 // policyRefused shows the «New password» page again after the core
@@ -320,7 +324,7 @@ func (p *newPage) refusedBy(err error) {
 	default:
 		p.Error = p.T("portal.new.error.refused")
 		for _, name := range []string{core.RuleEncoding, core.RuleUsername, core.RuleSeparator, core.RuleBreached, core.RuleHistory, core.RuleMainPassword,
-			core.RuleDirectoryPassword} {
+			core.RuleDirectoryPassword, core.RuleAppPassword} {
 			if broken[name] {
 				p.Error = p.T(refusalKeys[name])
 				break
@@ -358,7 +362,8 @@ func (h *Handler) firstPassword(w http.ResponseWriter, r *http.Request, who core
 	if sess.Required {
 		p.Why = p.T(requiredKey(sess))
 	} else {
-		p.Create = true
+		p.Create, p.Confirm = true, true
+		p.Notes = append(p.Notes, p.T("portal.new.note.work"))
 	}
 	return p, true
 }
@@ -396,7 +401,15 @@ func (h *Handler) newPassword(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := h.core.PortalSetPassword(r.Context(), who, password)
+	current := ""
+	if p.Confirm {
+		if current = r.PostForm.Get("current"); current == "" || len(current) > maxPassword {
+			p.Error = p.T("portal.change.failed.password")
+			h.render.Render(w, http.StatusUnauthorized, "new", p)
+			return
+		}
+	}
+	err := h.core.PortalSetPassword(r.Context(), who, current, password)
 	switch {
 	case err == nil:
 		// The session ended with the step: the person signs in again with
@@ -405,6 +418,13 @@ func (h *Handler) newPassword(w http.ResponseWriter, r *http.Request) {
 		web.Redirect(w, pathSignIn+"?notice=saved")
 	case errors.Is(err, core.ErrPolicy):
 		h.policyRefused(w, &p, err)
+	case errors.Is(err, core.ErrCredentials):
+		p.Error = p.T("portal.change.failed.password")
+		h.render.Render(w, http.StatusUnauthorized, "new", p)
+	case errors.Is(err, core.ErrAddress):
+		// The browser moved to another network: the person signs in there.
+		h.cookies.ClearSession(w)
+		web.Redirect(w, pathSignIn+"?notice=ended")
 	default:
 		h.refused(w, r, err)
 	}

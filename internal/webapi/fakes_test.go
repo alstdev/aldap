@@ -1241,12 +1241,17 @@ func (p *fakePortal) PortalLinkPassword(_ context.Context, name, link, password,
 	return u.key, nil
 }
 
-func (p *fakePortal) PortalSetPassword(_ context.Context, key, password string) error {
+func (p *fakePortal) PortalSetPassword(_ context.Context, key, current, password string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	u := p.users[key]
-	if u == nil || u.password != "" || !u.transition {
+	switch {
+	case u == nil || u.password != "" || !u.transition:
 		return ErrRefused
+	case current == "" || current != u.dirPassword:
+		return ErrPassword
+	case current == password:
+		return &vault.PolicyError{Rules: []vault.Rule{vault.RuleDirectoryPassword}}
 	}
 	if err := fakePolicy(password); err != nil {
 		return err
@@ -1323,7 +1328,7 @@ func (p *fakePortal) PortalTOTPConfirm(_ context.Context, key, password, code st
 // userSession creates a session of a user of the page without a sign-in.
 func (e *env) userSession(u *fakeUser, step string) PortalLogin {
 	e.t.Helper()
-	id, csrf, err := e.s.sessions.create(&session{app: AppPortal, kind: KindUser, account: u.name, key: u.key, ip: browserIP, step: step}, e.clk.now())
+	id, csrf, err := e.s.sessions.create(&session{app: AppPortal, kind: KindUser, account: u.name, key: u.key, ip: browserIP, bound: boundOf(netip.MustParseAddr(browserIP)), step: step}, e.clk.now())
 	if err != nil {
 		e.t.Fatal(err)
 	}

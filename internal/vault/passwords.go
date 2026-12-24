@@ -68,6 +68,15 @@ func (v *Vault) putPassword(key string, r *passwordRecord) error {
 	return nil
 }
 
+// putOwn is putPassword for a record of a new own password: with the NT
+// hash of password for a member of the group of [vault.nt_hash].
+func (v *Vault) putOwn(key string, r *passwordRecord, password []byte) error {
+	v.ntMu.RLock()
+	defer v.ntMu.RUnlock()
+	r.NT = v.ntOf(key, password)
+	return v.putPassword(key, r)
+}
+
 // Has reports whether the account has an own password.
 func (v *Vault) Has(key string) (bool, error) {
 	_, err := v.password(key)
@@ -149,8 +158,7 @@ func (v *Vault) PasswordKeys() (map[string]bool, error) {
 // password of the directory again. by names the administrator. ErrNotFound:
 // there is none.
 func (v *Vault) RemovePassword(a Account, by string) error {
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	defer v.passwords.lock(a.Key)()
 	if err := v.st.Delete(store.BucketPasswords, a.Key); err != nil {
 		return storeErr(err)
 	}
@@ -195,7 +203,7 @@ func (v *Vault) Check(ctx context.Context, key string, password []byte) (Outcome
 		return Wrong, err
 	}
 	if !ok {
-		v.equalize(ctx, r.Hash, start)
+		v.equalize(ctx, r.Hash, start, len(password))
 		return Wrong, nil
 	}
 	if stale {
@@ -211,20 +219,22 @@ func (v *Vault) Check(ctx context.Context, key string, password []byte) (Outcome
 // unknown name would tell the account exists. It waits, it computes
 // nothing more, so a wrong password costs the machine no more than
 // before. The wait is the average time of the placeholder; before the
-// first one, the time of this check scaled by the costs (work).
-func (v *Vault) equalize(ctx context.Context, hash string, start time.Time) {
+// first one, the time of this check scaled by the costs (work). An
+// imported hash slower than the placeholder is waited for as well. n is
+// the length of the password.
+func (v *Vault) equalize(ctx context.Context, hash string, start time.Time, n int) {
 	p, _, _, err := decodePHC(hash)
 	if err != nil {
 		return // verify read it
 	}
-	ph := v.h.placeholder()
-	if p.work() >= ph.work() {
-		return
-	}
 	elapsed := time.Since(start)
-	target := v.h.dummyCost()
-	if target == 0 {
-		target = time.Duration(float64(elapsed) * float64(ph.work()) / float64(max(p.work(), 1)))
+	target := v.importedLongest(n)
+	if ph := v.h.placeholder(); p.work() < ph.work() {
+		cost := v.h.dummyCost()
+		if cost == 0 {
+			cost = time.Duration(float64(elapsed) * float64(ph.work()) / float64(max(p.work(), 1)))
+		}
+		target = max(target, cost)
 	}
 	if wait := target - elapsed; wait > 0 {
 		v.sleep(ctx, wait)
@@ -239,8 +249,11 @@ func (v *Vault) rehash(ctx context.Context, key, old string, password []byte) {
 		v.log.Warn("password hash not recomputed", "err", err)
 		return
 	}
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	unlock, ok := v.passwords.tryLock(key)
+	if !ok {
+		return // it is being changed; else the next sign-in does it
+	}
+	defer unlock()
 	r, err := v.password(key)
 	if err != nil || r.Hash != old || r.Imported {
 		return // changed meanwhile
@@ -263,9 +276,9 @@ func (v *Vault) SetPassword(ctx context.Context, a Account, password []byte, via
 // pastHashes returns the hashes a new password of key must differ from:
 // the one in force and the ones before it, at most history of them. A
 // first own password (ViaSelfEnroll) for an account that has one is
-// ErrHasPassword: checked under pwMu, so a self-enrolment whose caller saw
-// no password does not replace one kept since (by a link, or by another
-// self-enrolment). pwMu is held.
+// ErrHasPassword: checked under the lock of the account, so a
+// self-enrolment whose caller saw no password does not replace one kept
+// since (by a link, or by another self-enrolment). The lock is held.
 func (v *Vault) pastHashes(key, via string, history int) ([]string, error) {
 	cur, err := v.password(key)
 	if err != nil && !errors.Is(err, ErrNotFound) {
@@ -282,6 +295,29 @@ func (v *Vault) pastHashes(key, via string, history int) ([]string, error) {
 		past = past[:history]
 	}
 	return past, nil
+}
+
+// notUsed refuses password as an own password when it is one of the past
+// ones, the console password or the password of an application of the
+// account. The lock of the account is held.
+func (v *Vault) notUsed(ctx context.Context, key string, past []string, password []byte) error {
+	for _, h := range past {
+		same, err := v.sameAs(ctx, h, password)
+		if err != nil {
+			return err
+		}
+		if same {
+			return &PolicyError{Rules: []Rule{RuleHistory}}
+		}
+	}
+	same, err := v.sameAsConsole(ctx, key, password)
+	if err != nil {
+		return err
+	}
+	if same {
+		return &PolicyError{Rules: []Rule{RuleOtherPassword}}
+	}
+	return v.notOfApp(ctx, key, password)
 }
 
 // SetPasswordAfter is SetPassword with a last check: confirm (when not
@@ -309,27 +345,13 @@ func (v *Vault) SetPasswordAfter(ctx context.Context, a Account, password []byte
 	if len(rules) > 0 {
 		return &PolicyError{Rules: rules}
 	}
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	defer v.passwords.lock(a.Key)()
 	past, err := v.pastHashes(a.Key, via, pol.History)
 	if err != nil {
 		return err
 	}
-	for _, h := range past {
-		same, err := v.sameAs(ctx, h, password)
-		if err != nil {
-			return err
-		}
-		if same {
-			return &PolicyError{Rules: []Rule{RuleHistory}}
-		}
-	}
-	same, err := v.sameAsConsole(ctx, a.Key, password)
-	if err != nil {
+	if err := v.notUsed(ctx, a.Key, past, password); err != nil {
 		return err
-	}
-	if same {
-		return &PolicyError{Rules: []Rule{RuleOtherPassword}}
 	}
 	hash, err := v.h.hash(ctx, password)
 	if err != nil {
@@ -347,7 +369,7 @@ func (v *Vault) SetPasswordAfter(ctx context.Context, a Account, password []byte
 	} else if len(past) > n {
 		past = past[:n]
 	}
-	if err := v.putPassword(a.Key, &passwordRecord{Hash: hash, History: past, Set: v.now().UTC(), Via: via, NT: v.ntOf(a.Key, password)}); err != nil {
+	if err := v.putOwn(a.Key, &passwordRecord{Hash: hash, History: past, Set: v.now().UTC(), Via: via}, password); err != nil {
 		return err
 	}
 	kind := events.PasswordSet

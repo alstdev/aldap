@@ -47,15 +47,14 @@ func (v *Vault) CapturePassword(ctx context.Context, a Account, password []byte)
 	if v.config().Breached.Contains(password) {
 		must = true
 	}
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	defer v.passwords.lock(a.Key)()
 	switch _, err := v.password(a.Key); {
 	case err == nil:
 		return false, ErrHasPassword
 	case !errors.Is(err, ErrNotFound):
 		return false, err
 	}
-	if err := v.putPassword(a.Key, &passwordRecord{Hash: hash, Set: v.now().UTC(), Via: ViaCapture, MustChange: must, NT: v.ntOf(a.Key, password)}); err != nil {
+	if err := v.putOwn(a.Key, &passwordRecord{Hash: hash, Set: v.now().UTC(), Via: ViaCapture, MustChange: must}, password); err != nil {
 		return false, err
 	}
 	return must, nil

@@ -43,7 +43,8 @@ const (
 	changeWrongPassword = "wrong_password"
 	changeRateLimited   = "rate_limited"
 	// changeAppPassword: a profile with password = "per_profile", whose
-	// binds never use the own password (SPEC §31.3).
+	// binds never use the own password, or a connection opened with the
+	// password of the application (SPEC §31.3).
 	changeAppPassword = "app_password"
 )
 
@@ -92,14 +93,16 @@ func (d *Directory) ChangePassword(ctx context.Context, c *listener.Conn, req *l
 	return listener.Success, true
 }
 
-// refuseEarly refuses what needs no record: a profile with 2FA, no TLS,
-// a connection not bound as a user, no new password.
+// refuseEarly refuses what needs no record: a profile with 2FA, a
+// connection opened with the password of an application, which stands for
+// that application only, no TLS, a connection not bound as a user, no new
+// password.
 func (d *Directory) refuseEarly(c *listener.Conn, req *listener.PasswordChange) (listener.Result, bool) {
 	bound := c.Bound()
 	switch {
 	case d.asksSecond():
 		return d.refuseChange(c, req, ldap.LDAPResultUnwillingToPerform, "change the password on the user page", changeTOTP), true
-	case d.rules.Password == config.PasswordPerProfile:
+	case d.rules.Password == config.PasswordPerProfile || bound.Password == vault.PasswordApp:
 		return d.refuseChange(c, req, ldap.LDAPResultUnwillingToPerform, "change the password of the application on the user page", changeAppPassword), true
 	case !c.TLS():
 		return d.refuseChange(c, req, ldap.LDAPResultConfidentialityRequired, "TLS required", changeNoTLS), true

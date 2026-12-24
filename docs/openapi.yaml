@@ -1805,6 +1805,7 @@ components:
       type: object
       required: [password]
       properties:
+        current: { type: string, description: "the password of the directory the person signed in with; for the first Insigno password only" }
         password: { type: string, description: the new Insigno password }
     PortalChangePasswordRequest:
       type: object
@@ -2292,7 +2293,7 @@ components:
         code: { type: string, enum: [policy] }
         rules:
           type: array
-          items: { type: string, enum: [min_length, max_length, require_upper, require_lower, require_digit, require_symbol, ascii_only, encoding, deny_username, separator, breached, history, main_password, directory_password] }
+          items: { type: string, enum: [min_length, max_length, require_upper, require_lower, require_digit, require_symbol, ascii_only, encoding, deny_username, separator, breached, history, main_password, directory_password, app_password] }
     WebOverview:
       type: object
       required: [mode, version, upstreams, replicas, store, blocks, locks, lock_accounts, lock_addresses, users, guard_percent, apps, events, warnings]
@@ -7203,15 +7204,21 @@ paths:
     post:
       x-scope: web:portal
       description: |
-        Sets the first Insigno password (step set_password). Every web session of the account
-        ends: the person signs in again. When the step is not open any more (a password
-        exists, the transition period ended) the session ends with 401 session_required.
+        Sets the first Insigno password, or a new one for a password that must be changed (step
+        set_password). Every web session of the account ends: the person signs in again. The
+        first password needs the password of the directory in current: 403 invalid_credentials
+        for a wrong one (counted as a failed sign-in), and 400 policy with the rule
+        directory_password for a new password equal to it. The call is accepted only from the
+        address of the sign-in: 409 address_changed. When the step is not open any more (a
+        password exists, the transition period ended) the session ends with 401
+        session_required.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalSetPasswordRequest" } } } }
       responses:
         "204": { description: set }
         "400": { $ref: "#/components/responses/Policy" }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/portal/password/change:
     post:
@@ -7306,7 +7313,8 @@ paths:
       description: >-
         Gives the access of the person to an application back after a lock for inactivity with a
         2FA code (SPEC §34.4). 404 when it is not locked for inactivity; 403 restore_by_admin when
-        only an administrator gives it back; 403 no_totp without 2FA (for an account with a role
+        only an administrator gives it back, also with 2FA connected after the access was taken
+        away; 403 no_totp without 2FA (for an account with a role
         in the console, without 2FA connected with a link); 403 invalid_code for a wrong code.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalRestoreRequest" } } } }
       responses:

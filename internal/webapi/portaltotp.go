@@ -23,7 +23,7 @@ func (s *Server) handleTOTPLinkCheck(w http.ResponseWriter, r *http.Request, c *
 		return
 	}
 	var out LinkCheck
-	_, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() (err error) {
+	_, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.linkCounter(c), func() (err error) {
 		out.Notice, err = s.totpLinkNotice(r.Context(), strings.TrimSpace(req.Username), req.Link)
 		return err
 	})
@@ -51,7 +51,7 @@ func (s *Server) handleTOTPLinkStart(w http.ResponseWriter, r *http.Request, c *
 		return
 	}
 	var out Enrolment
-	_, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() (err error) {
+	_, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.linkCounter(c), func() (err error) {
 		name := strings.TrimSpace(req.Username)
 		if s.section() != nil {
 			// The notice is read before anything is kept (SPEC §27.2).
@@ -70,18 +70,22 @@ func (s *Server) handleTOTPLinkStart(w http.ResponseWriter, r *http.Request, c *
 	}
 }
 
-// handleTOTPLinkConfirm connects the secret with its first code.
+// handleTOTPLinkConfirm connects the secret with its first code. Every
+// web session of the account ends: it was opened without this 2FA.
 func (s *Server) handleTOTPLinkConfirm(w http.ResponseWriter, r *http.Request, c *call) {
 	var req TOTPLinkConfirmRequest
 	if !decode(w, r, &req) {
 		return
 	}
-	name, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() error {
-		_, err := s.o.Portal.PortalTOTPLinkConfirm(r.Context(), strings.TrimSpace(req.Username), req.Link, req.Code)
+	key := ""
+	name, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.linkCounter(c), func() (err error) {
+		key, err = s.o.Portal.PortalTOTPLinkConfirm(r.Context(), strings.TrimSpace(req.Username), req.Link, req.Code)
 		return err
 	})
 	if ok {
 		s.counters.succeed(c.app, name)
+		s.networks.add(key, c.ip, s.o.Now())
+		s.endAccount(key)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

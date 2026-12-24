@@ -376,6 +376,37 @@ func TestHandler_ClientAddress(t *testing.T) {
 	}
 }
 
+// TestHandler_SilentProxy: a form that a trusted proxy passes on without
+// the address of the browser is refused, because everybody would count as
+// the proxy; a page is served. A form that names an address, or comes to
+// the listener directly, is taken.
+func TestHandler_SilentProxy(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, method, remote, xff string
+		want                      int
+	}{
+		{"form, silent proxy", http.MethodPost, proxyPeer, "", http.StatusForbidden},
+		{"page, silent proxy", http.MethodGet, proxyPeer, "", http.StatusOK},
+		{"form, proxy", http.MethodPost, proxyPeer, "203.0.113.50", http.StatusOK},
+		{"form, two proxies", http.MethodPost, proxyPeer, "203.0.113.50, 198.51.100.9", http.StatusOK},
+		{"form, direct", http.MethodPost, browser, "", http.StatusOK},
+	} {
+		ts := newTestServer(t, func(c *Config) { c.TrustedProxies = []string{"192.0.2.10", "198.51.100.0/24"} })
+		h := map[string]string{"Sec-Fetch-Site": "same-origin"}
+		if tc.xff != "" {
+			h["X-Forwarded-For"] = tc.xff
+		}
+		w := ts.do(request{remote: tc.remote, method: tc.method, header: h})
+		if w.Code != tc.want || (ts.app.hits == 0) != (tc.want != http.StatusOK) {
+			t.Errorf("%s: %d, want %d; hits %d", tc.name, w.Code, tc.want, ts.app.hits)
+		}
+		if said := strings.Contains(ts.logs.String(), "sends no X-Forwarded-For"); said != (tc.want != http.StatusOK) {
+			t.Errorf("%s: the log says it: %v", tc.name, said)
+		}
+	}
+}
+
 // TestHandler_WithoutOwnTLS: without a certificate only a trusted proxy
 // that speaks HTTPS to the browser is served.
 func TestHandler_WithoutOwnTLS(t *testing.T) {

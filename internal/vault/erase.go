@@ -22,29 +22,36 @@ var secretBuckets = []string{store.BucketPasswords, store.BucketTOTP, store.Buck
 // It sends no event: the planned deletion reports the count
 // (data_deleted). It reports whether anything was deleted.
 func (v *Vault) DeleteSecrets(keys ...string) (bool, error) {
-	// The order of the locks is that of every path: links, passwords,
-	// 2FA (Vault).
-	v.linkMu.Lock()
-	defer v.linkMu.Unlock()
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
-	v.totpMu.Lock()
-	defer v.totpMu.Unlock()
 	deleted := false
 	for _, key := range keys {
 		if key == "" {
 			continue
 		}
-		for _, b := range secretBuckets {
-			err := v.st.Delete(b, key)
-			switch {
-			case err == nil:
-				deleted = true
-				v.written.Store(true)
-			case errors.Is(err, store.ErrNotFound):
-			default:
-				return deleted, fmt.Errorf("vault: delete secrets: %w", err)
-			}
+		some, err := v.deleteSecrets(key)
+		deleted = deleted || some
+		if err != nil {
+			return deleted, err
+		}
+	}
+	return deleted, nil
+}
+
+// deleteSecrets is DeleteSecrets for one key.
+func (v *Vault) deleteSecrets(key string) (deleted bool, err error) {
+	// The order of the locks is that of every path (Vault).
+	defer v.links.lock(key)()
+	defer v.passwords.lock(key)()
+	v.totpMu.Lock()
+	defer v.totpMu.Unlock()
+	for _, b := range secretBuckets {
+		err := v.st.Delete(b, key)
+		switch {
+		case err == nil:
+			deleted = true
+			v.written.Store(true)
+		case errors.Is(err, store.ErrNotFound):
+		default:
+			return deleted, fmt.Errorf("vault: delete secrets: %w", err)
 		}
 	}
 	return deleted, nil

@@ -202,12 +202,19 @@ func atLeast(rep *Report, path string, n, minimum int) {
 
 // checkCIDRs validates an allow list. A /0 prefix is refused: it would exempt
 // every address from the limits, locks or token restriction the list guards.
+// A network wider than any private one (10.0.0.0/8, fc00::/7) and an address
+// that is not the first of its network are most likely mistyped: a warning.
 func checkCIDRs(rep *Report, path string, list []string) {
 	for i, s := range list {
 		p := fmt.Sprintf("%s[%d]", path, i)
 		if pfx, err := netip.ParsePrefix(s); err == nil {
-			if pfx.Bits() == 0 {
+			switch {
+			case pfx.Bits() == 0:
 				rep.errorf(p, "%q matches every address; an allow list must name specific networks", s)
+			case pfx.Addr().Is4() && pfx.Bits() < 8, pfx.Addr().Is6() && pfx.Bits() < 7:
+				rep.warnf(p, "%q is wider than any private network; check the length of the prefix", s)
+			case pfx.Masked() != pfx:
+				rep.warnf(p, "%q means the whole network %s; write that, or the address without a prefix length", s, pfx.Masked())
 			}
 			continue
 		}

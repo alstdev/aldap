@@ -40,6 +40,7 @@ const (
 	// RuleDirectoryPassword refuses a new password that is the password
 	// of the directory.
 	RuleDirectoryPassword = "directory_password"
+	RuleAppPassword       = "app_password"
 )
 
 // PortalInfo is what the user page shows before a session exists.
@@ -445,13 +446,17 @@ func (c *Client) PortalTOTPLinkConfirm(ctx context.Context, who Caller, username
 	return c.do(ctx, who, http.MethodPost, portalPrefix+"totp-link/confirm", in, nil)
 }
 
-// PortalSetPassword sets the first own password of a session that waits
-// for StepSetPassword. ErrPolicy for a password the policy refuses;
-// ErrSession when the step is not open any more.
-func (c *Client) PortalSetPassword(ctx context.Context, who Caller, password string) error {
+// PortalSetPassword sets the own password of a session that waits for
+// StepSetPassword: the first one, with the password current the person
+// signed in with, or a new one (current empty). ErrCredentials: current
+// was not accepted; ErrPolicy for a password the policy refuses;
+// ErrAddress for another address than that of the sign-in; ErrSession when
+// the step is not open any more.
+func (c *Client) PortalSetPassword(ctx context.Context, who Caller, current, password string) error {
 	in := struct {
+		Current  string `json:"current,omitempty"`
 		Password string `json:"password"`
-	}{password}
+	}{current, password}
 	return c.do(ctx, who, http.MethodPost, portalPrefix+"password/set", in, nil)
 }
 

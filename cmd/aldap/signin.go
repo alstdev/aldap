@@ -227,6 +227,11 @@ func (c *controller) UserRequireChangeAs(ctx context.Context, account, kind, pro
 		}
 		return vaultAPIError(err)
 	}
+	if kind != api.AgeKindApp {
+		// The next sign-in asks for the new password. The password of an
+		// application opens no session.
+		d.endWebSessions(ca.acct.Key())
+	}
 	d.recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActRestrict, What: []string{whatPassword}})
 	return nil
 }

@@ -110,7 +110,7 @@ func TestAge_MainPassword(t *testing.T) {
 	if res, err := p.ctl.PortalSignIn(ctx, webapi.UserCredentials{Name: "bob.brown", Password: bobOwn + "-wrong"}); err != nil || res.Reason != webapi.ReasonInvalid {
 		t.Fatalf("a wrong password after the end: %+v %v", res, err)
 	}
-	if err := p.ctl.PortalSetPassword(ctx, key, bobNext); err != nil {
+	if err := p.ctl.PortalSetPassword(ctx, key, "", bobNext); err != nil {
 		t.Fatalf("new password after the end: %v", err)
 	}
 	if err := p.r.userBind(t, "bob.brown@test.aldap", bobNext); err != nil {
@@ -119,7 +119,7 @@ func TestAge_MainPassword(t *testing.T) {
 	if l := expiry(t, p.ctl, api.ExpiryQuery{}); l.Expired != 0 || l.Expiring != 0 {
 		t.Fatalf("the list after the new password: %+v", l)
 	}
-	if err := p.ctl.PortalSetPassword(ctx, key, bobOwn); !errors.Is(err, webapi.ErrRefused) {
+	if err := p.ctl.PortalSetPassword(ctx, key, "", bobOwn); !errors.Is(err, webapi.ErrRefused) {
 		t.Fatalf("the step to set a password after it closed: %v", err)
 	}
 }

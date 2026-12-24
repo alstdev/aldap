@@ -122,7 +122,7 @@ func (v *Vault) CheckConsolePassword(ctx context.Context, key string, password [
 	case err != nil:
 		return Wrong, err
 	case !ok:
-		v.equalize(ctx, r.Hash, start)
+		v.equalize(ctx, r.Hash, start, len(password))
 		return Wrong, nil
 	}
 	return OK, nil
@@ -192,8 +192,7 @@ func (v *Vault) PutConsolePassword(a Account, hash, by string) error {
 	if err != nil {
 		return err
 	}
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	defer v.passwords.lock(a.Key)()
 	cur, err := v.consolePassword(a.Key)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
@@ -218,8 +217,7 @@ func (v *Vault) PutConsolePassword(a Account, hash, by string) error {
 // DeleteConsolePassword removes the console password of the account and
 // its history; ErrNotFound when it has none.
 func (v *Vault) DeleteConsolePassword(key string) error {
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	defer v.passwords.lock(key)()
 	if err := v.st.Delete(store.BucketConsolePasswords, key); err != nil {
 		return storeErr(err)
 	}
@@ -236,26 +234,22 @@ const ConsoleRemovedRole = "role"
 // the console (SPEC §32.2). name gives the account name of a key for the
 // events. It returns the number of console passwords removed.
 func (v *Vault) DropConsole(keep func(key string) bool, name func(key string) string) (int, error) {
-	v.linkMu.Lock()
-	defer v.linkMu.Unlock()
-	links := map[string]*linkRecord{}
+	var links []string
 	err := v.st.ForEach(store.BucketConsoleLinks, func(k string, raw []byte) error {
 		var r linkRecord
 		if !keep(k) && json.Unmarshal(raw, &r) == nil {
-			links[k] = &r
+			links = append(links, k)
 		}
 		return nil
 	})
 	if err != nil {
 		return 0, storeErr(err)
 	}
-	for k, r := range links {
-		if err := v.revoke(store.BucketConsoleLinks, k, r, "", RevokedRole); err != nil {
+	for _, k := range links {
+		if _, err := v.revokeIf(store.BucketConsoleLinks, k, RevokedRole, nil); err != nil {
 			return 0, storeErr(err)
 		}
 	}
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
 	keys, err := v.st.Keys(store.BucketConsolePasswords)
 	if err != nil {
 		return 0, storeErr(err)
@@ -265,10 +259,13 @@ func (v *Vault) DropConsole(keep func(key string) bool, name func(key string) st
 		if keep(k) {
 			continue
 		}
-		if err := v.st.Delete(store.BucketConsolePasswords, k); err != nil && !errors.Is(err, store.ErrNotFound) {
-			return n, storeErr(err)
+		err := v.DeleteConsolePassword(k)
+		switch {
+		case errors.Is(err, ErrNotFound):
+			continue // removed meanwhile
+		case err != nil:
+			return n, err
 		}
-		v.written.Store(true)
 		n++
 		v.ev.Emit(events.Event{Event: events.ConsolePasswordRemoved, Level: events.LevelMedium, Account: name(k),
 			Data: map[string]any{"reason": ConsoleRemovedRole}})
@@ -277,7 +274,7 @@ func (v *Vault) DropConsole(keep func(key string) bool, name func(key string) st
 }
 
 // sameAsConsole reports whether password is the console password of the
-// account in force. pwMu need not be held.
+// account in force. The lock of the account need not be held.
 func (v *Vault) sameAsConsole(ctx context.Context, key string, password []byte) (bool, error) {
 	r, err := v.consolePassword(key)
 	switch {

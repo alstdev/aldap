@@ -172,6 +172,7 @@ ldap_password_change = true
 | the account has access and an Insigno password | `insufficientAccessRights`, `unwillingToPerform` |
 | the old password of Password Modify, when sent, is right; a wrong one counts as a failed bind of the account | `invalidCredentials` |
 | the new password meets the policy, the breached list and the history; the message names the broken rules | `constraintViolation` |
+| the connection was opened with the Insigno password, not with the password of an application (`password = "per_profile"` or `"main_or_per_profile"`) | `unwillingToPerform` |
 | the profile has no `second_factor = "totp"`: there the password is changed on the user page | `unwillingToPerform` |
 
 A changed password ends every web session of the account (the user page and the panel) and sends
@@ -452,15 +453,16 @@ whatever the file has for the user: the hash of the file is not moved («kept»)
 
 | Moved | Not moved |
 |---|---|
-| `{SSHA}`, `{SSHA256}`, `{SSHA512}` with a salt of 4 bytes or more; `{ARGON2}` (argon2id, argon2i); `{CRYPT}` with `$5$`, `$6$` (up to 1,000,000 rounds) and `$2a$`, `$2b$`, `$2y$` (cost 4 to 14) | plain text, `{CLEARTEXT}`, `{MD5}`, `{SMD5}`, `{SHA}`, unsalted `{SHA256}`/`{SHA384}`/`{SHA512}`, other `{CRYPT}` (weak); higher costs (`cost`); any other scheme (`unknown`) |
+| `{SSHA}`, `{SSHA256}`, `{SSHA512}` with a salt of 4 bytes or more; `{ARGON2}` (argon2id, argon2i) up to four times the memory and the work of `[vault.hash]`; `{CRYPT}` with `$5$`, `$6$` (up to 1,000,000 rounds) and `$2a$`, `$2b$`, `$2y$` (cost 4 to 14) | plain text, `{CLEARTEXT}`, `{MD5}`, `{SMD5}`, `{SHA}`, unsalted `{SHA256}`/`{SHA384}`/`{SHA512}`, other `{CRYPT}` (weak); higher costs (`cost`); any other scheme (`unknown`) |
 
 The report lists the accounts whose hash is not moved by scheme; they sign in after a link for
 setting a password. A hash is never in an answer, an event, a log or the backup in clear.
 
 A wrong password for a moved hash is answered after the time of the placeholder hash of an unknown
-name (docs/vault.md «Hash»). A moved `{CRYPT}` hash whose check takes longer than the placeholder
-(bcrypt with a high cost, SHA-crypt with many rounds) answers a wrong password later than an
-unknown name until its user signs in (docs/limitations.md).
+name (docs/vault.md «Hash»). While a moved `{CRYPT}` hash takes longer than the placeholder (bcrypt
+with a high cost, SHA-crypt with many rounds), every refusal waits as long as the slowest of them:
+sign-ins with a wrong password take that long until the users of such hashes have signed in. A
+password longer than 512 bytes is wrong for a SHA-crypt hash.
 
 ### aldapctl
 

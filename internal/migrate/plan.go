@@ -641,7 +641,11 @@ func (p *planner) password(u userInput, user directory.User) {
 		p.rep.Passwords.Without++
 		return
 	}
-	scheme, err := vault.ImportedScheme(u.hash)
+	schemeOf := vault.ImportedScheme
+	if p.pw != nil {
+		schemeOf = p.pw.ImportedScheme
+	}
+	scheme, err := schemeOf(u.hash)
 	if err != nil {
 		reason := ReasonUnknown
 		switch {

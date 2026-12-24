@@ -206,7 +206,9 @@ func (s *Server) directoryLogin(r *http.Request, c *call, req *LoginRequest) (se
 		if res.Reason == "" {
 			res.Reason = ReasonInvalid
 		}
-		return nil, res.Reason, true
+		// The lock of the directory was counted where the wrong passwords
+		// were typed, as on the user page.
+		return nil, res.Reason, res.Reason != ReasonBlocked
 	}
 	sess = &session{app: c.app, kind: KindDirectory, account: res.Admin.Name, key: res.Admin.Key, role: res.Admin.Role, ip: c.ip, coded: true}
 	if sess.cause = causeOf(res.Expired, res.Cause); sess.cause != "" {

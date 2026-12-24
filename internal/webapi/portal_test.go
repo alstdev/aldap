@@ -275,7 +275,7 @@ func TestPortal_SetPassword(t *testing.T) {
 			t.Errorf("%s %s before the own password: %d %s", c.method, c.path, r.status, r.code())
 		}
 	}
-	r := e.page(l, "POST", "password/set", SetPasswordRequest{Password: "short"})
+	r := e.page(l, "POST", "password/set", SetPasswordRequest{Current: wendyDir, Password: "short"})
 	var refusal PolicyRefusal
 	if err := json.Unmarshal(r.body, &refusal); err != nil || r.status != http.StatusBadRequest || refusal.Code != "policy" ||
 		!slices.Equal(refusal.Rules, []vault.Rule{vault.RuleMinLength}) || bytes.Contains(r.body, []byte("short")) {
@@ -284,9 +284,25 @@ func TestPortal_SetPassword(t *testing.T) {
 	if !e.alive(l) || wendy.password != "" {
 		t.Fatal("a refused password must leave the step open")
 	}
+	// The password the person signed in with confirms the step, and the
+	// new one must differ from it.
+	for what, req := range map[string]SetPasswordRequest{"without the current password": {Password: newPass}, "a wrong current password": {Current: "Not-The-Password-7", Password: newPass}} {
+		if r := e.page(l, "POST", "password/set", req); r.status != http.StatusForbidden || r.code() != ReasonInvalid || wendy.password != "" || !e.alive(l) {
+			t.Fatalf("%s: %d %s", what, r.status, r.body)
+		}
+	}
+	r = e.page(l, "POST", "password/set", SetPasswordRequest{Current: wendyDir, Password: wendyDir})
+	if err := json.Unmarshal(r.body, &refusal); err != nil || r.status != http.StatusBadRequest || !slices.Equal(refusal.Rules, []vault.Rule{vault.RuleDirectoryPassword}) || wendy.password != "" {
+		t.Fatalf("the password of the directory again: %d %s", r.status, r.body)
+	}
+	// A session carried to another address sets nothing; it goes on where
+	// it was opened.
+	if r := e.pageFrom(l, "203.0.113.200", "POST", "password/set", SetPasswordRequest{Current: wendyDir, Password: newPass}); r.status != http.StatusConflict || r.code() != EndAddressChanged || wendy.password != "" || !e.alive(l) {
+		t.Fatalf("another address: %d %s", r.status, r.body)
+	}
 	other := e.signIn("wendy", wendyDir)
 	panel := e.sessionOf(&fakeAdmin{key: "k-wendy", name: "wendy", role: config.RoleViewer})
-	if r := e.page(l, "POST", "password/set", SetPasswordRequest{Password: newPass}); r.status != http.StatusNoContent || wendy.password != newPass {
+	if r := e.page(l, "POST", "password/set", SetPasswordRequest{Current: wendyDir, Password: newPass}); r.status != http.StatusNoContent || wendy.password != newPass {
 		t.Fatalf("set password: %d %s", r.status, r.body)
 	}
 	// Every web session of the account ends: the person signs in again.
@@ -647,8 +663,8 @@ func TestPortal_Answers(t *testing.T) {
 	v := e.signIn("victor", victorPass)
 	call(v, "POST", "login/code", CodeRequest{Code: "135790"})
 	w := e.signIn("wendy", wendyDir)
-	call(w, "POST", "password/set", SetPasswordRequest{Password: "short"})
-	call(w, "POST", "password/set", SetPasswordRequest{Password: newPass})
+	call(w, "POST", "password/set", SetPasswordRequest{Current: wendyDir, Password: "short"})
+	call(w, "POST", "password/set", SetPasswordRequest{Current: wendyDir, Password: newPass})
 	call(l, "POST", "logout", nil)
 	secrets := map[string]string{
 		"password": umaPass, "typed password": "Typed-Password-9", "new password": newPass, "refused password": `"short"`,

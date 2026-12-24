@@ -23,6 +23,10 @@ type importVault struct {
 	hashes map[string]string
 }
 
+func (v *importVault) ImportedScheme(value string) (string, error) {
+	return vault.ImportedScheme(value)
+}
+
 func (v *importVault) HasOwn(string) (bool, error) { return false, nil }
 
 func (v *importVault) ImportHash(a vault.Account, value string) (bool, error) {

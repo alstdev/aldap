@@ -273,6 +273,21 @@ func (t *sessions) endAccount(key string) {
 	}
 }
 
+// endOthers is endAccount but for the session of the cookie keep, which
+// goes on: the person has just proved in it what the others were opened
+// without.
+func (t *sessions) endOthers(key string, keep [sha256.Size]byte) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.recordEndLocked(key)
+	kept := t.m[keep]
+	for k, s := range t.m {
+		if k == s.cur && s != kept && s.kind != KindEmergency && s.key == key {
+			t.endLocked(s)
+		}
+	}
+}
+
 // endEmergency ends every session of the emergency administrator and
 // records it for createSince, so a sign-in checked against replaced
 // secrets opens nothing. It returns the number of sessions ended.

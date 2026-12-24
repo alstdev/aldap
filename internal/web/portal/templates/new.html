@@ -7,13 +7,15 @@
 {{if .Why}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.Why}}</span></div>
 {{end}}{{if .Error}}{{template "alert" .Error}}{{end}}
 {{if .Create}}<span>{{.T "portal.create.text"}}</span>
-{{end}}{{template "password-rules" .}}
-<form class="single-form" method="post" action="{{.Action}}" data-once>
+{{end}}{{if not .Confirm}}{{template "password-rules" .}}
+{{end}}<form class="single-form" method="post" action="{{.Action}}" data-once>
 {{if .Link}}<input type="hidden" name="csrf" value="{{.FormToken}}">
 <input type="hidden" name="username" value="{{.Username}}">
 <input type="hidden" name="code" value="{{.Code}}">
 {{if .TOTP}}<input type="hidden" name="with_code" value="1">
 {{end}}{{else}}<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{end}}{{if .Confirm}}{{template "current-password" .}}
+{{template "password-rules" .}}
 {{end}}{{template "password-fields" .}}
 {{if and .Link .TOTP}}{{template "otp" .}}
 {{end}}<button class="btn btn-wide" type="submit">{{.T "portal.new.submit"}}</button>

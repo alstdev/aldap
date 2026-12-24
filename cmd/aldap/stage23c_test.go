@@ -248,16 +248,16 @@ func TestStage23c_UserPage(t *testing.T) {
 		status, body = page(c.method, c.path, bob, b, nil)
 		want(t, c.path+" before the own password", status, body, http.StatusForbidden, "wrong_step")
 	}
-	status, body = page(http.MethodPost, "password/set", bob, webapi.SetPasswordRequest{Password: "bob.brown-Short1"}, nil)
+	status, body = page(http.MethodPost, "password/set", bob, webapi.SetPasswordRequest{Current: "bob.brown-pass", Password: "bob.brown-Short1"}, nil)
 	want(t, "a password with the account name", status, body, http.StatusBadRequest, "policy")
 	var refusal webapi.PolicyRefusal
 	if err := json.Unmarshal([]byte(body), &refusal); err != nil || len(refusal.Rules) != 1 || refusal.Rules[0] != vault.RuleUsername {
 		t.Fatalf("policy refusal: %s", body)
 	}
-	status, body = page(http.MethodPost, "password/set", bob, webapi.SetPasswordRequest{Password: "bob.brown-pass"}, nil)
-	want(t, "the password of the directory as the own one", status, body, http.StatusBadRequest, "policy")
-	second := p.pageSignIn(t, "bob.brown", "bob.brown-pass")
 	status, body = page(http.MethodPost, "password/set", bob, webapi.SetPasswordRequest{Password: bobOwn}, nil)
+	want(t, "password/set without the current password", status, body, http.StatusForbidden, webapi.ReasonInvalid)
+	second := p.pageSignIn(t, "bob.brown", "bob.brown-pass")
+	status, body = page(http.MethodPost, "password/set", bob, webapi.SetPasswordRequest{Current: "bob.brown-pass", Password: bobOwn}, nil)
 	want(t, "password/set", status, body, http.StatusNoContent, "")
 	p.wantEvent(t, events.PasswordSet, "bob.brown", func(e events.Record) bool { return e.Data["via"] == vault.ViaSelfEnroll })
 	if e := p.wantEvent(t, events.SelfEnrolled, "bob.brown", nil); e.Data["profile"] != "app" || e.Level != events.LevelMedium {
@@ -443,7 +443,7 @@ func TestStage23c_UserPage(t *testing.T) {
 	if err := p.r.d.state.vault.pw.SetTransition("app", p.b.clk.now().Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	status, body = page(http.MethodPost, "password/set", dan, webapi.SetPasswordRequest{Password: danOwn}, nil)
+	status, body = page(http.MethodPost, "password/set", dan, webapi.SetPasswordRequest{Current: "dan.davis-pass", Password: danOwn}, nil)
 	want(t, "password/set after the transition period", status, body, http.StatusUnauthorized, "session_required")
 	if has, err := p.r.d.state.vault.pw.Has(p.r.ownAccount(t, "dan.davis").Key); err != nil || has {
 		t.Fatalf("a password was set after the transition period: %v %v", has, err)

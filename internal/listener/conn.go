@@ -42,6 +42,10 @@ type Bound struct {
 	Name string
 	// UpstreamDN is the real DN that authenticated (user binds), never shown to clients.
 	UpstreamDN string
+	// Password is which password of the account opened the connection in a
+	// profile that takes a password of the application; "" where there is
+	// one kind only.
+	Password string
 }
 
 // Conn is the per-connection state a Handler sees.

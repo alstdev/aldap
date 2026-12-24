@@ -107,8 +107,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	// one the proxy gave, and X-Forwarded-For is read only when that
 	// address is a trusted proxy too.
 	client, viaProxy := peer, trustedAddr(s.trusted, direct)
+	silent := false
 	if trustedAddr(s.trusted, peer) {
 		client = s.forwardedFor(r, peer)
+		silent = peer == direct && len(r.Header.Values("X-Forwarded-For")) == 0
 	}
 	if !client.IsValid() {
 		w.WriteHeader(http.StatusBadRequest)
@@ -141,8 +143,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 	case http.MethodPost:
-		if !s.sameOrigin(r) {
-			s.log.Warn("form from another origin refused", "client", client.String(), "path", r.URL.Path)
+		if !s.formAllowed(r, client, silent) {
 			s.fail(w, r, http.StatusForbidden)
 			return
 		}
@@ -157,6 +158,23 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	s.app.ServeHTTP(w, r)
+}
+
+// formAllowed refuses a form of another origin and, when silent, one a
+// trusted proxy passed on without the address of the browser: every
+// browser would count as the proxy, and the limits and rules for an
+// address would hold for nobody. Pages are served, so a check of the proxy
+// itself goes on.
+func (s *Server) formAllowed(r *http.Request, client netip.Addr, silent bool) bool {
+	switch {
+	case !s.sameOrigin(r):
+		s.log.Warn("form from another origin refused", "client", client.String(), "path", r.URL.Path)
+		return false
+	case silent:
+		s.log.Error("form refused: the proxy of trusted_proxies sends no X-Forwarded-For", "proxy", client.String(), "path", r.URL.Path)
+		return false
+	}
+	return true
 }
 
 // ownConn reports whether a connection comes from the machine (the

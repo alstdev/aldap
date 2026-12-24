@@ -5,7 +5,8 @@ package webapi
 // when the core records it: after a sign-in with the password and the 2FA
 // code, and only once the person was informed (SPEC §39.10). The page
 // learns it from the session and keeps the key; every other key goes with
-// its session. Nothing of a sign-in depends on it.
+// its session. Of a sign-in only the counter of its failures depends on
+// it (places.go).
 
 import (
 	"time"
@@ -21,6 +22,9 @@ type Browsers interface {
 	// browser and returns until when it is kept; the zero time when
 	// nothing was recorded.
 	Learn(place string, acct browsers.Account, b browsers.Seen) (time.Time, error)
+	// Knows reports whether the key with the thumbprint id is that of a
+	// browser of the account.
+	Knows(place, account, id string) bool
 }
 
 // TrustedBrowser tells the page that the key of its session is the key of

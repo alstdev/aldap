@@ -150,13 +150,14 @@ type Vault struct {
 
 	cfg atomic.Pointer[Config]
 
-	// pwMu serializes the changes of password records, linkMu those of
-	// links (one redemption at a time), totpMu the read-check-write of a
-	// 2FA step. A path that holds more than one takes them in this order:
-	// linkMu, pwMu, totpMu.
-	pwMu   sync.Mutex
-	linkMu sync.Mutex
-	totpMu sync.Mutex
+	// links serializes the changes of the links of an account (one
+	// redemption at a time), passwords those of its password records,
+	// totpMu the read-check-write of a 2FA step. A path that holds more
+	// than one takes them in this order, for one account at a time: links,
+	// passwords, totpMu.
+	links     accountLocks
+	passwords accountLocks
+	totpMu    sync.Mutex
 
 	// setMu guards the cached settings of the store (policy override,
 	// transition dates); loaded on first use after the store opens.
@@ -171,6 +172,13 @@ type Vault struct {
 
 	// nt is the group of [vault.nt_hash] and its members (SPEC §26.5).
 	nt atomic.Pointer[ntState]
+	// ntMu is held for reading from the look at nt until the record with
+	// the NT hash is written, so PruneNT after SetNT sees that record.
+	ntMu sync.RWMutex
+
+	// imported is how long the imported hashes take that the placeholder
+	// does not cover (importedtime.go).
+	imported importedTimes
 
 	// scanMu guards scanned: whether the costs of the stored hashes were
 	// read since the start or the last Configure (learnCosts), and
@@ -262,15 +270,25 @@ const (
 // refusal without a hash to compare costs, so that it takes as long as a
 // wrong password.
 func (v *Vault) Dummy(ctx context.Context, password []byte) error {
+	start := time.Now()
 	v.learnCosts()
-	return v.h.dummy(ctx, password)
+	if err := v.h.dummy(ctx, password); err != nil {
+		return err
+	}
+	v.waitImported(ctx, start, len(password))
+	return nil
 }
 
-// DummyCost is how long a placeholder hash (Dummy) takes on average, the
-// wait for a slot included: what a refusal that computes no hash waits to
-// take as long as one that does (SPEC §18.1). 0 until one was computed.
-func (v *Vault) DummyCost() time.Duration {
-	return v.h.dummyCost()
+// DummyCost is how long a placeholder hash (Dummy) takes on average for a
+// password of n bytes, the wait for a slot included: what a refusal that
+// computes no hash waits to take as long as one that does (SPEC §18.1). 0
+// until one was computed.
+func (v *Vault) DummyCost(n int) time.Duration {
+	d := v.h.dummyCost()
+	if d == 0 {
+		return 0
+	}
+	return max(d, v.importedLongest(n))
 }
 
 // learnCosts reads the costs of the stored hashes after the start and
@@ -288,10 +306,15 @@ func (v *Vault) learnCosts() {
 	}
 	wasWritten := v.written.Swap(false)
 	var slowest Params
+	waited := map[importedKind]uint64{}
 	var err error
 	note := func(hash string) {
-		if p, ok := hashCosts(hash); ok && p.work() > slowest.work() {
+		p, c, computed := v.hashCosts(hash)
+		switch {
+		case computed && p.work() > slowest.work():
 			slowest = p
+		case !computed && c.n > 0:
+			waited[c.importedKind] = max(waited[c.importedKind], c.n)
 		}
 	}
 	for _, b := range []string{store.BucketPasswords, store.BucketConsolePasswords, store.BucketAppPasswords} {
@@ -322,22 +345,32 @@ func (v *Vault) learnCosts() {
 	case err != nil:
 		v.log.Warn("costs of the stored password hashes not read", "err", err)
 		v.h.learn(slowest)
+		v.imported.raise(waited)
 	default:
 		v.h.setStored(slowest)
+		v.imported.set(waited)
 	}
 	v.scanned, v.scannedAt = true, v.now()
 }
 
-// hashCosts returns the argon2 costs of a stored hash: an own one, a
-// console one or an imported argon2 one. Another imported scheme has no
-// such costs.
-func hashCosts(stored string) (Params, bool) {
-	if strings.HasPrefix(stored, "{") {
-		_, l, err := parseImported(stored)
-		return l.params, err == nil && l.kind == kindArgon2
+// hashCosts returns the costs of a stored hash. The placeholder computes
+// the argon2 costs p of an own hash, a console one or an imported argon2
+// one within the limits (computed); the time of the other imported hashes,
+// of cost c, is waited for.
+func (v *Vault) hashCosts(stored string) (p Params, c importedCost, computed bool) {
+	if !strings.HasPrefix(stored, "{") {
+		p, _, _, err := decodePHC(stored)
+		return p, importedCost{}, err == nil
 	}
-	p, _, _, err := decodePHC(stored)
-	return p, err == nil
+	_, l, err := parseImported(stored)
+	if err != nil {
+		return Params{}, importedCost{}, false
+	}
+	if l.kind == kindArgon2 && v.importedWithin(l) == nil {
+		return l.params, importedCost{}, true
+	}
+	c, _ = l.importedCostOf()
+	return Params{}, c, false
 }
 
 // sleepCtx waits d or until ctx ends.

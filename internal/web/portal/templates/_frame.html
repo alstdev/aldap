@@ -55,6 +55,13 @@
 </div>
 </div>{{end}}
 
+{{define "current-password"}}<div class="field">
+<input class="input input-eye" id="current" name="current" type="password" placeholder=" " autocomplete="current-password" enterkeyhint="next" aria-describedby="current-hint" required>
+{{template "eye" (.Eye "current")}}
+<label for="current">{{.T "portal.change.current"}}</label>
+<span class="hint" id="current-hint">{{.T "portal.password.yours"}}</span>
+</div>{{end}}
+
 {{define "password-fields"}}<div class="field">
 <input class="input input-eye" id="n" name="new-password" type="password" placeholder=" " autocomplete="new-password" enterkeyhint="next" aria-describedby="rules-title"{{if .Error}} aria-invalid="true"{{end}} required>
 {{template "eye" (.Eye "n")}}

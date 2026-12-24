@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"strings"
@@ -805,8 +806,12 @@ func (c *controller) PortalLinkPassword(ctx context.Context, name, link, passwor
 // new password of an account whose password must be changed. The step
 // is open only while the account has no own password and a transition
 // period of one of its profiles runs, or while its password must be
-// changed.
-func (c *controller) PortalSetPassword(ctx context.Context, key, password string) error {
+// changed. The first own password is set with the password of the
+// directory, current, typed again: it confirms the step, and the new
+// password must differ from it. The core keeps nothing of the password of
+// the directory, not even from the sign-in, so it cannot compare without
+// it.
+func (c *controller) PortalSetPassword(ctx context.Context, key, current, password string) error {
 	v, u, err := c.portalSelf(key)
 	if err != nil {
 		return webapi.ErrRefused
@@ -834,6 +839,15 @@ func (c *controller) PortalSetPassword(ctx context.Context, key, password string
 	sp := u.transitionOf(v)
 	if has || sp == nil {
 		return webapi.ErrRefused
+	}
+	if current == "" {
+		return webapi.ErrPassword
+	}
+	if err := c.passwordOf(ctx, sp, u, current); err != nil {
+		return err
+	}
+	if subtle.ConstantTimeCompare([]byte(current), []byte(password)) == 1 {
+		return &vault.PolicyError{Rules: []vault.Rule{vault.RuleDirectoryPassword}}
 	}
 	if err := v.pw.SetPassword(ctx, vaultAccount(u.acct), []byte(password), vault.ViaSelfEnroll); err != nil {
 		if errors.Is(err, vault.ErrHasPassword) {

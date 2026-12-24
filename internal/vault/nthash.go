@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"unicode/utf16"
 
 	"golang.org/x/crypto/md4" //nolint:gosec,staticcheck // The NT hash is MD4 by definition (MS-NLMP, NTOWFv1); it protects nothing here.
@@ -41,7 +42,7 @@ func (v *Vault) NTGroup() string {
 }
 
 // ntOf returns the NT hash of password when the account is a member of
-// the group, else "". pwMu is held, so PruneNT after SetNT sees it.
+// the group, else "". ntMu is held for reading (putOwn).
 func (v *Vault) ntOf(key string, password []byte) string {
 	s := v.nt.Load()
 	if s == nil || s.group == "" || s.members == nil {
@@ -68,9 +69,11 @@ func (v *Vault) PruneNT() (int, error) {
 		_, ok := s.members[key]
 		return ok
 	}
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	// The records being written with the state before the last SetNT are
+	// in the store once the lock is taken.
+	v.ntMu.Lock()
 	keys, err := v.ntKeys()
+	v.ntMu.Unlock()
 	if err != nil {
 		return 0, err
 	}
@@ -79,17 +82,32 @@ func (v *Vault) PruneNT() (int, error) {
 		if keep(key) {
 			continue
 		}
-		r, err := v.password(key)
+		removed, err := v.removeNT(key)
 		if err != nil {
 			return n, err
 		}
-		r.NT = ""
-		if err := v.putPassword(key, r); err != nil {
-			return n, err
+		if removed {
+			n++
 		}
-		n++
 	}
 	return n, nil
+}
+
+// removeNT removes the NT hash of one account; false when it is gone
+// already, with the password or without it.
+func (v *Vault) removeNT(key string) (bool, error) {
+	defer v.passwords.lock(key)()
+	r, err := v.password(key)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return false, nil
+	case err != nil:
+		return false, err
+	case r.NT == "":
+		return false, nil
+	}
+	r.NT = ""
+	return true, v.putPassword(key, r)
 }
 
 // NTCount returns how many accounts have an NT hash.

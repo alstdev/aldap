@@ -343,3 +343,40 @@ func TestSettings_IdleDays(t *testing.T) {
 		t.Errorf("%d days", n)
 	}
 }
+
+// TestKnows: a browser is known at the place and for the account it signed
+// in for, until it is not used for the term; a store that cannot be read
+// knows none.
+func TestKnows(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.learn(PlacePortal, "a")
+	for _, tc := range []struct {
+		name, place, account, id string
+		want                     bool
+	}{
+		{"the browser", PlacePortal, olena.Key, "a", true},
+		{"another browser", PlacePortal, olena.Key, "b", false},
+		{"another place", PlaceConsole, olena.Key, "a", false},
+		{"another account", PlacePortal, "k-petro", "a", false},
+		{"without a key", PlacePortal, olena.Key, "", false},
+		{"without an account", PlacePortal, "", "a", false},
+	} {
+		if got := f.s.Knows(tc.place, tc.account, tc.id); got != tc.want {
+			t.Errorf("%s: %v", tc.name, got)
+		}
+	}
+	start := f.now
+	f.now = start.Add(idle - time.Minute)
+	if !f.s.Knows(PlacePortal, olena.Key, "a") {
+		t.Error("forgotten before the term")
+	}
+	f.now = start.Add(idle)
+	if f.s.Knows(PlacePortal, olena.Key, "a") {
+		t.Error("known after the term")
+	}
+	f.now, f.st.err = start, store.ErrLocked
+	if f.s.Knows(PlacePortal, olena.Key, "a") {
+		t.Error("known while the store cannot be read")
+	}
+}

@@ -94,7 +94,13 @@ func TestClient_PortalCalls(t *testing.T) {
 				return nil, c.PortalLinkPassword(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA", "example password 2", "123456")
 			}, nil},
 		{"set password", http.MethodPost, "/v1/web/portal/password/set", `{"password":"example password 2"}`, "",
-			func(c *Client) (any, error) { return nil, c.PortalSetPassword(ctx, browser, "example password 2") }, nil},
+			func(c *Client) (any, error) {
+				return nil, c.PortalSetPassword(ctx, browser, "", "example password 2")
+			}, nil},
+		{"set the first password", http.MethodPost, "/v1/web/portal/password/set", `{"current":"example password 1","password":"example password 2"}`, "",
+			func(c *Client) (any, error) {
+				return nil, c.PortalSetPassword(ctx, browser, "example password 1", "example password 2")
+			}, nil},
 		{"change password", http.MethodPost, "/v1/web/portal/password/change", `{"current":"example password 1","code":"123456","password":"example password 2"}`, "",
 			func(c *Client) (any, error) {
 				return nil, c.PortalChangePassword(ctx, browser, "example password 1", "123456", "example password 2")
@@ -218,7 +224,7 @@ func TestClient_PortalRefusals(t *testing.T) {
 			"link password": func() error {
 				return c.PortalLinkPassword(ctx, browser, "j.smith", "7KQ4-M2XD-9TPA", "example password 2", "")
 			},
-			"set password": func() error { return c.PortalSetPassword(ctx, browser, "example password 2") },
+			"set password": func() error { return c.PortalSetPassword(ctx, browser, "", "example password 2") },
 			"change password": func() error {
 				return c.PortalChangePassword(ctx, browser, "example password 1", "", "example password 2")
 			},

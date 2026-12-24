@@ -43,12 +43,11 @@ func (p *accountPage) inactivity(acc *core.PortalAccount) {
 			v.Text = p.T("portal.inactive.app_soon", "name", in.Title, "day", day)
 		default:
 			v.Text = p.T("portal.inactive.app_locked", "name", in.Title, "day", day)
-			switch {
-			case in.Restore != core.RestoreSelf:
+			if in.Restore != core.RestoreSelf || !acc.TOTP {
+				// Also without a 2FA connected before the access was taken
+				// away: connecting one now does not give it back.
 				v.Advice = p.T("portal.inactive.by_it")
-			case !acc.TOTP:
-				v.Advice = p.T("portal.inactive.no_app")
-			default:
+			} else {
 				v.Restore = pathRestore + "?" + url.Values{"profile": {in.Profile}}.Encode()
 				v.Label = p.T("portal.inactive.restore_label", "name", in.Title)
 			}

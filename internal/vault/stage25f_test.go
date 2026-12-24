@@ -12,7 +12,7 @@ import (
 func TestDummyCost_Average(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if c := f.v.DummyCost(); c != 0 {
+	if c := f.v.DummyCost(8); c != 0 {
 		t.Fatalf("before any placeholder: %s", c)
 	}
 	var spent time.Duration
@@ -24,7 +24,7 @@ func TestDummyCost_Average(t *testing.T) {
 		spent += time.Since(start)
 	}
 	avg := spent / 3
-	if c := f.v.DummyCost(); c <= 0 || c > 4*avg || 4*c < avg {
+	if c := f.v.DummyCost(8); c <= 0 || c > 4*avg || 4*c < avg {
 		t.Fatalf("DummyCost %s, placeholders took %s on average", c, avg)
 	}
 }

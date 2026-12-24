@@ -296,7 +296,7 @@ func (s *Server) handleLinkNotice(w http.ResponseWriter, r *http.Request, c *cal
 		return
 	}
 	var ackErr error
-	_, ok = s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.userName, func() error {
+	_, ok = s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.linkCounter(c), func() error {
 		name := strings.TrimSpace(req.Username)
 		if err := s.checkLinkOf(r.Context(), req.Purpose, name, req.Link); err != nil {
 			return err

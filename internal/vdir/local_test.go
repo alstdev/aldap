@@ -66,7 +66,7 @@ func (l *fakeLocal) Dummy(context.Context, []byte) error {
 	return nil
 }
 
-func (l *fakeLocal) DummyCost() time.Duration {
+func (l *fakeLocal) DummyCost(int) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.cost

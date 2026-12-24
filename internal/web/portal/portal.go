@@ -50,7 +50,7 @@ type Core interface {
 	PortalEnrolStart(ctx context.Context, who core.Caller) (core.Enrolment, error)
 	PortalEnrolConfirm(ctx context.Context, who core.Caller, code string) error
 	PortalCloseMerged(ctx context.Context, who core.Caller) error
-	PortalSetPassword(ctx context.Context, who core.Caller, password string) error
+	PortalSetPassword(ctx context.Context, who core.Caller, current, password string) error
 	PortalChangePassword(ctx context.Context, who core.Caller, current, code, password string) error
 	PortalTOTPStart(ctx context.Context, who core.Caller) (core.Enrolment, error)
 	PortalTOTPConfirm(ctx context.Context, who core.Caller, password, code string) error

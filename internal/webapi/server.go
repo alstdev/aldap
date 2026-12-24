@@ -484,6 +484,8 @@ type Server struct {
 
 	sessions *sessions
 	counters *counters
+	// networks are the addresses people signed in to the user page from.
+	networks *networks
 	// imports keeps the checks of the Import page.
 	imports imports
 
@@ -541,6 +543,7 @@ func New(o Options) *Server {
 		return st.idle, st.full
 	})
 	s.counters = newCounters(store.BucketWebCounters, o.Counters, o.Logger)
+	s.networks = newNetworks()
 	return s
 }
 
@@ -1055,6 +1058,7 @@ func (s *Server) Sweep() {
 	s.sessions.sweep(now)
 	s.emitRequests(s.sessions.expireRequests(now))
 	s.counters.sweep(s.state.Load().lim, now)
+	s.networks.sweep(now)
 	s.imports.sweep(now)
 }
 

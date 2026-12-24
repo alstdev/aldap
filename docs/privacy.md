@@ -154,6 +154,11 @@ reason of a refused sign-in, in the sign-in history, for their terms. With `appr
 last ten sign-ins of a person to such applications (application, address, time) are kept in memory for
 24 hours, only for the user page of that person.
 
+The networks a person completed a sign-in to the user page from (at most 8, an IPv6 address by its
+`/64`) are kept in memory for 30 days and end with a restart: wrong passwords typed elsewhere then do
+not close the page for that person (`docs/web-api.md` «Sign-in limits»). The purpose is the protection
+of sign-ins; nobody is shown them, and they are deleted with the data of the account.
+
 The systems of the organization that show people the requests (tokens with `approvals:read` or
 `approvals:decide`, [trusted-system.md](trusted-system.md)) are recipients of personal data. The notice and
 the register name each of them with what it gets: what it knows the person by, the `fields` of its token,

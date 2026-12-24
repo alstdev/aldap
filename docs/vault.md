@@ -438,12 +438,12 @@ SPEC §34.3–§34.5.
   | what | who |
   |---|---|
   | the whole account | an operator or an administrator in the console (a fresh 2FA code), `aldapctl user restore-access`, `POST /v1/users/{account}/restore-access`; an account with a role in the console — only the role `admin` in the console |
-  | access to an application, `inactive_restore = "self"` | the person on the user page with a 2FA code (no password), and an operator or an administrator |
+  | access to an application, `inactive_restore = "self"` | the person on the user page with a code of a 2FA connected before the access was taken away (no password), and an operator or an administrator |
   | access to an application, `inactive_restore = "admin"` | an operator or an administrator only |
 
-  The user page offers the return only to a person with 2FA connected (an account with a role in
-  the console: connected with a link); otherwise it says to connect an authenticator app or to
-  contact IT. A wrong code counts as a failed attempt of the user page. Each return sends
+  The user page offers the return only to a person whose 2FA was connected before the access was
+  taken away (an account with a role in the console: connected with a link); otherwise it says to
+  contact IT support. A wrong code counts as a failed attempt of the user page. Each return sends
   `account_inactive_restored{by,source}` or `app_access_restored{by,source}` (`source`: `panel`,
   `api`, `cli`, `portal`) and an entry of the log of actions with personal data.
 - **Console.** The keys `inactive_lock_after`, `app_inactive_after` and `inactive_warning` are in
@@ -707,7 +707,8 @@ are lowered, one already computed anew) is answered no sooner than the placehold
 waits the average time of the placeholder and computes nothing more. The same holds for a wrong
 console password and for a wrong password of an imported hash (docs/standalone.md «Password
 hashes»): after the imported hash is checked, the core waits the rest of the time of the
-placeholder. The password is
+placeholder. While a stored moved hash (`{CRYPT}`) takes longer than the placeholder, every refusal
+waits the time of the slowest one, so it does not stand out either. The password is
 checked before the code, so a wrong password does not use up a code. A successful bind is
 `bind_ok` with `data.via = "local"`; the directory was not asked.
 
@@ -802,7 +803,8 @@ an account erases its passwords of applications with its Insigno password.
 The person manages the passwords of applications on the account screen of the user page: an
 application with `app_password = "generated"` gets a new password that is shown once with a
 button to copy it; one with `"own"` takes the password the person types, checked by the policy
-(rule `main_password` for the Insigno password). A revocation asks for confirmation. Each change is
+(rule `main_password` for the Insigno password; a new Insigno password that is the password of an
+application is refused the same way, rule `app_password`). A revocation asks for confirmation. Each change is
 confirmed with the Insigno password and, when 2FA is connected, a code, behind the limits of
 sign-in.
 

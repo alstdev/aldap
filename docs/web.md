@@ -88,6 +88,12 @@ The core limits sign-ins per address of the browser, so the web container must k
 - From an address of `trusted_proxies` the header `X-Forwarded-For` is read: the browser is the
   rightmost address of the chain that is not a trusted proxy. An entry that is not an address makes
   the request invalid (400). From any other address the header is ignored.
+- A form that such an address passes on without `X-Forwarded-For` is refused (403), and the log names
+  the proxy: every browser would count as the proxy, and the limits per address and the networks of
+  `[web.portal] self_enroll_cidrs` would hold for nobody. Most reverse proxies add the header
+  themselves; nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
+- `trusted_proxies` names the proxies only. A browser whose own address is in the list counts as the
+  proxy. A network wider than `/8` (IPv6: `/7`) is refused.
 - With `proxy_protocol = true` a connection from an address of `trusted_proxies` must start with a
   PROXY protocol header (version 1 or 2); a connection without it is closed. A connection from any
   other address is served without a header and cannot name another address.

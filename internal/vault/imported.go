@@ -35,7 +35,14 @@ const ViaImport = "import"
 const (
 	MaxImportedShaCryptRounds = 1000000
 	MaxImportedBcryptCost     = 14
-	minImportedSalt           = 4
+	// MaxImportedArgon2Factor bounds the memory and the work of an imported
+	// argon2 hash: this many times those of [vault.hash].
+	MaxImportedArgon2Factor = 4
+	minImportedSalt         = 4
+	// maxShaCryptPassword is the longest password SHA-crypt is computed
+	// for, in bytes; the crypt library takes no longer one, and every round
+	// hashes the whole password.
+	maxShaCryptPassword = 512
 )
 
 // Refusals of imported hashes. Their texts never carry the value.
@@ -90,6 +97,33 @@ type legacyHash struct {
 func ImportedScheme(value string) (string, error) {
 	scheme, _, err := parseImported(value)
 	return scheme, err
+}
+
+// ImportedScheme is ImportedScheme of the package that also refuses an
+// argon2 hash above the limits of [vault.hash] in force.
+func (v *Vault) ImportedScheme(value string) (string, error) {
+	scheme, l, err := parseImported(value)
+	if err == nil {
+		err = v.importedWithin(l)
+	}
+	return scheme, err
+}
+
+// importedWithin refuses an argon2 hash that costs more than
+// MaxImportedArgon2Factor times [vault.hash] with ErrHashCost: an unknown
+// name costs as much as the slowest stored hash (Dummy). The limit is
+// never below that of the lowest [vault.hash].
+func (v *Vault) importedWithin(l legacyHash) error {
+	if l.kind != kindArgon2 {
+		return nil
+	}
+	own := v.h.params()
+	memory := max(own.Memory, MinMemoryKiB)
+	work := max(own.work(), Params{Memory: MinMemoryKiB, Time: MinTime, Threads: MinThreads}.work())
+	if l.params.Memory > MaxImportedArgon2Factor*memory || l.params.work() > MaxImportedArgon2Factor*work {
+		return ErrHashCost
+	}
+	return nil
 }
 
 // parseImported parses a userPassword value of another directory.
@@ -246,6 +280,9 @@ func (l legacyHash) verify(password []byte) bool {
 		}
 		return subtle.ConstantTimeCompare(got, l.digest) == 1
 	case kindShaCrypt:
+		if len(password) > maxShaCryptPassword {
+			return false
+		}
 		got := shaCrypt(l.sha512, password, l.salt, l.rounds)
 		return subtle.ConstantTimeCompare([]byte(got), []byte(l.enc)) == 1
 	case kindBcrypt:
@@ -260,12 +297,17 @@ func (v *Vault) verifyImported(ctx context.Context, value string, password []byt
 	if err != nil {
 		return false, fmt.Errorf("vault: imported password hash: %w", store.ErrCorrupted)
 	}
+	start := time.Now()
 	release, err := v.h.acquire(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer release()
-	return l.verify(password), nil
+	ok := l.verify(password)
+	if c, timed := l.importedCostOf(); timed && len(password) <= maxShaCryptPassword {
+		v.imported.note(c, len(password), time.Since(start))
+	}
+	return ok, nil
 }
 
 // sameAs compares password with a stored hash: an own argon2id hash or an
@@ -287,11 +329,10 @@ func (v *Vault) ImportHash(a Account, value string) (bool, error) {
 	if a.Key == "" {
 		return false, errors.New("vault: account key is required")
 	}
-	if _, err := ImportedScheme(value); err != nil {
+	if _, err := v.ImportedScheme(value); err != nil {
 		return false, err
 	}
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	defer v.passwords.lock(a.Key)()
 	cur, err := v.password(a.Key)
 	switch {
 	case err == nil && !cur.Imported:
@@ -337,20 +378,21 @@ func (v *Vault) MustChange(key string) (bool, error) {
 
 // checkImported is Check for an imported hash, which start began: a
 // wrong password takes as long as the placeholder hash of an unknown name
-// (SPEC §18.1). It waits the rest of the average time of the placeholder
-// and computes nothing more; before the first placeholder it computes
-// one, which also gives the average.
+// (SPEC §18.1). It waits the rest of that time and computes nothing more;
+// before the first placeholder it computes one, which also gives the
+// average.
 func (v *Vault) checkImported(ctx context.Context, key string, r *passwordRecord, password []byte, start time.Time) (Outcome, error) {
 	ok, err := v.verifyImported(ctx, r.Hash, password)
 	if err != nil {
 		return Wrong, err
 	}
 	if !ok {
-		target := v.h.dummyCost()
+		target := v.DummyCost(len(password))
 		if target == 0 {
 			if err := v.h.dummy(ctx, password); err != nil {
 				return Wrong, err
 			}
+			v.waitImported(ctx, start, len(password))
 			return Wrong, nil
 		}
 		if wait := target - time.Since(start); wait > 0 {
@@ -381,13 +423,12 @@ func (v *Vault) replaceImported(ctx context.Context, key string, r *passwordReco
 	if c := v.config(); c.Breached.Contains(password) {
 		must = true
 	}
-	v.pwMu.Lock()
-	defer v.pwMu.Unlock()
+	defer v.passwords.lock(key)()
 	cur, err := v.password(key)
 	if err != nil || !cur.Imported || !bytes.Equal([]byte(cur.Hash), []byte(r.Hash)) {
 		return // changed meanwhile
 	}
-	if err := v.putPassword(key, &passwordRecord{Hash: fresh, Set: cur.Set, Via: ViaImport, MustChange: must, NT: v.ntOf(key, password)}); err != nil {
+	if err := v.putOwn(key, &passwordRecord{Hash: fresh, Set: cur.Set, Via: ViaImport, MustChange: must}, password); err != nil {
 		v.log.Warn("imported password hash not replaced", "err", err)
 	}
 }
