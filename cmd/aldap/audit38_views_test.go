@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"aldap/internal/api"
 	"aldap/internal/config"
@@ -195,13 +194,18 @@ func TestAudit38_EventsByRole(t *testing.T) {
 	l := p.signedIn(t, "vera", config.RoleViewer)
 	bus := p.r.d.state.bus
 	for i := range 5 {
-		// An address each: the history joins equal sign-ins of an hour.
-		bus.Emit(events.Event{Event: events.BindOK, Profile: "app", Account: "eve", ClientIP: fmt.Sprintf("192.0.2.%d", 10+i), Data: map[string]any{"bind_kind": "user", "server_only": i}})
 		bus.Emit(events.Event{Event: events.BindOK, Profile: "app", Account: tClientDN, ClientIP: "192.0.2.7", Data: map[string]any{"bind_kind": "client"}})
 		bus.Emit(events.Event{Event: events.WebLoginOK, Account: "ann", ClientIP: "192.0.2.7", Data: map[string]any{"app": webapi.AppAdmin}})
 		bus.Emit(events.Event{Event: events.ConfigReload, Data: map[string]any{"errors": []string{"server_only"}}})
+		// An address each: the history joins equal sign-ins of an hour.
+		bus.Emit(events.Event{Event: events.BindOK, Profile: "app", Account: "eve", ClientIP: fmt.Sprintf("192.0.2.%d", 10+i), Data: map[string]any{"bind_kind": "user", "server_only": i}})
 	}
-	time.Sleep(50 * time.Millisecond)
+	// The history reads the bus in the background; the sign-in it waits for
+	// is the last event, so the others are in it by then.
+	eventually(t, "five sign-ins in the history", func() bool {
+		_, raw := p.do(t, http.MethodGet, "sign-ins?limit=50", l, nil, nil)
+		return strings.Count(raw, `"account":"eve"`) == 5
+	})
 	for _, call := range []string{"events?tail=true&limit=5", "sign-ins?limit=5"} {
 		status, raw := p.do(t, http.MethodGet, call, l, nil, nil)
 		if status != http.StatusOK || strings.Count(raw, `"account":"eve"`) != 5 || strings.Contains(raw, "server_only") || strings.Contains(raw, tClientDN) || strings.Contains(raw, `"ann"`) {
@@ -213,6 +217,7 @@ func TestAudit38_EventsByRole(t *testing.T) {
 			t.Errorf("events of %s: %d %.200s, want %d", types, got, raw, status)
 		}
 	}
+	bus.Flush() // a refusal reaches the log after the answer
 	if n := len(p.events(events.AdminDenied, func(r events.Record) bool { return fmt.Sprint(r.Data["action"]) == "GET events" })); n != 2 {
 		t.Errorf("%d refusals recorded, want 2", n)
 	}
