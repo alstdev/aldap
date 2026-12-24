@@ -222,7 +222,11 @@ func TestStage38b_ConsoleDirectoryLock(t *testing.T) {
 	key := ratelimit.AccountKey("alice.adams")
 	limit := d.cfg.Ratelimit.AccountDirectory.MaxFailures
 	for range limit - 1 {
-		page.PageFailed(key, true)
+		try, ok := page.PageTry(key, true)
+		if !ok {
+			t.Fatal("refused before the limit")
+		}
+		try.Failed(true)
 	}
 	binds := p.r.dc.Calls().UserBinds()
 	for i := range 3 {

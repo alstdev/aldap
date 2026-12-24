@@ -103,8 +103,19 @@ type TechLogin struct {
 	Origin    string     `json:"origin"`
 	LastLogin *time.Time `json:"last_login,omitempty"`
 	Failures  int        `json:"failures_day"`
+	// Addresses are the refused sign-ins of the last day per address, the
+	// latest first.
+	Addresses []AddressFailures `json:"failures_by_address,omitempty"`
 	// Since is when the record starts: the start of the service.
 	Since time.Time `json:"since"`
+}
+
+// AddressFailures are the refused sign-ins of a technical login from one
+// address in the last day.
+type AddressFailures struct {
+	Address  string    `json:"address"`
+	Failures int       `json:"failures"`
+	Last     time.Time `json:"last"`
 }
 
 // UserApp is one application of a person and how the person is included.

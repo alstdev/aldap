@@ -41,9 +41,10 @@ func appSample() api.ProfileView {
 			Nested:           true,
 			DisabledExcluded: true,
 		},
-		Fields:    []api.FieldRule{{Name: "uid", From: "sAMAccountName"}, {Name: "mail"}, {Name: "phone", Mask: "+380*****##"}},
-		TechLogin: &api.TechLogin{Profile: "wiki", Title: "Wiki", DN: "cn=wiki,ou=apps,dc=aldap", Origin: api.OriginFile, LastLogin: &last, Failures: 2, Since: appSince},
-		People:    &people,
+		Fields: []api.FieldRule{{Name: "uid", From: "sAMAccountName"}, {Name: "mail"}, {Name: "phone", Mask: "+380*****##"}},
+		TechLogin: &api.TechLogin{Profile: "wiki", Title: "Wiki", DN: "cn=wiki,ou=apps,dc=aldap", Origin: api.OriginFile, LastLogin: &last, Failures: 2, Since: appSince,
+			Addresses: []api.AddressFailures{{Address: "192.0.2.34", Failures: 2, Last: last}}},
+		People: &people,
 
 		RepeatedCodes: &api.RepeatedCodes{Refusals: 4, People: 2, Last: last},
 	}
@@ -201,7 +202,7 @@ func TestAppLogins(t *testing.T) {
 		t.Fatalf("app logins: %+v", r)
 	}
 	lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
-	if len(lines) != 4 || !strings.HasPrefix(lines[0], "APPLICATION") {
+	if len(lines) != 5 || !strings.HasPrefix(lines[0], "APPLICATION") {
 		t.Fatalf("app logins: %q", r.stdout)
 	}
 	if !strings.HasPrefix(lines[1], "wiki (Wiki)") || !strings.Contains(lines[1], "cn=wiki,ou=apps,dc=aldap") || !strings.Contains(lines[1], "2026-12-12T09:30:00Z") || !strings.HasSuffix(lines[1], "2") {
@@ -210,8 +211,11 @@ func TestAppLogins(t *testing.T) {
 	if !strings.HasPrefix(lines[2], "crm ") || !strings.Contains(lines[2], "environment") || !strings.Contains(lines[2], "none since 2026-12-12T08:00:00Z") || !strings.HasSuffix(lines[2], "3") {
 		t.Errorf("crm: %q", lines[2])
 	}
-	if lines[3] != "recorded since 2026-12-12T08:00:00Z; the password is never shown" {
-		t.Errorf("footer: %q", lines[3])
+	if lines[3] != "wiki: 2 refused from 192.0.2.34, the last 2026-12-12T09:30:00Z" {
+		t.Errorf("addresses: %q", lines[3])
+	}
+	if lines[4] != "recorded since 2026-12-12T08:00:00Z; the password is never shown" {
+		t.Errorf("footer: %q", lines[4])
 	}
 	if r := a.run(t, "app", "logins", "--json"); r.code != 0 || !strings.Contains(r.stdout, `"failures_day": 3`) || strings.Contains(r.stdout, "password") {
 		t.Fatalf("app logins --json: %+v", r)

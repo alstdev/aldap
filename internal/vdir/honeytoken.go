@@ -41,6 +41,9 @@ type Guard interface {
 	// Release gives back the reservation of a bind that waits for a
 	// person; its outcome is recorded with Outcome.Released.
 	Release(ip, account, pwHash string)
+	// Closed looks at the lockdown and the locks again for a bind admitted
+	// before and returns the refusal in force; it counts nothing.
+	Closed(ip, account string) (ratelimit.Verdict, bool)
 	// DirectoryLocked reports whether the account_directory lock of the
 	// account is in force (SPEC §38.1): a password is then not sent to
 	// the directory.
@@ -75,9 +78,12 @@ func (noGuard) Rekey(string, string, string, string) ratelimit.Verdict {
 func (noGuard) RekeyOrStay(string, string, string, string) ratelimit.Verdict {
 	return ratelimit.Verdict{Allowed: true}
 }
-func (noGuard) Record(ratelimit.Outcome) time.Duration     { return 0 }
-func (noGuard) Release(string, string, string)             {}
-func (noGuard) DirectoryLocked(string) bool                { return false }
+func (noGuard) Record(ratelimit.Outcome) time.Duration { return 0 }
+func (noGuard) Release(string, string, string)         {}
+func (noGuard) DirectoryLocked(string) bool            { return false }
+func (noGuard) Closed(string, string) (ratelimit.Verdict, bool) {
+	return ratelimit.Verdict{}, false
+}
 func (noGuard) PreSearch(string, string) ratelimit.Verdict { return ratelimit.Verdict{Allowed: true} }
 func (noGuard) Exempt(string) bool                         { return false }
 

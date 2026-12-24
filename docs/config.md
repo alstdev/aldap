@@ -57,6 +57,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `ratelimit.allow_accounts` | []string | `[]` | Accounts exempt from locking. |
 | `ratelimit.ip` | table |  | Per-source-IP limits. |
 | `ratelimit.ip.max_failures` | int | `100` | Different accounts (unknown names included) with a wrong password from one IP in one application within window that lock the IP in that application. Repeated wrong passwords of one account do not count again. |
+| `ratelimit.ip.web_max_failures` | int | `20` | Different accounts (unknown names included) with a wrong password from one IP on the user page or in the console within ip.window that close that page to the IP for ip.lock_duration. Applications use max_failures. |
 | `ratelimit.ip.window` | duration | `5m0s` | Failure counting window. |
 | `ratelimit.ip.lock_duration` | duration | `15m0s` | How long a locked IP stays locked in the application. |
 | `ratelimit.ip.bind_rps` | int | `10` | Sustained binds per second (token bucket). |
@@ -73,7 +74,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `ratelimit.account_total.lock_duration` | duration | `15m0s` | How long sign-in stays locked everywhere for the account. |
 | `ratelimit.account_directory` | table |  | Per-account limits of wrong directory passwords in all auth = upstream profiles together; global only. |
 | `ratelimit.account_directory.max_failures` | int | `4` | Wrong directory passwords of one account in all auth = upstream profiles together within window that lock every such profile. Keep it below the lockout threshold of the directory. |
-| `ratelimit.account_directory.window` | duration | `10m0s` | Failure counting window. |
+| `ratelimit.account_directory.window` | duration | `35m0s` | Failure counting window. |
 | `ratelimit.account_directory.lock_duration` | duration | `35m0s` | How long the auth = upstream profiles stay locked for the account. Keep it longer than the lockout observation window of the directory (default 30m plus 5m for clock differences). |
 | `ratelimit.delay` | table |  | Progressive delay after failures. |
 | `ratelimit.delay.base` | duration | `250ms` | Delay after the first failure; doubles on each next failure. |

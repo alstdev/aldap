@@ -94,3 +94,61 @@ func TestLockScope_NoAccountLockoutWarning(t *testing.T) {
 		t.Errorf("errors: %v", rep.Errors)
 	}
 }
+
+// TestLockScope_DirectoryReset: a window or a lock of account_directory
+// shorter than the counter of the directory is reported; the defaults
+// outlast it (SPEC §38.1).
+func TestLockScope_DirectoryReset(t *testing.T) {
+	t.Parallel()
+	for body, want := range map[string]string{
+		"": "",
+		"[ratelimit.account_directory]\nwindow = \"30m\"\nlock_duration = \"30m\"\n": "",
+		"[ratelimit.account_directory]\nwindow = \"29m\"\n":                          "ratelimit.account_directory.window",
+		"[ratelimit.account_directory]\nlock_duration = \"15m\"\n":                   "ratelimit.account_directory.lock_duration",
+	} {
+		rep := validate(mustLoad(t, body))
+		var got []string
+		for _, w := range rep.Warnings {
+			if strings.Contains(w.Msg, "keeps counting wrong passwords") {
+				got = append(got, w.Path)
+			}
+		}
+		if strings.Join(got, ",") != want {
+			t.Errorf("%q: reported at %v, want %q", body, got, want)
+		}
+	}
+}
+
+// TestLockScope_PageAddress: the address limit of the pages has a key of
+// its own, for the whole server only (SPEC §42.6).
+func TestLockScope_PageAddress(t *testing.T) {
+	t.Parallel()
+	const key = "ratelimit.ip.web_max_failures"
+	if ip := Default().Ratelimit.IP; ip.WebMaxFailures != 20 || ip.MaxFailures != 100 {
+		t.Errorf("defaults: %+v", ip)
+	}
+	issue := func(list []Issue) bool {
+		for _, i := range list {
+			if i.Path == key {
+				return true
+			}
+		}
+		return false
+	}
+	for body, want := range map[string]struct{ failed, warned bool }{
+		"": {},
+		"[ratelimit.ip]\nweb_max_failures = 100\n":                   {},
+		"[ratelimit.ip]\nweb_max_failures = 0\n":                     {failed: true},
+		"[ratelimit.ip]\nweb_max_failures = 101\n":                   {warned: true},
+		"[ratelimit.ip]\nmax_failures = 10\n":                        {warned: true},
+		"[ratelimit.ip]\nmax_failures = 10\nweb_max_failures = 10\n": {},
+	} {
+		rep := validate(mustLoad(t, body))
+		if failed, warned := issue(rep.Errors), issue(rep.Warnings); failed != want.failed || warned != want.warned {
+			t.Errorf("%q: error %v, warning %v, want %+v", body, failed, warned, want)
+		}
+	}
+	if _, err := loadString(t, "[profile.p]\nlisten = [\":1\"]\n[profile.p.ratelimit.ip]\nweb_max_failures = 6\n"); !errors.Is(err, ErrUnknownKey) {
+		t.Errorf("a profile sets it: %v", err)
+	}
+}

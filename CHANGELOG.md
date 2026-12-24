@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.86.0]
+- **Limits of the directory**: `ratelimit.account_directory.window` is 35 minutes by default (it was 10), and wrong passwords less than that apart count in a row until the directory accepts a right one. `aldap check` warns about a window or a lock shorter than 30 minutes. A file that sets the window keeps its value.
+- **One sign-in, one server**: the password of a sign-in goes to one server of the directory; another server is tried only before the password was sent. A password the directory did not answer counts towards `account_directory`.
+- **Pages and applications** share the limits of an account for attempts made at the same time too.
+- **Technical logins** (`client_bind`): wrong passwords close the address they came from, in that application; the login keeps working from other addresses. The page «Technical accounts», the page of an application, `aldapctl app logins` and `GET /v1/apps/logins` name the addresses with refused sign-ins of the last day. `aldap check` warns about a password shorter than 20 characters.
+- **Address limit of the pages**: `ratelimit.ip.web_max_failures` (20) closes the user page or the console to an address after that many different accounts with a wrong password. `ip.max_failures` is for applications only; a file that lowered it for the pages sets the new key.
+- A sign-in that waits for a confirmation is refused when the account, the address or the whole service is locked meanwhile.
+- «This was not me» and a wrong password of one account count as one account for the limit of the address.
+- The user page confirms a sign-in only while `approve_by` of the application names it.
+
 ## [0.85.0]
 - **The first Insigno password** (transition period): the page «New password» asks for the password of the directory once more, and the new one must differ from it. The step is accepted only from the address the person signed in from. `POST /v1/web/portal/password/set` takes `current`.
 - **2FA ends sessions**: connecting, replacing or resetting 2FA and asking for a password change end the sessions of the account on the user page and in the console; the page where the person connected 2FA stays open.

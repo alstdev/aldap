@@ -144,8 +144,19 @@ type TechLogin struct {
 	LastLogin *time.Time `json:"last_login,omitempty"`
 	// Failures counts the refused sign-ins of the last day.
 	Failures int `json:"failures_day"`
+	// Addresses are the refused sign-ins of the last day per address, the
+	// latest first (SPEC §42.7).
+	Addresses []AddressFailures `json:"failures_by_address,omitempty"`
 	// Since is when the record starts: the start of the service.
 	Since time.Time `json:"since"`
+}
+
+// AddressFailures are the refused sign-ins of a technical login from one
+// address in the last day.
+type AddressFailures struct {
+	Address  string    `json:"address"`
+	Failures int       `json:"failures"`
+	Last     time.Time `json:"last"`
 }
 
 // PeopleQuery selects a page of the people of a profile.

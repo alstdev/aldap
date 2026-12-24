@@ -19,6 +19,14 @@ var (
 	// ErrConnect wraps every failure to establish a usable connection
 	// (dial, TLS, StartTLS, service bind); it counts against the server.
 	ErrConnect = errors.New("connect failed")
+	// ErrNoAnswer reports a user bind whose password was sent and whose
+	// answer never came: the directory may have checked the password and
+	// counted a wrong one, so it is sent to no other server and the
+	// limits count it (SPEC §5.2, §38.1).
+	ErrNoAnswer = errors.New("the password was sent and no answer came")
+	// errSent stops the search for another server after an answer that
+	// the server is busy or unavailable: the password was sent.
+	errSent = errors.New("the password was sent")
 	// ErrServiceRefused reports that the directory answered the bind of
 	// the service account with anything but success: nobody signs in
 	// through the upstream (SPEC §32.4). It is not ErrUnavailable: a copy

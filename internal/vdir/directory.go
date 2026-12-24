@@ -123,9 +123,9 @@ type Inactivity interface {
 }
 
 // ClientBindLog records the binds of the technical login of a profile
-// that reached the check of its password.
+// that reached the check of its password, with the address they came from.
 type ClientBindLog interface {
-	ClientBind(profile string, ok bool, at time.Time)
+	ClientBind(profile, ip string, ok bool, at time.Time)
 }
 
 // ServiceState reports a refusal of the service account by the directory

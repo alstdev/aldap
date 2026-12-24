@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"time"
+	"unicode/utf8"
 
 	"aldap/internal/breached"
 	"aldap/internal/config"
@@ -124,6 +125,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		res.Errors, res.Warnings = rep.Errors, rep.Warnings
 		if len(res.Errors) == 0 {
 			res.Warnings = append(res.Warnings, staleBreached(cfg, time.Now())...)
+			res.Warnings = append(res.Warnings, shortClientPasswords(cfg, secret.Default)...)
 		}
 	}
 	if *online && len(res.Errors) == 0 {
@@ -295,6 +297,42 @@ func printReport(w io.Writer, res checkResult) {
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return !errors.Is(err, fs.ErrNotExist)
+}
+
+// minClientPassword is the length of a client_bind password below which
+// aldap check and the start warn: wrong passwords of a technical login
+// close only the address they came from (SPEC §42.7), so its strength is
+// what stops guesses from many addresses.
+const minClientPassword = 20
+
+// shortClientPassword is the warning about the password of a technical
+// login; "" for one that is long enough. It never repeats the password.
+func shortClientPassword(pw string) string {
+	if n := utf8.RuneCountInString(pw); n < minClientPassword {
+		return fmt.Sprintf("the password of the technical login has %d characters; use a random one of at least %d", n, minClientPassword)
+	}
+	return ""
+}
+
+// shortClientPasswords warns about the short passwords of client_bind. A
+// password that cannot be read here (the check may run elsewhere, before
+// the secret exists) is left to the start.
+func shortClientPasswords(cfg *config.Config, secrets secret.Resolver) []config.Issue {
+	var out []config.Issue
+	for _, name := range sortedKeys(cfg.Profiles) {
+		cb := &cfg.Profiles[name].ClientBind
+		if cb.DN == "" || cb.PasswordHash.IsSet() {
+			continue
+		}
+		pw, _, err := secrets.Resolve(cb.PasswordSource())
+		if err != nil {
+			continue
+		}
+		if msg := shortClientPassword(pw.Reveal()); msg != "" {
+			out = append(out, config.Issue{Path: "profile." + name + ".client_bind.password", Msg: msg})
+		}
+	}
+	return out
 }
 
 // staleBreached warns about the lists of breached_urls whose stored copy

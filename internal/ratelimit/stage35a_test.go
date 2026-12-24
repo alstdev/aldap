@@ -130,7 +130,11 @@ func TestScope_PageCountsTotal(t *testing.T) {
 	ps := policies(t, l, cfg, nil, "a")
 	page, _ := l.UserPage(cfg)
 	for i := 0; i < cfg.AccountTotal.MaxFailures-1; i++ {
-		page.PageFailed("carol", false)
+		a, ok := page.PageTry("carol", false)
+		if !ok {
+			t.Fatalf("attempt %d refused", i)
+		}
+		a.Failed(false)
 	}
 	if v := probe(ps["a"], "10.0.0.3", "carol"); !v.Allowed {
 		t.Fatalf("locked before the budget: %+v", v)

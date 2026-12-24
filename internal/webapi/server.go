@@ -566,7 +566,7 @@ func (s *Server) Configure(w config.Web, rl config.Ratelimit, res SecretResolver
 		idle: w.Admin.SessionIdle.D(), full: w.Admin.SessionMax.D(), stepUp: w.Admin.StepUpAfter.D(), proof: w.Admin.SessionProof.D(), permitMax: w.Admin.PermitMax.D(),
 		portalIdle: w.Portal.SessionIdle.D(), portalFull: w.Portal.SessionMax.D(),
 		lim: limits{
-			ip:      limit{max: rl.IP.MaxFailures, window: rl.IP.Window.D(), lock: rl.IP.LockDuration.D()},
+			ip:      limit{max: rl.IP.WebMaxFailures, window: rl.IP.Window.D(), lock: rl.IP.LockDuration.D()},
 			account: limit{max: rl.Account.MaxFailures, window: rl.Account.Window.D(), lock: rl.Account.LockDuration.D()},
 		},
 	}

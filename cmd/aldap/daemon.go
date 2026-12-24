@@ -422,6 +422,7 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 		return nil, fmt.Errorf("profile.%s: %w", name, err)
 	}
 	guard.SetDirectory(pcfg.Mode == "proxy", checksDirectory(pcfg))
+	guard.SetTechnical(rules.TechnicalLogin())
 	honeyLock := d.cfg.Intrusion.Honeytoken.LockDuration.D()
 	if !d.cfg.Intrusion.Honeytoken.Enabled {
 		honeyLock = 0
@@ -483,6 +484,9 @@ func (d *daemon) clientPassword(name string, pcfg *config.Profile) (string, erro
 	}
 	for _, w := range warns {
 		d.log.Warn("secret warning", "key", "profile."+name+".client_bind.password", "msg", w.Msg)
+	}
+	if msg := shortClientPassword(pw.Reveal()); msg != "" {
+		d.log.Warn("secret warning", "key", "profile."+name+".client_bind.password", "msg", msg)
 	}
 	return pw.Reveal(), nil
 }

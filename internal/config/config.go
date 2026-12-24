@@ -678,13 +678,16 @@ type Ratelimit struct {
 
 // IPLimits holds per-IP limits ([ratelimit.ip]).
 type IPLimits struct {
-	MaxFailures  int      `toml:"max_failures" doc:"Different accounts (unknown names included) with a wrong password from one IP in one application within window that lock the IP in that application. Repeated wrong passwords of one account do not count again."`
-	Window       Duration `toml:"window" doc:"Failure counting window."`
-	LockDuration Duration `toml:"lock_duration" doc:"How long a locked IP stays locked in the application."`
-	BindRPS      int      `toml:"bind_rps" doc:"Sustained binds per second (token bucket)."`
-	BindBurst    int      `toml:"bind_burst" doc:"Bind burst size."`
-	SearchRPS    int      `toml:"search_rps" doc:"Sustained searches per second."`
-	SearchBurst  int      `toml:"search_burst" doc:"Search burst size."`
+	MaxFailures int `toml:"max_failures" doc:"Different accounts (unknown names included) with a wrong password from one IP in one application within window that lock the IP in that application. Repeated wrong passwords of one account do not count again."`
+	// WebMaxFailures is the limit of the pages (SPEC §42.6); profiles have
+	// none.
+	WebMaxFailures int      `toml:"web_max_failures" doc:"Different accounts (unknown names included) with a wrong password from one IP on the user page or in the console within ip.window that close that page to the IP for ip.lock_duration. Applications use max_failures."`
+	Window         Duration `toml:"window" doc:"Failure counting window."`
+	LockDuration   Duration `toml:"lock_duration" doc:"How long a locked IP stays locked in the application."`
+	BindRPS        int      `toml:"bind_rps" doc:"Sustained binds per second (token bucket)."`
+	BindBurst      int      `toml:"bind_burst" doc:"Bind burst size."`
+	SearchRPS      int      `toml:"search_rps" doc:"Sustained searches per second."`
+	SearchBurst    int      `toml:"search_burst" doc:"Search burst size."`
 }
 
 // AccountLimits holds per-account limits in one application

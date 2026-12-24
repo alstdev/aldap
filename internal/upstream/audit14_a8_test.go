@@ -455,15 +455,17 @@ func TestAudit14_A8_UserBind_RetryPolicy(t *testing.T) {
 	if b1 != 1 {
 		t.Errorf("binds on b = %d, want 1", b1)
 	}
-	// INFO: a bind that times out (ErrorNetwork / DeadlineExceeded) is a
-	// transport failure and is retried — the DC may already have evaluated
-	// the password (double badPwdCount). Documented, not asserted.
+	// A bind that times out may have been checked by the DC already: it is
+	// not repeated on another one (Stage 38b).
 	fss[0].setAlive(true)
 	fss[0].bindErr = ldap.NewError(ldap.ErrorNetwork, context.DeadlineExceeded)
 	fss[1].bindErr = nil
-	_ = u.UserBind(context.Background(), "cn=user,dc=x", "user-pw")
-	_, b1after, _ := fss[1].counts()
-	t.Logf("INFO timed-out bind retried on b: %v", b1after > b1)
+	if err := u.UserBind(context.Background(), "cn=user,dc=x", "user-pw"); !errors.Is(err, ErrNoAnswer) || !errors.Is(err, ErrUnavailable) {
+		t.Errorf("timed-out bind: %v", err)
+	}
+	if _, b1after, _ := fss[1].counts(); b1after != b1 {
+		t.Errorf("timed-out bind repeated on b: %d binds, want %d", b1after, b1)
+	}
 }
 
 // Check 4: a paged search that loses its server mid-way restarts on the next

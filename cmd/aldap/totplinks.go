@@ -242,18 +242,21 @@ func (c *controller) passwordOf(ctx context.Context, sp *servedProfile, u *porta
 	if err != nil {
 		return fmt.Errorf("%w: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
 	}
-	key := ratelimit.AccountKey(u.acct.Name())
-	if _, locked := page.PageLocked(key, true); locked {
+	try, ok := page.PageTry(ratelimit.AccountKey(u.acct.Name()), true)
+	if !ok {
 		return webapi.ErrLocked
 	}
+	defer try.Done()
 	err = up.UserBind(ctx, u.acct.DN, password)
 	var be *upstream.BindError
 	switch {
 	case err == nil:
 		return nil
 	case errors.As(err, &be) && be.Reason != upstream.ReasonUpstreamError:
-		page.PageFailed(key, true)
+		try.Failed(true)
 		return webapi.ErrPassword
+	case errors.Is(err, upstream.ErrNoAnswer):
+		try.NoAnswer()
 	}
 	return fmt.Errorf("%w: %v", webapi.ErrDirectoryDown, err) //nolint:errorlint // one sentinel, the cause as text
 }

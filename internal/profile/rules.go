@@ -395,6 +395,15 @@ func (r *Rules) compileClientBind(name string, cb config.ClientBind, o Options) 
 // HasClientBind reports whether the profile has a service login.
 func (r *Rules) HasClientBind() bool { return r.ClientBindDN != nil && r.clientHash != nil }
 
+// TechnicalLogin is the name the binds of client_bind.dn are counted under
+// however a client spells it; "" without one.
+func (r *Rules) TechnicalLogin() string {
+	if r.ClientBindDN == nil {
+		return ""
+	}
+	return strings.ToLower(r.ClientBindDN.String())
+}
+
 // IsClientBindDN reports whether dn is the configured client_bind.dn.
 func (r *Rules) IsClientBindDN(dn *ldapfilter.DN) bool {
 	return r.ClientBindDN != nil && dn != nil && dn.Equal(r.ClientBindDN)

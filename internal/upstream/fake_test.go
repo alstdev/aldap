@@ -75,9 +75,13 @@ func (c *fakeConn) dead() bool {
 	return !c.srv.alive
 }
 
+// errClosed is what go-ldap returns for a request on a connection whose
+// server went away: nothing was sent.
+var errClosed = ldap.NewError(ldap.ErrorNetwork, errors.New(closedBefore))
+
 func (c *fakeConn) Bind(username, password string) error {
 	if c.closed.Load() || c.dead() {
-		return errNet
+		return errClosed
 	}
 	c.srv.mu.Lock()
 	c.srv.binds++

@@ -148,10 +148,41 @@ func isConnError(err error) bool {
 	if errors.As(err, &ne) {
 		return true
 	}
-	// go-ldap reports a broken read with a plain, unwrapped error.
-	if strings.Contains(err.Error(), "unable to read LDAP response packet") {
+	// go-ldap reports a broken read and a failed write with plain,
+	// unwrapped errors.
+	if strings.Contains(err.Error(), "unable to read LDAP response packet") || strings.Contains(err.Error(), writeFailed) {
 		return true
 	}
 	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) ||
 		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrPoolExhausted) || errors.Is(err, ErrConnect)
+}
+
+// The errors of go-ldap for a request the server cannot have received: the
+// connection was closed before the write, or the write failed. The library
+// has no type for either.
+const (
+	closedBefore = "ldap: connection closed"
+	writeFailed  = "unable to send request"
+)
+
+// notSent reports whether a failed bind never reached the server whole.
+func notSent(err error) bool {
+	var le *ldap.Error
+	if errors.As(err, &le) {
+		return le.ResultCode == ldap.ErrorNetwork && le.Err != nil && le.Err.Error() == closedBefore
+	}
+	return strings.HasPrefix(err.Error(), writeFailed)
+}
+
+// sentPassword marks the connection failure of a user bind by what became
+// of the password: nothing for one that was not sent, errSent for a server
+// that answered that it is busy or unavailable, ErrNoAnswer otherwise.
+func sentPassword(err error) error {
+	switch {
+	case notSent(err):
+		return err
+	case ldap.IsErrorAnyOf(err, ldap.LDAPResultBusy, ldap.LDAPResultUnavailable):
+		return fmt.Errorf("%w: %w", errSent, err)
+	}
+	return fmt.Errorf("%w: %w", ErrNoAnswer, err)
 }

@@ -1234,8 +1234,12 @@ End of sessions:
 - A wrong password on the user page also counts in the core against the counters of the account
   in all applications (`account_total`) and, for a password checked in the directory, in the
   directory (`account_directory`, docs/security.md); while either locks the account, the page
-  refuses the sign-in like a locked one. Wrong 2FA codes and the admin console do not count
-  there.
+  refuses the sign-in like a locked one. A wrong 2FA code of an account that signs in with the
+  password of the directory counts in all applications too. The console counts the passwords it
+  checks in the directory the same way; its own passwords do not count there.
+- An address is closed by `ratelimit.ip.web_max_failures` different accounts with a wrong
+  password within `ratelimit.ip.window` (SPEC §42.6); repeated failures of one account do not
+  close it.
 - With `[store]` the counters and locks are kept in the store and survive a restart. A stored
   counter is named by a keyed MAC of the app, the target and the name or address; the name and
   the address are only in its encrypted value. Without `[store]`, or while the store is locked,

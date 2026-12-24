@@ -111,7 +111,9 @@ func (c *controller) PortalApprovals(key string, since time.Time) (webapi.Portal
 	}
 	for _, r := range v.approvals.List(key) {
 		a := webapi.PortalApproval{ID: r.ID, Title: d.titleOf(r.Profile), ClientIP: r.IP, Requested: r.At.UTC(), Expires: r.Until.UTC()}
-		a.Elsewhere, a.Systems = elsewhere(r.By)
+		// Only where the application still takes answers: approve_by may
+		// have changed since the request was made.
+		a.Elsewhere, a.Systems = elsewhere(slices.DeleteFunc(slices.Clone(r.By), func(ch string) bool { return !d.takesAnswer(r.Profile, ch) }))
 		out.Requests = append(out.Requests, a)
 	}
 	for _, e := range v.approvals.Entries(key) {
@@ -155,11 +157,15 @@ func (c *controller) mayAct(key string, since time.Time) (*vaultState, *portalUs
 }
 
 // PortalAnswer implements webapi.Portal: only a request of the account of
-// the session is answered.
+// the session is answered, and confirmed only while the application takes
+// answers from the page; a refusal is always taken.
 func (c *controller) PortalAnswer(key, id string, d approve.Decision, since time.Time) error {
 	v, _, err := c.mayAct(key, since)
 	if err != nil {
 		return err
+	}
+	if r, err := v.approvals.Get(id); d == approve.Approved && (err != nil || !c.daemon().takesAnswer(r.Profile, config.ChannelPortal)) {
+		return webapi.ErrApprovalGone
 	}
 	_, err = v.approvals.Decide(id, key, d, approve.ByPortal)
 	if errors.Is(err, approve.ErrGone) || errors.Is(err, approve.ErrChannel) {
@@ -217,7 +223,9 @@ func (c *controller) PortalDisown(key, id string, since time.Time) error {
 	if err != nil {
 		return fmt.Errorf("profile.%s: %w", e.Profile, err)
 	}
-	guard.Record(ratelimit.Outcome{IP: e.IP, Account: key, Reason: ratelimit.ReasonNotMe, Released: true})
+	// The name a bind of the account is counted under (vdir): the address
+	// counts different accounts, and this is not another one.
+	guard.Record(ratelimit.Outcome{IP: e.IP, Account: ratelimit.AccountKey(e.Account), Reason: ratelimit.ReasonNotMe, Released: true})
 	return nil
 }
 

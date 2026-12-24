@@ -6,8 +6,10 @@ package main
 // the technical logins.
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -20,8 +22,9 @@ import (
 
 // clientBindLog keeps in memory the binds of the technical login of each
 // profile that reached the check of its password: the last successful one
-// and the refused ones of the last day, counted per hour. It starts empty
-// with the process (docs/DECISIONS.md, «Technical logins»).
+// and the refused ones of the last day, counted per hour, together and per
+// address (SPEC §42.7). It starts empty with the process
+// (docs/DECISIONS.md, «Technical logins»).
 type clientBindLog struct {
 	mu    sync.Mutex
 	since time.Time
@@ -30,8 +33,22 @@ type clientBindLog struct {
 
 type clientBinds struct {
 	last  time.Time
-	fails [24]failHour
+	fails failDay
+	addrs map[string]*addrFails
 }
+
+// addrFails are the refused binds of one address.
+type addrFails struct {
+	fails failDay
+	last  time.Time
+}
+
+// maxLoginAddrs bounds the addresses kept per profile: a new one takes the
+// place of the one that failed the longest ago.
+const maxLoginAddrs = 100
+
+// failDay counts the refused binds of the last 24 hours, per hour.
+type failDay [24]failHour
 
 // failHour counts the refused binds of one hour (hour = Unix time / 3600).
 type failHour struct {
@@ -39,12 +56,54 @@ type failHour struct {
 	n    int
 }
 
+func (d *failDay) add(at time.Time) {
+	h := at.Unix() / 3600
+	slot := &d[h%24]
+	if slot.hour != h {
+		*slot = failHour{hour: h}
+	}
+	slot.n++
+}
+
+func (d *failDay) count(now time.Time) int {
+	cur, n := now.Unix()/3600, 0
+	for _, s := range d {
+		if s.n > 0 && s.hour > cur-24 && s.hour <= cur {
+			n += s.n
+		}
+	}
+	return n
+}
+
+// failedFrom counts a refused bind of an address.
+func (b *clientBinds) failedFrom(ip string, at time.Time) {
+	a := b.addrs[ip]
+	if a == nil {
+		if b.addrs == nil {
+			b.addrs = map[string]*addrFails{}
+		}
+		if len(b.addrs) >= maxLoginAddrs {
+			oldest := ""
+			for k, x := range b.addrs {
+				if oldest == "" || x.last.Before(b.addrs[oldest].last) {
+					oldest = k
+				}
+			}
+			delete(b.addrs, oldest)
+		}
+		a = &addrFails{}
+		b.addrs[ip] = a
+	}
+	a.fails.add(at)
+	a.last = at
+}
+
 func newClientBindLog(now time.Time) *clientBindLog {
 	return &clientBindLog{since: now.UTC(), by: map[string]*clientBinds{}}
 }
 
 // ClientBind implements vdir.ClientBindLog.
-func (l *clientBindLog) ClientBind(profile string, ok bool, at time.Time) {
+func (l *clientBindLog) ClientBind(profile, ip string, ok bool, at time.Time) {
 	if l == nil {
 		return
 	}
@@ -61,33 +120,35 @@ func (l *clientBindLog) ClientBind(profile string, ok bool, at time.Time) {
 		}
 		return
 	}
-	h := at.Unix() / 3600
-	slot := &b.fails[h%24]
-	if slot.hour != h {
-		*slot = failHour{hour: h}
-	}
-	slot.n++
+	b.fails.add(at)
+	b.failedFrom(ip, at)
 }
 
 // get returns the last successful bind of the profile (zero: none) and
-// the refused binds of the last day at now.
-func (l *clientBindLog) get(profile string, now time.Time) (time.Time, int) {
+// the refused binds of the last day at now: how many, and per address, the
+// latest first. An address without one in the last day is forgotten.
+func (l *clientBindLog) get(profile string, now time.Time) (last time.Time, fails int, by []api.AddressFailures) {
 	if l == nil {
-		return time.Time{}, 0
+		return time.Time{}, 0, nil
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	b := l.by[profile]
 	if b == nil {
-		return time.Time{}, 0
+		return time.Time{}, 0, nil
 	}
-	cur, n := now.Unix()/3600, 0
-	for _, s := range b.fails {
-		if s.n > 0 && s.hour > cur-24 && s.hour <= cur {
-			n += s.n
+	for ip, a := range b.addrs {
+		n := a.fails.count(now)
+		if n == 0 {
+			delete(b.addrs, ip)
+			continue
 		}
+		by = append(by, api.AddressFailures{Address: ip, Failures: n, Last: a.last.UTC()})
 	}
-	return b.last, n
+	slices.SortFunc(by, func(x, y api.AddressFailures) int {
+		return cmp.Or(y.Last.Compare(x.Last), cmp.Compare(x.Address, y.Address))
+	})
+	return b.last, b.fails.count(now), by
 }
 
 // served returns the served profile of a name (nil: none).
@@ -243,12 +304,12 @@ func (d *daemon) techLogin(name string, p *config.Profile) *api.TechLogin {
 	}
 	t := &api.TechLogin{Profile: name, Title: p.Title, DN: p.ClientBind.DN, Origin: origin}
 	now := time.Now()
-	last, fails := d.state.clientBinds.get(name, now)
+	last, fails, by := d.state.clientBinds.get(name, now)
 	if !last.IsZero() {
 		last = last.UTC()
 		t.LastLogin = &last
 	}
-	t.Failures = fails
+	t.Failures, t.Addresses = fails, by
 	if l := d.state.clientBinds; l != nil {
 		t.Since = l.since
 	}

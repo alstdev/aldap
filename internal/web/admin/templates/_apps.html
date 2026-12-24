@@ -1,3 +1,6 @@
 {{define "app-tabs"}}<nav class="tabs" aria-label="{{.T "apps.sections"}}">
 {{range .Tabs}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>
 {{end}}</nav>{{end}}
+{{/* The refused sign-ins of a technical login: how many in the last day
+     and the addresses they came from. */}}
+{{define "login-failures"}}{{if .Warn}}<span class="event-warn">{{.Failures}}</span>{{else}}{{.Failures}}{{end}}{{range .From}}<span class="cell-sub"><span class="mono">{{.Address}}</span> — <time datetime="{{.ISO}}">{{.Text}}</time></span>{{end}}{{if .More}}<span class="cell-sub">{{.More}}</span>{{end}}{{end}}

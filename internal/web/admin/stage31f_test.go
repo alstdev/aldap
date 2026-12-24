@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -257,5 +258,21 @@ func TestDirectory_DateOfBirth(t *testing.T) {
 	card := e.get(dirUserHref(idKoval))
 	if !strings.Contains(card.body, "12 Apr 1990") {
 		t.Error("the card lacks the date of birth")
+	}
+}
+
+// TestTechLogins_ManyAddresses: the page names the latest addresses with
+// refused sign-ins of a technical login and tells how many it leaves out.
+func TestTechLogins_ManyAddresses(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	l := core.TechLogin{Profile: "crm", Failures: 25, Since: testNow}
+	for i := range 25 {
+		l.Addresses = append(l.Addresses, core.AddressFailures{Address: fmt.Sprintf("192.0.2.%d", 200+i), Failures: 1, Last: testNow.Add(-time.Duration(i) * time.Minute)})
+	}
+	p := &panelPage{Page: e.h.render.NewPage(httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil), "")}
+	v := loginOf(p, &l)
+	if len(v.From) != maxLoginFrom || v.From[0].Address != "192.0.2.200" || !strings.Contains(v.More, "15") {
+		t.Errorf("%d addresses, more %q", len(v.From), v.More)
 	}
 }

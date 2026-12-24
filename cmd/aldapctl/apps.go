@@ -74,7 +74,12 @@ type techLogin struct {
 	Origin    string     `json:"origin"`
 	LastLogin *time.Time `json:"last_login,omitempty"`
 	Failures  int        `json:"failures_day"`
-	Since     time.Time  `json:"since"`
+	Addresses []struct {
+		Address  string    `json:"address"`
+		Failures int       `json:"failures"`
+		Last     time.Time `json:"last"`
+	} `json:"failures_by_address,omitempty"`
+	Since time.Time `json:"since"`
 }
 
 // peoplePage mirrors api.PeoplePage.
@@ -190,6 +195,9 @@ func appRows(v appView) [][2]string {
 	if t := v.TechLogin; t != nil {
 		rows = append(rows, [2]string{"technical login", t.DN}, [2]string{"login from", t.Origin},
 			[2]string{"last login", lastLogin(t)}, [2]string{"refused, last day", strconv.Itoa(t.Failures)})
+		for _, a := range t.Addresses {
+			rows = append(rows, [2]string{"refused from " + a.Address, fmt.Sprintf("%d, the last %s", a.Failures, fmtTime(a.Last))})
+		}
 	} else {
 		rows = append(rows, [2]string{"technical login", "-"})
 	}
@@ -317,6 +325,11 @@ func cmdAppLogins(s *session, _ []string) error {
 	}
 	if err := tw.Flush(); err != nil {
 		return err
+	}
+	for _, l := range ls {
+		for _, a := range l.Addresses {
+			fmt.Fprintf(s.out(), "%s: %d refused from %s, the last %s\n", l.Profile, a.Failures, a.Address, fmtTime(a.Last))
+		}
 	}
 	fmt.Fprintf(s.out(), "recorded since %s; the password is never shown\n", fmtTime(ls[0].Since))
 	return nil

@@ -158,7 +158,7 @@ func TestReplicaUserFields(t *testing.T) {
 // clientBindRec records the binds of the technical login.
 type clientBindRec struct{ ok, fail int }
 
-func (r *clientBindRec) ClientBind(profile string, ok bool, _ time.Time) {
+func (r *clientBindRec) ClientBind(profile, _ string, ok bool, _ time.Time) {
 	if profile != "app" {
 		return
 	}

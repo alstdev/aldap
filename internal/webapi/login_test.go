@@ -32,7 +32,7 @@ func (e *env) tryLogin(l LoginRequest, addr string) resp {
 func TestEmergencyLogin(t *testing.T) {
 	e := newEnv(t)
 	// The limits are out of the way here: TestLoginLimits covers them.
-	e.rl.IP.MaxFailures, e.rl.Account.MaxFailures = 1000, 1000
+	e.rl.IP.WebMaxFailures, e.rl.Account.MaxFailures = 1000, 1000
 	if err := e.s.Configure(e.web, e.rl, secret.Resolver{}); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestLoginLimits(t *testing.T) {
 	}
 	// Per address: many names from one address lock the address.
 	e2 := newEnv(t)
-	for i := 0; i < ipl.MaxFailures; i++ {
+	for i := 0; i < ipl.WebMaxFailures; i++ {
 		e2.clk.add(time.Second)
 		if r := e2.tryLogin(LoginRequest{KindEmergency, "user" + strings.Repeat("x", i), "wrong", "000000", ""}, "198.51.100.50"); !bytes.Equal(r.body, refusal) {
 			t.Fatalf("refusal differs: %s", r.body)

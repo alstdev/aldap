@@ -43,7 +43,7 @@ func withMode(mode string) envOpt {
 // withLimits sets how many failed sign-ins lock an account and an address.
 func withLimits(account, ip int) envOpt {
 	return func(_ *config.Web, rl *config.Ratelimit, _ *Options) {
-		rl.Account.MaxFailures, rl.IP.MaxFailures = account, ip
+		rl.Account.MaxFailures, rl.IP.WebMaxFailures = account, ip
 	}
 }
 

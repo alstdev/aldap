@@ -72,7 +72,7 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 	}
 	ok := res.Code == ldap.LDAPResultSuccess
 	if b.kind == listener.BindClient && d.o.ClientBinds != nil {
-		d.o.ClientBinds.ClientBind(d.rules.Name, ok, d.now())
+		d.o.ClientBinds.ClientBind(d.rules.Name, ip, ok, d.now())
 	}
 	// The time a person took to answer says nothing about the core.
 	elapsed := d.now().Sub(start) - b.held
@@ -180,7 +180,7 @@ func (d *Directory) guardAccount(name string) string {
 		return ""
 	}
 	if dn, err := ldapfilter.ParseDN(name); err == nil && d.rules.IsClientBindDN(dn) {
-		return strings.ToLower(d.rules.ClientBindDN.String())
+		return d.rules.TechnicalLogin()
 	}
 	return ratelimit.AccountKey(d.rules.NormalizeBindName(name).Account)
 }
@@ -395,9 +395,9 @@ type bindCtx struct {
 	// password ≠ "main" was checked against (SPEC §31.3): main or app;
 	// empty otherwise.
 	password string
-	// directory marks a password sent to the directory (or to the server
-	// an account moves from): its failure counts towards
-	// account_directory (SPEC §38.1).
+	// directory marks a password the directory (or the server an account
+	// moves from) checked or may have checked (directoryChecked): its
+	// failure counts towards account_directory (SPEC §38.1).
 	directory bool
 	// inactiveKey is the account key the lock for inactivity knows the
 	// resolved account by (SPEC §34); "" when it is not known.
@@ -505,8 +505,8 @@ func (d *Directory) directoryBind(ctx context.Context, b *bindCtx, bn profile.Bi
 			return *res
 		}
 	}
-	b.directory = true
 	err := d.up.UserBind(ctx, bn.Upstream, string(password))
+	b.directory = directoryChecked(err)
 	if err != nil {
 		return d.bindError(b, err)
 	}
@@ -527,6 +527,17 @@ func (d *Directory) directoryBind(ctx context.Context, b *bindCtx, bn profile.Bi
 		}
 	}
 	return listener.Success
+}
+
+// directoryChecked reports whether a password was checked by the directory,
+// or may have been: it was sent and no answer came. A server that is down or
+// refuses every bind checked nothing (SPEC §38.1).
+func directoryChecked(err error) bool {
+	if err == nil || errors.Is(err, upstream.ErrNoAnswer) {
+		return true
+	}
+	var be *upstream.BindError
+	return errors.As(err, &be) && be.Reason != upstream.ReasonUpstreamError
 }
 
 // probeTrap counts an unauthenticated probe of a trap (a name without a

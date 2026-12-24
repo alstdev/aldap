@@ -80,10 +80,15 @@ Down servers are never tried. `failover.strategy = primary` with
 `prefer_primary = true` (default) walks the list in order; with
 `prefer_primary = false` the server that answered last stays first until
 it fails. `roundrobin` rotates the up servers. Servers still `unknown`
-come after the up ones. A transport failure moves to the next candidate
-(search, service operations and user binds alike); a credential failure of
-a user bind is never retried elsewhere. With no candidate left the caller
-gets `ErrUnavailable`.
+come after the up ones. A transport failure of a search or a service
+operation moves to the next candidate. A user bind moves on only while its
+password has not been sent (no connection, a connection closed before the
+request): one sign-in sends the password to one server at most. A lost
+answer after that (a closed connection, `timeouts.bind`) ends the bind with
+`ErrNoAnswer`, which the directory counter counts (SPEC §38.1); `busy` and
+`unavailable` end it too and are not counted, and a credential failure is
+never retried elsewhere. With no candidate left the caller gets
+`ErrUnavailable`.
 
 ## Filters sent upstream
 

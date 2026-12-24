@@ -167,11 +167,16 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   A host firewall rule for the subnets of these networks closes it.
 - **All containers run as user 65532:** after an escape from a container, its process has the host
   user (or the mapped user of rootless Podman) that owns the secret files and the store of the core.
-- **In the transition period the directory sees the failed passwords of the user page and of LDAP
-  clients together:** each has its own limits, and the password of an account without an Insigno
-  password is checked by the directory in both. The lockout policy of the directory can then lock
-  the account before either limit does. Keep the period short, and closed while the user page faces
-  the internet.
+- **In the transition period anybody who reaches the user page or an application can use up the
+  directory budget of a person:** the pages and the applications share the counter of the directory
+  (`account_directory`), so the directory does not lock the account, but Insigno closes the sign-ins
+  of that person with the password of the directory until the lock ends. Keep the period short, and
+  closed while the user page faces the internet.
+- **A directory with an unusual lockout policy needs its own limits:** the defaults of
+  `account_directory` fit a threshold of 5 or more and a counter that resets after at most 35
+  minutes. With a lower threshold or a longer reset, lower `max_failures` or raise `window` and
+  `lock_duration`; Insigno does not read the policy of the directory. Wrong passwords typed outside
+  Insigno (Windows sign-in, mail) are not seen by its counter.
 - **The sessions of the panel and of the user page share one table of 10 000:** when it is full,
   new sign-ins of both are refused until sessions end. Filling it takes the passwords of hundreds of
   accounts: one account holds at most 16 sessions of an app.

@@ -170,7 +170,21 @@ type loginView struct {
 	Failures          string
 	// Warn marks failed attempts.
 	Warn bool
+	// From are the addresses they came from, the latest first; More tells
+	// how many are left out.
+	From []loginFrom
+	More string
 }
+
+// loginFrom is one address with refused sign-ins.
+type loginFrom struct {
+	Address string
+	// Text is how many and when the last was; ISO that time.
+	Text, ISO string
+}
+
+// maxLoginFrom bounds the addresses shown for one technical login.
+const maxLoginFrom = 10
 
 // loginsPage is the data of the technical logins of all applications.
 type loginsPage struct {
@@ -224,6 +238,14 @@ func loginOf(p *panelPage, l *core.TechLogin) loginView {
 	}
 	if l.LastLogin != nil {
 		v.Last, v.ISO = lastTech(cat, *l.LastLogin, p.Now), l.LastLogin.UTC().Format(time.RFC3339)
+	}
+	for i, a := range l.Addresses {
+		if i == maxLoginFrom {
+			v.More = p.T("apps.logins.from_more", "count", p.Num(len(l.Addresses)-i))
+			break
+		}
+		v.From = append(v.From, loginFrom{Address: a.Address, ISO: a.Last.UTC().Format(time.RFC3339),
+			Text: p.T("apps.logins.from_text", "count", p.Num(a.Failures), "time", lastTech(cat, a.Last, p.Now))})
 	}
 	return v
 }

@@ -373,23 +373,21 @@ func (c *controller) PortalSignIn(ctx context.Context, in webapi.UserCredentials
 	if err != nil {
 		return webapi.UserSignIn{}, fmt.Errorf("%w: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
 	}
-	key := ratelimit.AccountKey(in.Name)
-	if _, locked := page.PageLocked(key, false); locked {
+	try, ok := page.PageTry(ratelimit.AccountKey(in.Name), false)
+	if !ok {
 		return refuse(webapi.ReasonBlocked)
 	}
+	defer try.Done()
 	u := d.portalByName(in.Name)
 	switch {
 	case u == nil, in.Password == "":
-		page.PageFailed(key, false)
+		try.Failed(false)
 		return refuse(webapi.ReasonInvalid)
 	case !d.portalAllowed(v, &u.acct):
 		return refuse(webapi.ReasonNoAccess)
 	}
-	if k := ratelimit.AccountKey(u.acct.Name()); k != key {
-		if _, locked := page.PageLocked(k, false); locked {
-			return refuse(webapi.ReasonBlocked)
-		}
-		key = k
+	if !try.Resolve(ratelimit.AccountKey(u.acct.Name())) {
+		return refuse(webapi.ReasonBlocked)
 	}
 	user := webapi.PortalUser{Key: u.acct.Key(), Name: u.acct.Name()}
 	own, err := v.takesOwnPassword(u)
@@ -404,10 +402,10 @@ func (c *controller) PortalSignIn(ctx context.Context, in webapi.UserCredentials
 	case err != nil:
 		return webapi.UserSignIn{}, portalError(err)
 	case out == vault.Wrong:
-		page.PageFailed(key, false)
+		try.Failed(false)
 		return webapi.UserSignIn{Reason: webapi.ReasonInvalid, Checked: true}, nil
 	case out == vault.NoPassword:
-		return c.signInElsewhere(ctx, d, v, u, in, page, key)
+		return c.signInElsewhere(ctx, d, v, u, in, try)
 	}
 	// Checked before the state is read: under must_change a breached
 	// password asks for a new one in this very session (SPEC §31.9).
@@ -426,19 +424,22 @@ func (c *controller) PortalSignIn(ctx context.Context, in webapi.UserCredentials
 // signInElsewhere is the sign-in of an account without an own password:
 // the server it moves from checks the password until
 // migration.capture_until, otherwise the directory does.
-func (c *controller) signInElsewhere(ctx context.Context, d *daemon, v *vaultState, u *portalUser, in webapi.UserCredentials, page *ratelimit.Policy, key string) (webapi.UserSignIn, error) {
+func (c *controller) signInElsewhere(ctx context.Context, d *daemon, v *vaultState, u *portalUser, in webapi.UserCredentials, try *ratelimit.PageAttempt) (webapi.UserSignIn, error) {
 	capture := d.captureOf()
 	if !capture.Applies(u.acct.ID) {
-		return c.directorySignIn(ctx, d, v, u, in, page, key)
+		return c.directorySignIn(ctx, d, v, u, in, try)
 	}
 	// The directory lock keeps the password there.
-	if _, locked := page.PageLocked(key, true); locked {
+	if !try.Directory() {
 		return v.refuseHashed(ctx, in.Password, webapi.ReasonBlocked)
 	}
 	user := webapi.PortalUser{Key: u.acct.Key(), Name: u.acct.Name()}
 	res, err := portalCaptureSignIn(ctx, capture, v, u, user, in.Password)
-	if err == nil && res.Reason == webapi.ReasonInvalid {
-		page.PageFailed(key, true)
+	switch {
+	case errors.Is(err, upstream.ErrNoAnswer):
+		try.NoAnswer()
+	case err == nil && res.Reason == webapi.ReasonInvalid:
+		try.Failed(true)
 	}
 	return res, err
 }
@@ -513,6 +514,8 @@ func portalCaptureSignIn(ctx context.Context, capture *migrate.Capture, v *vault
 	switch {
 	case r.err == nil:
 		return portalSignedIn(v, user, r.must, "")
+	case errors.Is(r.err, upstream.ErrNoAnswer):
+		return webapi.UserSignIn{Checked: dummyErr == nil}, directoryDown(r.err)
 	case refused:
 		// The server refused the password: a failed sign-in, counted
 		// even when the hash beside the check did not run.
@@ -524,7 +527,7 @@ func portalCaptureSignIn(ctx context.Context, capture *migrate.Capture, v *vault
 	case errors.Is(r.err, vault.ErrBusy), errors.Is(r.err, store.ErrLocked):
 		return webapi.UserSignIn{}, portalError(r.err)
 	}
-	return webapi.UserSignIn{Checked: true}, fmt.Errorf("%w: %v", api.ErrUnavailable, r.err) //nolint:errorlint // one sentinel, the cause as text
+	return webapi.UserSignIn{Checked: true}, directoryDown(r.err)
 }
 
 // PortalCode implements webapi.Portal: an account with a role in the

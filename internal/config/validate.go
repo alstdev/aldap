@@ -464,6 +464,10 @@ func (r *Ratelimit) validate(path string, rep *Report) {
 	oneOf(rep, path+".lock_response", r.LockResponse, "invalidCredentials", "busy")
 	checkCIDRs(rep, path+".allow_cidrs", r.AllowCIDRs)
 	atLeast(rep, path+".ip.max_failures", r.IP.MaxFailures, 1)
+	atLeast(rep, path+".ip.web_max_failures", r.IP.WebMaxFailures, 1)
+	if r.IP.WebMaxFailures > max(r.IP.MaxFailures, 1) {
+		rep.warnf(path+".ip.web_max_failures", "%d is higher than ip.max_failures (%d): the pages let one address try more accounts than an application does", r.IP.WebMaxFailures, r.IP.MaxFailures)
+	}
 	positive(rep, path+".ip.window", r.IP.Window)
 	positive(rep, path+".ip.lock_duration", r.IP.LockDuration)
 	atLeast(rep, path+".ip.bind_rps", r.IP.BindRPS, 1)
@@ -480,8 +484,8 @@ func (r *Ratelimit) validate(path string, rep *Report) {
 	if r.AccountDirectory.MaxFailures >= DirectoryLockoutWarn {
 		rep.warnf(path+".account_directory.max_failures", "%d may reach the directory lockout threshold; keep it below", r.AccountDirectory.MaxFailures)
 	}
-	positive(rep, path+".account_directory.window", r.AccountDirectory.Window)
-	positive(rep, path+".account_directory.lock_duration", r.AccountDirectory.LockDuration)
+	outlastsReset(rep, path+".account_directory.window", r.AccountDirectory.Window)
+	outlastsReset(rep, path+".account_directory.lock_duration", r.AccountDirectory.LockDuration)
 	positive(rep, path+".delay.base", r.Delay.Base)
 	positive(rep, path+".delay.max", r.Delay.Max)
 	if r.Delay.Base > r.Delay.Max {
@@ -1180,6 +1184,16 @@ func (v Validator) validateGroup(path string, g Group, c *Config, rep *Report) {
 // (SPEC §25.6). c may be nil (a profile checked on its own).
 func OwnGroupGID(c *Config, g Group) bool {
 	return c != nil && c.Server.Mode == "standalone" && g.ObjectClass == "posixGroup" && len(g.Members.ADGroups) == 1
+}
+
+// outlastsReset checks a duration of account_directory: a window or a lock
+// shorter than the counter of the directory forgets wrong passwords the
+// directory still counts (SPEC §38.1).
+func outlastsReset(rep *Report, path string, d Duration) {
+	positive(rep, path, d)
+	if d > 0 && d.D() < DirectoryCounterReset {
+		rep.warnf(path, "%s is shorter than the time a directory commonly keeps counting wrong passwords (%s); keep it longer than the counter reset of the lockout policy of the directory", d, Duration(DirectoryCounterReset))
+	}
 }
 
 func (r *RatelimitPatch) validate(path string, rep *Report) {

@@ -105,6 +105,10 @@ func sampleAppPage(a core.App) core.AppPage {
 		page.TechLogin = &core.TechLogin{Profile: a.Name, Title: a.Title, DN: dn, Origin: core.OriginFile, LastLogin: &at, Since: day(12, 1, 8, 0)}
 		if a.Name == "crm" {
 			page.TechLogin.Failures = 3
+			page.TechLogin.Addresses = []core.AddressFailures{
+				{Address: "192.0.2.34", Failures: 2, Last: at.Add(-time.Minute)},
+				{Address: "192.0.2.77", Failures: 1, Last: at.Add(-95 * time.Minute)},
+			}
 		}
 	}
 	return page

@@ -118,6 +118,15 @@ func (d *Directory) approval(ctx context.Context, b *bindCtx, password []byte, k
 		decision = d.hold(ctx, b, w)
 	}
 	if decision == approve.Approved {
+		// A lock of the account or the address, or the lockdown, set
+		// while the bind waited refuses it like a new one.
+		if v, closed := d.o.Guard.Closed(b.ip, b.key); closed {
+			if !b.released {
+				d.o.Guard.Release(b.ip, b.key, b.pwHash)
+			}
+			b.approval, b.blocked = "", &v
+			return refusal()
+		}
 		return d.localChecks(b)
 	}
 	b.approval, b.reason = "", approveReasons[decision]

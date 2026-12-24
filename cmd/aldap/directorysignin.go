@@ -90,8 +90,8 @@ func (v *vaultState) refuseHashed(ctx context.Context, password, reason string) 
 // self_enroll_until, connects 2FA. In any other case
 // the password is not sent to the directory. A wrong code and a refused
 // password count towards the locks of the account key (SPEC §38.1).
-func (c *controller) directorySignIn(ctx context.Context, d *daemon, v *vaultState, u *portalUser, in webapi.UserCredentials, page *ratelimit.Policy, key string) (webapi.UserSignIn, error) {
-	if _, locked := page.PageLocked(key, true); locked {
+func (c *controller) directorySignIn(ctx context.Context, d *daemon, v *vaultState, u *portalUser, in webapi.UserCredentials, try *ratelimit.PageAttempt) (webapi.UserSignIn, error) {
+	if !try.Directory() {
 		return v.refuseHashed(ctx, in.Password, webapi.ReasonBlocked)
 	}
 	enrolled, err := v.twofa.TOTPEnrolled(u.acct.Key())
@@ -119,11 +119,13 @@ func (c *controller) directorySignIn(ctx context.Context, d *daemon, v *vaultSta
 		res, err = d.enrolSignIn(ctx, v, u, codes, role, in)
 	}
 	switch {
+	case errors.Is(err, upstream.ErrNoAnswer):
+		try.NoAnswer()
 	case err != nil:
 	case res.Reason == webapi.ReasonInvalid:
-		page.PageFailed(key, true)
+		try.Failed(true)
 	case res.Reason == webapi.ReasonTOTPInvalid, res.Reason == webapi.ReasonTOTPReplayed:
-		page.PageFailed(key, false) // the directory was not asked
+		try.Failed(false) // the directory was not asked
 	}
 	return res, err
 }
@@ -234,6 +236,9 @@ func (v *vaultState) directoryBind(ctx context.Context, up *upstream.Upstream, u
 	bindErr := <-bound
 	var be *upstream.BindError
 	switch refused := errors.As(bindErr, &be) && be.Reason != upstream.ReasonUpstreamError; {
+	case errors.Is(bindErr, upstream.ErrNoAnswer):
+		// Before the hash, for the same reason: a lost answer is counted.
+		return webapi.UserSignIn{Checked: dummyErr == nil}, directoryDown(bindErr)
 	case refused:
 		// Counted as a failed sign-in even when the hash beside the bind
 		// did not run, or a client that keeps the queue busy would try
@@ -242,9 +247,19 @@ func (v *vaultState) directoryBind(ctx context.Context, up *upstream.Upstream, u
 	case dummyErr != nil:
 		return webapi.UserSignIn{}, portalError(dummyErr)
 	case bindErr != nil:
-		return webapi.UserSignIn{Checked: true}, fmt.Errorf("%w: %v", api.ErrUnavailable, bindErr) //nolint:errorlint // one sentinel, the cause as text
+		return webapi.UserSignIn{Checked: true}, directoryDown(bindErr)
 	}
 	return webapi.UserSignIn{User: webapi.PortalUser{Key: u.acct.Key(), Name: u.acct.Name()}, Checked: true}, nil
+}
+
+// directoryDown is the answer to a sign-in the directory did not check. It
+// keeps upstream.ErrNoAnswer, which the caller counts, and the rest of the
+// cause as text.
+func directoryDown(err error) error {
+	if errors.Is(err, upstream.ErrNoAnswer) {
+		return fmt.Errorf("%w: %w", api.ErrUnavailable, upstream.ErrNoAnswer)
+	}
+	return fmt.Errorf("%w: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
 }
 
 // selfEnrolFrom reports whether the window in which people connect 2FA

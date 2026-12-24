@@ -111,7 +111,7 @@
 <div><dt>{{$.T "apps.logins.dn"}}</dt><dd><span class="mono small">{{.DN}}</span></dd></div>
 <div><dt>{{$.T "apps.logins.origin"}}</dt><dd>{{.Origin}}</dd></div>
 <div><dt>{{$.T "apps.logins.last"}}</dt><dd>{{if .ISO}}<time datetime="{{.ISO}}">{{.Last}}</time>{{else}}{{.Last}}{{end}}</dd></div>
-<div><dt>{{$.T "apps.logins.failures"}}</dt><dd>{{if .Warn}}<span class="event-warn">{{.Failures}}</span>{{else}}{{.Failures}}{{end}}</dd></div>
+<div><dt>{{$.T "apps.logins.failures"}}</dt><dd>{{template "login-failures" .}}</dd></div>
 </dl>
 <span class="small muted">{{$.T "apps.tech.password"}}</span>
 </section></div>

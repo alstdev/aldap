@@ -45,6 +45,7 @@ nothing else (`docs/DECISIONS.md`):
 |---|---|
 | IP lock (`ip.max_failures`, manual, honeytoken), `ip.*` token buckets, progressive delay, tarpit | **lifted** |
 | account locks (`account.*`, `account_total.*`, `account_directory.*`), negative cache | **apply**: guessing one user's password through the application locks that account in this application; the next bind with the right password does not reach AD until `account.lock_duration` ends; other users keep working, and the same person keeps signing in to other applications until the counters of all applications or of the directory lock the account everywhere |
+| wrong passwords of the technical login (`client_bind`) from this address | **lifted**: elsewhere they close the address in the application, never the login (SPEC §42.7); use a random password of at least 20 characters |
 | detectors (spray, stuffing, slow brute force, enumeration, recon, anomaly), honeytoken events | **apply**: a spray through the application's login page starts `attack_start{kind=spray}` |
 | lockdown | **applies** unless the address is also in `ratelimit.lockdown.allow_cidrs` (see below) |
 | `[ids.client_ip_masked]` | the address is **not counted**: one private address carrying many accounts is expected here |

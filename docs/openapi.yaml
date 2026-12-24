@@ -1065,6 +1065,17 @@ components:
         origin: { type: string, enum: [file, environment] }
         last_login: { type: string, format: date-time, description: the last successful sign-in since the service started }
         failures_day: { type: integer, description: refused sign-ins of the last day }
+        failures_by_address:
+          type: array
+          maxItems: 100
+          description: the refused sign-ins of the last day per address, the latest first; absent without one
+          items:
+            type: object
+            required: [address, failures, last]
+            properties:
+              address: { type: string, description: the address of the client }
+              failures: { type: integer }
+              last: { type: string, format: date-time }
         since: { type: string, format: date-time, description: the start of the record (the start of the service) }
     BreachedStatus:
       type: object

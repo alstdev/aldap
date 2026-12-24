@@ -365,7 +365,8 @@ func (u *Upstream) candidates() []*server {
 
 // do runs fn against the candidate servers until one answers. A server
 // failure (connection error) is recorded against the server and, when retry
-// is set, the next candidate is tried; any other error is returned as is.
+// is set, the next candidate is tried, unless the password of a user was
+// sent already (sent); any other error is returned as is.
 // While the directory refuses the service account nothing is sent: every
 // operation, user binds included, gets the refusal (SPEC §32.4).
 func (u *Upstream) do(ctx context.Context, op string, retry bool, fn func(ctx context.Context, s *server) error) error {
@@ -407,7 +408,7 @@ func (u *Upstream) do(ctx context.Context, op string, retry bool, fn func(ctx co
 		u.metrics.Upstream(u.name, s.url.String(), op, "conn_error", d)
 		u.observe(s, false, err, d)
 		last = err
-		if ctx.Err() != nil || !retry {
+		if ctx.Err() != nil || !retry || errors.Is(err, ErrNoAnswer) || errors.Is(err, errSent) {
 			break
 		}
 	}
@@ -651,9 +652,11 @@ func (u *Upstream) RootDSE(ctx context.Context, attrs ...string) (*Entry, error)
 // UserBind authenticates a user on a bind-only connection (SPEC §4.3). A
 // credential failure returns *BindError (never retried on another server);
 // so does any other refusal of the server, with the reason upstream_error
-// (BindError.DirectoryFault tells which of them are the directory's own); a
-// connection failure is retried on the next up server and finally reported
-// as ErrUnavailable. An empty password is refused locally.
+// (BindError.DirectoryFault tells which of them are the directory's own).
+// The password goes to one server: a connection failure before it was sent
+// is retried on the next up server; after that the bind ends with
+// ErrUnavailable, and with ErrNoAnswer as well when no answer came. An empty
+// password is refused locally.
 func (u *Upstream) UserBind(ctx context.Context, dn, password string) error {
 	if password == "" {
 		return &BindError{Reason: ReasonAnonymous, Err: ErrEmptyPassword}
@@ -677,7 +680,7 @@ func (u *Upstream) UserBind(ctx context.Context, dn, password string) error {
 			return &BindError{Reason: reason, Data: data, Err: err}
 		case isConnError(err) || c.IsClosing():
 			s.bind.put(c, false)
-			return fmt.Errorf("%w: %w", ErrConnect, err)
+			return fmt.Errorf("%w: %w", ErrConnect, sentPassword(err))
 		default:
 			s.bind.put(c, true)
 			return &BindError{Reason: ReasonUpstreamError, Err: err}

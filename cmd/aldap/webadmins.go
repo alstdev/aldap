@@ -310,18 +310,21 @@ func (c *controller) adminPassword(ctx context.Context, d *daemon, v *vaultState
 	if err != nil {
 		return vault.Wrong, fmt.Errorf("%w: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
 	}
-	key := ratelimit.AccountKey(a.Name())
-	if _, locked := page.PageLocked(key, true); locked {
+	try, ok := page.PageTry(ratelimit.AccountKey(a.Name()), true)
+	if !ok {
 		return vault.Wrong, webapi.ErrLocked
 	}
+	defer try.Done()
 	err = up.UserBind(ctx, a.DN, password)
 	var be *upstream.BindError
 	switch {
 	case err == nil:
 		return vault.OK, nil
 	case errors.As(err, &be) && be.Reason != upstream.ReasonUpstreamError:
-		page.PageFailed(key, true)
+		try.Failed(true)
 		return vault.Wrong, nil
+	case errors.Is(err, upstream.ErrNoAnswer):
+		try.NoAnswer()
 	}
 	return vault.Wrong, fmt.Errorf("%w: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
 }

@@ -776,8 +776,9 @@ func (d *Directory) transitionBind(ctx context.Context, b *bindCtx, u *replicaUs
 		b.reason = upstream.ReasonNoLocalPassword
 		return invalidCredentials
 	}
-	b.directory = true
-	if err := d.up.UserBind(ctx, u.up, string(password)); err != nil {
+	err := d.up.UserBind(ctx, u.up, string(password))
+	b.directory = directoryChecked(err)
+	if err != nil {
 		return d.bindError(b, err)
 	}
 	b.upstreamDN, b.via = u.up, viaDirectory
@@ -795,8 +796,8 @@ func (d *Directory) capturing(u *replicaUser) bool {
 // negative cache, lockdown and the access state have been applied before.
 // The password exists in memory only for the check.
 func (d *Directory) captureBind(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) listener.Result {
-	b.directory = true
 	err := d.o.Local.Capture.Capture(ctx, &u.acct, password, d.rules.Name)
+	b.directory = directoryChecked(err)
 	switch {
 	case errors.Is(err, ErrNotCaptured):
 		b.reason = upstream.ReasonNoLocalPassword
