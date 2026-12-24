@@ -100,10 +100,11 @@ func TestApplyPrefs_KnownValuesOnly(t *testing.T) {
 func renderer(t *testing.T, pages fstest.MapFS) (*Renderer, *strings.Builder) {
 	t.Helper()
 	logs := &strings.Builder{}
-	r, err := NewRenderer(bundle(t), pages, IconsPortal, slog.New(slog.NewTextHandler(logs, nil)))
+	set, err := ParsePages(pages, IconsPortal)
 	if err != nil {
 		t.Fatal(err)
 	}
+	r := NewRenderer(bundle(t), set, slog.New(slog.NewTextHandler(logs, nil)))
 	r.SetClock(func() time.Time { return time.Date(2026, 12, 10, 10, 45, 0, 0, time.UTC) })
 	return r, logs
 }
@@ -177,7 +178,7 @@ func TestRenderer_Failures(t *testing.T) {
 	if !strings.Contains(logs.String(), "page not rendered") || !strings.Contains(logs.String(), "page not found") {
 		t.Errorf("failures are not logged:\n%s", logs)
 	}
-	if _, err := NewRenderer(bundle(t), fstest.MapFS{"bad.html": {Data: []byte(`{{define "content"}}{{end`)}}, IconsPortal, nil); err == nil {
+	if _, err := ParsePages(fstest.MapFS{"bad.html": {Data: []byte(`{{define "content"}}{{end`)}}, IconsPortal); err == nil {
 		t.Error("a broken template was accepted")
 	}
 }
@@ -217,7 +218,7 @@ func TestRenderer_Assets(t *testing.T) {
 	// One stylesheet, one script, the icons of the tab and, of the user
 	// page, the icons of the installed application; nothing else is served
 	// (SPEC §20.6, §41.4, §41.5).
-	console, err := NewRenderer(bundle(t), testPages, IconsConsole, nil)
+	console, err := ParsePages(testPages, IconsConsole)
 	if err != nil {
 		t.Fatal(err)
 	}

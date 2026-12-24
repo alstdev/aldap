@@ -114,23 +114,34 @@ func (p *Page) Catalog() *Catalog { return p.cat }
 
 // Renderer renders the pages of one web container.
 type Renderer struct {
+	*PageSet
 	bundle *Bundle
-	pages  map[string]*template.Template
-	static map[string][]byte
-	hash   string
 	log    *slog.Logger
 	now    func() time.Time
 }
 
-// NewRenderer parses the pages of a container. pages holds one file per
-// page (name.html defines "content"); a file whose name starts with "_"
-// is shared by all of them. The frame and the icons come from this
-// package; icons is the set of the icons of the tab.
-func NewRenderer(bundle *Bundle, pages fs.FS, icons string, log *slog.Logger) (*Renderer, error) {
+// PageSet holds the parsed pages and the static files of one application.
+// They do not change, so the renderers of the application share them.
+type PageSet struct {
+	pages  map[string]*template.Template
+	static map[string][]byte
+	hash   string
+}
+
+// NewRenderer returns a renderer of the pages of a container.
+func NewRenderer(bundle *Bundle, pages *PageSet, log *slog.Logger) *Renderer {
 	if log == nil {
 		log = slog.Default()
 	}
-	r := &Renderer{bundle: bundle, pages: map[string]*template.Template{}, static: map[string][]byte{}, log: log, now: time.Now}
+	return &Renderer{PageSet: pages, bundle: bundle, log: log, now: time.Now}
+}
+
+// ParsePages parses the pages of a container. pages holds one file per
+// page (name.html defines "content"); a file whose name starts with "_"
+// is shared by all of them. The frame and the icons come from this
+// package; icons is the set of the icons of the tab.
+func ParsePages(pages fs.FS, icons string) (*PageSet, error) {
+	r := &PageSet{pages: map[string]*template.Template{}, static: map[string][]byte{}}
 	sum := sha256.New()
 	names := append(make([]string, 0, 2+len(iconFiles)), "aldap.css", "aldap.js")
 	for _, name := range iconFiles {

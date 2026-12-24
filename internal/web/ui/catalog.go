@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/BurntSushi/toml"
@@ -60,21 +61,34 @@ type Bundle struct {
 // LoadBundle reads the embedded catalogs. onMissing is called for a key
 // a page asks for and no catalog has (nil = ignored).
 func LoadBundle(onMissing func(lang, key string)) (*Bundle, error) {
+	parsed, err := parsedCatalogs()
+	if err != nil {
+		return nil, err
+	}
 	b := &Bundle{catalogs: map[string]*Catalog{}}
+	for lang, texts := range parsed {
+		c := *texts
+		c.missing, c.onMissing = &b.missing, onMissing
+		b.catalogs[lang] = &c
+	}
+	return b, nil
+}
+
+// parsedCatalogs reads the catalogs of the program once: they do not
+// change, and every bundle shares their texts.
+var parsedCatalogs = sync.OnceValues(func() (map[string]*Catalog, error) {
+	out := map[string]*Catalog{}
 	for _, lang := range Langs {
 		data, err := fs.ReadFile(files, "locales/"+lang+".toml")
 		if err != nil {
 			return nil, fmt.Errorf("ui: catalog %s: %w", lang, err)
 		}
-		c, err := parseCatalog(lang, data)
-		if err != nil {
+		if out[lang], err = parseCatalog(lang, data); err != nil {
 			return nil, err
 		}
-		c.missing, c.onMissing = &b.missing, onMissing
-		b.catalogs[lang] = c
 	}
-	return b, nil
-}
+	return out, nil
+})
 
 // Catalog returns the catalog of a language, the default one for an
 // unknown language.

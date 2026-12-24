@@ -255,6 +255,15 @@ type Handler struct {
 	infoAt time.Time
 }
 
+// parsedPages parses the pages of the program once: they do not change.
+var parsedPages = sync.OnceValues(func() (*ui.PageSet, error) {
+	pages, err := fs.Sub(templates, "templates")
+	if err != nil {
+		return nil, err
+	}
+	return ui.ParsePages(pages, ui.IconsConsole)
+})
+
 // New builds the panel.
 func New(o Options) (*Handler, error) {
 	if o.Logger == nil {
@@ -270,13 +279,11 @@ func New(o Options) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	pages, err := fs.Sub(templates, "templates")
+	pages, err := parsedPages()
 	if err != nil {
 		return nil, err
 	}
-	if h.render, err = ui.NewRenderer(bundle, pages, ui.IconsConsole, o.Logger); err != nil {
-		return nil, err
-	}
+	h.render = ui.NewRenderer(bundle, pages, o.Logger)
 	h.render.SetClock(o.Now)
 	h.mux = &routeMux{ServeMux: http.NewServeMux()}
 	h.mux.Handle("GET "+ui.AssetsPrefix, h.render.Assets())
