@@ -89,10 +89,10 @@ func TestBrowser_Approvals(t *testing.T) {
 })()`); got == "sent" {
 		t.Error("a press right after the change went on")
 	}
-	b.Wait("the page to settle", `String(performance.now() > 800)`)
+	b.Wait("the page to settle", settled)
 	withRequests(e, requestOne)
 	b.Wait("the request that is over", `String(`+shownRequests+` === '`+requestOne+`')`)
-	b.Wait("the page to settle", `String(performance.now() > 800)`)
+	b.Wait("the page to settle", settled)
 	b.Loaded(func() { b.Eval(pressAnswer(core.AnswerApprove)) })
 	if got := b.Eval(`document.body.innerText`); !strings.Contains(got, e.text("portal.approvals.approved")) || !strings.Contains(got, e.text("portal.approvals.none")) {
 		t.Fatalf("after the answer:\n%s", got)
@@ -159,6 +159,15 @@ document.hasFocus = function () { return sessionStorage.getItem('test-focus') !=
 	}
 }
 
+// settled tells whether the page takes a press: it takes none for 0.7
+// seconds after it opened again (setUpRequests of aldap.js), counted from
+// its script, which on a busy machine runs long after the start of the
+// navigation. The event DOMContentLoaded comes after the script.
+const settled = `(function () {
+  var ready = performance.getEntriesByType('navigation')[0].domContentLoadedEventEnd;
+  return String(ready > 0 && performance.now() - ready > 800);
+})()`
+
 // TestBrowser_ApprovalsAhead is TESTING 350, 351 and 359 in the browser:
 // opening and closing sign-in and «This was not me» are signed for exactly
 // that application or sign-in, and a sign-in that comes meanwhile appears
@@ -176,7 +185,7 @@ func TestBrowser_ApprovalsAhead(t *testing.T) {
 	press := func(action, digest string) {
 		t.Helper()
 		e.signedAs(action, digest)
-		b.Wait("the page to settle", `String(performance.now() > 800)`)
+		b.Wait("the page to settle", settled)
 		b.Loaded(func() {
 			b.Eval(`(function(){document.querySelector('form[data-page-sign="` + action + `"][data-sign-digest="` + digest + `"] button').click();return ''})()`)
 		})
@@ -189,7 +198,7 @@ func TestBrowser_ApprovalsAhead(t *testing.T) {
 	e.core.set(func(f *fakeCore) {
 		f.approvals.SignIns = append([]core.PortalSignIn{{ID: strings.Repeat("3", 32), Title: "Router", ClientIP: "198.51.100.9", At: testNow, Count: 1}}, f.approvals.SignIns...)
 	})
-	b.Wait("the new sign-in", `String(document.body.innerText.indexOf('198.51.100.9') !== -1)`)
+	b.Wait("the new sign-in", `String(document.body !== null && document.body.innerText.indexOf('198.51.100.9') !== -1)`)
 	press("approval", "not_me:"+strings.Repeat("3", 32))
 	e.core.set(func(f *fakeCore) {
 		if len(f.signs) < 3 {
