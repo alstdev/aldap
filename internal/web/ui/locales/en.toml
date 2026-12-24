@@ -2738,6 +2738,10 @@ hint = "The block «Changes of your data» on the user page."
 [settings.privacy.signin_history]
 label = "How long to keep the sign-in history"
 hint = "0: do not keep it; the kept history is deleted the next night."
+[settings.privacy.change_values]
+label = "How long to keep changes of settings"
+hint = "The values before and after a change. 0: do not keep them; the kept ones are deleted the next night."
+too_long = "Not longer than the term in «Anonymisation»."
 
 [privacy]
 title = "Personal data"
@@ -3493,6 +3497,23 @@ title = "Check of the configuration"
 errors = "Errors"
 warnings = "Warnings"
 clean = "The check found no errors or warnings."
+[config.changes]
+title = "Changes of settings"
+lead = "The values of settings before and after a change in the console. Values of secrets are never shown."
+key_label = "Key or section"
+all = "All changes"
+older = "Older changes"
+off = "Changes are not recorded: the settings of personal data keep them 0 days."
+no_store = "The service has no storage: changes of settings are not recorded."
+empty = "There are no recorded changes."
+empty_key = "There are no recorded changes of this key or section."
+server = "Administrator of the server"
+secret = "Changed; the value is not shown"
+part = "A part of the value that is not shown changed"
+file = "The value of the configuration file applies again"
+[config.changes.col]
+from = "Before"
+to = "After"
 
 [keys]
 unset = "Not set"
@@ -3910,6 +3931,7 @@ read_only = "The configuration file does not allow the console to change the con
 "privacy.mass_guard" = "An action or deletion pass that disables, marks for deletion or deletes more accounts than this at once (1-1000) needs a separate confirmation of the list."
 "privacy.change_notice_days" = "Days (1-90) the user page shows a line about a change to the person's data."
 "privacy.signin_history_days" = "Days (0-365) the storage keeps the sign-in history. 0: no history is kept, and the kept history is deleted at the next nightly pass."
+"privacy.change_values_days" = "Days (0-3650) the storage keeps the values of settings before and after a change; not longer than anonymise_after_days. 0: none are kept, and the kept ones are deleted at the next nightly pass."
 "trusted_browsers" = "The browsers people sign in from to the user page and the console. Recording changes nothing about the sign-in itself."
 "trusted_browsers.portal" = "Browsers of the user page. learn: a sign-in with the password and a 2FA code records the browser, once the person has read a data notice that names it. off: none is recorded."
 "trusted_browsers.console" = "Browsers of the console. learn: a sign-in with the password and a 2FA code records the browser. off: none is recorded. The emergency administrator is never recorded."

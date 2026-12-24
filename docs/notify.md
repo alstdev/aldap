@@ -76,7 +76,7 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `approval_refused` | `cause`; never the identifier or `by` |
 | `system_connected`, `system_disconnected` | `system` (the name of the API token) |
 | `server_request` | `action`, `kind`; never `by` or the code |
-| `config_changed` | `origin`, `keys` (the names, at most 32); never `by`, `changes` or a value |
+| `config_changed` | `origin`, `keys` (the names, at most 32); never `by` or a value |
 
 A channel gets `web_session_ended` only at level `high`, whatever its `min_level`, for the console and for
 the user page (`app`): a console session that

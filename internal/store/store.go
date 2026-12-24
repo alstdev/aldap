@@ -49,7 +49,7 @@ const (
 
 // SchemaVersion is the newest schema this binary reads and writes.
 // Migrations only add; a newer schema is refused.
-const SchemaVersion = 18
+const SchemaVersion = 19
 
 // Buckets of vault.db known to this schema.
 const (
@@ -145,13 +145,17 @@ const (
 	// BucketSystems holds the trusted systems people connected with a code
 	// (SPEC §36.7), keyed by account key (schema 18).
 	BucketSystems = "systems"
+	// BucketChangeValues holds the log of values (SPEC §42.3): the values
+	// before and after a change; keyed by the time of the record and a
+	// random suffix, so the keys name nobody (schema 19).
+	BucketChangeValues = "change_values"
 	// BucketReplica holds the directory copy of each profile, keyed by
 	// profile name. It lives in replica.db.
 	BucketReplica = "replica"
 )
 
 // dataBuckets are created by Init and by the migrations.
-var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems}
+var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues}
 
 // Sentinel errors, matched with errors.Is. None of them carries a value
 // of a record or a key.

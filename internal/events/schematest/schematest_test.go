@@ -70,7 +70,7 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.SystemConnected:              {"system": "messenger"},
 		events.SystemDisconnected:           {"system": "messenger", "reason": "person"},
 		events.ServerRequest:                {"action": "approved", "kind": "session", "by": "ipc"},
-		events.ConfigChanged:                {"origin": "console", "keys": []string{"ratelimit.ip.window", "upstream.ad.bind_password"}, "by": "a.admin", "changes": []map[string]any{{"key": "ratelimit.ip.window", "from": `"15m0s"`, "to": `"20m0s"`}, {"key": "upstream.ad.bind_password", "secret": true}}},
+		events.ConfigChanged:                {"origin": "console", "keys": []string{"ratelimit.ip.window", "upstream.ad.bind_password"}, "by": "a.admin"},
 		events.WebBlocked:                   {"app": "admin", "target": "account", "key": "alice", "until": "2026-10-19T10:15:00Z"},
 		events.AdminAction:                  {"action": "block", "target": "dan", "by": "alice", "role": "operator"},
 		events.AdminDenied:                  {"action": "console_role", "target": "cn=ops,ou=groups,dc=example,dc=org", "by": "alice", "role": "operator"},

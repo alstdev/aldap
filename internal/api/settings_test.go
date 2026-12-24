@@ -36,7 +36,7 @@ func (f *fakeSettings) Settings() (Settings, error) {
 	return out, nil
 }
 
-func (f *fakeSettings) SetSettings(req SettingsRequest) (Settings, []string, error) {
+func (f *fakeSettings) SetSettings(req SettingsRequest, _, _ string) (Settings, []string, error) {
 	f.mu.Lock()
 	if f.err != nil {
 		f.mu.Unlock()

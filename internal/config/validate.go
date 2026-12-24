@@ -2190,19 +2190,21 @@ const (
 )
 
 // validateProxyPrivacy: without the personal data section [privacy] holds
-// only the term of the sign-in history, and that one only with [store]:
-// the history is kept in the store (SPEC §38.5).
+// only the terms of the sign-in history and of the log of values, and
+// those only with [store], which keeps them (SPEC §38.5, §42.3).
 func validateProxyPrivacy(c *Config, rep *Report) {
 	if c.PrivacySection() {
 		return
 	}
 	p := c.Privacy
-	p.SigninHistoryDays = DefaultSigninHistoryDays
+	p.SigninHistoryDays, p.ChangeValuesDays = DefaultSigninHistoryDays, DefaultChangeValuesDays
 	switch {
 	case p != DefaultPrivacy():
 		rep.errorf("privacy", "needs server.mode = vault or standalone, or a profile with auth = upstream and a second_factor")
 	case c.Privacy.SigninHistoryDays != DefaultSigninHistoryDays && !c.Store.Enabled():
 		rep.errorf("privacy.signin_history_days", "[store] is required: without it only the buffer of events in memory is kept")
+	case c.Privacy.ChangeValuesDays != DefaultChangeValuesDays && !c.Store.Enabled():
+		rep.errorf("privacy.change_values_days", "[store] is required: the log of values is kept in the store")
 	}
 }
 
@@ -3161,7 +3163,7 @@ type PrivacyRange struct {
 var PrivacyRanges = []PrivacyRange{
 	{"grace_days", 7, 90}, {"anonymise_after_days", 90, 3650}, {"copy_available_days", 1, 30},
 	{"breach_log_days", 365, 3650}, {"postpone_max_days", 1, 90}, {"mass_guard", 1, 1000},
-	{"change_notice_days", 1, 90}, {"signin_history_days", 0, 365},
+	{"change_notice_days", 1, 90}, {"signin_history_days", 0, 365}, {"change_values_days", 0, 3650},
 }
 
 // Bounds of the texts of [privacy] in characters.
@@ -3189,6 +3191,8 @@ func (p *Privacy) Number(key string) int {
 		return p.ChangeNoticeDays
 	case "signin_history_days":
 		return p.SigninHistoryDays
+	case "change_values_days":
+		return p.ChangeValuesDays
 	}
 	return 0
 }
@@ -3224,6 +3228,18 @@ func (p *Privacy) validate(path string, rep *Report) {
 			rep.errorf(path+"."+r.Key, "must be between %d and %d", r.Min, r.Max)
 		}
 	}
+	if err := p.CheckChangeValues(); err != nil {
+		rep.errorf(path+".change_values_days", "%v", err)
+	}
+}
+
+// CheckChangeValues refuses a log of values that would outlive the data
+// of an account (SPEC §42.3).
+func (p *Privacy) CheckChangeValues() error {
+	if p.ChangeValuesDays > p.AnonymiseAfterDays {
+		return fmt.Errorf("must be at most anonymise_after_days (%d)", p.AnonymiseAfterDays)
+	}
+	return nil
 }
 
 // Validate checks the section on its own (the mode is checked with the

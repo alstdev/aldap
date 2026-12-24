@@ -43,7 +43,7 @@ func TestRegister_FromSettings(t *testing.T) {
 			"**Передача за межі країни.**\n\nДо Example Cloud у ЄС.",
 			"14 днів усе зберігається", "Через 3 роки після того", "Підготовлена копія даних — 7 днів", "до кінця наступного року після року запису",
 			"Записи про інциденти з даними — 2 роки після закриття",
-			"слугує техпідтримці й розслідуванню інцидентів безпеки", "- Історія входів — 90 днів.", "вибірка історії входів людини",
+			"слугує техпідтримці й розслідуванню інцидентів безпеки", "- Історія входів — 90 днів.", "Журнал змін налаштувань", "- Значення налаштувань до і після зміни — 90 днів.", "вибірка історії входів людини",
 			"## Журнал дій з персональними даними", "змінити чи видалити запис не можна", "без імені працівника",
 			"- anna\\_admin — Адміністратор\n- olena.koval — Оператор\n- rescue — Аварійний адміністратор із правами адміністратора\n- v.viewer — Переглядач",
 			"## Заходи захисту", "AES-256-GCM", "вимкнути 2FA не можна", "Організаційні заходи",
@@ -51,7 +51,7 @@ func TestRegister_FromSettings(t *testing.T) {
 		{LangEN, []string{
 			"# Register of personal data processing", "Made on 14 Dec 2026", "- Name: Example \\*Org\\*",
 			"**Transfer abroad.**\n\nTo Example Cloud\n\nin the EU.", "everything is kept for 14 days", "2 years after the breach is closed",
-			"serves support and the investigation of security incidents", "- The sign-in history: 90 days.",
+			"serves support and the investigation of security incidents", "- The sign-in history: 90 days.", "- The values of settings before and after a change: 90 days.",
 			"- anna\\_admin: Administrator", "- rescue: Emergency administrator with the rights of an Administrator", "## Log of actions with personal data", "## Security measures",
 		}},
 	} {
@@ -89,7 +89,7 @@ func TestRegister_Bare(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, ModeVault)
 	f.basis = Basis{People: -1}
-	if err := f.s.SetTermsOverride(TermsOverride{Contact: ptr(""), Days: map[string]int{"signin_history_days": 0}}); err != nil {
+	if err := f.s.SetTermsOverride(TermsOverride{Contact: ptr(""), Days: map[string]int{"signin_history_days": 0, "change_values_days": 0}}); err != nil {
 		t.Fatal(err)
 	}
 	doc, err := f.s.ExportRegister(context.Background(), LangUK, RegisterBasis{}, "a")
@@ -105,7 +105,7 @@ func TestRegister_Bare(t *testing.T) {
 			t.Errorf("no %q in\n%s", w, text)
 		}
 	}
-	if strings.Contains(text, "Облікових записів на") || strings.Contains(text, "Канали сповіщень") || strings.Contains(text, "Історія входів") {
+	if strings.Contains(text, "Облікових записів на") || strings.Contains(text, "Канали сповіщень") || strings.Contains(text, "Історія входів") || strings.Contains(text, "Журнал змін налаштувань") {
 		t.Errorf("unknown count, channels or a sign-in history not kept shown:\n%s", text)
 	}
 }

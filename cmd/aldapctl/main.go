@@ -95,6 +95,7 @@ type opts struct {
 	types   string
 	after   uint64
 	limit   int
+	before  string
 	// The selection of sign-ins (events, SPEC §38.5); --account takes a
 	// name there.
 	accountName string
@@ -215,6 +216,7 @@ var optFlagDocs = map[string]flagDoc{
 	"follow":               {"follow", "", "keep streaming new events (Ctrl+C stops); -f for short"},
 	"types":                {"types", "LIST", "event types, comma separated (default: all)"},
 	"after":                {"after", "SEQ", "events after this sequence number"},
+	"before":               {"before", "ID", "config changes: the records before this one, by the id the last page printed"},
 	"since":                {"since", "TIME", "events: sign-ins from this time, RFC 3339 or a duration back from now (30m, 24h, 7d)"},
 	"until":                {"until", "TIME", "events: sign-ins before this time, RFC 3339 or a duration back from now"},
 	"address":              {"address", "IP", "events: sign-ins from this IP address or network (CIDR)"},
@@ -343,6 +345,7 @@ var commands = []command{
 	{name: "indicators", summary: "suspicious IPs and accounts with scores", flags: []string{"format", "min-score", "json"}, run: cmdIndicators},
 	{name: "reload", summary: "reload the configuration file", mutating: true, run: cmdReload},
 	{name: "config get", summary: "print the running configuration (secrets masked)", flags: []string{"out", "force"}, run: cmdConfigGet},
+	{name: "config changes", args: "[key]", summary: "values of settings before and after their changes in the console, the newest first: when, who, from where; of one key or of every key of a section; a secret has no value; over the IPC socket only", flags: []string{"limit", "before", "json"}, max: 1, run: cmdConfigChanges},
 	{name: "config set", args: "<file>", summary: "validate, back up, write and reload a configuration file", mutating: true, min: 1, max: 1, run: cmdConfigSet},
 	{name: "config validate", args: "<file>", summary: "validate a configuration file on the daemon without applying it", min: 1, max: 1, run: cmdConfigValidate},
 	{name: "test", args: "<profile>", summary: "what a client would see for a search, with diagnostics", flags: []string{"base", "filter", "attrs", "scope", "size-limit", "json"}, min: 1, max: 1, run: cmdTest},
@@ -523,9 +526,18 @@ var eventsFlagDocs = map[string]flagDoc{
 	"account": {"account", "NAME", "events: sign-ins of this person, by any name of the account"},
 }
 
+// changesFlagDocs describes the flags whose meaning differs in aldapctl
+// config changes.
+var changesFlagDocs = map[string]flagDoc{
+	"limit": {"limit", "N", "at most N records (1–500, default 100)"},
+}
+
 // docOf is the help of the flag f of the command c.
 func docOf(c *command, f string) flagDoc {
 	if d, ok := eventsFlagDocs[f]; ok && c.name == "events" {
+		return d
+	}
+	if d, ok := changesFlagDocs[f]; ok && c.name == "config changes" {
 		return d
 	}
 	return optFlagDocs[f]
@@ -563,6 +575,7 @@ func flagSet(o *opts, events bool) *flag.FlagSet {
 	fs.StringVar(&o.app, "app", "", "")
 	fs.StringVar(&o.result, "result", "", "")
 	fs.IntVar(&o.limit, "limit", 0, "")
+	fs.StringVar(&o.before, "before", "", "")
 	fs.StringVar(&o.format, "format", "", "")
 	fs.Float64Var(&o.minScore, "min-score", 0, "")
 	fs.StringVar(&o.base, "base", "", "")

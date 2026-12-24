@@ -45,6 +45,7 @@ Commands:
   indicators                     suspicious IPs and accounts with scores
   reload                         reload the configuration file *
   config get                     print the running configuration (secrets masked)
+  config changes [key]           values of settings before and after their changes in the console, the newest first: when, who, from where; of one key or of every key of a section; a secret has no value; over the IPC socket only
   config set <file>              validate, back up, write and reload a configuration file *
   config validate <file>         validate a configuration file on the daemon without applying it
   test <profile>                 what a client would see for a search, with diagnostics
@@ -167,6 +168,7 @@ Command flags:
   --attrs LIST           attributes, comma separated; app: those the application sees
   --authority DECISION   the authority: undecided, notified or not_notified
   --base DN              test: the search base (default: the virtual base of the profile); app: the subtree of the people of the application
+  --before ID            config changes: the records before this one, by the id the last page printed
   --bind-dn DN           app: the DN of the technical login of an application of the console
   --closed               closed requests instead of those waiting for an answer
   --comment TEXT         what the person asks, at most 1000 characters

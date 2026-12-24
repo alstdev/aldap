@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.84.0]
+- **Changes of settings** (SPEC §42.3): the store keeps the value of a setting before and after each change made in the console, through its API or with `aldapctl`, with who changed it, when and from which address. New page «Changes of settings» (from «Configuration of the service») for the role `admin` with the permission of the server, and `aldapctl config changes [key]` on the server. A secret is only named, a link shows its host. New key `privacy.change_values_days` (default 90, 0–3650, not more than `anonymise_after_days`; `0` keeps no log), also on «Settings».
+- **The event `config_changed` names the keys only**: the field `changes` with the values is gone from the event, the webhooks and the log files.
+- The event `data_deleted` has the kind `change_values`; the register of processing names the log and its term.
+- «Settings» shows the origin of the hint of the user name on the user page (`web.portal.username_hint_text`) correctly.
+- The store has schema 19. Going back to an older version needs the copy of the store made before the update.
+
 ## [0.83.0]
 - **Alerts** (SPEC §42.2): «Overview» shows a banner while no server of a directory can be used, the store is locked, the last scheduled copy of the store failed or is late, the protection mode is on, an attack goes on, an update of the copy of the directory is on hold, or disk space is running out; the menu marks «Overview» on every page. The role `admin` sees the details and a link to where the cause is removed, the other roles the name, the time and «Tell an administrator». `aldapctl status` and `alerts` of `GET /v1/status` show the same.
 - **Free disk space** (Linux): the volumes of the store, of its copies and of the event file are checked every minute. New key `server.disk_free_warn_percent` (default 10, 1–50); new events `disk_low` and `disk_ok`. Webhooks and channels that name their events have to add them.

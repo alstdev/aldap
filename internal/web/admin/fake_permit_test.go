@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"math/big"
 	"net/http"
+	"strings"
 	"time"
 
 	"aldap/internal/web/core"
@@ -32,6 +33,8 @@ type fakePermit struct {
 	many bool
 	// config is what the configuration in force shows.
 	config core.ConfigView
+	// changes is the log of values, the newest record first.
+	changes core.ValueChanges
 }
 
 func (p *fakePermit) info() *core.Permit {
@@ -103,4 +106,35 @@ func (f *fakeCore) AdminConfig(_ context.Context, who core.Caller) (core.ConfigV
 		return core.ConfigView{}, &core.Error{Status: http.StatusForbidden, Code: "permit_required", Message: "permission"}
 	}
 	return f.permit.config, nil
+}
+
+// AdminConfigChanges answers the log of values: the records of
+// permit.changes the key selects, a page at a time.
+func (f *fakeCore) AdminConfigChanges(_ context.Context, who core.Caller, q core.ChangesQuery) (core.ValueChanges, error) {
+	if err := f.note(who, "config-changes "+q.Key+" "+q.Before); err != nil {
+		return core.ValueChanges{}, err
+	}
+	if err := f.session(who, false); err != nil {
+		return core.ValueChanges{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case f.role != core.RoleAdmin:
+		return core.ValueChanges{}, &core.Error{Status: http.StatusForbidden, Code: "forbidden", Message: "role"}
+	case f.permit.state != core.PermitActive:
+		return core.ValueChanges{}, &core.Error{Status: http.StatusForbidden, Code: "permit_required", Message: "permission"}
+	case f.permit.noStore:
+		return core.ValueChanges{}, &core.Error{Status: http.StatusNotFound, Code: core.CodeNoStore, Message: "store"}
+	}
+	out := core.ValueChanges{Days: f.permit.changes.Days}
+	for _, e := range f.permit.changes.Entries {
+		if (q.Before == "" || e.ID < q.Before) && (q.Key == "" || e.Key == q.Key || strings.HasPrefix(e.Key, q.Key+".")) {
+			out.Entries = append(out.Entries, e)
+		}
+	}
+	if len(out.Entries) > q.Limit {
+		out.Entries, out.More = out.Entries[:q.Limit], true
+	}
+	return out, nil
 }

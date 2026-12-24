@@ -63,12 +63,13 @@ func (v *vaultState) configureSignins(cfg *config.Config) {
 		return
 	}
 	v.history.cfg.Store(cfg)
-	v.noteSigninDays()
+	v.noteLogDays()
 }
 
-// noteSigninDays reads privacy.signin_history_days in force: after the
-// start, an unlock, a reload and a change in the console or the API.
-func (v *vaultState) noteSigninDays() {
+// noteLogDays reads the terms of the sign-in history and of the log of
+// values in force: after the start, an unlock, a reload and a change in
+// the console or the API.
+func (v *vaultState) noteLogDays() {
 	if v.history == nil {
 		return
 	}
@@ -76,7 +77,11 @@ func (v *vaultState) noteSigninDays() {
 	if cfg == nil {
 		return
 	}
-	v.history.days.Store(int64(v.privacyTerms(cfg).SigninHistoryDays))
+	t := v.privacyTerms(cfg)
+	v.history.days.Store(int64(t.SigninHistoryDays))
+	if v.values != nil {
+		v.values.days.Store(int64(t.ChangeValuesDays))
+	}
 }
 
 // signinDays is privacy.signin_history_days in force; -1 before the
@@ -99,8 +104,9 @@ func (v *vaultState) pruneSignins(now time.Time) (int, error) {
 }
 
 // signinPass is the pass of deletion without the section of personal data
-// (proxy with [store]): the history, the trusted browsers and the log of
-// actions with personal data, once after each 03:00 local time, and once at the start.
+// (proxy with [store]): the history, the trusted browsers, the log of
+// values and the log of actions with personal data, once after each 03:00
+// local time, and once at the start.
 func (v *vaultState) signinPass(now time.Time) {
 	s := v.history
 	if s == nil || (!s.passAt.IsZero() && privacy.NextPass(s.passAt.Add(time.Second)).After(now)) {
@@ -118,13 +124,19 @@ func (v *vaultState) signinPass(now time.Time) {
 		return
 	}
 	v.priv.ReportDeleted(privacy.DeletedBrowsers, idle, privacy.RuleBrowserIdle)
+	values, err := v.pruneValues(now)
+	if err != nil {
+		v.logger().Warn("log of values: pass of deletion not run", "err", err)
+		return
+	}
+	v.priv.ReportDeleted(privacy.DeletedChangeValues, values, privacy.RuleChangeValues)
 	logs, err := v.priv.PruneLog(now)
 	if err != nil {
 		v.logger().Warn("log of actions with personal data: pass of deletion not run", "err", err)
 	} else {
 		s.passAt = now
 	}
-	if n+idle+logs > 0 {
+	if n+idle+values+logs > 0 {
 		v.compact()
 	}
 }

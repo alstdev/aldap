@@ -1,0 +1,38 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "pinned" .}}
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.T "config.changes.title"}}</h1>
+<span class="muted">{{.T "config.changes.lead"}}</span>
+</div>
+{{if .Locked}}{{template "permit-need" .}}
+{{else if .Error}}{{template "alert" .Error}}
+{{else}}<div class="tools">
+<form class="field search" method="get" action="/settings/config/changes">
+<label for="ck">{{.T "config.changes.key_label"}}</label>
+<input class="input mono" id="ck" name="key" type="text" value="{{.Key}}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="256">
+</form>
+{{if .Key}}<a class="btn-plain" href="/settings/config/changes">{{.T "config.changes.all"}}</a>
+{{end}}</div>
+{{if .Off}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.T "config.changes.off"}}</span></div>
+{{end}}<div class="table-box">
+{{if .Rows}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "apps.settings.key"}}</th><th scope="col">{{.T "config.changes.col.from"}}</th><th scope="col">{{.T "config.changes.col.to"}}</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td><code class="code-cell">{{.Key}}</code><span class="cell-sub">{{.Time}}</span><span class="cell-sub">{{.By}}{{if .IP}} · {{.IP}}{{end}}</span></td>
+{{if .Secret}}<td colspan="2"><span class="muted">{{$.T "config.changes.secret"}}</span></td>
+{{else}}<td>{{if .From}}<code class="code-cell">{{.From}}</code>{{else}}<span class="muted">{{$.T "keys.unset"}}</span>{{end}}</td>
+<td>{{if .To}}<code class="code-cell">{{.To}}</code>{{else}}<span class="muted">{{$.T "keys.unset"}}</span>{{end}}{{if .Part}}<span class="cell-sub">{{$.T "config.changes.part"}}</span>{{end}}{{if .File}}<span class="cell-sub">{{$.T "config.changes.file"}}</span>{{end}}</td>
+{{end}}</tr>
+{{end}}</tbody>
+</table>
+{{else if .Key}}<div class="empty">{{.T "config.changes.empty_key"}}</div>
+{{else}}<div class="empty">{{.T "config.changes.empty"}}</div>
+{{end}}</div>
+{{if .Older}}<div class="actions"><a class="btn-plain" href="{{.Older}}">{{.T "config.changes.older"}}</a></div>
+{{end}}{{end}}</main>
+</div>
+{{template "foot" .}}{{end}}

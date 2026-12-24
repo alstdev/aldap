@@ -240,9 +240,9 @@
             "required": ["kind", "count", "rule"],
             "additionalProperties": false,
             "properties": {
-              "kind": { "enum": ["copy", "secrets", "log", "requests", "history", "group", "nt_hash", "breaches", "accounts", "signin_history", "browsers"] },
+              "kind": { "enum": ["copy", "secrets", "log", "requests", "history", "group", "nt_hash", "breaches", "accounts", "signin_history", "browsers", "change_values"] },
               "count": { "type": "integer", "minimum": 1 },
-              "rule": { "enum": ["downloaded", "copy_available_days", "grace_days", "retention", "nt_hash", "breach_log_days", "left_selection", "signin_history_days", "browser_idle"] }
+              "rule": { "enum": ["downloaded", "copy_available_days", "grace_days", "retention", "nt_hash", "breach_log_days", "left_selection", "signin_history_days", "change_values_days", "browser_idle"] }
             }
           }
         }
@@ -1014,27 +1014,11 @@
         "properties": {
           "data": {
             "type": "object",
-            "required": ["origin", "keys", "changes", "by"],
+            "required": ["origin", "keys", "by"],
             "additionalProperties": false,
             "properties": {
               "origin": { "enum": ["console", "file"] },
               "keys": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
-              "changes": {
-                "type": "array",
-                "minItems": 1,
-                "items": {
-                  "type": "object",
-                  "required": ["key"],
-                  "additionalProperties": false,
-                  "properties": {
-                    "key": { "type": "string" },
-                    "from": { "type": "string" },
-                    "to": { "type": "string" },
-                    "secret": { "const": true },
-                    "truncated": { "const": true }
-                  }
-                }
-              },
               "by": { "type": "string" }
             }
           }

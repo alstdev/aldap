@@ -57,7 +57,7 @@ func (p *cliPrivacy) PrivacySettings() (api.PrivacySettings, error) {
 	return api.NewPrivacySettings(p.cfg, stored, true), err
 }
 
-func (p *cliPrivacy) SetPrivacySettings(o privacy.TermsOverride) (api.PrivacySettings, []string, error) {
+func (p *cliPrivacy) SetPrivacySettings(o privacy.TermsOverride, _, _ string) (api.PrivacySettings, []string, error) {
 	if err := o.Validate(); err != nil {
 		return api.PrivacySettings{}, nil, fmt.Errorf("%w: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
 	}

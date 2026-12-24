@@ -223,7 +223,7 @@ func TestDirImport_Source(t *testing.T) {
 func TestDirImport_Capture(t *testing.T) {
 	o := newOwnEnv(t)
 	var got []*time.Time
-	o.s.o.SetCapture = func(until *time.Time) error {
+	o.s.o.SetCapture = func(until *time.Time, _, _ string) error {
 		got = append(got, until)
 		return nil
 	}
@@ -257,7 +257,7 @@ func TestDirImport_Capture(t *testing.T) {
 		}
 	}
 	// Without a server in [migration] nothing is kept.
-	o.s.o.SetCapture = func(*time.Time) error { return migrate.ErrNoSource }
+	o.s.o.SetCapture = func(*time.Time, string, string) error { return migrate.ErrNoSource }
 	if r := o.as(o.sessions[admin], http.MethodPut, "dir/import/capture", CaptureRequest{Until: &until}); r.status != http.StatusConflict || r.code() != "no_source" {
 		t.Errorf("no server: %d %s", r.status, r.body)
 	}

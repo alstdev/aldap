@@ -9,7 +9,7 @@ company are in [legal.md](legal.md). This file describes how the section works.
 | Mode | The section |
 |---|---|
 | `proxy` without `[store]` | nothing: no route, page or file |
-| `proxy` with `[store]` | only the log of actions with personal data, which records the views of the card of a user, and the term of the sign-in history (`signin_history_days`, the only key of `[privacy]` there) |
+| `proxy` with `[store]` | only the log of actions with personal data, which records the views of the card of a user, and the terms of the sign-in history (`signin_history_days`) and of the log of values (`change_values_days`), the only keys of `[privacy]` there |
 | `proxy` with `[store]` and a profile that checks a 2FA code before the password of the directory (`auth = "upstream"`, `second_factor = "totp"`) | everything below, with the differences of «In `proxy`» |
 | `vault`, `standalone` | everything below |
 
@@ -113,6 +113,12 @@ than `mass_guard` accounts waits for a confirmation with a 2FA code. Every delet
 The sign-in history is kept for `signin_history_days` (`0`: none); the same pass deletes the
 records past the term, and anonymisation removes the names of the account from it
 ([vault.md](vault.md) «Sign-in history»).
+
+The values of settings before and after a change are kept for `change_values_days` (`0`: none, at
+most `anonymise_after_days`) with the administrator who changed them, the time and the address.
+Only the role `admin` reads them, with the permission of the server («Changes of settings») or on
+the server (`aldapctl config changes`); the same pass deletes the records past the term
+(`data_deleted`, kind `change_values`, rule `change_values_days`).
 
 A trusted browser without sign-ins for `[trusted_browsers] idle` is forgotten by the same pass
 (`data_deleted`, kind `browsers`, rule `browser_idle`, and `browser_removed` for each); the others go

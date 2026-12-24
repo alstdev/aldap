@@ -175,7 +175,7 @@ func (f *cliAgeSettings) withAge(s api.Settings) api.Settings {
 	return s
 }
 
-func (f *cliAgeSettings) SetSettings(req api.SettingsRequest) (api.Settings, []string, error) {
+func (f *cliAgeSettings) SetSettings(req api.SettingsRequest, _, _ string) (api.Settings, []string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.last = &req
@@ -291,7 +291,7 @@ func (f *cliOnSignInSettings) withOnSignIn(s api.Settings) api.Settings {
 	return s
 }
 
-func (f *cliOnSignInSettings) SetSettings(req api.SettingsRequest) (api.Settings, []string, error) {
+func (f *cliOnSignInSettings) SetSettings(req api.SettingsRequest, _, _ string) (api.Settings, []string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.last = &req

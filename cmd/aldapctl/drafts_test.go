@@ -88,7 +88,7 @@ func TestDraftCommands(t *testing.T) {
 	r := newRealAPIWith(t, func(o *api.Options) { o.Drafts = f })
 	tcp := []string{"--url", r.url, "--token-file", tokenFile(t)}
 	for _, cmd := range [][]string{{"draft", "list"}, {"draft", "show", "alice"}, {"draft", "delete", "alice", "--yes"},
-		{"console", "values"}, {"console", "reset", "server.log_level", "--yes"}, {"console", "reset", "--all", "--yes"}} {
+		{"console", "values"}, {"console", "reset", "server.log_level", "--yes"}, {"console", "reset", "--all", "--yes"}, {"config", "changes"}} {
 		res := runApp(t, "", false, append(append([]string{}, tcp...), cmd...)...)
 		if res.code != exitUsage || !strings.Contains(res.stderr, "IPC socket only") {
 			t.Errorf("%v over TCP: %+v", cmd, res)

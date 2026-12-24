@@ -466,6 +466,22 @@ func privacySettingsForm(t *testing.T, mode string) {
 			t.Errorf("%s: no field is marked", name)
 		}
 	}
+
+	// The changes of settings are not kept longer than the data of a
+	// person (SPEC §42.3).
+	v = values()
+	v.Set("anonymise_after_days", "365")
+	v.Set("change_values_days", "366")
+	before := e.core.called("settings-put")
+	r = e.act(pathSettings, v)
+	if r.Code != http.StatusUnprocessableEntity || e.core.called("settings-put") != before || !strings.Contains(r.body, `aria-invalid="true"`) {
+		t.Errorf("a longer term of the changes: %d", r.Code)
+	}
+	e.has(r, "settings.privacy.change_values.too_long")
+	v.Set("change_values_days", "365")
+	if d := save(v).Privacy.Days; d["change_values_days"] != 365 {
+		t.Errorf("an equal term: %v", d)
+	}
 }
 
 // TestPrivacySettings_NotWithoutSection: without the section the settings

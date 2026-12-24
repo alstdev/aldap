@@ -135,7 +135,7 @@ token_file = %q
 	}
 
 	// A changed term: the notice is out of date and version 2 is offered.
-	if _, _, err := p.r.controller().SetPrivacySettings(privacy.TermsOverride{Days: map[string]int{"grace_days": 45}}); err != nil {
+	if _, _, err := p.r.controller().SetPrivacySettings(privacy.TermsOverride{Days: map[string]int{"grace_days": 45}}, "test", ""); err != nil {
 		t.Fatal(err)
 	}
 	page = p.must("notice", p.do(http.MethodGet, "/privacy/notice", nil), http.StatusOK)

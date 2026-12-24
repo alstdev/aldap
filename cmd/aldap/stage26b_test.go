@@ -409,7 +409,7 @@ func TestStage26b_OwnDirectoryCore(t *testing.T) {
 	}
 	// No transition period: nothing to check a directory password against.
 	until := time.Now().Add(24 * time.Hour)
-	if _, err := ctl.SetTransition("app", &until); err == nil || !strings.Contains(err.Error(), "standalone") {
+	if _, err := ctl.SetTransition("app", &until, "test", ""); err == nil || !strings.Contains(err.Error(), "standalone") {
 		t.Errorf("transition: %v", err)
 	}
 }

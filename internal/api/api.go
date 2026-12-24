@@ -148,13 +148,13 @@ type Options struct {
 	// nil returns it to migration.capture_until (nil func = server.mode
 	// is not standalone). It returns migrate.ErrNoSource without a server
 	// in [migration].
-	Capture func(until *time.Time) error
+	Capture func(until *time.Time, by, ip string) error
 	// Transition keeps the end of the transition period of a profile in
 	// the store; nil returns it to transition_until (nil func = no own
 	// passwords: 404 not_vault). It returns ErrNotFound for an unknown
 	// profile and ErrNotAllowed without the permission of the file
 	// (SPEC §32.11).
-	Transition func(profile string, until *time.Time) error
+	Transition func(profile string, until *time.Time, by, ip string) error
 	// Privacy serves /v1/privacy (nil = no store); PrivacyOn reports
 	// whether the configuration in force has the section (nil = always).
 	Privacy   Privacy
@@ -171,6 +171,8 @@ type Options struct {
 	// SigninHistory answers the selections of sign-ins of /v1/events from the
 	// history kept in the store (nil = the buffer of events answers).
 	SigninHistory SigninHistory
+	// Values serves /v1/config/changes (nil = 404 no_store).
+	Values ValueLog
 	// Settings serves /v1/settings (nil = 404 no_store).
 	Settings SettingsPanel
 	// Admins serves /v1/admins (nil = 404 no_store).
@@ -306,6 +308,7 @@ var routeTable = []route{
 	{Route{"DELETE", "/v1/drafts/{account}", ScopeIPC}, (*Server).handleDraftDelete},
 	{Route{"GET", "/v1/console/values", ScopeIPC}, (*Server).handleConsoleValues},
 	{Route{"POST", "/v1/console/values/reset", ScopeIPC}, (*Server).handleConsoleReset},
+	{Route{"GET", "/v1/config/changes", ScopeIPC}, (*Server).handleConfigChanges},
 	{Route{"GET", "/v1/privacy/notice", ScopeAdmin}, (*Server).handlePrivacyNotice},
 	{Route{"PUT", "/v1/privacy/notice", ScopeAdmin}, (*Server).handlePrivacyDraft},
 	{Route{"POST", "/v1/privacy/notice/publish", ScopeAdmin}, (*Server).handlePrivacyPublish},

@@ -65,6 +65,9 @@ func TestValidate_StandaloneRules(t *testing.T) {
 		{"privacy_in_proxy", minimalTOML + "[privacy]\nmass_guard = 5\n", "privacy", "needs server.mode = vault or standalone"},
 		{"privacy_in_proxy_with_signin_history", testStore + minimalTOML + "[privacy]\nsignin_history_days = 30\nmass_guard = 5\n", "privacy", "needs server.mode = vault or standalone"},
 		{"signin_history_without_store", minimalTOML + "[privacy]\nsignin_history_days = 0\n", "privacy.signin_history_days", "[store] is required"},
+		{"change_values_without_store", minimalTOML + "[privacy]\nchange_values_days = 30\n", "privacy.change_values_days", "[store] is required"},
+		{"change_values_high", standaloneTOML + "[privacy]\nanonymise_after_days = 3650\nchange_values_days = 3651\n", "privacy.change_values_days", "must be between 0 and 3650"},
+		{"change_values_past_the_data", standaloneTOML + "[privacy]\nanonymise_after_days = 365\nchange_values_days = 366\n", "privacy.change_values_days", "must be at most anonymise_after_days (365)"},
 		{"privacy_change_notice_low", standaloneTOML + "[privacy]\nchange_notice_days = 0\n", "privacy.change_notice_days", "must be between 1 and 90"},
 		{"privacy_change_notice_high", standaloneTOML + "[privacy]\nchange_notice_days = 91\n", "privacy.change_notice_days", "must be between 1 and 90"},
 		{"privacy_copy_high", standaloneTOML + "[privacy]\ncopy_available_days = 31\n", "privacy.copy_available_days", "must be between 1 and 30"},
@@ -107,7 +110,14 @@ func TestValidate_StandaloneValid(t *testing.T) {
 	if rep := validate(mustLoad(t, testStore+minimalTOML+"[privacy]\nsignin_history_days = 0\n")); !rep.OK() {
 		t.Errorf("the term of the sign-in history in proxy with [store]: %v", rep)
 	}
-	if c.Privacy != DefaultPrivacy() || c.Privacy.AnonymiseAfterDays != 1095 || c.Privacy.ChangeNoticeDays != 7 || c.Privacy.SigninHistoryDays != 90 {
+	// So does the log of values, up to the term of the data of an account.
+	for _, text := range []string{testStore + minimalTOML + "[privacy]\nchange_values_days = 0\nsignin_history_days = 30\n",
+		standaloneTOML + "[privacy]\nanonymise_after_days = 365\nchange_values_days = 365\n"} {
+		if rep := validate(mustLoad(t, text)); !rep.OK() {
+			t.Errorf("the term of the log of values: %v", rep)
+		}
+	}
+	if c.Privacy != DefaultPrivacy() || c.Privacy.ChangeValuesDays != 90 || c.Privacy.AnonymiseAfterDays != 1095 || c.Privacy.ChangeNoticeDays != 7 || c.Privacy.SigninHistoryDays != 90 {
 		t.Errorf("[privacy] defaults (SPEC §29.4): %+v", c.Privacy)
 	}
 	if err := (&Privacy{GraceDays: 30}).Validate(); err == nil || !strings.Contains(err.Error(), "privacy.mass_guard") {

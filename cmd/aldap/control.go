@@ -387,12 +387,12 @@ func apiOptions(d *daemon, ctl *controller, emergency api.EmergencyAdmin) api.Op
 	if st.vault != nil && st.vault.inactive != nil {
 		o.Inactivity = ctl
 	}
-	o.SigninHistory = ctl
+	o.SigninHistory, o.Values = ctl, ctl
 	if st.vault != nil && st.vault.pw != nil {
 		o.Breached = ctl
 		o.Ages = ctl
-		o.Transition = func(profile string, until *time.Time) error {
-			_, err := ctl.SetTransition(profile, until)
+		o.Transition = func(profile string, until *time.Time, by, ip string) error {
+			_, err := ctl.SetTransition(profile, until, by, ip)
 			return err
 		}
 	}

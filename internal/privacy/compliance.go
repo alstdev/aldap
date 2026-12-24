@@ -140,6 +140,7 @@ func (s *Service) Compliance(ctx context.Context, cb ComplianceBasis) ([]Complia
 	out = append(out, ComplianceItem{ID: CheckTerms, State: StateDone, Terms: map[string]int{
 		"grace_days": t.GraceDays, "anonymise_after_days": t.AnonymiseAfterDays,
 		"copy_available_days": t.CopyAvailableDays, "breach_log_days": t.BreachLogDays, "signin_history_days": t.SigninHistoryDays,
+		"change_values_days": t.ChangeValuesDays,
 	}})
 
 	if s.config().Mode != ModeProxy {

@@ -265,12 +265,14 @@ func (c *controller) PrivacySettings() (api.PrivacySettings, error) {
 
 // SetPrivacySettings implements api.Privacy: the request is the full set
 // of stored values of [privacy].
-func (c *controller) SetPrivacySettings(o privacy.TermsOverride) (api.PrivacySettings, []string, error) {
+func (c *controller) SetPrivacySettings(o privacy.TermsOverride, by, ip string) (api.PrivacySettings, []string, error) {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
 	v, p, err := c.privacyStore()
 	if err != nil {
 		return api.PrivacySettings{}, nil, err
 	}
-	keys, err := checkPrivacySettings(v, o)
+	keys, err := checkPrivacySettings(c.daemon().cfg, v, o)
 	if err != nil {
 		return api.PrivacySettings{}, nil, err
 	}
@@ -278,11 +280,16 @@ func (c *controller) SetPrivacySettings(o privacy.TermsOverride) (api.PrivacySet
 		return api.PrivacySettings{}, nil, err
 	}
 	if len(keys) > 0 {
+		before, err := v.readStored()
+		if err != nil {
+			return api.PrivacySettings{}, nil, err
+		}
 		if err := p.SetTermsOverride(o); err != nil {
 			return api.PrivacySettings{}, nil, privacyAPIError(err)
 		}
 		v.applyDirTerms()
-		v.noteSigninDays()
+		v.noteLogDays()
+		v.logStored(c.daemon().cfg, before, keys, by, ip)
 	}
 	out, err := c.PrivacySettings()
 	return out, keys, err

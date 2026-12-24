@@ -140,11 +140,11 @@ func TestAge_SettingsGrace(t *testing.T) {
 		{Policy: &vault.PolicyOverride{ExpireWarning: ptr(day - 1)}},
 		{Policy: &vault.PolicyOverride{ExpireWarning: ptr(91 * day)}},
 	} {
-		if _, _, err := p.ctl.SetSettings(bad); !errors.Is(err, api.ErrBadRequest) {
+		if _, _, err := p.ctl.SetSettings(bad, "test", ""); !errors.Is(err, api.ErrBadRequest) {
 			t.Fatalf("%+v: %v", *bad.Policy, err)
 		}
 	}
-	out, keys, err := p.ctl.SetSettings(api.SettingsRequest{Policy: &vault.PolicyOverride{MaxAge: ptr(day)}})
+	out, keys, err := p.ctl.SetSettings(api.SettingsRequest{Policy: &vault.PolicyOverride{MaxAge: ptr(day)}}, "test", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestAge_SettingsGrace(t *testing.T) {
 		t.Fatalf("bind 15 days after the change: %v", err)
 	}
 	// Off again: the password is valid at once.
-	if _, _, err := p.ctl.SetSettings(api.SettingsRequest{}); err != nil {
+	if _, _, err := p.ctl.SetSettings(api.SettingsRequest{}, "test", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.r.userBind(t, "bob.brown@test.aldap", bobOwn); err != nil {
@@ -316,13 +316,13 @@ func TestAge_AppEdit(t *testing.T) {
 	p.serveReloads(t)
 	ctx := context.Background()
 	per, own, month := "per_profile", "own", int64(720*3600)
-	if _, err := p.ctl.EditApp(ctx, "app", webapi.EditRequest{Password: ptr("bogus")}, "test"); !errors.Is(err, api.ErrBadRequest) {
+	if _, err := p.ctl.EditApp(ctx, "app", webapi.EditRequest{Password: ptr("bogus")}, "test", ""); !errors.Is(err, api.ErrBadRequest) {
 		t.Fatalf("an unknown value of password: %v", err)
 	}
-	if _, err := p.ctl.EditApp(ctx, "app", webapi.EditRequest{AppPasswordMaxAgeS: &month}, "test"); !errors.Is(err, api.ErrBadRequest) {
+	if _, err := p.ctl.EditApp(ctx, "app", webapi.EditRequest{AppPasswordMaxAgeS: &month}, "test", ""); !errors.Is(err, api.ErrBadRequest) {
 		t.Fatalf("app_password_max_age with password = main: %v", err)
 	}
-	if _, err := p.ctl.EditApp(ctx, "app", webapi.EditRequest{Password: &per, AppPassword: &own, AppPasswordMaxAgeS: &month}, "test"); err != nil {
+	if _, err := p.ctl.EditApp(ctx, "app", webapi.EditRequest{Password: &per, AppPassword: &own, AppPasswordMaxAgeS: &month}, "test", ""); err != nil {
 		t.Fatal(err)
 	}
 	c := p.ctl.daemon().appConsole("app")
@@ -337,7 +337,7 @@ func TestAge_AppEdit(t *testing.T) {
 		t.Fatalf("the limits in force: %+v", l)
 	}
 	main := "main"
-	if _, err := p.ctl.EditApp(ctx, "app", webapi.EditRequest{Password: &main}, "test"); err != nil {
+	if _, err := p.ctl.EditApp(ctx, "app", webapi.EditRequest{Password: &main}, "test", ""); err != nil {
 		t.Fatal(err)
 	}
 	if c := p.ctl.daemon().appConsole("app"); c.Stored != nil {

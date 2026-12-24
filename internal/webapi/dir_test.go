@@ -73,7 +73,7 @@ func newOwnEnv(t *testing.T, opts ...envOpt) *ownEnv {
 	e.s.o.Own = d
 	e.s.o.Importer = &migrate.Importer{Dir: d, Vault: noVault{}, Events: e.ev, Now: e.clk.now,
 		Account: func(u directory.User) vault.Account { return vault.Account{Key: "k-" + u.ID, Name: u.UID} }}
-	e.s.o.SetCapture = func(*time.Time) error { return nil }
+	e.s.o.SetCapture = func(*time.Time, string, string) error { return nil }
 	o := &ownEnv{env: e, d: d, p: p, admins: map[string]*fakeAdmin{}, sessions: map[string]Login{}}
 	// The sign-in moves the clock: it comes first, so the other sessions
 	// start at the time the test starts at.

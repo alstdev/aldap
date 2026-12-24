@@ -177,7 +177,9 @@ type vaultState struct {
 	// history is the sign-in history (SPEC §38.5, signinhistory.go); bus
 	// the event bus it reads, nil until the runtime state starts it.
 	history *signinState
-	bus     *events.Bus
+	// values is the log of values (SPEC §42.3, changevalues.go).
+	values *valuesState
+	bus    *events.Bus
 	// lostMu serializes the passes over the accounts that left the copies
 	// or the selection (lost.go); seen holds the accounts of the copies
 	// the last pass saw, and of the copies on disk read since; lost is
@@ -591,7 +593,7 @@ func (v *vaultState) unlocked() {
 	v.rereadBreached()
 	v.noteAges()
 	v.noteInactive()
-	v.noteSigninDays()
+	v.noteLogDays()
 	v.keepSystems()
 	if v.apps != nil {
 		v.apps.Forget()

@@ -23,7 +23,7 @@ type SettingsPanel interface {
 	// Everything is checked before anything is written; a change in a
 	// group the configuration does not let the console change is
 	// ErrNotAllowed.
-	SetSettings(req SettingsRequest) (Settings, []string, error)
+	SetSettings(req SettingsRequest, by, ip string) (Settings, []string, error)
 }
 
 // Settings are the values the panel may change; they are kept in the
@@ -205,7 +205,7 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, c *ca
 	if !decodeJSON(w, r, &in, false) {
 		return
 	}
-	out, keys, err := p.SetSettings(in)
+	out, keys, err := p.SetSettings(in, c.token, c.ip)
 	var names *HintNamesError
 	if errors.As(err, &names) {
 		writeJSON(w, http.StatusConflict, names.Refusal())

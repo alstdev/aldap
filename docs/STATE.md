@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 38b, частина 1b, PR 3: журнал значень налаштувань, версія 0.84.0 (2026-12-24)
+- Журнал — `internal/changes` (сховище, схема 19, кошик `change_values`); запис і видалення — `cmd/aldap/changevalues.go`. Нова дія, що змінює налаштування, пише туди «було» й «стало» (`logValues`, `logStored`) і отримує `by` та `ip`.
+- Читання: `GET /v1/config/changes` (лише IPC), `GET /v1/web/admin/config/changes` (`admin`, дозвіл сервера); сторінка — `internal/web/admin/changes.go`; CLI — `cmd/aldapctl/changes.go`.
+- `config_changed` більше не містить значень. Строк — `privacy.change_values_days`, діє і в `proxy` зі сховищем.
+- Тести: `TestStage38b_ValueLog`, `TestStage38b_ValueLogTerm`, `TestChanges_*`, `TestConfigChanges`.
+- Для 38b-4 лишилося: картки людей у цьому журналі, повідомлення про обробку даних і копія даних (§42.3).
+- Далі: 38b-2 — паролі, сеанси, 2FA.
+
 ## Stage 38b, частина 1b, PR 2: тривоги, версія 0.83.0 (2026-12-24)
 - Нова причина тривоги: `api.AlertCauses`, функція в `cmd/aldap/alerts.go`, текст у `internal/web/admin/alerts.go` і в `aldapctl` (`alertText`); тест `TestAlerts_EveryCause`.
 - Тривоги йдуть у відповіді `GET session`; для нижчих ролей їх складає `oneOfEach` у `rolefilter.go`.

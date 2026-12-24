@@ -167,10 +167,9 @@ func TestScrub(t *testing.T) {
 		t.Errorf("upstream_down: %+v", s)
 	}
 	c := e.record(events.Event{Event: events.ConfigChanged, Level: events.LevelMedium, Account: pdAccount, ClientIP: pdIP,
-		Data: map[string]any{"origin": "console", "keys": []string{"ratelimit.ip.window", "server.trusted_proxies"}, "by": pdAccount,
-			"changes": []map[string]any{{"key": "ratelimit.ip.window", "from": `"15m0s"`, "to": `"20m0s"`}}}})
+		Data: map[string]any{"origin": "console", "keys": []string{"ratelimit.ip.window", "server.trusted_proxies"}, "by": pdAccount}})
 	if s := scrub(c); s.Data["origin"] != "console" || fmt.Sprint(s.Data["keys"]) != "[ratelimit.ip.window server.trusted_proxies]" ||
-		s.Data["by"] != nil || s.Data["changes"] != nil || s.Account != "" || s.ClientIP != "" {
+		s.Data["by"] != nil || s.Account != "" || s.ClientIP != "" {
 		t.Errorf("config_changed: %+v", s)
 	}
 	// A string that is not the name of a key is dropped; the list is

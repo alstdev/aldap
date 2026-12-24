@@ -60,6 +60,9 @@ const (
 	// RuleSigninHistory: older than privacy.signin_history_days (SPEC
 	// §38.5); with 0 every record.
 	RuleSigninHistory = "signin_history_days"
+	// RuleChangeValues: older than privacy.change_values_days (SPEC
+	// §42.3); with 0 every record.
+	RuleChangeValues = "change_values_days"
 	// RuleBrowserIdle: a browser without sign-ins for
 	// [trusted_browsers] idle (SPEC §39.10).
 	RuleBrowserIdle = "browser_idle"
@@ -75,6 +78,8 @@ const (
 	DeletedNTHash   = "nt_hash"
 	// DeletedSigninHistory counts the records of the sign-in history.
 	DeletedSigninHistory = "signin_history"
+	// DeletedChangeValues counts the records of the log of values.
+	DeletedChangeValues = "change_values"
 	// DeletedBrowsers counts the trusted browsers without sign-ins.
 	DeletedBrowsers = "browsers"
 	// DeletedAccounts counts the accounts whose records left the store

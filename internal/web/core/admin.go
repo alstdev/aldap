@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -204,6 +206,57 @@ type ConfigView struct {
 func (c *Client) AdminConfig(ctx context.Context, who Caller) (ConfigView, error) {
 	var out ConfigView
 	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"config", nil, &out)
+}
+
+// ChangesQuery selects records of the log of values: of a key or of the
+// keys of a section, older than the record Before.
+type ChangesQuery struct {
+	Key, Before string
+	Limit       int
+}
+
+// ValueChanges are values of settings before and after their changes, the
+// newest first (level 3).
+type ValueChanges struct {
+	// Days is the term of the records; 0: none are written.
+	Days    int           `json:"days"`
+	Entries []ValueChange `json:"entries"`
+	// More: older records follow the last.
+	More bool `json:"more"`
+}
+
+// ByServer is ValueChange.By of a change made with aldapctl on the
+// server.
+const ByServer = "ipc"
+
+// ValueChange is one change of a setting. From and To are JSON text;
+// empty: no value.
+type ValueChange struct {
+	ID     string    `json:"id"`
+	Time   time.Time `json:"time"`
+	Key    string    `json:"key"`
+	From   string    `json:"from,omitempty"`
+	To     string    `json:"to,omitempty"`
+	Secret bool      `json:"secret,omitempty"`
+	// Origin is OriginConsole, or OriginFile when the value of the
+	// configuration file applies again.
+	Origin string `json:"origin,omitempty"`
+	By     string `json:"by,omitempty"`
+	IP     string `json:"ip,omitempty"`
+}
+
+// AdminConfigChanges returns the records of the log of values; ErrPermit
+// without the permission of the server.
+func (c *Client) AdminConfigChanges(ctx context.Context, who Caller, q ChangesQuery) (ValueChanges, error) {
+	v := url.Values{"limit": {strconv.Itoa(q.Limit)}}
+	if q.Key != "" {
+		v.Set("key", q.Key)
+	}
+	if q.Before != "" {
+		v.Set("before", q.Before)
+	}
+	var out ValueChanges
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"config/changes?"+v.Encode(), nil, &out)
 }
 
 // Login is a new session; Session and CSRF are returned once.

@@ -291,7 +291,7 @@ func (s *Server) setCapture(w http.ResponseWriter, c *call, until *time.Time, ac
 		writeError(w, http.StatusConflict, "no_source", "no directory server is set in [migration]")
 		return
 	}
-	if err := s.o.SetCapture(until); err != nil {
+	if err := s.o.SetCapture(until, c.sess.account, c.ip); err != nil {
 		s.captureError(w, err)
 		return
 	}

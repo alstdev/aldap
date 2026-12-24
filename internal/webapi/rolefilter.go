@@ -634,9 +634,9 @@ func hideTrap(m map[string]any) {
 	}
 }
 
-// configTexts are the data of events with a text of the checks or a value
-// of the configuration.
-var configTexts = map[string][]string{events.ConfigReload: {"errors"}, events.InsecureConfig: {"message"}, events.ConfigChanged: {"changes"}}
+// configTexts are the data of events with a text of the checks of the
+// configuration.
+var configTexts = map[string][]string{events.ConfigReload: {"errors"}, events.InsecureConfig: {"message"}}
 
 // plainRecords leaves out the events of the traps, which name them, and
 // the texts and values of the configuration.

@@ -191,11 +191,11 @@ type Consoles interface {
 	// CloseNotice closes the notice of the set fingerprint names.
 	CloseNotice(fingerprint, by string) error
 	AppForm() (AppForm, error)
-	CreateApp(ctx context.Context, req AppRequest, by string) (AppPassword, error)
-	UpdateApp(ctx context.Context, name string, req AppRequest, by string) (App, error)
-	EditApp(ctx context.Context, name string, req EditRequest, by string) (App, error)
-	DeleteApp(ctx context.Context, name, by string) error
-	ReissueApp(ctx context.Context, name, by string) (AppPassword, error)
+	CreateApp(ctx context.Context, req AppRequest, by, ip string) (AppPassword, error)
+	UpdateApp(ctx context.Context, name string, req AppRequest, by, ip string) (App, error)
+	EditApp(ctx context.Context, name string, req EditRequest, by, ip string) (App, error)
+	DeleteApp(ctx context.Context, name, by, ip string) error
+	ReissueApp(ctx context.Context, name, by, ip string) (AppPassword, error)
 	ExportApp(name string) (AppExport, error)
 }
 
@@ -243,7 +243,7 @@ func (s *Server) handleAppCreate(w http.ResponseWriter, r *http.Request, c *call
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
-	out, err := p.CreateApp(r.Context(), req, c.sess.account)
+	out, err := p.CreateApp(r.Context(), req, c.sess.account, c.ip)
 	if err != nil {
 		s.panelError(w, err)
 		return
@@ -265,7 +265,7 @@ func (s *Server) handleAppUpdate(w http.ResponseWriter, r *http.Request, c *call
 		writeError(w, http.StatusBadRequest, "bad_request", "the name of an application does not change")
 		return
 	}
-	out, err := p.UpdateApp(r.Context(), c.params["profile"], req, c.sess.account)
+	out, err := p.UpdateApp(r.Context(), c.params["profile"], req, c.sess.account, c.ip)
 	if err != nil {
 		s.panelError(w, err)
 		return
@@ -283,7 +283,7 @@ func (s *Server) handleAppEdit(w http.ResponseWriter, r *http.Request, c *call) 
 	if !decode(w, r, &req) {
 		return
 	}
-	out, err := p.EditApp(r.Context(), c.params["profile"], req, c.sess.account)
+	out, err := p.EditApp(r.Context(), c.params["profile"], req, c.sess.account, c.ip)
 	if err != nil {
 		s.panelError(w, err)
 		return
@@ -298,7 +298,7 @@ func (s *Server) handleAppDelete(w http.ResponseWriter, r *http.Request, c *call
 		return
 	}
 	name := c.params["profile"]
-	if err := p.DeleteApp(r.Context(), name, c.sess.account); err != nil {
+	if err := p.DeleteApp(r.Context(), name, c.sess.account, c.ip); err != nil {
 		s.panelError(w, err)
 		return
 	}
@@ -311,7 +311,7 @@ func (s *Server) handleAppPassword(w http.ResponseWriter, r *http.Request, c *ca
 	if !ok {
 		return
 	}
-	out, err := p.ReissueApp(r.Context(), c.params["profile"], c.sess.account)
+	out, err := p.ReissueApp(r.Context(), c.params["profile"], c.sess.account, c.ip)
 	if err != nil {
 		s.panelError(w, err)
 		return

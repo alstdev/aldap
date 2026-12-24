@@ -19,10 +19,10 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"aldap/internal/api"
 	"aldap/internal/cfgstore"
+	"aldap/internal/changes"
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/record"
@@ -546,7 +546,7 @@ func (c *controller) applyDraft(ctx context.Context, account, by, ip string, che
 	for _, e := range view.Entries {
 		before[e.Key], secret[e.Key] = e.Current, e.Secret
 	}
-	c.configChanged(changedByConsole, c.configDiff(keys, before, secret, true), by, ip)
+	c.configChanged(v, changedByConsole, keys, before, secret, true, by, ip)
 	return webapi.DraftApplied{Keys: keys, Restart: restart}, nil
 }
 
@@ -756,82 +756,48 @@ func (c *controller) resetValues(ctx context.Context, keys []string, all bool, b
 	before := make(map[string]string, len(had))
 	secret := map[string]bool{}
 	for _, k := range had {
-		if v, err := d.cfg.KeyValue(k); err == nil {
-			before[k] = v
+		if text, err := valueInForce(d.cfg, v, k); err == nil {
+			before[k] = text
 		}
 		if ck, err := d.fileConfig().ConsoleKey(k); err == nil {
 			secret[k] = ck.Secret
 		}
 	}
 	err = c.Reload(ctx)
-	c.configChanged(changedToFile, c.configDiff(had, before, secret, err == nil), by, ip)
+	c.configChanged(v, changedToFile, had, before, secret, err == nil, by, ip)
 	if err != nil {
 		return had, fmt.Errorf("%w: the values were removed, the configuration did not reload: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
 	}
 	return had, nil
 }
 
-// maxDiffValue bounds the text of a value in the difference of
-// config_changed: a value of the console may be 64 KiB.
-const maxDiffValue = 1024
-
-// configDiff is the difference of config_changed (SPEC §33.4): each key
-// with the value in force before and, after a reload, the value in force
-// now; a secret names only that it changed.
-func (c *controller) configDiff(keys []string, before map[string]string, secret map[string]bool, reloaded bool) []map[string]any {
+// configChanged reports keys the console changed or returned to the file
+// (SPEC §33.4): the event names them, and the log of values has the value
+// in force before and after each. Without a reload the value of the file
+// is the one that follows.
+func (c *controller) configChanged(v *vaultState, origin string, keys []string, before map[string]string, secret map[string]bool, reloaded bool, by, ip string) {
 	d := c.daemon()
-	out := make([]map[string]any, 0, len(keys))
+	list := make([]changes.Change, 0, len(keys))
 	for _, k := range keys {
-		ch := map[string]any{"key": k}
-		if secret[k] {
-			ch["secret"] = true
-			out = append(out, ch)
-			continue
+		ch := changes.Change{Field: k, Secret: secret[k], Origin: changes.OriginFile}
+		if reloaded && d.cfg.KeyOrigin(k) == config.OriginConsole {
+			ch.Origin = changes.OriginConsole
 		}
-		cut := false
-		if v, ok := before[k]; ok && v != "" {
-			ch["from"], cut = clipValue(config.ShownLinks(k, v))
-		}
-		if reloaded {
-			if v, err := d.cfg.KeyValue(k); err == nil && v != "" {
-				var c2 bool
-				ch["to"], c2 = clipValue(config.ShownLinks(k, v))
-				cut = cut || c2
+		if !secret[k] {
+			to, err := valueInForce(d.cfg, v, k)
+			if !reloaded {
+				to, err = d.fileConfig().KeyValue(k)
 			}
+			if err != nil {
+				to = ""
+			}
+			ch = valueChange(k, before[k], to, ch.Origin)
 		}
-		if cut {
-			ch["truncated"] = true
-		}
-		out = append(out, ch)
+		list = append(list, ch)
 	}
-	return out
-}
-
-// clipValue cuts the text of a value to maxDiffValue bytes on a boundary
-// of a character.
-func clipValue(s string) (string, bool) {
-	if len(s) <= maxDiffValue {
-		return s, false
-	}
-	n := maxDiffValue
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n], true
-}
-
-// configChanged reports keys the console changed or returned to the
-// file, with the difference without secrets.
-func (c *controller) configChanged(origin string, changes []map[string]any, by, ip string) {
-	keys := make([]string, 0, len(changes))
-	for _, ch := range changes {
-		if k, ok := ch["key"].(string); ok {
-			keys = append(keys, k)
-		}
-	}
-	d := c.daemon()
+	v.logValues(by, ip, list)
 	d.events.Emit(events.Event{Event: events.ConfigChanged, Level: events.LevelMedium, ClientIP: ip, Account: by,
-		Data: map[string]any{"origin": origin, "keys": keys, "changes": changes, "by": by}})
+		Data: map[string]any{"origin": origin, "keys": keys, "by": by}})
 }
 
 // findDraft returns the draft of the account named by its key or by the

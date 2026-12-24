@@ -583,6 +583,13 @@ the server for the session, role `admin`. A call of level 3 without it is `403 p
   or table of names (one key for the whole of it). A secret has `secret: true` and no value, and
   `empty: true` when it is not set; the names of the variables and the paths of the files that
   hold secrets are shown. Each view is `admin_action` `config_view`.
+- `GET config/changes?key=<key>&before=<id>&limit=<n>` (level 3) gives the log of values (SPEC
+  §42.3): `days` (the term, `privacy.change_values_days`; `0`: none are written), `entries`, the
+  newest first — `id`, `time`, `key`, `from`, `to`, `secret`, `origin`, `by`, `ip` — and `more`.
+  `key` takes a key or a section with the keys under it; `before` is the `id` of the last record of
+  the page before. A secret has no value; equal `from` and `to` mean that a part that is not shown
+  changed. Each view is `admin_action` `config_view` with the target `changes`. `404 no_store`
+  without `[store]`.
 - The page of an application (`GET apps/{profile}`) lists every key of the profile, set or not,
   each with `pattern` and `empty` as above. Without the permission a key of level 3 (secrets, the
   variables and files that hold them, other paths of files, the trap accounts) has its `key`,
@@ -701,9 +708,10 @@ restart of the core and a rejected request.
   the values of «Settings» and of the applications. With `console_read_only = true` none of them
   applies and none is removed. A value of the console over a named table that the file no longer
   has does not apply.
-- Applying and returning a value emit `config_changed` with the difference without secrets
-  (docs/events.md); deleting and reviewing
-  the draft emit `admin_action` `draft_delete` and `draft_review`. The server administrator sees
+- Applying and returning a value emit `config_changed` with the names of the keys
+  (docs/events.md) and write the values before and after into the log of values
+  (`GET config/changes`); deleting and reviewing the draft emit `admin_action` `draft_delete` and
+  `draft_review`. The server administrator sees
   and removes the drafts of every account and the values of the console with `aldapctl draft` and
   `aldapctl console` (docs/aldapctl.md).
 - Without `[store]` every call of the draft answers `409 no_store`; the permission still opens

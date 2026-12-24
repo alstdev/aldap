@@ -22,6 +22,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/appstore"
+	"aldap/internal/changes"
 	"aldap/internal/config"
 	"aldap/internal/secret"
 	"aldap/internal/webapi"
@@ -588,8 +589,9 @@ func withApp(set consoleSet, a appstore.App) consoleSet {
 
 // consoleChange runs one change of the values of the console: under the
 // lock of configuration changes it checks, writes and reloads; when the
-// reload fails the records of the name are put back.
-func (c *controller) consoleChange(ctx context.Context, name string, write func(v *vaultState) error) error {
+// reload fails the records of the name are put back. The values that
+// changed go into the log of values.
+func (c *controller) consoleChange(ctx context.Context, name, by, ip string, write func(v *vaultState) error) error {
 	v, err := c.consoleVault(c.daemon())
 	if err != nil {
 		return err
@@ -598,6 +600,7 @@ func (c *controller) consoleChange(ctx context.Context, name string, write func(
 	if err != nil {
 		return err
 	}
+	before := c.daemon().cfg
 	if err := write(v); err != nil {
 		return err
 	}
@@ -607,11 +610,15 @@ func (c *controller) consoleChange(ctx context.Context, name string, write func(
 		}
 		return fmt.Errorf("%w: the change could not be applied: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
 	}
+	v.logValues(by, ip, profileChanges(name, before, c.daemon().cfg))
 	return nil
 }
 
+// keyPasswordHash is the key of the technical password of a profile.
+func keyPasswordHash(name string) string { return "profile." + name + ".client_bind.password_hash" }
+
 // CreateApp implements webapi.Panel.
-func (c *controller) CreateApp(ctx context.Context, req webapi.AppRequest, by string) (webapi.AppPassword, error) {
+func (c *controller) CreateApp(ctx context.Context, req webapi.AppRequest, by, ip string) (webapi.AppPassword, error) {
 	c.cfgMu.Lock()
 	defer c.cfgMu.Unlock()
 	d := c.daemon()
@@ -637,7 +644,7 @@ func (c *controller) CreateApp(ctx context.Context, req webapi.AppRequest, by st
 		return webapi.AppPassword{}, err
 	}
 	var pw string
-	err = c.consoleChange(ctx, a.Name, func(v *vaultState) error {
+	err = c.consoleChange(ctx, a.Name, by, ip, func(v *vaultState) error {
 		var err error
 		pw, err = v.apps.Create(a, by)
 		return appstoreError(err)
@@ -649,15 +656,15 @@ func (c *controller) CreateApp(ctx context.Context, req webapi.AppRequest, by st
 }
 
 // UpdateApp implements webapi.Panel.
-func (c *controller) UpdateApp(ctx context.Context, name string, req webapi.AppRequest, by string) (webapi.App, error) {
+func (c *controller) UpdateApp(ctx context.Context, name string, req webapi.AppRequest, by, ip string) (webapi.App, error) {
 	c.cfgMu.Lock()
 	defer c.cfgMu.Unlock()
-	return c.updateApp(ctx, name, func(appstore.App) (webapi.AppRequest, error) { return req, nil }, by)
+	return c.updateApp(ctx, name, func(appstore.App) (webapi.AppRequest, error) { return req, nil }, by, ip)
 }
 
 // updateApp changes an application of the console to the request build
 // makes of its current values; the caller holds cfgMu.
-func (c *controller) updateApp(ctx context.Context, name string, build func(cur appstore.App) (webapi.AppRequest, error), by string) (webapi.App, error) {
+func (c *controller) updateApp(ctx context.Context, name string, build func(cur appstore.App) (webapi.AppRequest, error), by, ip string) (webapi.App, error) {
 	d := c.daemon()
 	file := d.fileConfig()
 	set, err := c.currentSet(d)
@@ -679,7 +686,7 @@ func (c *controller) updateApp(ctx context.Context, name string, build func(cur 
 	if err := checkApp(file, withApp(set, a), a, c.o.Secrets); err != nil {
 		return webapi.App{}, err
 	}
-	err = c.consoleChange(ctx, name, func(v *vaultState) error {
+	err = c.consoleChange(ctx, name, by, ip, func(v *vaultState) error {
 		_, err := v.apps.Update(a, by)
 		return appstoreError(err)
 	})
@@ -691,7 +698,7 @@ func (c *controller) updateApp(ctx context.Context, name string, build func(cur 
 
 // DeleteApp implements webapi.Panel. The technical password goes with
 // the application.
-func (c *controller) DeleteApp(ctx context.Context, name, by string) error {
+func (c *controller) DeleteApp(ctx context.Context, name, by, ip string) error {
 	c.cfgMu.Lock()
 	defer c.cfgMu.Unlock()
 	d := c.daemon()
@@ -706,7 +713,7 @@ func (c *controller) DeleteApp(ctx context.Context, name, by string) error {
 	if !file.ConsoleMayCreate() {
 		return notAllowed(file, keyConsoleApps)
 	}
-	err = c.consoleChange(ctx, name, func(v *vaultState) error {
+	err = c.consoleChange(ctx, name, by, ip, func(v *vaultState) error {
 		return appstoreError(v.apps.Delete(name))
 	})
 	if err == nil {
@@ -717,7 +724,7 @@ func (c *controller) DeleteApp(ctx context.Context, name, by string) error {
 
 // ReissueApp implements webapi.Panel: the old password stops once the
 // new configuration serves. A secret of the file is never reissued.
-func (c *controller) ReissueApp(ctx context.Context, name, by string) (webapi.AppPassword, error) {
+func (c *controller) ReissueApp(ctx context.Context, name, by, ip string) (webapi.AppPassword, error) {
 	c.cfgMu.Lock()
 	defer c.cfgMu.Unlock()
 	d := c.daemon()
@@ -737,7 +744,7 @@ func (c *controller) ReissueApp(ctx context.Context, name, by string) (webapi.Ap
 		return webapi.AppPassword{}, notAllowed(file, keyConsoleApps)
 	}
 	var pw string
-	err = c.consoleChange(ctx, name, func(v *vaultState) error {
+	err = c.consoleChange(ctx, name, by, ip, func(v *vaultState) error {
 		var err error
 		pw, err = v.apps.Reissue(name, by)
 		return appstoreError(err)
@@ -745,20 +752,21 @@ func (c *controller) ReissueApp(ctx context.Context, name, by string) (webapi.Ap
 	if err != nil {
 		return webapi.AppPassword{}, err
 	}
+	d.state.vault.logValues(by, ip, []changes.Change{{Field: keyPasswordHash(name), Secret: true, Origin: changes.OriginConsole}})
 	return webapi.AppPassword{Name: name, BindDN: set.apps[i].BindDN, Password: pw}, nil
 }
 
 // EditApp implements webapi.Panel: the values over an application of the
 // file. A value equal to the one of the file is not kept.
-func (c *controller) EditApp(ctx context.Context, name string, req webapi.EditRequest, by string) (webapi.App, error) {
+func (c *controller) EditApp(ctx context.Context, name string, req webapi.EditRequest, by, ip string) (webapi.App, error) {
 	c.cfgMu.Lock()
 	defer c.cfgMu.Unlock()
-	return c.editApp(ctx, name, func(*appstore.Edit) webapi.EditRequest { return req }, by)
+	return c.editApp(ctx, name, func(*appstore.Edit) webapi.EditRequest { return req }, by, ip)
 }
 
 // editApp keeps the values over an application of the file that build
 // makes of those kept now (nil: none); the caller holds cfgMu.
-func (c *controller) editApp(ctx context.Context, name string, build func(stored *appstore.Edit) webapi.EditRequest, by string) (webapi.App, error) {
+func (c *controller) editApp(ctx context.Context, name string, build func(stored *appstore.Edit) webapi.EditRequest, by, ip string) (webapi.App, error) {
 	d := c.daemon()
 	file := d.fileConfig()
 	p := file.Profiles[name]
@@ -806,7 +814,7 @@ func (c *controller) editApp(ctx context.Context, name string, build func(stored
 	if err != nil {
 		return webapi.App{}, withFile(err)
 	}
-	err = c.consoleChange(ctx, name, func(v *vaultState) error {
+	err = c.consoleChange(ctx, name, by, ip, func(v *vaultState) error {
 		return appstoreError(v.apps.SetEdit(name, e, by))
 	})
 	if err != nil {
@@ -818,7 +826,7 @@ func (c *controller) editApp(ctx context.Context, name string, build func(stored
 // PatchApp implements api.ConsoleApps (aldapctl app set): the values the
 // request gives change and the others stay, with the checks and the
 // permissions of UpdateApp and EditApp.
-func (c *controller) PatchApp(ctx context.Context, name string, req api.AppPatch, by string) error {
+func (c *controller) PatchApp(ctx context.Context, name string, req api.AppPatch, by, ip string) error {
 	c.cfgMu.Lock()
 	defer c.cfgMu.Unlock()
 	if c.daemon().fileConfig().Profiles[name] != nil {
@@ -840,7 +848,7 @@ func (c *controller) PatchApp(ctx context.Context, name string, req api.AppPatch
 			out.InactiveWarning = override(out.InactiveWarning, req.InactiveWarning)
 			out.InactiveRestore = override(out.InactiveRestore, req.InactiveRestore)
 			return out
-		}, by)
+		}, by, ip)
 		return err
 	}
 	_, err := c.updateApp(ctx, name, func(cur appstore.App) (webapi.AppRequest, error) {
@@ -861,7 +869,7 @@ func (c *controller) PatchApp(ctx context.Context, name string, req api.AppPatch
 		out.SecondFactor = *override(&out.SecondFactor, req.SecondFactor)
 		out.BindDN = *override(&out.BindDN, req.BindDN)
 		return out, nil
-	}, by)
+	}, by, ip)
 	return err
 }
 

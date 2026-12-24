@@ -152,6 +152,7 @@ usage error.
 | `draft list [--json]` | `GET /v1/drafts`, IPC socket only: the drafts of the admin console with the account, the number of changes and when each started and changed |
 | `draft show <account> [--json]` | `GET /v1/drafts/{account}`, IPC socket only: each key of the draft with the value in force and the value typed, the findings of the check; a secret shows `(secret)` and `(replaced)` |
 | `draft delete <account>` * | `DELETE /v1/drafts/{account}`, IPC socket only: shows the account and the number of changes, asks to confirm and removes the draft |
+| `config changes [key] [--limit N] [--before ID] [--json]` | `GET /v1/config/changes`, IPC socket only: the values of settings before and after the changes made in the console, the newest first, with when, who and from which address; `key` is one key or a section; a secret shows `(secret)`; kept for `privacy.change_values_days` days |
 | `console values [--json]` | `GET /v1/console/values`, IPC socket only: the values the admin console set over keys of the configuration file, when, by whom and whether each applies; a secret shows `(secret)` |
 | `console reset <key>...\|--all` * | `POST /v1/console/values/reset`, IPC socket only: returns the keys, or with `--all` every key the console set, to the value of the configuration file and applies the configuration again |
 | `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below |

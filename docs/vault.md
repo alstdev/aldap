@@ -42,8 +42,8 @@ checks:
   values of the admin console in the bucket `console_config`, schema 14 the lock for inactivity in
   the bucket `inactivity`, schema 15 the sign-in history in the bucket `signin_history`, schema 16 the
   links for connecting 2FA in the bucket `totp_links`, schema 17 the trusted browsers in the bucket
-  `browsers`, schema 18 the systems people connected to their accounts in the bucket `systems`); a
-  migration only adds.
+  `browsers`, schema 18 the systems people connected to their accounts in the bucket `systems`, schema 19 the
+  log of values in the bucket `change_values`); a migration only adds.
 
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.
@@ -479,9 +479,9 @@ SPEC §38.5.
 - The pass of deletion (03:00 local time) deletes the records past the term, with
   `data_deleted{kind = signin_history, rule = signin_history_days}` and a rewrite of the files of the
   store. `0` keeps nothing: new records are not written and the next pass deletes the kept ones. In
-  `proxy` with `[store]` and no profile that checks a 2FA code `privacy.signin_history_days` is the
-  only key of `[privacy]`, and the pass runs for the history and the log of actions with personal
-  data alone.
+  `proxy` with `[store]` and no profile that checks a 2FA code `privacy.signin_history_days` and
+  `privacy.change_values_days` are the only keys of `[privacy]`, and the pass runs for the history,
+  the log of values and the log of actions with personal data alone.
 - While the store is locked the records wait in memory (at most 10 000; the rest are lost) and a
   selection answers from the buffer.
 - **Selection.** `GET /v1/events` with `account`, `address` (an IP address or a network),

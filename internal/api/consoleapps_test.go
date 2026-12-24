@@ -25,7 +25,7 @@ type fakeApps struct {
 	err   error
 }
 
-func (f *fakeApps) CreateApp(_ context.Context, req AppRequest, by string) (AppPassword, error) {
+func (f *fakeApps) CreateApp(_ context.Context, req AppRequest, by, _ string) (AppPassword, error) {
 	f.by, f.req = append(f.by, by), req
 	if f.err != nil {
 		return AppPassword{}, f.err
@@ -33,17 +33,17 @@ func (f *fakeApps) CreateApp(_ context.Context, req AppRequest, by string) (AppP
 	return AppPassword{Name: req.Name, BindDN: req.BindDN, Password: appSecret}, nil
 }
 
-func (f *fakeApps) PatchApp(_ context.Context, _ string, req AppPatch, by string) error {
+func (f *fakeApps) PatchApp(_ context.Context, _ string, req AppPatch, by, _ string) error {
 	f.by, f.patch = append(f.by, by), req
 	return f.err
 }
 
-func (f *fakeApps) DeleteApp(_ context.Context, _, by string) error {
+func (f *fakeApps) DeleteApp(_ context.Context, _, by, _ string) error {
 	f.by = append(f.by, by)
 	return f.err
 }
 
-func (f *fakeApps) ReissueApp(_ context.Context, name, by string) (AppPassword, error) {
+func (f *fakeApps) ReissueApp(_ context.Context, name, by, _ string) (AppPassword, error) {
 	f.by = append(f.by, by)
 	if f.err != nil {
 		return AppPassword{}, f.err

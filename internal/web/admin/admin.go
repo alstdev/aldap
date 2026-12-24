@@ -39,6 +39,7 @@ type Core interface {
 	// (SPEC §33.3, §33.4).
 	AdminPermitRequest(ctx context.Context, who core.Caller, kind, challenge, signature string) (core.Permit, error)
 	AdminConfig(ctx context.Context, who core.Caller) (core.ConfigView, error)
+	AdminConfigChanges(ctx context.Context, who core.Caller, q core.ChangesQuery) (core.ValueChanges, error)
 	// AdminConfigKey reads one key for the page that changes it; the
 	// draft calls keep what the administrator types and apply it; and
 	// AdminConfigReset returns a key to the value of the file (SPEC
@@ -319,6 +320,7 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathAdmins, h.admins)
 	h.mux.HandleFunc("GET "+pathSettings, h.settings)
 	h.mux.HandleFunc("GET "+pathConfig, h.config)
+	h.mux.HandleFunc("GET "+pathConfigChanges, h.configChanges)
 	h.mux.HandleFunc("GET "+pathConfigEdit, h.configEdit)
 	h.mux.HandleFunc("POST "+pathConfigReset, h.configReset)
 	h.mux.HandleFunc("GET "+pathDraft, h.draft)

@@ -109,6 +109,7 @@ func newRuntimeState(cfg *config.Config, log *slog.Logger, host string, secrets 
 		}
 		rs.vault.bus = bus
 		rs.vault.openSignins(bus)
+		rs.vault.openValues()
 	}
 	return rs, nil
 }

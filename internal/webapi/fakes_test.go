@@ -15,6 +15,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/approve"
+	"aldap/internal/changes"
 	"aldap/internal/config"
 	"aldap/internal/diag"
 	"aldap/internal/directory"
@@ -350,6 +351,9 @@ type fakePanel struct {
 	trap     string
 	settings []api.Setting
 	config   ConfigView
+	values   api.ValueChanges
+	// valuesErr is the answer of ValueChanges, when set.
+	valuesErr error
 	// reloadErr, copyErr and unlockErr are the refusals of Reload,
 	// BackupNow and StoreUnlock; locked makes StoreUnlock answer a store
 	// that stays locked.
@@ -602,7 +606,14 @@ func (p *fakePanel) ConfigView() (ConfigView, error) {
 	return out, p.note("config")
 }
 
-func (p *fakePanel) SetTransition(profile string, until *time.Time) (App, error) {
+func (p *fakePanel) ValueChanges(q changes.Query) (api.ValueChanges, error) {
+	if p.valuesErr != nil {
+		return api.ValueChanges{}, p.valuesErr
+	}
+	return p.values, p.note("changes %q %d %q", q.Field, q.Limit, q.Before)
+}
+
+func (p *fakePanel) SetTransition(profile string, until *time.Time, _, _ string) (App, error) {
 	what := "reset"
 	if until != nil {
 		what = until.UTC().Format(time.RFC3339)
@@ -686,7 +697,7 @@ func (p *fakePanel) StoreUnlock(context.Context) (api.StoreStatus, error) {
 
 func (p *fakePanel) Settings() (Settings, error) { return Settings{Mode: "vault"}, p.note("settings") }
 
-func (p *fakePanel) SetSettings(req SettingsRequest) (Settings, []string, error) {
+func (p *fakePanel) SetSettings(req SettingsRequest, _, _ string) (Settings, []string, error) {
 	p.mu.Lock()
 	p.lastSet = req
 	keys := p.keys
@@ -1565,15 +1576,15 @@ func (p *fakePanel) AppForm() (AppForm, error) {
 	return AppForm{Listen: []string{"127.0.0.1:6640"}}, p.note("app_form")
 }
 
-func (p *fakePanel) CreateApp(_ context.Context, req AppRequest, by string) (AppPassword, error) {
+func (p *fakePanel) CreateApp(_ context.Context, req AppRequest, by, _ string) (AppPassword, error) {
 	return AppPassword{Name: req.Name, BindDN: req.BindDN, Password: "generated"}, p.note("app_create %s %s", req.Name, by)
 }
 
-func (p *fakePanel) UpdateApp(_ context.Context, name string, req AppRequest, by string) (App, error) {
+func (p *fakePanel) UpdateApp(_ context.Context, name string, req AppRequest, by, _ string) (App, error) {
 	return App{ProfileInfo: api.ProfileInfo{Name: name}}, p.note("app_update %s %s %s", name, req.Title, by)
 }
 
-func (p *fakePanel) EditApp(_ context.Context, name string, req EditRequest, by string) (App, error) {
+func (p *fakePanel) EditApp(_ context.Context, name string, req EditRequest, by, _ string) (App, error) {
 	title := "<nil>"
 	if req.Title != nil {
 		title = *req.Title
@@ -1581,11 +1592,11 @@ func (p *fakePanel) EditApp(_ context.Context, name string, req EditRequest, by 
 	return App{ProfileInfo: api.ProfileInfo{Name: name}}, p.note("app_edit %s %s %s", name, title, by)
 }
 
-func (p *fakePanel) DeleteApp(_ context.Context, name, by string) error {
+func (p *fakePanel) DeleteApp(_ context.Context, name, by, _ string) error {
 	return p.note("app_delete %s %s", name, by)
 }
 
-func (p *fakePanel) ReissueApp(_ context.Context, name, by string) (AppPassword, error) {
+func (p *fakePanel) ReissueApp(_ context.Context, name, by, _ string) (AppPassword, error) {
 	return AppPassword{Name: name, Password: "generated"}, p.note("app_password %s %s", name, by)
 }
 

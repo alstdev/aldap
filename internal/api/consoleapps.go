@@ -76,12 +76,12 @@ type AppPatch struct {
 // ErrNotFound an unknown application and with ErrBadRequest a value that
 // fails the checks of aldap check.
 type ConsoleApps interface {
-	CreateApp(ctx context.Context, req AppRequest, by string) (AppPassword, error)
-	PatchApp(ctx context.Context, name string, req AppPatch, by string) error
-	DeleteApp(ctx context.Context, name, by string) error
+	CreateApp(ctx context.Context, req AppRequest, by, ip string) (AppPassword, error)
+	PatchApp(ctx context.Context, name string, req AppPatch, by, ip string) error
+	DeleteApp(ctx context.Context, name, by, ip string) error
 	// ReissueApp gives a new technical password; the old one stops at
 	// once.
-	ReissueApp(ctx context.Context, name, by string) (AppPassword, error)
+	ReissueApp(ctx context.Context, name, by, ip string) (AppPassword, error)
 	ExportApp(name string) (AppExport, error)
 }
 
@@ -103,7 +103,7 @@ func (s *Server) handleAppCreate(w http.ResponseWriter, r *http.Request, c *call
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
-	out, err := a.CreateApp(r.Context(), req, c.token)
+	out, err := a.CreateApp(r.Context(), req, c.token, c.ip)
 	if err != nil {
 		vaultError(w, err)
 		return
@@ -126,7 +126,7 @@ func (s *Server) handleAppPatch(w http.ResponseWriter, r *http.Request, c *call)
 		writeError(w, http.StatusBadRequest, "bad_request", "nothing to change: give a value or reset")
 		return
 	}
-	if err := a.PatchApp(r.Context(), r.PathValue("name"), req, c.token); err != nil {
+	if err := a.PatchApp(r.Context(), r.PathValue("name"), req, c.token, c.ip); err != nil {
 		vaultError(w, err)
 		return
 	}
@@ -138,7 +138,7 @@ func (s *Server) handleAppDelete(w http.ResponseWriter, r *http.Request, c *call
 	if !ok {
 		return
 	}
-	if err := a.DeleteApp(r.Context(), r.PathValue("name"), c.token); err != nil {
+	if err := a.DeleteApp(r.Context(), r.PathValue("name"), c.token, c.ip); err != nil {
 		vaultError(w, err)
 		return
 	}
@@ -150,7 +150,7 @@ func (s *Server) handleAppReissue(w http.ResponseWriter, r *http.Request, c *cal
 	if !ok {
 		return
 	}
-	out, err := a.ReissueApp(r.Context(), r.PathValue("name"), c.token)
+	out, err := a.ReissueApp(r.Context(), r.PathValue("name"), c.token, c.ip)
 	if err != nil {
 		vaultError(w, err)
 		return

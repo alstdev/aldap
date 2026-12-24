@@ -65,7 +65,7 @@ func (f *cliSettings) view() api.Settings {
 	return out
 }
 
-func (f *cliSettings) SetSettings(req api.SettingsRequest) (api.Settings, []string, error) {
+func (f *cliSettings) SetSettings(req api.SettingsRequest, _, _ string) (api.Settings, []string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.last = &req

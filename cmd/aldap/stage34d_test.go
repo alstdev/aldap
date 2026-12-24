@@ -211,8 +211,7 @@ func TestStage34d_Change(t *testing.T) {
 		changed = p.events(events.ConfigChanged, nil)
 		return len(changed) == 1
 	})
-	if e := changed[0]; e.Data["origin"] != "console" || e.Data["by"] != tRescueUser ||
-		!strings.Contains(keep(diffOf(t, e)), `{"key":"upstream.ad.bind_password","secret":true}`) {
+	if e := changed[0]; e.Data["origin"] != "console" || e.Data["by"] != tRescueUser || e.Data["changes"] != nil {
 		t.Fatalf("config_changed: %+v", e)
 	}
 	schematest.Check(t, changed[0])

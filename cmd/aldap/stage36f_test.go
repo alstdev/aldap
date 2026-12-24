@@ -71,7 +71,7 @@ func (p *pageRun) account(t *testing.T, l webapi.PortalLogin) webapi.PortalAccou
 // setPagePassword keeps which password opens the page in the store.
 func (p *pageRun) setPagePassword(t *testing.T, mode string) {
 	t.Helper()
-	if _, _, err := p.ctl.SetSettings(api.SettingsRequest{Page: &vault.PageOverride{Password: &mode}}); err != nil {
+	if _, _, err := p.ctl.SetSettings(api.SettingsRequest{Page: &vault.PageOverride{Password: &mode}}, "test", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -310,7 +310,7 @@ func TestStage36f_PerProfile(t *testing.T) {
 		if n, err := p.sent(t, bobUPN, bobPass); ldapCode(err) != ldap.LDAPResultInvalidCredentials || n != 0 {
 			t.Errorf("the password of the directory beside one of the application: %v, %d binds", err, n)
 		}
-		if _, err := p.ctl.SetTransition("app", &past); err != nil {
+		if _, err := p.ctl.SetTransition("app", &past, "test", ""); err != nil {
 			t.Fatal(err)
 		}
 		if n, err := p.sent(t, "dan.davis@test.aldap", "dan.davis-pass"); ldapCode(err) != ldap.LDAPResultInvalidCredentials || n != 0 {
@@ -326,7 +326,7 @@ func TestStage36f_PerProfile(t *testing.T) {
 			t.Errorf("a transition period without the password of the directory: %+v", a.Transition)
 		}
 		future := time.Now().Add(time.Hour)
-		if _, err := p.ctl.SetTransition("app", &future); !errors.Is(err, api.ErrBadRequest) {
+		if _, err := p.ctl.SetTransition("app", &future, "test", ""); !errors.Is(err, api.ErrBadRequest) {
 			t.Errorf("setting it: %v", err)
 		}
 	})

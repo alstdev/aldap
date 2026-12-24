@@ -723,6 +723,28 @@ components:
         changed: { type: string, format: date-time }
         by: { type: string }
         applies: { type: boolean, description: "false while it does not apply: console_read_only, a table the file no longer has, or a configuration that fails the checks with it" }
+    ValueChanges:
+      type: object
+      required: [days, entries, more]
+      description: The log of values (SPEC §42.3), the newest record first.
+      properties:
+        days: { type: integer, description: privacy.change_values_days in force; 0 when no log is kept }
+        entries: { type: array, items: { $ref: "#/components/schemas/ValueChange" } }
+        more: { type: boolean, description: older records follow the last; its id is before of the next page }
+    ValueChange:
+      type: object
+      required: [id, time, key]
+      description: One setting before and after a change.
+      properties:
+        id: { type: string }
+        time: { type: string, format: date-time }
+        key: { type: string }
+        from: { type: string, description: the JSON text in force before; absent for none and for a secret }
+        to: { type: string, description: "the JSON text in force after; equal to from when only a part that is not shown changed, such as the path of a link" }
+        secret: { type: boolean, description: a secret changed; its value is not kept }
+        origin: { type: string, enum: [console, file], description: file when the value of the configuration file applies again }
+        by: { type: string, description: "the administrator, the name of the API token, or ipc for aldapctl on the server" }
+        ip: { type: string }
     ServerRequest:
       type: object
       required: [prefix, kind, state, account, role, client_ip, signed_in, created, expires]
@@ -3900,6 +3922,22 @@ paths:
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+  /v1/config/changes:
+    get:
+      x-scope: ipc
+      description: |
+        The log of values (SPEC §42.3): the values of settings before and after the changes made in
+        the console, the newest first. A secret has no value, a link shows its host only. For
+        aldapctl config changes. IPC socket only. 404 without [store].
+      parameters:
+        - { name: key, in: query, schema: { type: string, maxLength: 256 }, description: only this key and the keys under it }
+        - { name: before, in: query, schema: { type: string }, description: only the records before the one with this id }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ValueChanges" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
   /v1/console/values:
     get:
       x-scope: ipc
@@ -4814,6 +4852,23 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebConfigView" } } } }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/config/changes:
+    get:
+      x-scope: web:admin
+      description: |
+        The log of values (SPEC §42.3), as GET /v1/config/changes. Role admin and the permission of
+        the server: 403 permit_required without it. Emits admin_action config_view with the target
+        changes. 404 no_store without the store.
+      parameters:
+        - { name: key, in: query, schema: { type: string, maxLength: 256 }, description: only this key and the keys under it }
+        - { name: before, in: query, schema: { type: string }, description: only the records before the one with this id }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ValueChanges" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
   /v1/web/admin/config/key:
     get:
       x-scope: web:admin

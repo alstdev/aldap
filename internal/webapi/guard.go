@@ -22,6 +22,10 @@ const (
 	ActionConfigView = "config_view"
 )
 
+// targetChanges is the target of ActionConfigView for the log of values
+// (SPEC §42.3).
+const targetChanges = "changes"
+
 // LockRequest locks an address or an account by hand. Duration is a Go
 // duration up to api.MaxLockDuration (default api.DefaultLockDuration);
 // Reason is optional, at most 512 bytes.

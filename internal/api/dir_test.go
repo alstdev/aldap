@@ -353,7 +353,7 @@ func TestDir_Capture(t *testing.T) {
 	e, _ := newDirEnv(t)
 	var got []*time.Time
 	var fail error
-	e.s.o.Capture = func(until *time.Time) error {
+	e.s.o.Capture = func(until *time.Time, _, _ string) error {
 		got = append(got, until)
 		return fail
 	}

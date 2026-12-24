@@ -385,7 +385,7 @@ func TestCLI_ErrorsAndUsage(t *testing.T) {
 		stderr string
 	}{
 		{"unknown", []string{"bogus"}, exitUsage, `unknown command "bogus"`},
-		{"group", []string{"config"}, exitUsage, "config: want one of: get, set, validate"},
+		{"group", []string{"config"}, exitUsage, "config: want one of: get, changes, set, validate"},
 		{"flag_not_applicable", []string{"status", "--for", "1h"}, exitUsage, "flag --for does not apply"},
 		{"yes_not_applicable", []string{"status", "--yes"}, exitUsage, "flag --yes does not apply"},
 		{"missing_arg", []string{"unlock"}, exitUsage, "usage: aldapctl unlock <ip|account>"},

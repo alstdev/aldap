@@ -33,7 +33,7 @@ type Privacy interface {
 	PrivacySettings() (PrivacySettings, error)
 	// SetPrivacySettings replaces the values kept in the store (an absent
 	// value goes back to the configuration) and names the changed keys.
-	SetPrivacySettings(o privacy.TermsOverride) (PrivacySettings, []string, error)
+	SetPrivacySettings(o privacy.TermsOverride, by, ip string) (PrivacySettings, []string, error)
 	// DataRequests lists the requests of one state (RequestsOpen or
 	// RequestsClosed), the newest first.
 	DataRequests(ctx context.Context, state string) (DataRequests, error)
@@ -276,7 +276,7 @@ func (s *Server) handlePrivacySettingsPut(w http.ResponseWriter, r *http.Request
 	if !decodeJSON(w, r, &in, false) {
 		return
 	}
-	out, keys, err := p.SetPrivacySettings(in)
+	out, keys, err := p.SetPrivacySettings(in, c.token, c.ip)
 	if err != nil {
 		privacyError(w, err)
 		return

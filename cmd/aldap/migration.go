@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/changes"
 	"aldap/internal/config"
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
@@ -150,7 +151,7 @@ func captureEnd(cfg *config.Config, v *vaultState) time.Time {
 // nil returns it to capture_until. It needs a server in [migration]. An
 // end later than the one in force is a critical change: it applies only
 // with a request confirmed on the server (SPEC §42.8).
-func (c *controller) setCapture(until *time.Time) error {
+func (c *controller) setCapture(until *time.Time, by, ip string) error {
 	c.cfgMu.Lock()
 	defer c.cfgMu.Unlock()
 	v, err := c.ownPasswords()
@@ -168,13 +169,18 @@ func (c *controller) setCapture(until *time.Time) error {
 	if next.After(captureEnd(cfg, v)) && next.After(vaultClock()) {
 		return fmt.Errorf("%w: a later end of keeping passwords at sign-in: put %s into a draft of the admin console and confirm the change on the server", api.ErrChangeRequired, keyCapture)
 	}
+	from, ferr := valueInForce(cfg, v, keyCapture)
+	origin := changes.OriginConsole
 	if until == nil {
-		err = v.pw.ResetCaptureUntil()
+		err, origin = v.pw.ResetCaptureUntil(), changes.OriginFile
 	} else {
 		err = v.pw.SetCaptureUntil(*until)
 	}
 	if err != nil {
 		return vaultAPIError(err)
+	}
+	if to, err := valueInForce(cfg, v, keyCapture); err == nil && ferr == nil && to != from {
+		v.logValues(by, ip, []changes.Change{valueChange(keyCapture, from, to, origin)})
 	}
 	return nil
 }

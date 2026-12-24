@@ -112,7 +112,7 @@ var groupKeys = []string{
 	"vault.generator.kind", "vault.generator.words", "vault.generator.length",
 	"web.portal.password", "web.portal.style", "web.portal.color", "web.portal.background", "web.portal.directory_password_name", "web.portal.username_hint", "web.portal.username_hint_text.uk", "web.portal.username_hint_text.en", "web.portal.org_name", "web.portal.support_contacts", "web.portal.terms_url", "web.portal.subtitle.uk", "web.portal.subtitle.en", "web.portal.install",
 	"privacy.controller_name", "privacy.contact", "privacy.grace_days", "privacy.anonymise_after_days", "privacy.copy_available_days",
-	"privacy.breach_log_days", "privacy.postpone_max_days", "privacy.mass_guard", "privacy.change_notice_days", "privacy.signin_history_days",
+	"privacy.breach_log_days", "privacy.postpone_max_days", "privacy.mass_guard", "privacy.change_notice_days", "privacy.signin_history_days", "privacy.change_values_days",
 }
 
 // harmlessKeys are the keys of level 3 whose change is not critical (SPEC

@@ -59,6 +59,7 @@ var deletionTasks = []deletionTask{
 	{privacy.DeletedGroup, privacy.RuleGrace, (*vaultState).purgeMarkedGroups},
 	{privacy.DeletedSigninHistory, privacy.RuleSigninHistory, (*vaultState).pruneSignins},
 	{privacy.DeletedBrowsers, privacy.RuleBrowserIdle, (*vaultState).pruneBrowsers},
+	{privacy.DeletedChangeValues, privacy.RuleChangeValues, (*vaultState).pruneValues},
 }
 
 // plannedLoop reads the accounts without access and runs the pass.

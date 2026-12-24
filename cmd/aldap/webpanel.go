@@ -7,7 +7,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/changes"
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
@@ -830,8 +830,27 @@ func (d *daemon) noPassword(app *webapi.App, name string, passwords *passwordKey
 	}
 }
 
+// transitionKey is the key of the end of the transition period of a
+// profile.
+func transitionKey(profile string) string { return "profile." + profile + ".transition_until" }
+
+// transitionText is the end of the transition period of a profile as JSON
+// text: the one kept in the store, else the one of the configuration.
+func transitionText(cfg *config.Config, v *vaultState, profile string) string {
+	if t, ok, err := v.pw.TransitionOverride(profile); err == nil && ok {
+		return `"` + t.UTC().Format(time.RFC3339) + `"`
+	}
+	text, err := cfg.KeyValue(transitionKey(profile))
+	if err != nil {
+		return ""
+	}
+	return text
+}
+
 // SetTransition implements webapi.Panel.
-func (c *controller) SetTransition(profile string, until *time.Time) (webapi.App, error) {
+func (c *controller) SetTransition(profile string, until *time.Time, by, ip string) (webapi.App, error) {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
 	v, err := c.ownPasswords()
 	if err != nil {
 		return webapi.App{}, err
@@ -853,13 +872,18 @@ func (c *controller) SetTransition(profile string, until *time.Time) (webapi.App
 	if !d.cfg.ConsoleMayEdit(profile) {
 		return webapi.App{}, notAllowed(d.cfg, editKey(profile, p))
 	}
+	from := transitionText(d.cfg, v, profile)
+	origin := changes.OriginConsole
 	if until == nil {
-		err = v.pw.ResetTransition(profile)
+		err, origin = v.pw.ResetTransition(profile), changes.OriginFile
 	} else {
 		err = v.pw.SetTransition(profile, *until)
 	}
 	if err != nil {
 		return webapi.App{}, vaultAPIError(err)
+	}
+	if to := transitionText(d.cfg, v, profile); to != from {
+		v.logValues(by, ip, []changes.Change{valueChange(transitionKey(profile), from, to, origin)})
 	}
 	for _, info := range c.Profiles() {
 		if info.Name == profile {
@@ -1039,60 +1063,27 @@ func settingOrigins(cfg *config.Config, s webapi.Settings) map[string]string {
 	for _, g := range s.Editable {
 		editable[g] = true
 	}
-	stored := func(group, key string) {
-		if editable[group] {
-			out[key] = config.OriginConsole
-		}
-	}
+	var link *time.Duration
 	if s.Link.StoredS != nil {
-		stored(config.GroupLink, keyLinkTTL)
+		ttl := time.Duration(*s.Link.StoredS) * time.Second
+		link = &ttl
 	}
-	if p := s.Policy; p != nil {
-		for k := range jsonKeys(p.Stored) {
-			stored(config.GroupPolicy, keyPolicyPrefix+strings.TrimSuffix(k, "_s"))
+	var policy vault.PolicyOverride
+	if s.Policy != nil {
+		policy = s.Policy.Stored
+	}
+	var page vault.PageOverride
+	if s.Page != nil {
+		page = s.Page.Stored
+	}
+	var terms privacy.TermsOverride
+	if s.Privacy != nil {
+		terms = s.Privacy.Stored
+	}
+	for k := range storedOf(link, policy, page, terms) {
+		if editable[settingGroup(k)] {
+			out[k] = config.OriginConsole
 		}
-	}
-	if p := s.Page; p != nil {
-		for k := range jsonKeys(p.Stored.Generator) {
-			stored(config.GroupGenerator, keyGeneratorPrefix+k)
-		}
-		for k := range jsonKeys(p.Stored) {
-			switch k {
-			case "generator":
-			case "subtitle_uk", "subtitle_en":
-				stored(config.GroupPortal, "web.portal.subtitle."+strings.TrimPrefix(k, "subtitle_"))
-			default:
-				stored(config.GroupPortal, "web.portal."+k)
-			}
-		}
-	}
-	if p := s.Privacy; p != nil {
-		for k := range jsonKeys(p.Stored) {
-			if k != "days" {
-				stored(config.GroupPrivacy, keyPrivacyPrefix+k)
-			}
-		}
-		for k := range p.Stored.Days {
-			stored(config.GroupPrivacy, keyPrivacyPrefix+k)
-		}
-	}
-	return out
-}
-
-// jsonKeys are the names of the fields v sends in JSON: the values saved
-// in the console.
-func jsonKeys(v any) map[string]bool {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil
-	}
-	var m map[string]json.RawMessage
-	if json.Unmarshal(b, &m) != nil {
-		return nil
-	}
-	out := make(map[string]bool, len(m))
-	for k := range m {
-		out[k] = true
 	}
 	return out
 }
@@ -1361,7 +1352,7 @@ func privacyDiff(a, b privacy.TermsOverride) []string {
 
 // checkPrivacySettings checks the stored values of [privacy] and names
 // the ones that change.
-func checkPrivacySettings(v *vaultState, want privacy.TermsOverride) ([]string, error) {
+func checkPrivacySettings(cfg *config.Config, v *vaultState, want privacy.TermsOverride) ([]string, error) {
 	p := v.section()
 	if p == nil {
 		if !want.Empty() {
@@ -1371,6 +1362,9 @@ func checkPrivacySettings(v *vaultState, want privacy.TermsOverride) ([]string, 
 	}
 	if err := want.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: privacy: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
+	}
+	if terms := want.Apply(cfg.Privacy); terms.CheckChangeValues() != nil {
+		return nil, fmt.Errorf("%w: privacy: change_values_days %v", api.ErrBadRequest, terms.CheckChangeValues()) //nolint:errorlint // one sentinel, the cause as text
 	}
 	cur, err := p.TermsOverride()
 	if err != nil {
@@ -1473,7 +1467,9 @@ func linkTTLChange(v *vaultState, ttl *int64) (time.Duration, bool, error) {
 
 // SetSettings implements webapi.Panel: the request is the full set of
 // stored values. Everything is checked before anything is written.
-func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, []string, error) {
+func (c *controller) SetSettings(req webapi.SettingsRequest, by, ip string) (webapi.Settings, []string, error) {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
 	v, err := c.vault()
 	if err != nil {
 		return webapi.Settings{}, nil, err
@@ -1481,14 +1477,7 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 	if v.Locked() {
 		return webapi.Settings{}, nil, api.ErrStoreLocked
 	}
-	var want vault.PolicyOverride
-	if req.Policy != nil {
-		want = *req.Policy
-	}
-	var wantPage vault.PageOverride
-	if req.Page != nil {
-		wantPage = *req.Page
-	}
+	want, wantPage, wantPrivacy := orZero(req.Policy), orZero(req.Page), orZero(req.Privacy)
 	keys, err := c.checkVaultSettings(v, want)
 	if err != nil {
 		return webapi.Settings{}, nil, err
@@ -1497,11 +1486,7 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 	if err != nil {
 		return webapi.Settings{}, nil, err
 	}
-	var wantPrivacy privacy.TermsOverride
-	if req.Privacy != nil {
-		wantPrivacy = *req.Privacy
-	}
-	privacyKeys, err := checkPrivacySettings(v, wantPrivacy)
+	privacyKeys, err := checkPrivacySettings(c.daemon().cfg, v, wantPrivacy)
 	if err != nil {
 		return webapi.Settings{}, nil, err
 	}
@@ -1516,10 +1501,18 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 	if err := notAllowedGroups(c.daemon().cfg, changed); err != nil {
 		return webapi.Settings{}, nil, err
 	}
+	before, err := v.readStored()
+	if err != nil {
+		return webapi.Settings{}, nil, err
+	}
+	// What was written before a failure is in force: it goes into the log.
+	var done []string
+	defer func() { v.logStored(c.daemon().cfg, before, done, by, ip) }()
 	if len(keys) > 0 {
 		if err := v.pw.SetPolicyOverride(want); err != nil {
 			return webapi.Settings{}, nil, vaultAPIError(err)
 		}
+		done = append(done, keys...)
 		v.rereadBreached()
 		v.noteAges()
 		v.noteInactive()
@@ -1528,22 +1521,31 @@ func (c *controller) SetSettings(req webapi.SettingsRequest) (webapi.Settings, [
 		if err := v.storeLinkTTL(req.LinkTTLS != nil, wantTTL); err != nil {
 			return webapi.Settings{}, nil, vaultAPIError(err)
 		}
-		keys = append(keys, keyLinkTTL)
+		done = append(done, keyLinkTTL)
 	}
 	if len(pageKeys) > 0 {
 		if err := v.twofa.SetPageOverride(wantPage); err != nil {
 			return webapi.Settings{}, nil, vaultAPIError(err)
 		}
-		keys = append(keys, pageKeys...)
+		done = append(done, pageKeys...)
 	}
 	if len(privacyKeys) > 0 {
 		if err := v.storeTerms(wantPrivacy); err != nil {
 			return webapi.Settings{}, nil, err
 		}
-		keys = append(keys, privacyKeys...)
+		done = append(done, privacyKeys...)
 	}
 	out, err := c.Settings()
-	return out, keys, err
+	return out, done, err
+}
+
+// orZero is the value p points to; the zero value for none.
+func orZero[T any](p *T) T {
+	var v T
+	if p != nil {
+		v = *p
+	}
+	return v
 }
 
 // storeLinkTTL keeps the lifetime of the links, or goes back to the one
@@ -1566,6 +1568,6 @@ func (v *vaultState) storeTerms(o privacy.TermsOverride) error {
 		return privacyAPIError(err)
 	}
 	v.applyDirTerms()
-	v.noteSigninDays()
+	v.noteLogDays()
 	return nil
 }

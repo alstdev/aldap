@@ -284,7 +284,7 @@ func TestStage35e_VaultPerson(t *testing.T) {
 		t.Fatalf("after anonymising bob: %q", got)
 	}
 
-	if _, _, err := ctl.SetPrivacySettings(privacy.TermsOverride{Days: map[string]int{"signin_history_days": 0}}); err != nil {
+	if _, _, err := ctl.SetPrivacySettings(privacy.TermsOverride{Days: map[string]int{"signin_history_days": 0}}, "test", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, kept, err := ctl.FindSignins(signin.Query{Limit: 10}); kept || err != nil {

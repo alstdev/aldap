@@ -174,7 +174,7 @@ func TestStage36a_CopySignins(t *testing.T) {
 			t.Errorf("%q in\n%s", not, got)
 		}
 	}
-	if _, _, err := ctl.SetPrivacySettings(privacy.TermsOverride{Days: map[string]int{"signin_history_days": 0}}); err != nil {
+	if _, _, err := ctl.SetPrivacySettings(privacy.TermsOverride{Days: map[string]int{"signin_history_days": 0}}, "test", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := form(); !strings.Contains(got, "The sign-in history is not kept.") || strings.Contains(got, "<table") {

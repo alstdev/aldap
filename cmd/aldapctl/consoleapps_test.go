@@ -39,7 +39,7 @@ func (f *fakeConsole) note(by string) error {
 	return f.refuse
 }
 
-func (f *fakeConsole) CreateApp(_ context.Context, req api.AppRequest, by string) (api.AppPassword, error) {
+func (f *fakeConsole) CreateApp(_ context.Context, req api.AppRequest, by, _ string) (api.AppPassword, error) {
 	if err := f.note(by); err != nil {
 		return api.AppPassword{}, err
 	}
@@ -49,7 +49,7 @@ func (f *fakeConsole) CreateApp(_ context.Context, req api.AppRequest, by string
 	return api.AppPassword{Name: req.Name, BindDN: req.BindDN, Password: ctlAppSecret}, nil
 }
 
-func (f *fakeConsole) PatchApp(_ context.Context, name string, req api.AppPatch, by string) error {
+func (f *fakeConsole) PatchApp(_ context.Context, name string, req api.AppPatch, by, _ string) error {
 	if err := f.note(by); err != nil {
 		return err
 	}
@@ -65,9 +65,9 @@ func (f *fakeConsole) PatchApp(_ context.Context, name string, req api.AppPatch,
 	return nil
 }
 
-func (f *fakeConsole) DeleteApp(_ context.Context, _, by string) error { return f.note(by) }
+func (f *fakeConsole) DeleteApp(_ context.Context, _, by, _ string) error { return f.note(by) }
 
-func (f *fakeConsole) ReissueApp(_ context.Context, name, by string) (api.AppPassword, error) {
+func (f *fakeConsole) ReissueApp(_ context.Context, name, by, _ string) (api.AppPassword, error) {
 	if err := f.note(by); err != nil {
 		return api.AppPassword{}, err
 	}

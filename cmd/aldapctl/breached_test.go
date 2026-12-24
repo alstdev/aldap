@@ -148,7 +148,7 @@ func (f *cliBreachedSettings) withBreached(s api.Settings) api.Settings {
 	return s
 }
 
-func (f *cliBreachedSettings) SetSettings(req api.SettingsRequest) (api.Settings, []string, error) {
+func (f *cliBreachedSettings) SetSettings(req api.SettingsRequest, _, _ string) (api.Settings, []string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.last = &req

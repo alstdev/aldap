@@ -127,7 +127,7 @@ type Options struct {
 	// SetCapture keeps the end of keeping passwords at sign-in in the
 	// store; nil returns it to capture_until. migrate.ErrNoSource without
 	// a server in [migration].
-	SetCapture func(until *time.Time) error
+	SetCapture func(until *time.Time, by, ip string) error
 	// Browsers records the trusted browsers (SPEC §39.2); nil without a
 	// store.
 	Browsers Browsers
@@ -254,6 +254,7 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: adminPrefix + "requests", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleRequestCreate},
 	{Route: Route{Method: "GET", Path: adminPrefix + "config", App: AppAdmin, Session: true, MinRole: admin, Permit: true}, h: (*Server).handleConfigView},
 	{Route: Route{Method: "GET", Path: adminPrefix + "config/key", App: AppAdmin, Session: true, MinRole: admin, Permit: true}, h: (*Server).handleConfigKey},
+	{Route: Route{Method: "GET", Path: adminPrefix + "config/changes", App: AppAdmin, Session: true, MinRole: admin, Permit: true}, h: (*Server).handleConfigChanges},
 	{Route: Route{Method: "POST", Path: adminPrefix + "config/reset", App: AppAdmin, Session: true, MinRole: admin, Permit: true, Sensitive: true}, h: (*Server).handleValueReset},
 	{Route: Route{Method: "GET", Path: adminPrefix + "guides", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleGuides},
 	{Route: Route{Method: "POST", Path: adminPrefix + "guides/{name}/seen", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleGuideSeen},

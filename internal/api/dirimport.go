@@ -116,7 +116,7 @@ func (s *Server) handleDirImport(w http.ResponseWriter, r *http.Request, c *call
 
 // handleCaptureSet keeps the end of keeping passwords at sign-in in the
 // store: it takes precedence over migration.capture_until (SPEC §26.3).
-func (s *Server) handleCaptureSet(w http.ResponseWriter, r *http.Request, _ *call) {
+func (s *Server) handleCaptureSet(w http.ResponseWriter, r *http.Request, c *call) {
 	if s.o.Capture == nil {
 		writeError(w, http.StatusNotFound, "not_standalone", ErrNotStandalone.Error())
 		return
@@ -131,21 +131,21 @@ func (s *Server) handleCaptureSet(w http.ResponseWriter, r *http.Request, _ *cal
 		writeError(w, http.StatusBadRequest, "bad_request", "until is required")
 		return
 	}
-	s.setCapture(w, req.Until)
+	s.setCapture(w, c, req.Until)
 }
 
 // handleCaptureReset returns the end of keeping passwords at sign-in to
 // migration.capture_until.
-func (s *Server) handleCaptureReset(w http.ResponseWriter, _ *http.Request, _ *call) {
+func (s *Server) handleCaptureReset(w http.ResponseWriter, _ *http.Request, c *call) {
 	if s.o.Capture == nil {
 		writeError(w, http.StatusNotFound, "not_standalone", ErrNotStandalone.Error())
 		return
 	}
-	s.setCapture(w, nil)
+	s.setCapture(w, c, nil)
 }
 
-func (s *Server) setCapture(w http.ResponseWriter, until *time.Time) {
-	if err := s.o.Capture(until); err != nil {
+func (s *Server) setCapture(w http.ResponseWriter, c *call, until *time.Time) {
+	if err := s.o.Capture(until, c.token, c.ip); err != nil {
 		switch {
 		case errors.Is(err, migrate.ErrNoSource):
 			writeError(w, http.StatusConflict, "no_source", err.Error())

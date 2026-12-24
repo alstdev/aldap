@@ -585,6 +585,42 @@ func TestConfigView(t *testing.T) {
 	}
 }
 
+// TestConfigChanges is TESTING.md 448 on the calls of the console: the
+// log of values needs the permission of the server and the role admin, a
+// view is an administrator action, and a selection that is none is
+// refused.
+func TestConfigChanges(t *testing.T) {
+	e, p, ls := permitEnv(t, 1)
+	p.values = api.ValueChanges{Days: 90, Entries: []api.ValueChange{{ID: "c1", Key: "server.log_level", From: `"info"`, To: `"debug"`, By: "alice"}}}
+	if r := e.as(ls[0], http.MethodGet, "config/changes", nil); r.status != http.StatusForbidden || strings.Contains(string(r.body), "debug") {
+		t.Fatalf("without the permission: %d %s", r.status, r.body)
+	}
+	if _, err := e.s.ApproveRequest(context.Background(), e.askCode(ls[0]), 0, "ipc"); err != nil {
+		t.Fatal(err)
+	}
+	r := e.as(ls[0], http.MethodGet, "config/changes?key=server&limit=10", nil)
+	var out api.ValueChanges
+	if err := json.Unmarshal(r.body, &out); err != nil || r.status != http.StatusOK || out.Days != 90 || len(out.Entries) != 1 || out.Entries[0].To != `"debug"` {
+		t.Fatalf("log: %d %s", r.status, r.body)
+	}
+	seen := 0
+	for _, ev := range e.ev.all() {
+		if ev.Event == events.AdminAction && ev.Data["action"] == ActionConfigView && ev.Data["target"] == targetChanges {
+			seen++
+		}
+	}
+	if seen != 1 {
+		t.Errorf("%d views recorded, want 1", seen)
+	}
+	if r := e.as(ls[0], http.MethodGet, "config/changes?limit=0", nil); r.status != http.StatusBadRequest {
+		t.Errorf("limit 0: %d", r.status)
+	}
+	p.valuesErr = api.ErrNoStore
+	if r := e.as(ls[0], http.MethodGet, "config/changes", nil); r.status != http.StatusNotFound || !strings.Contains(string(r.body), "no_store") {
+		t.Errorf("without the store: %d %s", r.status, r.body)
+	}
+}
+
 // TestAppPage_Level3 is TESTING.md 266 and 342: without the permission
 // a key of level 3 is on the page of an application by its name and
 // pattern only, the same whether it is set or not: no value, no origin,

@@ -64,6 +64,8 @@ type registerInputs struct {
 	Inactivity bool `json:"inactivity,omitempty"`
 	// SigninDays is the term of the sign-in history in days; 0: none kept.
 	SigninDays int `json:"signin_history_days,omitempty"`
+	// ValuesDays is the term of the log of values in days; 0: none kept.
+	ValuesDays int `json:"change_values_days,omitempty"`
 }
 
 func (r *registerInputs) sum() string {
@@ -101,7 +103,8 @@ func (s *Service) registerInputsOf(ctx context.Context, rb RegisterBasis) (regis
 		admins = []RegisterAdmin{}
 	}
 	return registerInputs{Notice: in, Abroad: draft.Abroad, People: b.People, Copy: t.CopyAvailableDays,
-		Breach: t.BreachLogDays, Admins: admins, Inactivity: b.InactivityLock, SigninDays: t.SigninHistoryDays}, nil
+		Breach: t.BreachLogDays, Admins: admins, Inactivity: b.InactivityLock, SigninDays: t.SigninHistoryDays,
+		ValuesDays: t.ChangeValuesDays}, nil
 }
 
 // RegisterExported returns the last export of the register; nil before
@@ -209,6 +212,9 @@ func registerPurposes(in *registerInputs) []string {
 	if in.SigninDays > 0 {
 		keys = append(keys, "register.purpose_signin_history")
 	}
+	if in.ValuesDays > 0 {
+		keys = append(keys, "register.purpose_change_values")
+	}
 	if in.Notice.BrowserDays > 0 {
 		keys = append(keys, "register.purpose_browsers")
 	}
@@ -231,6 +237,9 @@ func registerTerms(c *catalog, in *registerInputs) []string {
 	item(c.t("register.terms_breach", "period", c.period(in.Breach)))
 	if in.SigninDays > 0 {
 		item(c.t("register.terms_signin_history", "period", c.period(in.SigninDays)))
+	}
+	if in.ValuesDays > 0 {
+		item(c.t("register.terms_change_values", "period", c.period(in.ValuesDays)))
 	}
 	if n.BrowserDays > 0 {
 		item(c.t("register.terms_browsers", "period", c.period(n.BrowserDays)))

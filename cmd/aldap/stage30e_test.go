@@ -14,6 +14,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/browsers"
+	"aldap/internal/changes"
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
 	"aldap/internal/privacy"
@@ -377,6 +378,8 @@ mass_guard = 2
 		keys, err := v.st.Keys(store.BucketSigninHistory)
 		return err == nil && len(keys) > 0
 	})
+	// So is the log of values (SPEC §42.3).
+	v.logValues(tRescueUser, "", []changes.Change{valueChange("server.log_level", `"info"`, `"debug"`, changes.OriginConsole)})
 	p.clk.add(cut.Sub(p.clk.now()) + time.Minute)
 	v.plannedTick(ctx)
 	kept, err = v.plog.Entries(key)

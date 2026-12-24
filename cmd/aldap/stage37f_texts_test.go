@@ -97,7 +97,7 @@ func TestStage37f_WhichPasswords(t *testing.T) {
 				}
 				past := time.Now().Add(-time.Hour)
 				p.setPagePassword(t, config.PortalPasswordDirectory)
-				if _, err := p.ctl.SetTransition("app", &past); err != nil {
+				if _, err := p.ctl.SetTransition("app", &past, "test", ""); err != nil {
 					t.Fatal(err)
 				}
 				for _, page := range []string{config.PortalPasswordDirectory, config.PortalPasswordAldap} {
@@ -191,7 +191,7 @@ func TestStage37f_HintNames(t *testing.T) {
 	status, body := put(hintOverride("Номер вашої перепустки", "The number on your badge, not davis"))
 	want(t, "no name", status, body, http.StatusOK, "")
 	// The same words of the interface of aldapctl.
-	_, _, err := p.ctl.SetSettings(api.SettingsRequest{Page: hintOverride("Імʼя", "Like dan.davis")})
+	_, _, err := p.ctl.SetSettings(api.SettingsRequest{Page: hintOverride("Імʼя", "Like dan.davis")}, "test", "")
 	var he *api.HintNamesError
 	if !errors.As(err, &he) || !slices.Equal(he.Names, []string{"dan.davis"}) || strings.Contains(err.Error(), "dan.davis") {
 		t.Fatalf("the settings of the API: %v", err)
@@ -238,7 +238,7 @@ func TestStage37f_HintFile(t *testing.T) {
 		t.Error("no warning about the name in the file")
 	}
 	support := config.UsernameHintSupport
-	if _, _, err := p.ctl.SetSettings(api.SettingsRequest{Page: &vault.PageOverride{UsernameHint: &support}}); err != nil {
+	if _, _, err := p.ctl.SetSettings(api.SettingsRequest{Page: &vault.PageOverride{UsernameHint: &support}}, "test", ""); err != nil {
 		t.Fatal(err)
 	}
 	if warned(p) {

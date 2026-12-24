@@ -31,6 +31,14 @@ const (
 // fieldOrder marks a longest password that is shorter than the shortest.
 const fieldOrder = "max_length_order"
 
+// The term of the changes of settings, the one it is bounded by, and the
+// mark of a term that is longer.
+const (
+	fieldValuesDays    = "change_values_days"
+	fieldAnonymiseDays = "anonymise_after_days"
+	fieldValuesOrder   = "change_values_order"
+)
+
 // Names of the texts of personal data in the settings form.
 const (
 	fieldController = "controller_name"
@@ -42,10 +50,11 @@ const (
 // of their texts and their unit. A key the core does not send has no
 // field.
 var privacyNumbers = []struct{ key, prefix string }{
-	{"grace_days", "settings.privacy.grace."}, {"anonymise_after_days", "settings.privacy.anonymise."},
+	{"grace_days", "settings.privacy.grace."}, {fieldAnonymiseDays, "settings.privacy.anonymise."},
 	{"copy_available_days", "settings.privacy.copy."}, {"postpone_max_days", "settings.privacy.postpone."},
 	{"mass_guard", "settings.privacy.mass_guard."}, {"breach_log_days", "settings.privacy.breach."},
 	{"change_notice_days", "settings.privacy.changes."}, {"signin_history_days", "settings.privacy.signin_history."},
+	{fieldValuesDays, "settings.privacy.change_values."},
 }
 
 // privacyAccounts is the number of personal data counted in accounts; the
@@ -319,10 +328,10 @@ var fieldKeys = map[string]string{ //nolint:gosec // G101: keys of the configura
 	fieldUsernameHintUK: "web.portal.username_hint_text.uk", fieldUsernameHintEN: "web.portal.username_hint_text.en",
 	fieldPageInstall: "web.portal.install",
 	fieldController:  "privacy.controller_name", fieldContact: "privacy.contact",
-	"grace_days": "privacy.grace_days", "anonymise_after_days": "privacy.anonymise_after_days",
+	"grace_days": "privacy.grace_days", fieldAnonymiseDays: "privacy.anonymise_after_days",
 	"copy_available_days": "privacy.copy_available_days", "postpone_max_days": "privacy.postpone_max_days",
 	"mass_guard": "privacy.mass_guard", "breach_log_days": "privacy.breach_log_days", "change_notice_days": "privacy.change_notice_days",
-	"signin_history_days": "privacy.signin_history_days",
+	"signin_history_days": "privacy.signin_history_days", fieldValuesDays: "privacy.change_values_days",
 }
 
 // fieldOrigins name where the value of a field comes from.
@@ -706,7 +715,11 @@ func (f settingFields) privacy(pr *core.PrivacySettings, form settingsForm) []se
 		if n.key == privacyAccounts {
 			plural, unit = "settings.accounts", p.T("settings.unit.accounts")
 		}
-		out = append(out, f.number(n.prefix, n.key, p.N(plural, e.Days[n.key]), form.days[n.key], rg.Min, rg.Max, unit))
+		v := f.number(n.prefix, n.key, p.N(plural, e.Days[n.key]), form.days[n.key], rg.Min, rg.Max, unit)
+		if n.key == fieldValuesDays && f.refused[fieldValuesOrder] {
+			v.Error = p.T("settings.privacy.change_values.too_long")
+		}
+		out = append(out, v)
 	}
 	return out
 }
@@ -933,6 +946,11 @@ func (f settingsForm) privacy(pr *core.PrivacySettings, num func(name, value str
 		if v := pick(num(r.Key, f.days[r.Key], r.Min, r.Max), e.Days[r.Key], c.Days[r.Key], stored); v != nil {
 			out.Days[r.Key] = *v
 		}
+	}
+	values, _ := strconv.Atoi(f.days[fieldValuesDays])       //nolint:errcheck // a value that is no number is refused above
+	anonymise, _ := strconv.Atoi(f.days[fieldAnonymiseDays]) //nolint:errcheck // as above
+	if !bad[fieldValuesDays] && !bad[fieldAnonymiseDays] && values > anonymise {
+		bad[fieldValuesOrder] = true
 	}
 	return out
 }

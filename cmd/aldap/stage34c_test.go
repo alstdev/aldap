@@ -2,11 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
 	"aldap/internal/api"
+	"aldap/internal/changes"
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/events/schematest"
@@ -151,8 +153,7 @@ func TestStage34c_Draft(t *testing.T) {
 		changed = p.events(events.ConfigChanged, nil)
 		return len(changed) == 1
 	})
-	if e := changed[0]; e.Data["origin"] != "console" || e.Data["by"] != tRescueUser || e.Level != events.LevelMedium ||
-		!strings.Contains(diffOf(t, e), `{"from":"\"2s\"","key":"server.shutdown_timeout","to":"\"20m0s\""}`) {
+	if e := changed[0]; e.Data["origin"] != "console" || e.Data["by"] != tRescueUser || e.Level != events.LevelMedium || e.Data["changes"] != nil {
 		t.Fatalf("config_changed: %+v", e)
 	}
 	schematest.Check(t, changed[0])
@@ -179,7 +180,7 @@ func TestStage34c_Draft(t *testing.T) {
 		changed = p.events(events.ConfigChanged, func(e events.Record) bool { return e.Data["origin"] == "file" })
 		return len(changed) == 1
 	})
-	if e := changed[0]; e.Data["by"] != "ipc" || !strings.Contains(diffOf(t, e), `{"from":"\"20m0s\"","key":"server.shutdown_timeout","to":"\"2s\""}`) {
+	if e := changed[0]; e.Data["by"] != "ipc" || e.Data["changes"] != nil {
 		t.Fatalf("config_changed of the reset: %+v", e)
 	}
 	d = api.DraftView{}
@@ -237,14 +238,24 @@ func TestStage34c_Draft(t *testing.T) {
 	}
 }
 
-// diffOf is the difference of a config_changed event as JSON.
-func diffOf(t *testing.T, e events.Record) string {
+// valueRecords are the records of the log of values of p, the newest
+// first, as «key: from -> to», with (secret) in place of the values of a
+// secret and the origin, by and the address after them.
+func valueRecords(t *testing.T, ctl *controller) []string {
 	t.Helper()
-	b, err := json.Marshal(e.Data["changes"])
+	v, err := ctl.ValueChanges(changes.Query{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(b)
+	out := make([]string, 0, len(v.Entries))
+	for _, e := range v.Entries {
+		values := e.From + " -> " + e.To
+		if e.Secret {
+			values = "(secret)" + e.From + e.To
+		}
+		out = append(out, strings.TrimSpace(fmt.Sprintf("%s: %s %s %s %s", e.Key, values, e.Origin, e.By, e.IP)))
+	}
+	return out
 }
 
 // ipcOf is the IPC socket of the controller of p; like startAPI, it

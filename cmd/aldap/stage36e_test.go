@@ -78,7 +78,7 @@ func TestStage36e_Page(t *testing.T) {
 	want(t, "confirm", status, body, http.StatusNoContent, "")
 
 	// A new version comes before the account.
-	if _, _, err := p.ctl.SetPrivacySettings(privacy.TermsOverride{Days: map[string]int{"grace_days": 8}}); err != nil {
+	if _, _, err := p.ctl.SetPrivacySettings(privacy.TermsOverride{Days: map[string]int{"grace_days": 8}}, "test", ""); err != nil {
 		t.Fatal(err)
 	}
 	p.publishNotice(t, sess, 2)

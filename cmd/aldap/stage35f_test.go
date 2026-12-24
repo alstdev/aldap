@@ -89,7 +89,7 @@ func TestStage35f_CardAndExport(t *testing.T) {
 	}
 
 	// Without a kept history the card and the selection read memory.
-	if _, _, err := ctl.SetPrivacySettings(privacy.TermsOverride{Days: map[string]int{"signin_history_days": 0}}); err != nil {
+	if _, _, err := ctl.SetPrivacySettings(privacy.TermsOverride{Days: map[string]int{"signin_history_days": 0}}, "test", ""); err != nil {
 		t.Fatal(err)
 	}
 	card, err = ctl.UserCard(ctx, "alice.adams")

@@ -176,9 +176,11 @@ type Panel interface {
 	// ConfigView is the configuration in force with the origin of every
 	// key and the result of its check (SPEC §33.3, level 3).
 	ConfigView() (ConfigView, error)
+	// ValueLog is the log of values (SPEC §42.3, level 3).
+	api.ValueLog
 	// SetTransition keeps the end of the transition period of a profile
 	// in the store; nil removes it, so the configuration applies again.
-	SetTransition(profile string, until *time.Time) (App, error)
+	SetTransition(profile string, until *time.Time, by, ip string) (App, error)
 	Admins() ([]Admin, error)
 	// LostAdmins lists the accounts that lost their role with traces of
 	// activity (SPEC §32.3).
@@ -201,8 +203,9 @@ type Panel interface {
 	// password (standalone).
 	DirectoryPassword() string
 	// SetSettings replaces the values kept in the store and returns the
-	// keys whose stored value changed.
-	SetSettings(req SettingsRequest) (Settings, []string, error)
+	// keys whose stored value changed. The log of values (SPEC §42.3)
+	// names by and ip, here and in every change of a setting.
+	SetSettings(req SettingsRequest, by, ip string) (Settings, []string, error)
 	Held(profile string) (api.HeldSnapshot, error)
 	DecideHeld(profile string, approve bool, id, by string) (api.HeldSnapshot, error)
 	// DirInfo is the part of the configuration the pages of the own
@@ -1234,7 +1237,7 @@ func (s *Server) handleTransitionSet(w http.ResponseWriter, r *http.Request, c *
 		writeError(w, http.StatusBadRequest, "bad_request", "until is required")
 		return
 	}
-	app, err := p.SetTransition(c.params["profile"], req.Until)
+	app, err := p.SetTransition(c.params["profile"], req.Until, c.sess.account, c.ip)
 	if err != nil {
 		s.panelError(w, err)
 		return
@@ -1248,7 +1251,7 @@ func (s *Server) handleTransitionReset(w http.ResponseWriter, _ *http.Request, c
 	if !ok {
 		return
 	}
-	app, err := p.SetTransition(c.params["profile"], nil)
+	app, err := p.SetTransition(c.params["profile"], nil, c.sess.account, c.ip)
 	if err != nil {
 		s.panelError(w, err)
 		return
@@ -1330,7 +1333,7 @@ func (s *Server) handleSettingsPut(w http.ResponseWriter, r *http.Request, c *ca
 	if !decode(w, r, &req) {
 		return
 	}
-	out, keys, err := p.SetSettings(req)
+	out, keys, err := p.SetSettings(req, c.sess.account, c.ip)
 	var names *api.HintNamesError
 	if errors.As(err, &names) {
 		writeJSONStatus(w, http.StatusConflict, names.Refusal())
@@ -1416,6 +1419,28 @@ type ConfigView struct {
 	Keys     []config.KeyView `json:"keys"`
 	Errors   []config.Issue   `json:"errors"`
 	Warnings []config.Issue   `json:"warnings"`
+}
+
+func (s *Server) handleConfigChanges(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	q, msg := api.ParseChangesQuery(r.URL.Query())
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, "bad_request", msg)
+		return
+	}
+	out, err := p.ValueChanges(q)
+	switch {
+	case errors.Is(err, api.ErrNoStore):
+		writeError(w, http.StatusNotFound, "no_store", api.ErrNoStore.Error())
+	case err != nil:
+		s.panelError(w, err)
+	default:
+		s.action(c, ActionConfigView, targetChanges)
+		writeJSON(w, out)
+	}
 }
 
 func (s *Server) handleConfigView(w http.ResponseWriter, _ *http.Request, c *call) {
