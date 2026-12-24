@@ -11,7 +11,7 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 | **An application in one stack** (SPEC §12, §14) | `docs/app-stack.md`, `deploy/app-stack/` checked with a stand-in client at the application's fixed address (service bind, user binds, `allow_cidrs`, CA trust, no published port). Not run with a real application. Unverified: whether the application has its own CA setting for LDAPS (otherwise the OS trust store of the application container), and the paged-results cookie it expects (standard opaque cookie assumed) | The checklist in `docs/app-stack.md` on a real installation |
 | **Rootless Podman / Quadlet** | `deploy/podman/*.container` generate units with `quadlet -dryrun` of Podman 4.9.3 (Ubuntu 24.04); `build.sh --podman` checked by a stub. Not run under systemd: no systemd user manager in the build environment | `docs/podman.md`: `systemctl --user start aldap`, health, source IP in events, `Notify=true` |
 | **systemd socket activation on a host** | descriptor handling tested with descriptors duplicated by the tests | `systemctl --user enable --now aldap-app.socket` (`docs/podman.md`) |
-| **Windows** (SPEC §10.5) | cross-compiled and vetted in CI; named pipe ACL and service code reviewed, not run (no Windows runner). Windows Server 2012 R2 with `kardianos/service` not tested | `docs/windows.md` checklist |
+| **Windows** (SPEC §10.5) | experimental and not recommended for production (SPEC §42.10): cross-compiled and vetted in CI; the ACL of the pipe and of the store and the service code reviewed, not run (no Windows runner). Windows Server 2012 R2 with `kardianos/service` not tested | `docs/windows.md` checklist |
 | **`vault` mode under Podman Compose with a real Keyholder** (SPEC §16, §20) | `deploy/compose/vault.yml` checked by tests of its files and by `docker compose config`; the Keyholder is a stand-in in the tests. Not started under Podman | The manual checklist in `docs/AUDIT.md`, «Stage 25e» |
 | **Linux servers other than Ubuntu 24.04 LTS** (SPEC §29.6) | `make integration-linux` signs in to a server with the SSSD and OpenSSH packages of Ubuntu 24.04 LTS set up by docs/standalone.md «Connecting a Linux server». Debian has the same PAM layout but was not run; the RHEL family sets up PAM with `authselect`, which the guide does not cover | The steps and checks of the guide on that system |
 | **Memory of `standalone` under load in a container** | `make integration-load` measures one process (Insigno and its test client) with the `GOMEMLIMIT` of `deploy/compose/standalone.yml` set by the test and compares its peak resident memory with `mem_limit`; the limit of a cgroup is not applied (docs/standalone.md «Load») | `docker stats` of the `aldap` container during an import and a burst of binds |
@@ -52,7 +52,8 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 - **A Keyholder slot has a daily release limit.** Every start, `aldapctl store unlock` and every
   reload that moves the second key half to the Keyholder uses one release.
 - **Store checks on Windows:** the `0700`/`0600` modes and the network file system check apply on
-  Linux (the mode check on every Unix); on Windows the store directory is protected with its ACL.
+  Linux (the mode check on every Unix); on Windows the access control list is checked instead: only
+  SYSTEM, Administrators and the account of a service may be in it. Not run on Windows.
 - **No copy without the directory and the store:** a restart while the store is locked and the
   upstream is down leaves replica profiles without a copy (`unavailable`) until either returns.
 - **A copy on disk is tied to its configuration:** after a change of the profile or upstream section,

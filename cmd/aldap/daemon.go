@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -265,6 +266,9 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 		return nil, fmt.Errorf("configuration invalid:\n%s", rep.Error())
 	}
 	log := newLogger(cfg.Server, o.LogOut, o.SystemLog)
+	if msg := platformWarning(hostOS); msg != "" && o.State == nil {
+		log.Warn(msg)
+	}
 	for _, w := range rep.Warnings {
 		log.Warn("configuration warning", "key", w.Path, "msg", w.Msg)
 	}
@@ -289,11 +293,11 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 			return nil, err
 		}
 	}
-	console := consoleState{file: cfg}
+	var console consoleState
 	if o.State == nil {
-		cfg, console.invalid = startConsole(cfg, state, o, log)
+		cfg, console = startConsole(cfg, state, o, log)
 	} else {
-		cfg, console.invalid = applyConsole(cfg, state.vault, o.Secrets, log, nil)
+		cfg, console = applyConsole(cfg, state.vault, o.Secrets, log, nil)
 	}
 	state.ids.Reconfigure(cfg.Intrusion)
 	state.lockdownAuto.Store(cfg.Ratelimit.Lockdown.Auto)
@@ -304,7 +308,13 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 		return nil, err
 	}
 	consoleFailed(state, console.invalid)
-	d = &daemon{cfg: cfg, log: log, events: state, opts: o, upstreams: map[string]*upstream.Upstream{}, state: state, warnings: rep.Warnings, console: console}
+	warnings := withPlain(rep.Warnings, cfg)
+	for _, w := range warnings {
+		if !slices.Contains(rep.Warnings, w) {
+			log.Warn("configuration warning", "key", w.Path, "msg", w.Msg)
+		}
+	}
+	d = &daemon{cfg: cfg, log: log, events: state, opts: o, upstreams: map[string]*upstream.Upstream{}, state: state, warnings: warnings, console: console}
 	if err := d.buildUpstreams(); err != nil {
 		return nil, err
 	}
@@ -739,6 +749,7 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 		d.state.disks.run(ctx, d.cfg)
 	}()
 	waits := pool.apply(d, specs)
+	d.reportPlain()
 	if old == nil {
 		d.events.Emit(events.Event{Event: events.Startup, Level: events.LevelLow, Data: map[string]any{"version": version, "profiles": names}})
 		d.log.Info("aldap started", "version", version, "profiles", names)

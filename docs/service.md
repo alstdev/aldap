@@ -1,5 +1,7 @@
 # Hot reload, graceful drain, service (Stage 12)
 
+> Insigno on Windows is experimental: it has not been tested on Windows and is not recommended for production.
+
 SPEC §3.6, §5.3, §10.4, §10.5.
 
 ## Hot reload (`SIGHUP`, `POST /v1/reload`, `aldapctl reload`)
@@ -80,6 +82,11 @@ aldap service run       [--config FILE] [--name aldap] [--log-file FILE]
   - **Windows (SCM):** service `<name>`, automatic start, restart 5 s after a failure, command line
     `aldap.exe service run --name <name> --config <file> --log-file <file>`; the Event Log source
     `<name>` is registered. Default log file: `aldap.log` next to the configuration.
+    The service signs in as the virtual account `NT SERVICE\<name>`, not as LocalSystem. `install`
+    creates the log file and prints the `icacls` commands that give this account access to the
+    configuration, the log and the directories of the configuration; run them before the first start.
+    The account may also open the IPC pipe of its own core. A service installed before 0.94.0 keeps
+    running as LocalSystem until it is uninstalled and installed again.
 - `run` is what the SCM starts: the daemon starts, the start is reported only when it serves (a
   configuration that does not start fails the service start with the cause in the log); stop
   drains as above. Log and stdout events go to `--log-file` (created `0600`); warnings and errors

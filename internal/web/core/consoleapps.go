@@ -24,6 +24,7 @@ const (
 	UnappliedAppName    = "app_name"
 	UnappliedAppListen  = "app_listen"
 	UnappliedInvalid    = "invalid"
+	UnappliedPlaintext  = "plaintext"
 )
 
 // Groups of settings the configuration file lets the console change.

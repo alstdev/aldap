@@ -901,7 +901,7 @@ func (c *controller) ConsoleValues() ([]api.ConsoleValue, error) {
 		shown, _ := file.ShownValue(key, val.Value)
 		cv := api.ConsoleValue{Key: key, Value: shown, Changed: val.Changed.UTC(), By: val.By}
 		k, err := file.ConsoleKey(key)
-		cv.Applies = err == nil && !file.Web.Admin.ConsoleReadOnly && d.console.invalid == ""
+		cv.Applies = err == nil && !file.Web.Admin.ConsoleReadOnly && d.console.applies(key)
 		if err == nil && k.Secret {
 			cv.Value, cv.Secret = "", true
 		}

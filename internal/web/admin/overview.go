@@ -78,6 +78,9 @@ type overviewPage struct {
 	// Versions names the versions of the service and the panel when they
 	// differ (SPEC §21.3).
 	Versions string
+	// Experimental shows the line about Windows; nothing closes it (SPEC
+	// §42.10).
+	Experimental bool
 	// Breached warns that a list of breached passwords by link is out of
 	// date (SPEC §31.8).
 	Breached string
@@ -139,6 +142,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 		h.render.Render(w, http.StatusOK, "overview", p)
 		return
 	}
+	p.Experimental = ov.Experimental
 	if base.otherVersion {
 		unknown := p.T("overview.versions.unknown")
 		p.Versions = p.T("overview.versions.text", "core", orText(base.Version, unknown), "web", orText(h.version, unknown))

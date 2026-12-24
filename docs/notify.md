@@ -192,7 +192,7 @@ escape), `html v`, `upper`, `lower`, `default "-" v`.
 | telegram | `POST {api_base}/bot<token>/sendMessage` `{"chat_id","text","parse_mode"}`; `retry_after` of a 429 is honoured |
 | virola | `POST {base_url}/api/v1/rooms/{room_id}/messages` or `/api/v1/users/{user_id}/messages` (`path_template` overrides the path, e.g. `/api/v1/rooms/{room_id}/text-messages`; the id placeholder is required), `Authorization: Bearer <token>`, `{"content": "…"}`; `tls_ca_file`, `tls_insecure_skip_verify` (warned) |
 | ntfy | `POST {server}/` `{"topic","message","title","priority"}` (JSON publishing; `priority` only when 1–5 is set); `Authorization: Bearer <token>` when `token`, `token_file` or `token_env` is set (access tokens `tk_…` of the ntfy server); `topic` is 1–64 letters, digits, `-` or `_`; `server` without credentials, query or fragment; the system CA store verifies the server |
-| email | `tls = "tls"` (implicit TLS), `"starttls"` (STARTTLS mandatory, refused when not offered), `"none"` (warned; AUTH PLAIN is then refused unless the server is loopback) |
+| email | `tls = "tls"` (implicit TLS), `"starttls"` (STARTTLS mandatory, refused when not offered), `"none"` (this host only, another one needs `allow_plaintext = true`; AUTH PLAIN is refused unless the server is loopback) |
 | webhook | `method` (`POST`/`PUT`/`PATCH`), `headers` (values render `***`), `headers_file` (TOML table of headers for credentials, merged with `headers`), `X-ALDAP-Signature: sha256=<hmac>` with `hmac_secret` (as `[[events.webhook]]`) |
 
 - `timeout` and `retry` apply to every channel (`timeout` per SMTP command for email). `retry.max` counts the
@@ -201,6 +201,8 @@ escape), `html v`, `upper`, `lower`, `default "-" v`.
 - Transient: network errors, HTTP 429/5xx (a `Retry-After` is honoured), SMTP 4xx. Permanent (no retry): other HTTP 4xx, SMTP 5xx,
   Telegram `ok=false`.
 - HTTP channels do not follow redirects and use TLS ≥ 1.2.
+- An `http://` address and `tls = "none"` of another host are refused without `allow_plaintext = true` in the
+  table of the channel; with it they are warned about (`docs/events.md`, «Connections without encryption»).
 
 ## Failures and metrics
 

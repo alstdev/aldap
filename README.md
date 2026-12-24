@@ -10,6 +10,8 @@ Insigno (technical name `aldap`: the commands, the containers, the settings and 
 
 Insigno never writes to the upstream directory.
 
+**Windows:** Insigno on Windows is experimental: it has not been tested on Windows and is not recommended for production. The checklist is in `docs/windows.md`.
+
 **Status:** before version 1.0; the stages done and planned are in `TASKS.md`. Tested against an in-memory directory and a Samba AD bench (`docs/samba.md`). Known limitations: `docs/limitations.md`.
 
 ## Quick start

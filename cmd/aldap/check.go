@@ -123,6 +123,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		}
 		rep := config.Validator{StrictFiles: *online || *asClient}.Validate(cfg)
 		res.Errors, res.Warnings = rep.Errors, rep.Warnings
+		res.Warnings = append(platformIssues(hostOS), res.Warnings...)
 		if len(res.Errors) == 0 {
 			res.Warnings = append(res.Warnings, staleBreached(cfg, time.Now())...)
 			res.Warnings = append(res.Warnings, shortClientPasswords(cfg, secret.Default)...)

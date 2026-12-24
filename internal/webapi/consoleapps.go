@@ -50,6 +50,10 @@ const (
 	// UnappliedInvalid: together with the configuration file the values
 	// of the console fail the checks of aldap check.
 	UnappliedInvalid = "invalid"
+	// UnappliedPlaintext: the values for the sinks of events and for the
+	// notification channels are left out: one sends without encryption to
+	// another host and does not allow it (SPEC §42.9). The others apply.
+	UnappliedPlaintext = "plaintext"
 )
 
 // ConsoleInfo is what the configuration file lets the console change and

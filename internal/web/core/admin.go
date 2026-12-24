@@ -277,8 +277,12 @@ type Enrolment struct {
 
 // Overview is the first page of the panel.
 type Overview struct {
-	Mode      string     `json:"mode"`
-	Version   string     `json:"version"`
+	Mode    string `json:"mode"`
+	Version string `json:"version"`
+	// Experimental: the core runs on Windows, where it is not tested
+	// (SPEC §42.10).
+	Experimental bool `json:"experimental"`
+
 	Upstreams []Upstream `json:"upstreams"`
 	Replicas  []Replica  `json:"replicas"`
 	Store     Store      `json:"store"`

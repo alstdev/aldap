@@ -142,12 +142,14 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `events.file.compress` | bool | `true` | Compress rotated files. |
 | `events.syslog` | table |  | Syslog sink (RFC 5424). |
 | `events.syslog.enabled` | bool | `false` | Enable the sink. |
-| `events.syslog.network` | string | `"udp"` | udp, tcp or unix. |
-| `events.syslog.address` | string |  | Syslog server address. |
+| `events.syslog.network` | string | `"udp"` | tls (RFC 5425), udp, tcp or unix. udp and tcp are not encrypted: another host than this one is refused without allow_plaintext. |
+| `events.syslog.address` | string |  | Syslog server: host:port, or the path of the socket for unix. |
 | `events.syslog.facility` | string | `"auth"` | Syslog facility. |
+| `events.syslog.tls_ca_file` | string |  | network = tls: CA bundle used to verify the server; empty uses the system roots. |
+| `events.syslog.allow_plaintext` | bool | `false` | Send events to another host without encryption (warned, reported as insecure_config). |
 | `events.webhook[]` | array of tables |  | Webhook sinks ([[events.webhook]]). |
 | `events.webhook[].name` | string |  | Unique sink name. |
-| `events.webhook[].url` | string |  | Destination URL. |
+| `events.webhook[].url` | string |  | Destination URL: https://, or http:// on this host. |
 | `events.webhook[].events` | []string | `[]` | Event types delivered; empty delivers all. |
 | `events.webhook[].batch_size` | int | `100` | Events per request. |
 | `events.webhook[].batch_interval` | duration | `2s` | Maximum wait before a partial batch is sent. |
@@ -162,6 +164,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `events.webhook[].headers` | table of secret | `{}` | Extra request headers; values render "***". Credentials belong in headers_file. |
 | `events.webhook[].headers_file` | string |  | File with a TOML table of extra request headers (credentials such as Authorization); merged with headers, a name in both is an error. |
 | `events.webhook[].tls_ca_file` | string |  | CA bundle used to verify the destination. |
+| `events.webhook[].allow_plaintext` | bool | `false` | Accept an http:// url of another host (warned, reported as insecure_config). |
 | `events.webhook[].queue_size` | int | `10000` | Pending events kept when the destination is slow. |
 | `events.webhook[].on_overflow` | string | `"drop_oldest"` | drop_oldest or block when the queue is full. |
 | `notify` | table |  | Human notifications. |
@@ -173,6 +176,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "upstream_service_bind_suspended", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "ended_access_repeated", "ended_access_failed", "breached_list_failed", "breached_passwords_found", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned", "breach_created", "breach_reminder", "web_session_ended", "approval_decided", "approval_paused", "config_changed", "totp_self_enrolled"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
 | `notify.channel[].min_level` | string | `"low"` | Minimum event level delivered: low, medium or high. |
 | `notify.channel[].template_dir` | string |  | Directory overriding the built-in message templates. |
+| `notify.channel[].allow_plaintext` | bool | `false` | Accept an http:// address or tls = none of another host (warned, reported as insecure_config). |
 | `notify.channel[].bot_token` | secret |  | telegram: bot token, inline (warned). |
 | `notify.channel[].bot_token_file` | string |  | telegram: file holding the bot token. |
 | `notify.channel[].bot_token_env` | string |  | telegram: environment variable holding the bot token. |
@@ -193,7 +197,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `notify.channel[].priority` | int | `0` | ntfy: message priority 1 (min) to 5 (max); 0: the server default. |
 | `notify.channel[].smtp_host` | string |  | email: SMTP host. |
 | `notify.channel[].smtp_port` | int | `587` | email: SMTP port. |
-| `notify.channel[].tls` | string | `"starttls"` | email: starttls, tls or none. |
+| `notify.channel[].tls` | string | `"starttls"` | email: starttls, tls or none (this host only without allow_plaintext). |
 | `notify.channel[].username` | string |  | email: SMTP user. |
 | `notify.channel[].password` | secret |  | email: SMTP password, inline (warned). |
 | `notify.channel[].password_file` | string |  | email: file holding the SMTP password. |
@@ -201,7 +205,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `notify.channel[].from` | string |  | email: sender address. |
 | `notify.channel[].to` | []string | `[]` | email: recipients. |
 | `notify.channel[].subject_template` | string |  | email: subject template. |
-| `notify.channel[].url` | string |  | webhook: destination URL. |
+| `notify.channel[].url` | string |  | webhook: destination URL: https://, or http:// on this host. |
 | `notify.channel[].method` | string | `"POST"` | webhook: HTTP method. |
 | `notify.channel[].headers` | table of secret | `{}` | webhook: extra request headers; values render "***". Credentials belong in headers_file. |
 | `notify.channel[].headers_file` | string |  | webhook: file with a TOML table of extra request headers (credentials such as Authorization); merged with headers, a name in both is an error. |

@@ -143,7 +143,7 @@ func buildSinks(cfg config.Events, o ConfigureOptions) ([]SinkSpec, error) {
 		specs = append(specs, SinkSpec{Sink: fs, Options: SinkOptions{Name: "file", QueueSize: 10000, BatchSize: 256}})
 	}
 	if cfg.Syslog.Enabled {
-		ss, err := NewSyslogSink(cfg.Syslog.Network, cfg.Syslog.Address, cfg.Syslog.Facility)
+		ss, err := newSyslog(cfg.Syslog)
 		if err != nil {
 			return nil, err
 		}

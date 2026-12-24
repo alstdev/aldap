@@ -260,8 +260,12 @@ type Panel interface {
 
 // Overview is the first page of the panel.
 type Overview struct {
-	Mode      string              `json:"mode"`
-	Version   string              `json:"version"`
+	Mode    string `json:"mode"`
+	Version string `json:"version"`
+	// Experimental: the core runs on an operating system it is not tested
+	// on, which is Windows (SPEC §42.10).
+	Experimental bool `json:"experimental,omitempty"`
+
 	Upstreams []OverviewUpstream  `json:"upstreams"`
 	Replicas  []api.ReplicaStatus `json:"replicas"`
 	Store     api.StoreStatus     `json:"store"`

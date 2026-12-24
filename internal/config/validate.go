@@ -1316,10 +1316,7 @@ func (v Validator) validateEvents(path string, e *Events, rep *Report) {
 		atLeast(rep, path+".file.max_files", e.File.MaxFiles, 1)
 	}
 	if e.Syslog.Enabled {
-		oneOf(rep, path+".syslog.network", e.Syslog.Network, "udp", "tcp", "unix")
-		if e.Syslog.Address == "" {
-			rep.errorf(path+".syslog.address", "required when syslog.enabled = true")
-		}
+		validateSyslog(rep, path+".syslog", &e.Syslog)
 	}
 	names := map[string]bool{}
 	for i := range e.Webhooks {
@@ -1332,6 +1329,7 @@ func (v Validator) validateEvents(path string, e *Events, rep *Report) {
 		}
 		names[w.Name] = true
 		checkHTTPURL(rep, p+".url", w.URL)
+		checkPlain(rep, w.plain(p))
 		atLeast(rep, p+".batch_size", w.BatchSize, 1)
 		positive(rep, p+".batch_interval", w.BatchInterval)
 		positive(rep, p+".timeout", w.Timeout)
@@ -1351,10 +1349,6 @@ func checkHTTPURL(rep *Report, path, raw string) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		rep.errorf(path, "%q must be an http(s) URL", raw)
-		return
-	}
-	if u.Scheme == "http" && !isLoopbackHost(u.Hostname()) {
-		rep.warnf(path, "plain http to a non-loopback host")
 	}
 }
 
@@ -1405,6 +1399,7 @@ func (v Validator) validateNotify(path string, n *Notify, rep *Report) {
 			continue
 		}
 		checkForeignChannelKeys(rep, p, c)
+		checkPlain(rep, c.plain(p))
 		switch c.Type {
 		case "telegram":
 			v.checkSecret(rep, p+".bot_token", c.BotTokenSource(), true)
@@ -1505,9 +1500,7 @@ func (v Validator) validateEmailChannel(p string, c *Channel, rep *Report) {
 	if c.SMTPPort < 1 || c.SMTPPort > 65535 {
 		rep.errorf(p+".smtp_port", "invalid port %d", c.SMTPPort)
 	}
-	if oneOf(rep, p+".tls", c.TLSMode, "starttls", "tls", "none") && c.TLSMode == "none" {
-		rep.warnf(p+".tls", "SMTP without TLS")
-	}
+	oneOf(rep, p+".tls", c.TLSMode, "starttls", "tls", "none")
 	v.checkSecret(rep, p+".password", c.PasswordSource(), c.Username != "")
 	if c.From == "" {
 		rep.errorf(p+".from", "required for type = email")
@@ -2013,6 +2006,7 @@ func optional(s *string) string {
 // sinkFiles names the files of the webhooks and of the channels of the
 // notifications: those with a secret and the certificate authorities.
 func sinkFiles(c *Config, secret, input func(file, key string)) {
+	input(c.Events.Syslog.TLSCAFile, "events.syslog.tls_ca_file")
 	for i := range c.Events.Webhooks {
 		w := &c.Events.Webhooks[i]
 		secret(w.HMACSecretFile, fmt.Sprintf("events.webhook[%d].hmac_secret_file", i))

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.94.0]
+- **Events and notifications leave the server encrypted.** An `http://` address of `[[events.webhook]]` or of a notification channel, `tls = "none"` of an email channel, and `[events.syslog]` over `udp` or `tcp` are refused when they lead to another host. **Before the update run `aldap check` of the new version**: it names the key and the line to add. Use `https://`, `starttls`/`tls` or `network = "tls"`, or accept the plain connection with `allow_plaintext = true` in the table of that sink or channel: it is warned about at every start, in the event `insecure_config` and in «Weaker settings» of the overview. A loopback address and a unix socket need no permission.
+- **`[events.syslog] network = "tls"`** (RFC 5425) with `tls_ca_file` for the CA of the server; without it the system roots are used.
+- Values of the console for these sinks and channels that are refused after the update do not apply, and the other values do; the console says so on every page.
+- **Insigno on Windows is experimental: it has not been tested on Windows and is not recommended for production.** The overview of the console, `aldap check` and the log of the start say so on Windows.
+- **The Windows service signs in as the virtual account `NT SERVICE\<name>`** instead of LocalSystem. A service that is installed keeps its account: uninstall it and install it again, then run the `icacls` commands `aldap service install` prints.
+- **On Windows the store and the key halves are for SYSTEM, Administrators and the account of the service only**: Insigno creates their directories so, and refuses a directory or a file others can reach; the message has the command to repair it.
+
 ## [0.93.0]
 - **`server.include` takes files only from the directory of the configuration file and below it**, each a regular file of at most 4 MiB. A pattern that leads elsewhere, by an absolute path or by `..`, is an error: **move such files before the update** (`aldap check` names them). A link in that directory still works. The error of an included file says its line and quotes nothing of it.
 - **A reload reads the certificates of the API and of the web API again**: the files of the certificate, its key, `api.client_ca` and `tls.min_version`. New connections get them, and the log says «certificate loaded again»; a pair that does not fit leaves the previous one in force.

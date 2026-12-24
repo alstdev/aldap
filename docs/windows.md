@@ -1,6 +1,9 @@
 # Windows — manual checklist
 
-Windows is best effort (SPEC §10.5): CI only cross-compiles `windows/amd64` (`make build`), there is no
+> Insigno on Windows is experimental: it has not been tested on Windows and is not recommended for production.
+
+The same line is in the overview of the console, in `aldap check` and in the log of the start of a core
+on Windows (SPEC §42.10). CI only cross-compiles `windows/amd64` (`make build`), there is no
 Windows runner. Run this checklist by hand on Windows 10/11 or Server 2019+ before a release and record
 the result (date, Windows build, Insigno version) in the release notes.
 
@@ -21,7 +24,7 @@ the result (date, Windows build, Insigno version) in the release notes.
 Run the daemon from an **elevated** PowerShell (`aldap.exe run --config ...`).
 
 - [ ] The pipe exists: `Get-ChildItem \\.\pipe\ | Where-Object Name -eq aldap`.
-- [ ] ACL is SYSTEM + Administrators only:
+- [ ] ACL is SYSTEM + Administrators only (and the account of the service when the core runs as one):
       `[System.IO.Directory]::GetAccessControl('\\.\pipe\aldap').Access` (or Sysinternals
       `accesschk.exe \pipe\aldap`) lists `NT AUTHORITY\SYSTEM` and `BUILTIN\Administrators` only.
 - [ ] Elevated shell: `go test -run TestListenIPC ./internal/api/` passes without the skip.
@@ -30,6 +33,17 @@ Run the daemon from an **elevated** PowerShell (`aldap.exe run --config ...`).
 - [ ] A second `aldap.exe run` with the same `ipc_socket` refuses to start (pipe in use).
 - [ ] From another host `\\<host>\pipe\aldap` is refused (remote clients rejected).
 - [ ] After `Ctrl+C` the pipe is gone and a new `aldap.exe run` starts.
+
+## Store and key halves
+
+- [ ] `aldapctl.exe store init --dir C:\ProgramData\ALDAP\keys` from an elevated shell creates the store
+      directory and the directory of the key halves for SYSTEM and Administrators only:
+      `icacls <directory>` lists these two and nobody inherited.
+- [ ] A store directory or a file in it that `Users` can read is refused at the start and by `aldapctl.exe`,
+      and the message has the `icacls` command to repair it.
+- [ ] Elevated shell: `go test -run TestStage38b_PrivateDir ./internal/store/` passes without the skip.
+- [ ] With `aldap.exe` running, `aldapctl.exe store rekey` on the same store is refused (the second-process
+      lock); after a stop it works, and compaction replaces the files.
 
 ## aldapctl over the pipe
 
@@ -50,6 +64,9 @@ From an **elevated** PowerShell:
       `aldap` (automatic start, restart on failure after 5 s) with the command line
       `aldap.exe service run --name aldap --config C:\ProgramData\ALDAP\aldap.toml --log-file C:\ProgramData\ALDAP\aldap.log`;
       an invalid configuration is refused before anything is registered (exit 1).
+- [ ] `(Get-CimInstance Win32_Service -Filter "Name='aldap'").StartName` is `NT SERVICE\aldap`.
+- [ ] The `icacls` commands `service install` prints work as printed; without them `service start` fails and
+      the cause is in the Event Log.
 - [ ] `Get-Service aldap` shows it; `aldap.exe service status` prints `stopped` (exit 3).
 - [ ] `aldap.exe service start` → `running`; the listeners answer; `aldapctl.exe status` works over the pipe.
 - [ ] `C:\ProgramData\ALDAP\aldap.log` receives the log and the stdout events; its ACL is the

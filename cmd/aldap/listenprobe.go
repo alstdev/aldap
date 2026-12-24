@@ -66,24 +66,24 @@ func probeAPI(d *daemon, cfg *config.Config, open []string) error {
 
 // startConsole is applyConsole at the start of the process: the values of
 // the console for the addresses of the API that cannot be opened are left
-// out until the next start, and invalid tells why.
-func startConsole(file *config.Config, state *runtimeState, o daemonOptions, log *slog.Logger) (cfg *config.Config, invalid string) {
-	cfg, invalid = applyConsole(file, state.vault, o.Secrets, log, nil)
-	if invalid != "" || !slices.ContainsFunc(config.ConsoleKeys(), func(k config.ConsoleKey) bool {
+// out until the next start, and the state tells why.
+func startConsole(file *config.Config, state *runtimeState, o daemonOptions, log *slog.Logger) (cfg *config.Config, st consoleState) {
+	cfg, st = applyConsole(file, state.vault, o.Secrets, log, nil)
+	if st.invalid != "" && !st.plain || !slices.ContainsFunc(config.ConsoleKeys(), func(k config.ConsoleKey) bool {
 		return apiStartKey(k.Pattern) && cfg.Origin(k.Pattern) == config.OriginConsole
 	}) {
-		return cfg, invalid
+		return cfg, st
 	}
 	err := probeAPI(&daemon{opts: o, state: state}, cfg, nil)
 	if err == nil {
-		return cfg, ""
+		return cfg, st
 	}
 	log.Error("the values of the console for the addresses of the API are left out: the core cannot open them", "err", err)
-	cfg, invalid = applyConsole(file, state.vault, o.Secrets, log, apiStartKey)
-	if invalid == "" {
-		invalid = err.Error()
+	cfg, st = applyConsole(file, state.vault, o.Secrets, log, apiStartKey)
+	if st.invalid == "" || st.plain {
+		st.invalid, st.plain = err.Error(), false
 	}
-	return cfg, invalid
+	return cfg, st
 }
 
 // consoleFailed reports values of the console that do not apply, once for

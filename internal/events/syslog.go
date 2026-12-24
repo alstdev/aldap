@@ -2,12 +2,16 @@ package events
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"net"
 	"os"
 	"strings"
 	"sync"
 	"time"
+
+	"aldap/internal/config"
 )
 
 // facilities maps [events.syslog].facility names to RFC 5424 codes.
@@ -23,15 +27,17 @@ func Facility(name string) (int, bool) {
 	return f, ok
 }
 
-// SyslogSink sends records as RFC 5424 messages over udp, tcp or unix
-// (newline framing on stream sockets). The connection is re-established
-// after a write failure.
+// SyslogSink sends records as RFC 5424 messages over tls (RFC 5425: the
+// length of a message before it), udp, tcp or unix (newline framing on
+// stream sockets). The connection is re-established after a write failure.
 type SyslogSink struct {
 	Network  string
 	Address  string
 	Facility int
 	AppName  string
 	Timeout  time.Duration
+	// TLS verifies the server of network = tls.
+	TLS *tls.Config
 	// Dial overrides net.DialTimeout (tests).
 	Dial func(network, address string, timeout time.Duration) (net.Conn, error)
 
@@ -42,7 +48,7 @@ type SyslogSink struct {
 // NewSyslogSink validates the parameters; the connection is opened lazily.
 func NewSyslogSink(network, address, facility string) (*SyslogSink, error) {
 	switch network {
-	case "udp", "tcp", "unix", "unixgram":
+	case "tls", "udp", "tcp", "unix", "unixgram":
 	default:
 		return nil, fmt.Errorf("events: syslog network %q not supported", network)
 	}
@@ -53,7 +59,43 @@ func NewSyslogSink(network, address, facility string) (*SyslogSink, error) {
 	if address == "" {
 		return nil, fmt.Errorf("events: syslog address required")
 	}
-	return &SyslogSink{Network: network, Address: address, Facility: f, AppName: "aldap", Timeout: 5 * time.Second}, nil
+	s := &SyslogSink{Network: network, Address: address, Facility: f, AppName: "aldap", Timeout: 5 * time.Second}
+	if network == "tls" {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, fmt.Errorf("events: syslog address: %w", err)
+		}
+		s.TLS = &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	}
+	return s, nil
+}
+
+// newSyslog is the sink of [events.syslog].
+func newSyslog(cfg config.SyslogSink) (*SyslogSink, error) {
+	s, err := NewSyslogSink(cfg.Network, cfg.Address, cfg.Facility)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.TLSCAFile != "" && s.TLS != nil {
+		if err := s.trustCA(cfg.TLSCAFile); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+// trustCA replaces the system roots by the certificates of a file.
+func (s *SyslogSink) trustCA(file string) error {
+	pem, err := os.ReadFile(file)
+	if err != nil {
+		return fmt.Errorf("events: syslog tls_ca_file: %w", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return fmt.Errorf("events: syslog tls_ca_file %s: no certificates", file)
+	}
+	s.TLS.RootCAs = pool
+	return nil
 }
 
 func severity(level string) int {
@@ -67,7 +109,8 @@ func severity(level string) int {
 	}
 }
 
-// Message renders one RFC 5424 line for r.
+// Message renders one RFC 5424 message for r with the framing of the
+// network.
 func (s *SyslogSink) Message(r Record) []byte {
 	host := r.Host
 	if host == "" {
@@ -78,7 +121,11 @@ func (s *SyslogSink) Message(r Record) []byte {
 		msgid = "-"
 	}
 	pri := s.Facility*8 + severity(r.Level)
-	return []byte(fmt.Sprintf("<%d>1 %s %s %s %d %s - %s\n", pri, r.TS, host, s.AppName, os.Getpid(), msgid, r.JSON()))
+	msg := fmt.Sprintf("<%d>1 %s %s %s %d %s - %s", pri, r.TS, host, s.AppName, os.Getpid(), msgid, r.JSON())
+	if s.Network == "tls" {
+		return fmt.Appendf(nil, "%d %s", len(msg), msg)
+	}
+	return []byte(msg + "\n")
 }
 
 func (s *SyslogSink) connect() error {
@@ -86,9 +133,23 @@ func (s *SyslogSink) connect() error {
 	if dial == nil {
 		dial = net.DialTimeout
 	}
-	c, err := dial(s.Network, s.Address, s.Timeout)
+	network := s.Network
+	if network == "tls" {
+		network = "tcp"
+	}
+	c, err := dial(network, s.Address, s.Timeout)
 	if err != nil {
 		return fmt.Errorf("events: syslog connect: %w", err)
+	}
+	if s.TLS != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), s.Timeout)
+		defer cancel()
+		tc := tls.Client(c, s.TLS)
+		if err := tc.HandshakeContext(ctx); err != nil {
+			closeQuietly(c)
+			return fmt.Errorf("events: syslog tls: %w", err)
+		}
+		c = tc
 	}
 	s.conn = c
 	return nil

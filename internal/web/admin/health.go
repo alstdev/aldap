@@ -245,6 +245,8 @@ func weakerText(cat *ui.Catalog, w core.SettingWarning, hosts map[string]string)
 		return weakerView{Code: "[web.portal] username_hint_text", Text: cat.T("overview.weaker.username_hint_text")}
 	case w.Key == "directory.on_service_refusal":
 		return weakerView{Code: `[directory] on_service_refusal = "use_copy"`, Text: cat.T("overview.weaker.use_copy")}
+	case parts[len(parts)-1] == "allow_plaintext":
+		return unencryptedText(cat, w.Key)
 	case len(parts) == 3 && parts[0] == "profile" && parts[2] == "include_disabled":
 		return weakerView{Code: w.Key + " = true", Text: cat.T("overview.weaker.include_disabled", "app", parts[1])}
 	case len(parts) == 3 && parts[0] == "profile" && parts[2] == "on_service_refusal":
@@ -257,6 +259,18 @@ func weakerText(cat *ui.Catalog, w core.SettingWarning, hosts map[string]string)
 		return weakerView{Code: w.Key, Text: cat.T("overview.weaker.unnamed")}
 	}
 	return weakerView{Code: w.Key, Text: w.Message, Lang: "en"}
+}
+
+// unencryptedText is the line of an allowed connection without encryption (SPEC
+// §42.9).
+func unencryptedText(cat *ui.Catalog, key string) weakerView {
+	switch {
+	case strings.HasPrefix(key, "events.syslog."):
+		return weakerView{Code: "[events.syslog] allow_plaintext = true", Text: cat.T("overview.weaker.plain_syslog")}
+	case strings.HasPrefix(key, "events.webhook["):
+		return weakerView{Code: key + " = true", Text: cat.T("overview.weaker.plain_webhook")}
+	}
+	return weakerView{Code: key + " = true", Text: cat.T("overview.weaker.plain_channel")}
 }
 
 // checkNow asks the core to check every directory server again at once

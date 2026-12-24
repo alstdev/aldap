@@ -63,7 +63,7 @@ build: ## Build binaries for all platforms into dist/
 .PHONY: windows-ctl
 windows-ctl: ## Cross-compile and vet aldapctl for windows/amd64 (tests compiled too)
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(GOFLAGS) -o /dev/null ./cmd/aldapctl
-	GOOS=windows GOARCH=amd64 go vet ./cmd/aldapctl/ ./internal/api/
+	GOOS=windows GOARCH=amd64 go vet ./cmd/aldapctl/ ./cmd/aldap/ ./internal/api/ ./internal/store/
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o /dev/null ./cmd/aldapctl/
 
 .PHONY: build-local

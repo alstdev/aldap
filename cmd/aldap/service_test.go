@@ -102,6 +102,9 @@ func TestServiceConfig_Platforms(t *testing.T) {
 	if strings.Join(w.Arguments, " ") != `service run --name aldap --config C:\ProgramData\ALDAP\aldap.toml --log-file C:\ProgramData\ALDAP\aldap.log` {
 		t.Errorf("windows arguments = %q", w.Arguments)
 	}
+	if w.UserName != `NT SERVICE\aldap` {
+		t.Errorf("windows account = %q, want the virtual account of the service", w.UserName)
+	}
 	if w.Option["StartType"] != "automatic" || w.Option["OnFailure"] != "restart" || w.Option["SystemdScript"] != nil {
 		t.Errorf("windows options = %v", w.Option)
 	}
@@ -110,6 +113,9 @@ func TestServiceConfig_Platforms(t *testing.T) {
 		t.Errorf("log file without a path: %q", args)
 	}
 	l := serviceConfig(serviceOptions{name: "aldap", config: "/etc/aldap/aldap.toml"}, "linux")
+	if l.UserName != "" {
+		t.Errorf("linux account = %q", l.UserName)
+	}
 	if strings.Join(l.Arguments, " ") != "run --config /etc/aldap/aldap.toml" || l.Option["SystemdScript"] != systemdUnit {
 		t.Errorf("linux config = %q %v", l.Arguments, l.Option)
 	}
@@ -118,6 +124,46 @@ func TestServiceConfig_Platforms(t *testing.T) {
 	}
 	if defaultLogFile("linux", "/etc/aldap/aldap.toml") != "" || defaultLogFile("windows", "") != "" {
 		t.Error("default log file outside windows")
+	}
+}
+
+// TestStage38b_ServiceAccess: the installation of the Windows service says
+// which files its account needs, and creates its log file, so that the
+// account needs no rights on the directory of the configuration.
+func TestStage38b_ServiceAccess(t *testing.T) {
+	defer func(was string) { hostOS = was }(hostOS)
+	path := writeTemp(t, validTOML(t)+"\n[store]\ndir = \"/data/store\"\n[store.backup]\ndir = \"/data/backup\"\n")
+	install := func() string {
+		t.Helper()
+		useFakeService(t, &fakeService{})
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"service", "install", "--config", path, "--name", "insigno"}, &stdout, &stderr); code != 0 {
+			t.Fatalf("exit %d: %s", code, stderr.String())
+		}
+		return stdout.String()
+	}
+	logFile := filepath.Join(filepath.Dir(path), "aldap.log")
+	if out := install(); strings.Contains(out, "icacls") {
+		t.Errorf("commands of Windows on this system:\n%s", out)
+	}
+	if _, err := os.Stat(logFile); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a log file on this system: %v", err)
+	}
+	hostOS = "windows"
+	out := install()
+	for _, want := range []string{
+		`The service signs in as NT SERVICE\insigno.`,
+		`icacls "` + path + `" /grant "NT SERVICE\insigno:(R)"`,
+		`icacls "` + logFile + `" /grant "NT SERVICE\insigno:(M)"`,
+		`icacls "/data/store" /grant "NT SERVICE\insigno:(OI)(CI)(M)"`,
+		`icacls "/data/backup" /grant "NT SERVICE\insigno:(OI)(CI)(M)"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the answer lacks %s:\n%s", want, out)
+		}
+	}
+	if _, err := os.Stat(logFile); err != nil {
+		t.Errorf("the log file is not created: %v", err)
 	}
 }
 

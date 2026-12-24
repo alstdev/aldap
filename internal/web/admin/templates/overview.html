@@ -44,6 +44,15 @@
 {{if $.Admin}}<form method="post" action="/upstreams/check">{{template "csrf" $}}<button class="btn" type="submit">{{$.T "overview.check"}}</button></form>{{end}}
 </section>
 {{end}}
+{{if .Experimental}}<section class="banner" aria-labelledby="ex-h">
+<div class="banner-body">
+{{template "icon-warning"}}
+<div class="banner-text">
+<span id="ex-h">{{.T "overview.experimental"}}</span>
+</div>
+</div>
+</section>
+{{end}}
 {{if .Versions}}<section class="banner" aria-labelledby="versions-h">
 <div class="banner-body">
 {{template "icon-warning"}}

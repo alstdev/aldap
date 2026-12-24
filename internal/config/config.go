@@ -1134,15 +1134,18 @@ type FileSink struct {
 // SyslogSink holds syslog sink settings ([events.syslog]).
 type SyslogSink struct {
 	Enabled  bool   `toml:"enabled" doc:"Enable the sink."`
-	Network  string `toml:"network" doc:"udp, tcp or unix."`
-	Address  string `toml:"address" doc:"Syslog server address."`
+	Network  string `toml:"network" doc:"tls (RFC 5425), udp, tcp or unix. udp and tcp are not encrypted: another host than this one is refused without allow_plaintext."`
+	Address  string `toml:"address" doc:"Syslog server: host:port, or the path of the socket for unix."`
 	Facility string `toml:"facility" doc:"Syslog facility."`
+	// TLSCAFile and AllowPlaintext are SPEC §42.9.
+	TLSCAFile      string `toml:"tls_ca_file" doc:"network = tls: CA bundle used to verify the server; empty uses the system roots."`
+	AllowPlaintext bool   `toml:"allow_plaintext" doc:"Send events to another host without encryption (warned, reported as insecure_config)."`
 }
 
 // Webhook holds one webhook sink ([[events.webhook]]).
 type Webhook struct {
 	Name           string        `toml:"name" doc:"Unique sink name."`
-	URL            string        `toml:"url" doc:"Destination URL."`
+	URL            string        `toml:"url" doc:"Destination URL: https://, or http:// on this host."`
 	Events         []string      `toml:"events" doc:"Event types delivered; empty delivers all."`
 	BatchSize      int           `toml:"batch_size" doc:"Events per request."`
 	BatchInterval  Duration      `toml:"batch_interval" doc:"Maximum wait before a partial batch is sent."`
@@ -1154,6 +1157,7 @@ type Webhook struct {
 	Headers        Headers       `toml:"headers" doc:"Extra request headers; values render \"***\". Credentials belong in headers_file."`
 	HeadersFile    string        `toml:"headers_file" doc:"File with a TOML table of extra request headers (credentials such as Authorization); merged with headers, a name in both is an error."`
 	TLSCAFile      string        `toml:"tls_ca_file" doc:"CA bundle used to verify the destination."`
+	AllowPlaintext bool          `toml:"allow_plaintext" doc:"Accept an http:// url of another host (warned, reported as insecure_config)."`
 	QueueSize      int           `toml:"queue_size" doc:"Pending events kept when the destination is slow."`
 	OnOverflow     string        `toml:"on_overflow" doc:"drop_oldest or block when the queue is full."`
 }
@@ -1184,6 +1188,8 @@ type Channel struct {
 	Events      []string `toml:"events" doc:"Event types delivered; lock_account and lock_ip select lock events by target."`
 	MinLevel    string   `toml:"min_level" doc:"Minimum event level delivered: low, medium or high."`
 	TemplateDir string   `toml:"template_dir" doc:"Directory overriding the built-in message templates."`
+	// AllowPlaintext is SPEC §42.9.
+	AllowPlaintext bool `toml:"allow_plaintext" doc:"Accept an http:// address or tls = none of another host (warned, reported as insecure_config)."`
 
 	// telegram
 	BotToken     secret.Inline `toml:"bot_token" doc:"telegram: bot token, inline (warned)."`
@@ -1212,7 +1218,7 @@ type Channel struct {
 	// email
 	SMTPHost        string        `toml:"smtp_host" doc:"email: SMTP host."`
 	SMTPPort        int           `toml:"smtp_port" doc:"email: SMTP port."`
-	TLSMode         string        `toml:"tls" doc:"email: starttls, tls or none."`
+	TLSMode         string        `toml:"tls" doc:"email: starttls, tls or none (this host only without allow_plaintext)."`
 	Username        string        `toml:"username" doc:"email: SMTP user."`
 	Password        secret.Inline `toml:"password" doc:"email: SMTP password, inline (warned)."`
 	PasswordFile    string        `toml:"password_file" doc:"email: file holding the SMTP password."`
@@ -1222,7 +1228,7 @@ type Channel struct {
 	SubjectTemplate string        `toml:"subject_template" doc:"email: subject template."`
 
 	// webhook
-	URL            string        `toml:"url" doc:"webhook: destination URL."`
+	URL            string        `toml:"url" doc:"webhook: destination URL: https://, or http:// on this host."`
 	Method         string        `toml:"method" doc:"webhook: HTTP method."`
 	Headers        Headers       `toml:"headers" doc:"webhook: extra request headers; values render \"***\". Credentials belong in headers_file."`
 	HeadersFile    string        `toml:"headers_file" doc:"webhook: file with a TOML table of extra request headers (credentials such as Authorization); merged with headers, a name in both is an error."`

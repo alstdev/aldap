@@ -843,7 +843,7 @@ components:
       type: object
       required: [kind]
       properties:
-        kind: { type: string, enum: [group, transition, edit, app, app_name, app_listen, invalid] }
+        kind: { type: string, enum: [group, transition, edit, app, app_name, app_listen, invalid, plaintext] }
         group: { type: string, description: the group of settings (kind group) }
         profile: { type: string, description: the application (the other kinds but invalid) }
         key: { type: string, description: "the setting of the configuration file that lets the value apply; with read_only, the setting to remove" }
@@ -2437,6 +2437,7 @@ components:
           properties:
             post_quantum: { type: integer }
             classic: { type: integer }
+        experimental: { type: boolean, description: "the core runs on Windows, where it is not tested; absent on other systems and for the roles below admin" }
         copy_on_refusal: { type: boolean, description: the applications whose directory refuses the service account keep signing in from their copies }
         breached: { $ref: "#/components/schemas/BreachedStatus" }
         password_age:

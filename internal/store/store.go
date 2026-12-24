@@ -216,7 +216,7 @@ func Init(dir string, half1, half2 []byte) error {
 	if err := checkHalf(half2); err != nil {
 		return fmt.Errorf("half2: %w", err)
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := mkPrivate(dir); err != nil {
 		return fmt.Errorf("store directory: %w", err)
 	}
 	if err := checkDir(dir); err != nil {

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"runtime"
 )
 
 // checkDir refuses a store directory that others can reach or that lies
@@ -17,8 +16,8 @@ func checkDir(dir string) error {
 	if !fi.IsDir() {
 		return fmt.Errorf("store directory %s is not a directory", dir)
 	}
-	if runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
-		return fmt.Errorf("store directory %s has mode %04o, want 0700 (chmod 700): %w", dir, fi.Mode().Perm(), ErrPermissions)
+	if err := checkAccess(dir, fi); err != nil {
+		return fmt.Errorf("store directory %w", err)
 	}
 	name, remote, err := networkFS(dir)
 	if err != nil {
@@ -30,10 +29,10 @@ func checkDir(dir string) error {
 	return nil
 }
 
-// checkFileMode refuses a store file that group or others can read.
-func checkFileMode(path string, fi fs.FileInfo) error {
-	if runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
-		return fmt.Errorf("%s has mode %04o, want 0600 (chmod 600): %w", path, fi.Mode().Perm(), ErrPermissions)
-	}
-	return nil
-}
+// checkFileMode refuses a store file that others can read.
+func checkFileMode(path string, fi fs.FileInfo) error { return checkAccess(path, fi) }
+
+// SecretsDir creates a directory for the files with the halves of the key
+// and other secrets, which only its owner can reach; on Windows only the
+// system and the administrators, and one that exists must be such already.
+func SecretsDir(dir string) error { return secretsDir(dir) }

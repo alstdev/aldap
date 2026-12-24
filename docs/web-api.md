@@ -277,7 +277,7 @@ the source of `GET dir/import` has `"hidden": true` in place of its address, bas
 
 | Call | Role | Sensitive |
 |---|---|---|
-| `GET overview` | viewer | |
+| `GET overview` | viewer | `experimental` is `true` for the role `admin` when the core runs on Windows (SPEC §42.10) |
 | `GET users` (`q`, `filter`, `page`, `per_page`), `GET users/{account}` | viewer | |
 | `GET users/{account}/log` (`page`) | admin | |
 | `POST users/{account}/block`, `DELETE users/{account}/block` | operator | yes |
@@ -509,7 +509,7 @@ change; without a permission the console only shows. `GET session` has `console`
 administrator has not closed it, `notice`.
 
 - `notice.items` lists the values kept in the store that do not apply, each with its `kind`
-  (`group`, `transition`, `edit`, `app`, `app_name`, `app_listen`, `invalid`), the group or the
+  (`group`, `transition`, `edit`, `app`, `app_name`, `app_listen`, `invalid`, `plaintext`: the values for the sinks of events and the notification channels alone, SPEC §42.9), the group or the
   application, `key` — the setting of the configuration file that lets it apply (with
   `read_only`, the setting to remove) — and `value`, what to add to the list `key` names.
   `POST console/notice/close {"fingerprint"}` closes the notice for this set only (`204`); a set

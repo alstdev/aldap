@@ -37,6 +37,15 @@ type consoleState struct {
 	// invalid is why no value of the console applies: together with the
 	// file they fail the checks.
 	invalid string
+	// plain: invalid is only about the values for the sinks of events and
+	// for the notification channels, which are left out; the others apply.
+	plain bool
+}
+
+// applies reports whether a value of the console that the file allows
+// applies.
+func (c *consoleState) applies(key string) bool {
+	return c.invalid == "" || c.plain && !isPlainKey(key)
 }
 
 // keyReadOnly is the setting that forbids every change in the console.
@@ -83,22 +92,25 @@ func consoleValues(v *vaultState) (set consoleSet, ok bool, err error) {
 // applications and the values of §32.11 on top.
 //
 // Values of keys that skip names, when it is given, are left out.
-func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, log *slog.Logger, skip func(key string) bool) (*config.Config, string) {
+func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, log *slog.Logger, skip func(key string) bool) (cfg *config.Config, st consoleState) {
+	st.file = file
 	values, err := levelValues(file, v, log)
 	if skip != nil {
 		maps.DeleteFunc(values, func(key, _ string) bool { return skip(key) })
 	}
 	if err != nil {
 		log.Error("the values of the console cannot be read: the configuration file applies alone", "err", err)
-		return file, "the values of the console cannot be read from the store"
+		st.invalid = "the values of the console cannot be read from the store"
+		return file, st
 	}
 	set, ok, err := consoleValues(v)
 	if err != nil {
 		log.Error("the values of the console cannot be read: the configuration file applies alone", "err", err)
-		return file, "the values of the console cannot be read from the store"
+		st.invalid = "the values of the console cannot be read from the store"
+		return file, st
 	}
 	if !ok && len(values) == 0 {
-		return file, ""
+		return file, st
 	}
 	merged, err := file.WithConsoleValues(values)
 	if err == nil && ok {
@@ -107,11 +119,22 @@ func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, l
 	if err == nil {
 		err = checkMerged(merged, secrets)
 	}
+	if err != nil && merged != nil && refusesPlain(merged) && slices.ContainsFunc(slices.Collect(maps.Keys(values)), isPlainKey) {
+		// A sink or a channel of an older version without the permission of
+		// SPEC §42.9 leaves out these values alone, not the others with them.
+		log.Error("the values of the console for the sinks of events and the notification channels are left out: a connection to another host is not encrypted", "err", err)
+		cfg, st = applyConsole(file, v, secrets, log, func(key string) bool { return isPlainKey(key) || skip != nil && skip(key) })
+		if st.invalid == "" {
+			st.invalid, st.plain = err.Error(), true
+		}
+		return cfg, st
+	}
 	if err != nil {
 		log.Error("the values of the console do not apply: together with the configuration file they fail the checks", "err", err)
-		return file, err.Error()
+		st.invalid = err.Error()
+		return file, st
 	}
-	return merged, ""
+	return merged, st
 }
 
 // levelValues reads the values of the console of level 3 that the file
@@ -346,7 +369,10 @@ func (c *controller) unapplied(d *daemon) ([]webapi.Unapplied, error) {
 		}
 	}
 	out = append(out, unappliedApps(file, apps)...)
-	if d.console.invalid != "" {
+	switch {
+	case d.console.plain:
+		out = append(out, webapi.Unapplied{Kind: webapi.UnappliedPlaintext, Detail: d.console.invalid})
+	case d.console.invalid != "":
 		out = append(out, webapi.Unapplied{Kind: webapi.UnappliedInvalid, Detail: d.console.invalid})
 	}
 	return out, nil

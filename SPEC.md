@@ -134,6 +134,7 @@
 | `github.com/kardianos/service` | Служба Windows/systemd/launchd | zlib |
 | `github.com/prometheus/client_golang` | /metrics | Apache-2.0 |
 | `github.com/Microsoft/go-winio` | IPC через named pipe на Windows (ACL) | MIT |
+| `golang.org/x/sys` | Windows: права теки сховища і службовий запис процесу (§42.10) | BSD-3-Clause |
 | `go.etcd.io/bbolt` | Вбудоване сховище ключ-значення (`internal/store`) | MIT |
 | `golang.org/x/crypto` (`argon2`) | Хешування паролів Insigno | BSD-3 |
 | `rsc.io/qr` | QR для підключення 2FA (вибір — `docs/DECISIONS.md`) | BSD-3 |
@@ -492,7 +493,7 @@ SIGTERM/`aldapctl stop`: закрити listener'и, дочекатись акт
 | `stale_served` / `replica_sync_failed` / `replica_synced` | medium/low | `{age_s, entries}` |
 | `cert_expiring` / `cert_renewed` | medium/low | `{subject, not_after, days_left}` |
 | `config_reload` | low/high | `{ok, errors[]}` |
-| `insecure_config` | medium | `{what}` |
+| `insecure_config` | medium | `{what}`; `{what=plaintext_sink, key}` — з'єднання без шифрування, дозволене в конфігурації (§42.9) |
 | `shadow_diff` | low | `{added[], removed[]}` (кількості + до 20 прикладів) |
 | `startup` / `shutdown` | low | `{version, profiles[]}` |
 
@@ -578,7 +579,7 @@ OpenAPI 3.1 у `docs/openapi.yaml` (нормативний; код і тести
 `deploy/aldap.service`: `DynamicUser=yes`, `LoadCredential=ad_pass:/etc/aldap/secrets/ad_pass` (→ `bind_password_file=${CREDENTIALS_DIRECTORY}/ad_pass`), `AmbientCapabilities=CAP_NET_BIND_SERVICE`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `NoNewPrivileges=yes`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `SystemCallFilter=@system-service`, `RuntimeDirectory=aldap` (для сокета), `StateDirectory=aldap aldap-seals` (друга — для печаток журналу дій, §42.4), `Restart=on-failure`, `ExecReload=/bin/kill -HUP $MAINPID`.
 
 ### 10.5 Windows
-`aldap.exe service install --config C:\ProgramData\ALDAP\aldap.toml` через `kardianos/service`; лог у Event Log + файл; IPC — named pipe з ACL «Administrators + SYSTEM». ⚠️ Підтримка Windows — **експериментальна**: у CI ядро лише збирається (Windows-раннера в базовій конфігурації немає), на Windows воно не перевірялося. Попередження й тексти — §42.10; ручний чекліст у `docs/windows.md`.
+`aldap.exe service install --config C:\ProgramData\ALDAP\aldap.toml` через `kardianos/service`; лог у Event Log + файл; IPC — named pipe з ACL «Administrators + SYSTEM + обліковий запис служби». Служба працює під власним віртуальним записом `NT SERVICE\<ім'я служби>`, а не під LocalSystem (§42.10). ⚠️ Підтримка Windows — **експериментальна**: у CI ядро лише збирається (Windows-раннера в базовій конфігурації немає), на Windows воно не перевірялося. Попередження й тексти — §42.10; ручний чекліст у `docs/windows.md`.
 
 ---
 
@@ -2464,6 +2465,7 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с, приймається поточн
 - Приймачі подій і канали сповіщень типово приймають лише шифровані з'єднання: `[[events.webhook]]` і канал `webhook` — `https://`; пошта — `tls = "starttls"` або `"tls"`; `[events.syslog]` — `network = "tls"` (TLS поверх TCP; `tls_ca_file` — CA сервера, без нього системні корені).
 - Нешифроване з'єднання з іншим вузлом (`http://`, `tls = "none"`, syslog `udp` чи `tcp`) `aldap check` і запуск ядра відхиляють, доки цей приймач чи канал не має `allow_plaintext = true`. З дозволом: WARN під час запуску, подія `insecure_config`, рядок у «Слабших налаштуваннях» «Огляду».
 - З'єднання в межах сервера — loopback і unix-сокет — дозволу не потребують.
+- Збережені в консолі значення для приймачів і каналів із таким з'єднанням після оновлення не діють, решта значень консолі діє; консоль каже, що саме не діє й чому.
 - Сумісність: файл конфігурації з нешифрованим з'єднанням без дозволу після оновлення не приймається. `aldap check` називає ключ і рядок, який треба додати; зміну названо в `CHANGELOG.md` і в нотатках випуску.
 
 ### 42.10 Windows: експериментальна підтримка
@@ -2473,6 +2475,8 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с, приймається поточн
   - `aldap check` і журнал запуску ядра на Windows;
   - `README.md`, `docs/windows.md`, `docs/service.md`, нотатки випуску.
 - На інших системах попередження немає. Ручний чекліст `docs/windows.md` лишається кроком власника.
+- Служба працює під віртуальним записом `NT SERVICE\<ім'я служби>`; `aldap service install` друкує команди, що дають цьому запису доступ до файлів із конфігурації.
+- Тека сховища й тека половин ключа: Insigno створює їх лише для SYSTEM і Administrators. Наявну теку чи файл, до яких має доступ ще хтось, крім запису служби, ядро й `aldapctl` не приймають і називають команду `icacls`.
 
 ### 42.11 Історія змін запису
 - Історію змін запису власного каталогу (§25.8: хто, коли, що і які поля; без значень) і позначку «на видалення» з її часом бачать усі ролі консолі: техпідтримці це потрібно для роботи.

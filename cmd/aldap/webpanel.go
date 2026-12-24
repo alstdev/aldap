@@ -38,7 +38,7 @@ const (
 func (c *controller) Overview(context.Context) (webapi.Overview, error) {
 	d := c.daemon()
 	out := webapi.Overview{Mode: d.cfg.Server.Mode, Version: version, Store: c.StoreStatus(), Replicas: c.Replicas(), Apps: c.Apps(),
-		Upstreams: []webapi.OverviewUpstream{}, Warnings: []webapi.Warning{}, Keys: d.keyNotes()}
+		Upstreams: []webapi.OverviewUpstream{}, Warnings: []webapi.Warning{}, Keys: d.keyNotes(), Experimental: platformWarning(hostOS) != ""}
 	for _, name := range sortedKeys(d.upstreams) {
 		up := d.upstreams[name]
 		u := webapi.OverviewUpstream{Name: name, Servers: []webapi.UpstreamServer{}, Refused: up.Refused()}

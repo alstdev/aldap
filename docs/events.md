@@ -74,8 +74,23 @@ discards the oldest queued record; `block` makes `Emit` wait.
 |---|---|---|
 | stdout | `[events.stdout]` `enabled`, `format = json` | one JSON object per line on the process stdout |
 | file | `[events.file]` `path`, `max_size_mb`, `max_files`, `compress` | append, 0600; rotation by size to `path.1[.gz] … path.<max_files>[.gz]`, gzip when `compress` |
-| syslog | `[events.syslog]` `network = udp|tcp|unix`, `address`, `facility` | RFC 5424: `<PRI>1 ts host aldap pid <event> - <json>`; severity warning/notice/info for high/medium/low; newline framing on stream sockets; one reconnect per failed write |
+| syslog | `[events.syslog]` `network = tls|udp|tcp|unix`, `address`, `facility`, `tls_ca_file`, `allow_plaintext` | RFC 5424: `<PRI>1 ts host aldap pid <event> - <json>`; severity warning/notice/info for high/medium/low; `tls`: RFC 5425, the length before each message, the certificate checked for the name in `address`; newline framing on `tcp` and `unix`; one reconnect per failed write |
 | webhook | `[[events.webhook]]` `url`, `events`, `batch_size` (100), `batch_interval` (2s), `timeout` (5s), `retry.max/backoff/max_backoff`, `hmac_secret[_file|_env]`, `headers` (values render `***`), `headers_file` (TOML table of headers for credentials), `tls_ca_file`, `queue_size`, `on_overflow` | POST of a JSON array; `X-ALDAP-Signature: sha256=<hex HMAC of the body>`; retries on network errors, 429 and 5xx with doubling backoff; other 4xx drop the batch |
+
+### Connections without encryption
+
+`http://` of a webhook and syslog over `udp` or `tcp` to another host are refused by `aldap check` and
+at the start (SPEC §42.9); the message names the key and the line to add. With
+`allow_plaintext = true` in the table of the sink they work, and the core
+
+- logs a warning at every start,
+- emits `insecure_config{what=plaintext_sink, key}` at the start and after a reload,
+- shows the setting in «Weaker settings» of the overview of the console.
+
+This host needs no permission: a loopback address (`127.0.0.0/8`, `::1`, `localhost`) and a unix
+socket. The same rule holds for notification channels (`docs/notify.md`). Values of the console kept
+from before the permission was needed do not apply after an update, while the other values do; the
+console says so on every page.
 
 ## Schema test
 

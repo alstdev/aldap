@@ -2,6 +2,13 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 38b, частина 5b: з'єднання без шифрування і Windows, версія 0.94.0 (2026-12-24)
+- Перелік нешифрованих з'єднань — `(*Config).PlainSinks()` (`internal/config/plaintext.go`): новий тип приймача чи каналу додавати туди, інакше його не перевірять. Дозвіл — `allow_plaintext` у таблиці приймача чи каналу.
+- Значення консолі, збережені до 0.94.0: `applyConsole` відкидає лише ключі `isPlainKey` (`cmd/aldap/plaintext.go`), решта діє; `UnappliedPlaintext` — рядок у консолі.
+- syslog через TLS — `internal/events/syslog.go`, рамка RFC 5425.
+- Windows — `cmd/aldap/platform.go` (`hostOS` підміняють тести), права — `internal/store/acl.go` (розбір SDDL, перевіряється всюди) і `acl_windows.go`; канал — `internal/api/pipeacl.go`. На Windows нічого не запускалося: чекліст `docs/windows.md`.
+- Далі: 38b-5c — збірка, приклади й документи.
+
 ## Stage 38b, частина 5a: сервер, версія 0.93.0 (2026-12-24)
 - Включені файли — `internal/config/load.go`: лише в межах теки файлу налаштувань, читає `config.ReadInclude` (звичайний файл до 4 МіБ), помилка не цитує вмісту.
 - Сертифікати API і вебAPI — `cmd/aldap/livetls.go`: reload порівнює вміст файлів і міняє конфігурацію TLS для нових з'єднань; слухачі профілів LDAP перебудовуються, як і раніше.

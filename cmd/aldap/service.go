@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"syscall"
 	"time"
 
@@ -67,6 +66,9 @@ func serviceConfig(o serviceOptions, goos string) *service.Config {
 		Option:      service.KeyValue{},
 	}
 	if goos == "windows" {
+		// A virtual account of its own instead of LocalSystem: a flaw of the
+		// core does not give the whole host. It has no password.
+		c.UserName = serviceAccount(o.name)
 		c.Arguments = []string{"service", "run", "--name", o.name, "--config", o.config}
 		if o.logFile != "" {
 			c.Arguments = append(c.Arguments, "--log-file", o.logFile)
@@ -80,6 +82,45 @@ func serviceConfig(o serviceOptions, goos string) *service.Config {
 	c.Arguments = []string{"run", "--config", o.config}
 	c.Option["SystemdScript"] = systemdUnit
 	return c
+}
+
+// serviceAccount is the virtual account Windows keeps for a service.
+func serviceAccount(name string) string { return `NT SERVICE\` + name }
+
+// serviceAccess lists the commands that give the account of a Windows
+// service access to what the configuration names; empty elsewhere.
+func serviceAccess(o serviceOptions, cfg *config.Config, goos string) string {
+	if goos != "windows" {
+		return ""
+	}
+	grant := func(path, rights string) string {
+		return fmt.Sprintf("  icacls \"%s\" /grant \"%s:%s\"\n", path, serviceAccount(o.name), rights)
+	}
+	out := "The service signs in as " + serviceAccount(o.name) + ". Give this account access before the first start:\n" + grant(o.config, "(R)")
+	if o.logFile != "" {
+		out += grant(o.logFile, "(M)")
+	}
+	seen := map[string]bool{"": true}
+	for _, dir := range []string{cfg.Store.Dir, cfg.Store.Backup.Dir, cfg.Privacy.SealDir, cfg.TLS.CADir} {
+		if !seen[dir] {
+			seen[dir] = true
+			out += grant(dir, "(OI)(CI)(M)")
+		}
+	}
+	return out + "The account also needs to read every other file the configuration names (certificates, keys, passwords) and to write the files of events and of the recording.\n"
+}
+
+// createLog creates the log file of a Windows service, so that its account
+// needs no rights on the directory of the configuration.
+func createLog(path, goos string) error {
+	if goos != "windows" || path == "" {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 // defaultLogFile is the log file of a Windows service next to the
@@ -130,7 +171,7 @@ func runService(args []string, stdout, stderr io.Writer) int {
 		}
 		o.config = abs
 		if o.logFile == "" {
-			o.logFile = defaultLogFile(runtime.GOOS, o.config)
+			o.logFile = defaultLogFile(hostOS, o.config)
 		}
 	}
 	switch action {
@@ -139,14 +180,19 @@ func runService(args []string, stdout, stderr io.Writer) int {
 	case "status":
 		return serviceStatus(o, stdout, stderr)
 	case "install", "uninstall", "start", "stop", "restart":
+		var cfg *config.Config
 		if action == "install" {
 			// Refuse to register a configuration that would not start.
-			if _, err := config.LoadFile(o.config, true); err != nil {
+			var err error
+			if cfg, err = config.LoadFile(o.config, true); err == nil {
+				err = createLog(o.logFile, hostOS)
+			}
+			if err != nil {
 				fmt.Fprintf(stderr, "aldap service install: %v\n", err)
 				return 1
 			}
 		}
-		s, err := newService(&program{}, serviceConfig(o, runtime.GOOS))
+		s, err := newService(&program{}, serviceConfig(o, hostOS))
 		if err != nil {
 			fmt.Fprintf(stderr, "aldap service: %v\n", err)
 			return 1
@@ -156,6 +202,9 @@ func runService(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		fmt.Fprintf(stdout, "aldap service %s: %s done (%s)\n", o.name, action, s.Platform())
+		if action == "install" {
+			fmt.Fprint(stdout, serviceAccess(o, cfg, hostOS))
+		}
 		return 0
 	default:
 		fmt.Fprintf(stderr, "aldap service: unknown action %q\n\n", action)
@@ -166,7 +215,7 @@ func runService(args []string, stdout, stderr io.Writer) int {
 
 // serviceStatus prints running (exit 0), stopped or not installed (3).
 func serviceStatus(o serviceOptions, stdout, stderr io.Writer) int {
-	s, err := newService(&program{}, serviceConfig(o, runtime.GOOS))
+	s, err := newService(&program{}, serviceConfig(o, hostOS))
 	if err != nil {
 		fmt.Fprintf(stderr, "aldap service: %v\n", err)
 		return 1
@@ -197,7 +246,7 @@ func serviceStatus(o serviceOptions, stdout, stderr io.Writer) int {
 func serviceRun(o serviceOptions, required bool, stdout, stderr io.Writer) int {
 	p := &program{path: o.config, required: required, stdout: stdout,
 		sigs: make(chan os.Signal, 2), done: make(chan int, 1), ready: make(chan struct{})}
-	s, err := newService(p, serviceConfig(o, runtime.GOOS))
+	s, err := newService(p, serviceConfig(o, hostOS))
 	if err != nil {
 		fmt.Fprintf(stderr, "aldap service run: %v\n", err)
 		return 1

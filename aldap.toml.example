@@ -272,9 +272,10 @@ compress    = true
 
 [events.syslog]
 enabled  = false
-network  = "udp"
-address  = "siem.corp.local:514"
+network  = "tls"                    # tls | udp | tcp | unix; udp and tcp to another host need allow_plaintext = true
+address  = "siem.corp.local:6514"
 facility = "auth"
+tls_ca_file = "/etc/aldap/tls/corp-ca.pem"
 
 [[events.webhook]]
 name             = "ips"
