@@ -77,7 +77,7 @@ func TestStage38b_Alerts(t *testing.T) {
 		}, "app"},
 		{api.AlertDirectory, func() {
 			l.r.dc.Stop()
-			waitFor(t, func() bool { return len(d.directoryAlerts()) > 0 })
+			waitUpTo(t, directoryBack, func() bool { return len(d.directoryAlerts()) > 0 })
 		}, nil, "ad"},
 	}
 	for _, c := range causes {

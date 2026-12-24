@@ -637,7 +637,8 @@ func waitFor(t *testing.T, cond func() bool) {
 
 // directoryBack is how long a directory that answers again may stay
 // unused: two health checks (health_interval, 10 s) in a row, and as much
-// again for a busy machine.
+// again for a busy machine. A directory that stopped may count as working
+// for as long.
 const directoryBack = 40 * time.Second
 
 // waitUpTo waits for cond at most limit.
