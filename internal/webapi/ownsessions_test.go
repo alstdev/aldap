@@ -144,6 +144,28 @@ func TestOwnSessions_List(t *testing.T) {
 	}
 }
 
+// TestOwnSessions_AddressIsShownOnly: the address of the last action is for
+// the list alone. An action the browser signs is still taken only from the
+// address of the sign-in, whatever address the page was used from since
+// (SPEC §36.6).
+func TestOwnSessions_AddressIsShownOnly(t *testing.T) {
+	e, _ := pageEnv(t)
+	l := e.keySignIn("uma", umaPass, testKey, browserIP)
+	const elsewhere = "203.0.113.200"
+	for range 2 {
+		if r := e.pageFrom(l, elsewhere, "GET", "session", nil); r.status != http.StatusOK {
+			t.Fatalf("the page elsewhere: %d", r.status)
+		}
+		if list, _ := e.openOf(e.userFrom("uma", umaPass, browserIP, deskName)); len(list) < 2 || list[1].Address != elsewhere {
+			t.Fatalf("the list: %+v", list)
+		}
+		if r := e.pageFrom(l, elsewhere, "POST", "session/challenge", struct{}{}); r.status != http.StatusConflict || r.code() != EndAddressChanged {
+			t.Errorf("a challenge elsewhere: %d %s", r.status, r.body)
+		}
+	}
+	e.pageChallenge(l, browserIP)
+}
+
 // TestOwnSessions_AgentHeader is the rest of scenario 466: whatever a web
 // container sends, the core keeps two codes only.
 func TestOwnSessions_AgentHeader(t *testing.T) {

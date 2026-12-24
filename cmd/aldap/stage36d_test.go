@@ -131,6 +131,14 @@ func TestStage36d_SignIn(t *testing.T) {
 					want(t, rt.Method+" "+path, status, body, http.StatusConflict, webapi.ReasonNoSessionKey)
 					continue
 				}
+				if path == "sessions/end" {
+					// The person ends the own other sessions here too (SPEC
+					// §42.14), with the password of the directory and a code
+					// (TestStage38b_OwnSessions); this one is the only one.
+					status, body := p.page(t, rt.Method, path, l, webapi.PortalSessionsEnd{SessionsEnd: webapi.SessionsEnd{Others: true}}, nil)
+					want(t, rt.Method+" "+path, status, body, http.StatusNoContent, "")
+					continue
+				}
 				status, body := p.page(t, rt.Method, path, l, struct{}{}, nil)
 				want(t, rt.Method+" "+path, status, body, http.StatusNotFound, "not_found")
 			}
