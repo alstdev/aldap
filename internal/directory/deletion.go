@@ -148,10 +148,12 @@ func (d *Directory) mark(id, kind string, version *int64, by string) (*entry, []
 }
 
 // markIn adds the mark of e to c. The caller holds mu.
-func (d *Directory) markIn(c *change, e *entry, by string) {
+func (d *Directory) markIn(c *change, e *entry, by string) { d.markAt(c, e, d.o.Now().UTC(), by) }
+
+// markAt is markIn with the date of the mark.
+func (d *Directory) markAt(c *change, e *entry, at time.Time, by string) {
 	n := e.clone()
-	now := d.o.Now().UTC()
-	n.Deleted = &now
+	n.Deleted = &at
 	d.touch(n)
 	c.put = append(c.put, n)
 	c.record(n, ActionDelete, nil, by)
@@ -240,17 +242,22 @@ func (d *Directory) bulk(in BulkInput, by string) (BulkResult, []events.Event, e
 			d.markIn(&c, e, by)
 			continue
 		}
-		n := e.clone()
-		n.User.Disabled = true
-		d.touch(n)
-		c.put = append(c.put, n)
-		c.record(n, ActionDisable, []string{"disabled"}, by)
+		d.disableIn(&c, e, by)
 	}
 	evs, err := d.commit(c)
 	if err != nil {
 		return BulkResult{}, nil, err
 	}
 	return res, evs, nil
+}
+
+// disableIn adds the disabled e to c. The caller holds mu.
+func (d *Directory) disableIn(c *change, e *entry, by string) {
+	n := e.clone()
+	n.User.Disabled = true
+	d.touch(n)
+	c.put = append(c.put, n)
+	c.record(n, ActionDisable, []string{"disabled"}, by)
 }
 
 // checkBulk refuses a mass action over an entry with a role to a caller

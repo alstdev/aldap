@@ -39,6 +39,7 @@ var alertCauses = map[string]alertCause{
 	core.AlertHeld:        {"overview.held.title", pathSync, "overview.held.review"},
 	core.AlertDisk:        {"overview.alert.disk", "", "overview.alert.settings"},
 	core.AlertSeal:        {"overview.alert.seal", pathLogCheck, "overview.alert.seal_open"},
+	core.AlertEnded:       {title: "overview.alert.ended"},
 }
 
 // alertVolumes are the names of the volumes with the key that says how
@@ -60,6 +61,12 @@ var alertReasons = map[string]string{
 // or its seals.
 var sealReasons = map[string]string{
 	core.SealNotSet: "overview.alert.seal_not_set", core.SealUnavailable: "overview.alert.seal_unavailable", core.SealMismatch: "overview.alert.seal_mismatch",
+}
+
+// endedReasons say what is wrong with the list of deleted and blocked
+// people.
+var endedReasons = map[string]string{
+	"unavailable": "overview.alert.ended_unavailable", "damaged": "overview.alert.ended_damaged", "missing": "overview.alert.ended_missing",
 }
 
 // alertKinds are the texts of the kinds of an attack.
@@ -112,6 +119,10 @@ func (h *Handler) alertDetail(r *http.Request, p *overviewPage, ov core.Overview
 		}
 	case core.AlertSeal:
 		if key := sealReasons[a.Reason]; key != "" {
+			v.Text = p.T(key)
+		}
+	case core.AlertEnded:
+		if key := endedReasons[a.Reason]; key != "" {
 			v.Text = p.T(key)
 		}
 	case core.AlertLockdown:

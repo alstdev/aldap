@@ -163,9 +163,11 @@ networks:
 volumes:
   aldap-state:
   aldap-run:
-  # The daily seals of the log of actions with personal data (docs/privacy.md,
-  # "Seals and the check"). Copy this volume regularly to a place outside this
-  # host: earlier seals in such a copy prove what the log was.
+  # The daily seals of the log of actions with personal data and the list of
+  # deleted and blocked people (docs/privacy.md, "Seals and the check",
+  # "Deleted and blocked people after a restore"). Copy this volume regularly
+  # to a place outside this host: earlier seals in such a copy prove what the
+  # log was, and a restore on another host needs the list.
   aldap-seals:
 
 secrets:

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.92.0]
+- **A restore from a backup keeps deleted, disabled and blocked people out.** The core keeps a list of them outside the store, in the file `aldap-ended-access.list` of `privacy.seal_dir`. A store restored from an older backup repeats what came after it before the first sign-in: a deleted person is marked again and erased by the next pass of deletion, a disabled one is disabled, a blocked one is blocked. No name is in the file (docs/privacy.md «Deleted and blocked people after a restore»).
+- **For a restore on another host copy that file into `privacy.seal_dir` before the first start.** Groups, passwords, 2FA and browsers taken away after the backup are still taken away again by hand.
+- A new alert for the role `admin` («Overview», `aldapctl status`): the list cannot be written, has lines the server did not write, or was gone.
+- New events `ended_access_repeated` and `ended_access_failed` (`high`), in the default events of a notification channel. A block can have the origin `restore`: it has no reason, and shows its key until a copy of the directory knows the account.
+- An event of the start of the core reaches the notification channels too.
+
 ## [0.91.0]
 - **Changes of the data of a person, with the values before and after** (`standalone`): every changed field, the unit, the state, the groups and the mark for deletion, with who made the change and when. The role `admin` reads them on the card of the user («Changes of data») or with `aldapctl dir user changes`; every view is in the log of actions with personal data. An SSH key is its fingerprint; a password, 2FA and a password of an application only say that they changed.
 - They are kept for `privacy.change_values_days` (90 days by default; `0`: none), like the changes of settings, and go at once when the person is anonymised.

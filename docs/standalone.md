@@ -921,8 +921,17 @@ once and keep it as safe as the key halves: `ca.key` signs the certificates the 
 docker compose -f standalone.yml cp aldap:/var/lib/aldap/ca ./ca-copy
 ```
 
-After a restore from an older copy the check of the log of actions with personal data speaks of
-missing records: move the file of the seals away first (docs/privacy.md «Seals and the check»).
+Two files of the volume `aldap-seals` matter for a restore:
+
+- `aldap-ended-access.list` **stays, and on a new host is copied there before the first start.** By it
+  the people deleted, disabled or blocked after the backup do not get their access back
+  (docs/privacy.md «Deleted and blocked people after a restore»).
+- `aldap-privacy-log.seals` is moved away: the check of the log of actions with personal data would
+  speak of missing records (docs/privacy.md «Seals and the check»).
+
+```sh
+docker compose -f standalone.yml cp aldap:/var/lib/aldap-seals ./seals-copy   # regularly, kept outside the server
+```
 
 Restore, on the same host or a new one: the folder of the example with its configuration and
 secrets, the key halves in force when the backup was taken in `standalone/secrets/store_half1` and
@@ -931,10 +940,11 @@ secrets, the key halves in force when the backup was taken in `standalone/secret
 ```sh
 docker compose -f standalone.yml down                      # if it runs; the volume stays
 mkdir -m 0700 restore && tar -xf backup-20270101.tar -C restore
-sudo chown -R 65532:65532 restore ca-copy && sudo chmod 0600 restore/*.db
+sudo chown -R 65532:65532 restore ca-copy seals-copy && sudo chmod 0600 restore/*.db
 docker compose -f standalone.yml create aldap              # the container and its volume, not started
 docker compose -f standalone.yml cp -a restore/. aldap:/var/lib/aldap/store/
 docker compose -f standalone.yml cp -a ca-copy/. aldap:/var/lib/aldap/ca/    # only with a copy of the CA
+docker compose -f standalone.yml cp -a seals-copy/aldap-ended-access.list aldap:/var/lib/aldap-seals/   # only on a new host
 docker compose -f standalone.yml up -d --wait
 docker compose -f standalone.yml exec aldap aldapctl dir user list
 docker compose -f standalone.yml exec aldap aldapctl user list
@@ -944,11 +954,12 @@ docker compose -f standalone.yml exec aldap aldapctl user list
   to user `65532`, and `cp -a` keeps that owner and the mode inside the volume. The files of the
   backup replace those of the volume.
 - The last two commands show the users and their access, Insigno passwords and 2FA as they were at
-  the moment of the backup.
+  the moment of the backup, without the access of those deleted, disabled or blocked since then.
 - Without the copy of the CA, copy the new CA certificate to the web containers, the applications
   and the Linux servers, as at the first start (docs/web.md «Standalone»).
 - The directory comes back whole, with the history of every entry, the Insigno passwords, 2FA and the
-  blocks of the moment of the backup; changes made after it are lost.
+  blocks of the moment of the backup; changes made after it are lost, except the deletions, the
+  disabled accounts and the blocks of the list. docs/privacy.md says what to repeat by hand.
 
 Without containers: stop aldap, extract the three files into `store.dir` (owner the aldap user,
 mode `0600`), start aldap with the halves of the backup.

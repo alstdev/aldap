@@ -59,7 +59,7 @@ var EventKinds = []string{
 	"cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff", "api_call",
 	"startup", "shutdown", "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
 	"sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
-	"store_backup_done", "store_backup_failed", "store_backup_downloaded", "privacy_seal_failed", "privacy_log_mismatch", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed",
+	"store_backup_done", "store_backup_failed", "store_backup_downloaded", "privacy_seal_failed", "privacy_log_mismatch", "ended_access_repeated", "ended_access_failed", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed",
 	"password_set", "password_changed", "password_captured", "password_removed", "password_link_created", "password_link_used", "password_link_revoked",
 	"totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
 	"app_password_set", "app_password_revoked", "password_breached", "password_must_change", "breached_passwords_found",
@@ -96,7 +96,7 @@ var PersonalEvents = []string{"password_breached", "password_must_change"}
 var DefaultChannelEvents = []string{
 	"attack_start", "attack_summary", "attack_end", "lock_account",
 	"upstream_down", "upstream_up", "upstream_service_bind_suspended", "cert_expiring", "honeytoken", "lockdown",
-	"store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "breached_list_failed",
+	"store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "ended_access_repeated", "ended_access_failed", "breached_list_failed",
 	"breached_passwords_found", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned",
 	"breach_created", "breach_reminder", "web_session_ended", "approval_decided", "approval_paused", "config_changed",
 	"totp_self_enrolled",

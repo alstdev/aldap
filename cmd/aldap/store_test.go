@@ -481,7 +481,7 @@ func TestStore_KeyholderTransportRetry(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	v := &vaultState{secrets: secret.Default, now: time.Now, st: st, log: slog.New(slog.DiscardHandler), ev: events.SinkFunc(func(events.Event) {})}
-	v.blocks = dirstate.New(st, dirstate.Options{})
+	v.blocks, v.ended = dirstate.New(st, dirstate.Options{}), newEndedAccess(v, "")
 	v.cfg = config.Store{Dir: k.dir, Key: config.StoreKey{Half1File: k.half1, Keyholder: config.Keyholder{
 		URL: srv.URL(), ID: "slot-01", KeyFile: k.khKey, Fingerprint: srv.FingerprintHex(), Timeout: config.Duration(time.Second),
 	}}}

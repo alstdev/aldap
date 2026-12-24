@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -286,7 +287,9 @@ func cmdBlocks(s *session, _ []string) error {
 		if b.Until != nil {
 			until = fmtTime(*b.Until)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", b.Account, dash(b.Upstream), fmtTime(b.Created), until, dash(b.By), b.Source, oneLine(b.Reason))
+		// A block repeated after a restore has no name until a copy of
+		// the directory knows its account.
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", cmp.Or(b.Account, b.Key), dash(b.Upstream), fmtTime(b.Created), until, dash(b.By), b.Source, dash(oneLine(b.Reason)))
 	}
 	return tw.Flush()
 }

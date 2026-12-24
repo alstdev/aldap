@@ -76,6 +76,11 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   can change the log and the file of the seals together. Only a copy of the file outside the server
   shows it, and making that copy is up to the operator. A volume of its own for `privacy.seal_dir` is
   not checked either: `aldap check` refuses the directories of the store and of its copies only.
+- **A restore keeps out only those the list names.** Deleted, disabled and blocked people stay out
+  after a restore from an older backup while `aldap-ended-access.list` of `privacy.seal_dir` is there.
+  Groups, roles, passwords, 2FA and browsers taken away after the backup come back with it and are
+  taken away again by hand (docs/privacy.md). A change of the last moment before the server broke
+  down may not be in the list.
 - **An Insigno block outlives the terms in `proxy`:** a block of an account that lost its access is
   deleted with the rest only once the account is not in the directory: until then the person may use
   a profile that checks no 2FA code.

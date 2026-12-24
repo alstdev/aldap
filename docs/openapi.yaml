@@ -253,10 +253,10 @@ components:
       required: [cause, since]
       description: a state in which the server cannot work as it should or is under attack; it ends with its cause
       properties:
-        cause: { type: string, enum: [directory_down, store_locked, backup_failed, lockdown, attack, sync_held, disk_low, log_seal], description: "a later version may add causes; log_seal is for the scope and the role admin only" }
+        cause: { type: string, enum: [directory_down, store_locked, backup_failed, lockdown, attack, sync_held, disk_low, log_seal, ended_access], description: "a later version may add causes; log_seal and ended_access are for the scope and the role admin only" }
         since: { type: string, format: date-time }
         object: { type: string, description: "what the alert is about: the upstream of directory_down, the profile of sync_held, the kind of the attack, the volume of disk_low (store, backup, seals, events)" }
-        reason: { type: string, description: "directory_down: refused when the directory refuses the service account; store_locked: why the store is locked; backup_failed: dir, write or rotate, stale when the copies are late; log_seal: not_set or unavailable when the seal of the day is not written, mismatch when the last check of the log found one" }
+        reason: { type: string, description: "directory_down: refused when the directory refuses the service account; store_locked: why the store is locked; backup_failed: dir, write or rotate, stale when the copies are late; log_seal: not_set or unavailable when the seal of the day is not written, mismatch when the last check of the log found one; ended_access: unavailable when the list of deleted and blocked people cannot be written, damaged when it has lines this server did not write, missing for 7 days after the list was found gone or older than the store" }
         accounts: { type: integer, description: "attack: how many accounts it tried" }
         addresses: { type: integer, description: "attack: from how many addresses" }
         free_percent: { type: integer, description: "disk_low: the free space of the volume, rounded down" }
@@ -377,7 +377,7 @@ components:
         upstream: { type: string }
         reason: { type: string }
         by: { type: string, description: "API token name, or ipc" }
-        source: { type: string, enum: [panel, api, cli] }
+        source: { type: string, enum: [panel, api, cli, restore], description: "restore: made after the backup the store was restored from and repeated by the list of deleted and blocked people; reason is then empty, and account too until a copy of the directory knows it" }
         created: { type: string, format: date-time }
         until: { type: [string, "null"], format: date-time, description: "null: until removed" }
     User:

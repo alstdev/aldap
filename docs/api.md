@@ -143,7 +143,10 @@ block; `until` is optional (`null` = until removed) and must lie in the future; 
 at most 500 characters. The block names the account that the directory finds for `account`
 (`sAMAccountName`/`uid`, UPN/`mail`, `DOMAIN\user` or a DN under the profile subtrees of an upstream).
 `DELETE /v1/blocks/{account}` takes the account name, the DN or the block key → `204`. `by` is the
-token name (`ipc` over the IPC socket), `source` is `api` (`cli` over IPC).
+token name (`ipc` over the IPC socket), `source` is `api` (`cli` over IPC). `source` `restore` is a
+block made after the backup the store was restored from (docs/privacy.md «Deleted and blocked people
+after a restore»): `reason` is empty, and `account` too until a copy of the directory knows the
+account; it is then removed by its `key`.
 
 ### Own directory
 

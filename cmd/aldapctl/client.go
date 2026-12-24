@@ -341,6 +341,7 @@ const (
 	alertHeld        = "sync_held"
 	alertDisk        = "disk_low"
 	alertSeal        = "log_seal"
+	alertEnded       = "ended_access"
 
 	backupStale = "stale"
 )

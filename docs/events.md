@@ -120,6 +120,8 @@ SPEC §23.4 (docs/vault.md).
 | `store_backup_downloaded` | medium | `by` (the name of the API token; `local` on the IPC socket), `bytes`, `complete` (false: the copy broke off): a copy of the store was taken through the API (`GET /v1/store/backup`, `aldapctl store backup`); `client_ip` is the address of the caller |
 | `privacy_seal_failed` | medium | `reason`: `not_set` (no `[privacy] seal_dir`) or `unavailable` (the directory cannot be read or written): the daily seal of the log of actions with personal data is not written; once a day while it lasts. Sign-ins go on (`docs/privacy.md`) |
 | `privacy_log_mismatch` | high | `log`: `actions` (the log of actions with personal data), `directory` (the history of the own directory) or `seals` (the file of the seals); `reason`: `changed`, `missing`, `extra`, `seal`, `short`, `early`, `damaged`, `gone` or `unreadable`; `number` of the record and the day of the `seal` when known: a check found a record that does not match. The event names nobody; who and when are in the console and in `aldapctl privacy log verify` |
+| `ended_access_repeated` | high | `deleted`, `disabled`, `blocked`: the store was restored from an older backup, and the access of so many people was closed again by the list of deleted and blocked people (SPEC §42.12, `docs/privacy.md`). The event names nobody |
+| `ended_access_failed` | high | `reason`: `unavailable` (the list cannot be read or written), `damaged` (it has lines this server did not write; they do not count) or `missing` (the list was gone or older than the store; it begins again with what the store knows); once a day while it lasts. Sign-ins go on |
 | `disk_low` | medium | `volume`: what the server keeps on the volume: `store`, `backup` (`[store.backup] dir`), `seals` (`[privacy] seal_dir`) or `events` (`[events.file]`); directories on one volume have one event, with the first of them; `free_percent`: the free space is below `server.disk_free_warn_percent` (SPEC §42.2). Checked every minute, on Linux |
 | `disk_ok` | low | `volume`, `free_percent`: the volume of a `disk_low` has enough free space again |
 | `breached_list_updated` | low | `source_host` (the host of the link, never the link: it may carry a token), `entries` (the entries the copy gives, after `breached_max_entries`): a list of `[vault.policy] breached_urls` was downloaded, checked and replaced the previous copy (SPEC §31.8). A list the server confirms unchanged (HTTP 304) sends nothing |
@@ -172,7 +174,7 @@ A change that changes nothing sends no event. The schema also lists `field` for 
 `restore` for `action`, which the own directory does not send yet.
 
 `store_locked`, `local_block_set`, `sync_held`, `sync_expiry_warning`, `store_backup_failed`,
-`breached_list_failed` and `upstream_service_bind_suspended` are in the default `events` of
+`ended_access_repeated`, `ended_access_failed`, `breached_list_failed` and `upstream_service_bind_suspended` are in the default `events` of
 `[[notify.channel]]`.
 
 ## Own-password events

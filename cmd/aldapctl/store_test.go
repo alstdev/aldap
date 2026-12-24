@@ -317,7 +317,8 @@ func newStoreAPI(t *testing.T) *storeAPI {
 			_, _ = io.WriteString(w, `{"file":"aldap-store-20261220T090000Z.tar","taken":"2026-12-20T09:00:00Z","bytes":4096}`)
 		case "GET /v1/blocks":
 			_, _ = io.WriteString(w, `[{"account":"alice.adams","key":"0000000000000000000000000000000a","upstream":"ad","reason":"left the\ncompany","by":"admin","source":"cli","created":"2026-10-23T11:00:00Z","until":null},
-				{"account":"bob.brown","key":"0000000000000000000000000000000b","upstream":"ad","reason":"leave","by":"ops","source":"api","created":"2026-10-23T11:30:00Z","until":"2026-10-24T11:30:00Z"}]`)
+				{"account":"bob.brown","key":"0000000000000000000000000000000b","upstream":"ad","reason":"leave","by":"ops","source":"api","created":"2026-10-23T11:30:00Z","until":"2026-10-24T11:30:00Z"},
+				{"account":"","key":"0000000000000000000000000000000c","upstream":"","reason":"","by":"insigno","source":"restore","created":"2026-10-23T11:40:00Z","until":null}]`)
 		case "POST /v1/blocks":
 			var req map[string]any
 			_ = json.Unmarshal(body, &req)
@@ -460,6 +461,10 @@ func TestStoreAndBlockCommands(t *testing.T) {
 	r = a.run(t, "blocks")
 	if r.code != 0 || !strings.Contains(r.stdout, "left the company") || !strings.Contains(r.stdout, "2026-10-24") || strings.Contains(r.stdout, "000000000a") {
 		t.Fatalf("blocks: %+v", r)
+	}
+	// Without a name the key stands for the account.
+	if !regexp.MustCompile(`(?m)^0+c +- .* insigno +restore +-$`).MatchString(r.stdout) {
+		t.Errorf("a block that outlived a restore: %s", r.stdout)
 	}
 	if r := a.run(t, "user", "block", "alice.adams", "--yes"); r.code != 2 {
 		t.Fatalf("block without --reason: %+v", r)

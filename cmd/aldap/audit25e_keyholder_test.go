@@ -54,7 +54,7 @@ func TestAudit25e_SlotKey_WipedAfterUse(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = st.Close() })
 		v := &vaultState{secrets: secret.Default, now: time.Now, st: st, log: quiet, ev: noEvents, cfg: cfg.Store}
-		v.blocks = dirstate.New(st, dirstate.Options{})
+		v.blocks, v.ended = dirstate.New(st, dirstate.Options{}), newEndedAccess(v, "")
 		return v
 	}
 	wiped := func(t *testing.T) {
@@ -129,7 +129,7 @@ func TestAudit25e_UnlockCancelled_KeepsReason(t *testing.T) {
 	var seen []events.Event
 	sink := events.SinkFunc(func(e events.Event) { mu.Lock(); seen = append(seen, e); mu.Unlock() })
 	v := &vaultState{secrets: secret.Default, now: time.Now, st: st, log: slog.New(slog.DiscardHandler), ev: sink, cfg: cfg.Store}
-	v.blocks = dirstate.New(st, dirstate.Options{})
+	v.blocks, v.ended = dirstate.New(st, dirstate.Options{}), newEndedAccess(v, "")
 	v.reason = reasonKeyholderPref + keyholder.CodeRefused
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()

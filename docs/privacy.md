@@ -166,12 +166,56 @@ seal the check names. The deletion at the end of the term, an anonymisation and 
 `id_attribute` do not break the check.
 
 **After the store is restored from an older copy** the file holds seals of records that copy does
-not have, and the check says `short` or `seal`. Move the file away and keep it together with the date
-of the restore; the core begins a new file. The check says `gone` until the seal of that day is
+not have, and the check says `short` or `seal`. Move `aldap-privacy-log.seals` away and keep it
+together with the date of the restore; the core begins a new file. Leave
+`aldap-ended-access.list` in place ([below](#deleted-and-blocked-people-after-a-restore)). The check
+says `gone` until the seal of that day is
 written and the log is checked again.
 
 The records made before version 0.90.0 were tied when that version first started: the check covers
 them from then on, and says nothing about what happened to them before.
+
+### Deleted and blocked people after a restore
+
+A backup of the store does not know who was deleted, disabled or blocked after it was taken. The
+core keeps that outside the store and its backups, in the file `aldap-ended-access.list` of
+`privacy.seal_dir`. A line has a number, the time, what happened, the key of the record of the
+account, the end of a block and a code made with the key of the store. No name, login or reason is
+in it. Lines are only added.
+
+When the store in place is older than the file, the core repeats what came after it before it
+serves the first sign-in:
+
+| After the backup the person was | After the restore |
+|---|---|
+| marked for deletion | marked again with the date of the first time; the term goes on from there |
+| deleted for good | marked with the date of the deletion; the next pass of deletion erases the data again, with its rules (`mass_guard` included) |
+| disabled | disabled |
+| blocked | blocked until the same time; while the store is locked too |
+| restored, enabled or unblocked | as in the backup: give the access back again if it is still right |
+
+The event `ended_access_repeated` says how many people there were. A repeated block shows «restore
+from a backup» as its origin and has no reason. What an administrator decides afterwards counts: the
+same line is never repeated twice.
+
+The mark for deletion and the state are those of the own directory (`standalone`). With `vault` and
+`proxy` the directory itself says who is there, and the planned deletion runs again by itself; the
+list has the blocks.
+
+- **Take the file along.** For a restore on another host copy `aldap-ended-access.list` into the new
+  `privacy.seal_dir` before the first start, from the volume or from your copy of it outside the
+  server. Without it the alert «the list was gone» stays for 7 days, and whoever lost the access
+  after the backup has to be deleted, disabled or blocked again by hand.
+- **Repeat by hand what the list does not have:** groups and roles taken away, passwords and
+  application passwords removed or changed, 2FA reset, browsers blocked or removed, applications
+  closed. The event log of that time shows them.
+- **To bring a deleted person back on purpose** from a backup, move the file away before the first
+  start and block the others again by hand.
+- A line the server did not write does not count; the alert says so. Compare the file with your copy
+  and find out who had access to the volume.
+
+The list keeps the key of a deleted account for good: it is an identifier without data, and without
+it a restore would bring the person back.
 
 ## Terms and planned deletion
 

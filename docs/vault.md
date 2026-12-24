@@ -175,8 +175,11 @@ period as long as its backups.
 Restore: stop aldap, extract `vault.db` and `replica.db` (in `standalone` also `directory.db`) into
 `store.dir` (owner the aldap user, mode `0600`), start aldap with the halves of the backup. Without
 `replica.db` the copies are rebuilt from the directory. `directory.db` is the own directory itself:
-nothing rebuilds it. The seals made after the backup do not match the restored log: move their file
-away first (docs/privacy.md «Seals and the check»).
+nothing rebuilds it. In `privacy.seal_dir` two files matter: `aldap-privacy-log.seals` is moved away
+first, because the seals made after the backup do not match the restored log (docs/privacy.md «Seals
+and the check»); `aldap-ended-access.list` stays, and on a new host is copied there before the first
+start, so that people blocked or deleted after the backup do not get in again (docs/privacy.md
+«Deleted and blocked people after a restore»).
 
 ### Scheduled copies
 
@@ -271,6 +274,10 @@ one entry under the subtrees of the profiles of an upstream (`404` none, `409` s
 required (at most 500 characters). Events: `local_block_set`, `local_block_removed` (`by`, `reason`,
 `until`, `source` = `api`, `cli`, `expiry`; the account in the envelope, hashed with
 `events.hash_accounts`).
+
+A block outlives a restore of the store from an older backup (docs/privacy.md «Deleted and blocked
+people after a restore»): it is then listed with the origin `restore` and without a reason, by its
+key until a copy of the directory knows the account; `aldapctl user unblock <key>` removes it too.
 
 ## Directory copy on disk
 

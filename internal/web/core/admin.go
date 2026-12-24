@@ -113,6 +113,7 @@ const (
 	AlertHeld        = "sync_held"
 	AlertDisk        = "disk_low"
 	AlertSeal        = "log_seal"
+	AlertEnded       = "ended_access"
 )
 
 // Alert is one of them: what it is about (a directory, an application, a

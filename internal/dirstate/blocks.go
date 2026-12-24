@@ -33,6 +33,7 @@ type Store interface {
 	Locked() bool
 	Keys(bucket string) ([]string, error)
 	Put(bucket, key string, value []byte) error
+	PutMany(bucket string, records map[string][]byte) error
 	Delete(bucket, key string) error
 	ForEach(bucket string, fn func(key string, value []byte) error) error
 }
@@ -43,6 +44,9 @@ const (
 	SourceAPI    = "api"
 	SourceCLI    = "cli"
 	SourceExpiry = "expiry"
+	// SourceRestore: the block was made after the backup the store was
+	// restored from, and the list of ended accesses brought it back.
+	SourceRestore = "restore"
 )
 
 // MaxReasonLen bounds the reason text (characters).
@@ -154,6 +158,9 @@ type Options struct {
 	Events events.Sink
 	Logger *slog.Logger
 	Now    func() time.Time
+	// Changed is called after a block is set or lifted; it must not wait
+	// for anything.
+	Changed func()
 }
 
 // Blocks is the set of ALDAP blocks with an in-memory index; it is safe
@@ -163,6 +170,8 @@ type Blocks struct {
 	ev  events.Sink
 	log *slog.Logger
 	now func() time.Time
+	// changed is Options.Changed.
+	changed func()
 
 	mu    sync.RWMutex
 	byKey map[string]Block
@@ -172,7 +181,10 @@ type Blocks struct {
 
 // New returns the blocks of st; call Load before use.
 func New(st Store, o Options) *Blocks {
-	b := &Blocks{st: st, ev: o.Events, log: o.Logger, now: o.Now, byKey: map[string]Block{}, byDN: map[string]string{}}
+	b := &Blocks{st: st, ev: o.Events, log: o.Logger, now: o.Now, changed: o.Changed, byKey: map[string]Block{}, byDN: map[string]string{}}
+	if b.changed == nil {
+		b.changed = func() {}
+	}
 	if b.ev == nil {
 		b.ev = events.Discard
 	}
@@ -190,17 +202,33 @@ func New(st Store, o Options) *Blocks {
 // the records cannot be read, the keys still block and the error is
 // returned.
 func (b *Blocks) Load() error {
+	_, err := b.LoadWith(nil)
+	return err
+}
+
+// LoadWith is Load with the blocks the list of ended accesses names and
+// the store may lack (SPEC §42.12). While the store is locked their keys
+// hold like the others; unlocked, a block the store does not hold now is
+// written into it. All of them are in force from the moment the records
+// are. It returns the blocks it wrote.
+func (b *Blocks) LoadWith(ended []Block) ([]Block, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	byKey, byDN := map[string]Block{}, map[string]string{}
 	keys, err := b.st.Keys(store.BucketBlocks)
 	if err != nil {
-		return fmt.Errorf("blocks: %w", err)
+		return nil, fmt.Errorf("blocks: %w", err)
 	}
 	pending := func() {
 		byKey, byDN = map[string]Block{}, map[string]string{}
 		for _, k := range keys {
 			byKey[k] = Block{Key: k, Pending: true}
 		}
+		for i := range ended {
+			byKey[ended[i].Key] = Block{Key: ended[i].Key, Pending: true}
+		}
 	}
+	var added []Block
 	var loadErr error
 	if b.st.Locked() {
 		pending()
@@ -217,15 +245,81 @@ func (b *Blocks) Load() error {
 			}
 			return nil
 		})
+		if err == nil {
+			added, err = b.repeat(byKey, ended)
+		}
 		if err != nil {
 			pending()
 			loadErr = fmt.Errorf("blocks: %w", err)
 		}
 	}
-	b.mu.Lock()
 	b.byKey, b.byDN = byKey, byDN
-	b.mu.Unlock()
-	return loadErr
+	return added, loadErr
+}
+
+// repeat writes the blocks of ended that byKey does not hold now, and adds
+// them to it. The caller holds mu.
+func (b *Blocks) repeat(byKey map[string]Block, ended []Block) ([]Block, error) {
+	now := b.now()
+	puts := map[string][]byte{}
+	var added []Block
+	for _, blk := range ended {
+		if old, ok := byKey[blk.Key]; ok && old.Active(now) || !blk.Active(now) {
+			continue
+		}
+		raw, err := json.Marshal(blk)
+		if err != nil {
+			return nil, err
+		}
+		puts[blk.Key], added = raw, append(added, blk)
+	}
+	if len(added) == 0 {
+		return nil, nil
+	}
+	if err := b.st.PutMany(store.BucketBlocks, puts); err != nil {
+		return nil, err
+	}
+	for i := range added {
+		byKey[added[i].Key] = added[i]
+	}
+	return added, nil
+}
+
+// Nameless lists the keys of the blocks without an account name: the list
+// of ended accesses knows the key alone.
+func (b *Blocks) Nameless() []string {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	var out []string
+	for k := range b.byKey {
+		if blk := b.byKey[k]; !blk.Pending && blk.Account == "" {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// Describe gives the block of key the account it is about.
+func (b *Blocks) Describe(key, account, dn, upstream string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	blk, ok := b.byKey[key]
+	if !ok || blk.Pending || account == "" {
+		return nil
+	}
+	blk.Account, blk.DN, blk.Upstream = account, dn, upstream
+	raw, err := json.Marshal(blk)
+	if err != nil {
+		return err
+	}
+	if err := b.st.Put(store.BucketBlocks, key, raw); err != nil {
+		return fmt.Errorf("blocks: %w", err)
+	}
+	b.byKey[key] = blk
+	if dn != "" {
+		b.byDN[canonicalDN(dn)] = key
+	}
+	return nil
 }
 
 // Blocked reports whether the account with this objectGUID or, without
@@ -443,6 +537,7 @@ func (b *Blocks) Set(blk Block) error {
 	if blk.DN != "" {
 		b.byDN[canonicalDN(blk.DN)] = blk.Key
 	}
+	b.changed()
 	b.emit(events.LocalBlockSet, blk, blk.By, blk.Source)
 	b.log.Info("account blocked here", "account", blk.Account, "by", blk.By, "source", blk.Source)
 	return nil
@@ -472,6 +567,7 @@ func (b *Blocks) removeLocked(key, by, source string) error {
 			delete(b.byDN, dn)
 		}
 	}
+	b.changed()
 	b.emit(events.LocalBlockRemoved, blk, by, source)
 	b.log.Info("block removed", "account", blk.Account, "by", by, "source", source)
 	return nil
@@ -498,6 +594,7 @@ func (b *Blocks) Forget(key string) (bool, error) {
 			delete(b.byDN, dn)
 		}
 	}
+	b.changed()
 	return true, nil
 }
 

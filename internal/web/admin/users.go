@@ -660,6 +660,15 @@ func (h *Handler) card(w http.ResponseWriter, r *http.Request, base *panelPage, 
 	h.render.Render(w, status, "user", p)
 }
 
+// blockOrigin says why the account is blocked and by whom. A block made
+// after the backup the store was restored from comes back without both.
+func blockOrigin(cat *ui.Catalog, b *core.Block) (reason, by string) {
+	if b.Source == "restore" {
+		return cat.T("locks.blocks.restored"), cat.T("user.history.system")
+	}
+	return b.Reason, b.By
+}
+
 // account fills the parts of a card that come from the account: the
 // block here, the locks, the password, the authenticator app and the
 // history of the account.
@@ -676,7 +685,8 @@ func (p *userPage) account(card *core.UserCard) {
 			if b.Until != nil {
 				until = p.T("user.block.until", "date", cat.DayTime(*b.Until, p.Now))
 			}
-			p.BlockNote = p.T("user.block.note", "by", b.By, "date", cat.DayTime(b.Created, p.Now), "reason", b.Reason, "until", until)
+			reason, by := blockOrigin(cat, b)
+			p.BlockNote = p.T("user.block.note", "by", by, "date", cat.DayTime(b.Created, p.Now), "reason", reason, "until", until)
 		}
 	}
 	unlock := map[string]bool{}

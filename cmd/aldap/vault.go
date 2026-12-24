@@ -158,6 +158,9 @@ type vaultState struct {
 	// seals writes the seals of the log of actions with personal data
 	// (SPEC §42.4, logseal.go).
 	seals *sealState
+	// ended keeps the list of deleted and blocked people outside the
+	// store (SPEC §42.12, endedaccess.go).
+	ended *endedAccess
 
 	// browsers are the trusted browsers of people (SPEC §39.2).
 	browsers *browsers.Service
@@ -224,8 +227,9 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 		lostKick: make(chan struct{}, 1), lockedAt: vaultClock()}
 	v.keys = newKeyMover(v)
 	v.seals = newSealState(v, cfg.Privacy.SealDir)
+	v.ended = newEndedAccess(v, cfg.Privacy.SealDir)
 	v.ctx, v.cancel = context.WithCancel(context.Background())
-	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log})
+	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log, Changed: v.ended.wake})
 	v.plog = privacy.NewLog(st, vaultClock)
 	v.activity = dirstate.NewActivity(st, vaultClock)
 	v.browsers = browsers.New(st, ev, vaultClock)
@@ -281,15 +285,12 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	if err := v.openPrivacy(cfg); err != nil {
 		return fail(err)
 	}
-	if err := v.blocks.Load(); err != nil {
-		log.Error("Insigno blocks unreadable: their accounts stay blocked", "err", err)
-	}
 	v.loadInactive()
 	v.startLog()
+	if err := v.ended.open(); errors.Is(err, directory.ErrAdopt) {
+		return fail(err)
+	}
 	if !st.Locked() {
-		if err := v.loadDirectory(); errors.Is(err, directory.ErrAdopt) {
-			return fail(err)
-		}
 		v.mergeTOTP()
 		v.rebuildLost()
 	}
@@ -300,7 +301,11 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 			v.ownExpiryLoop(v.ctx)
 		}()
 	}
-	v.wg.Add(3)
+	v.wg.Add(4)
+	go func() {
+		defer v.wg.Done()
+		v.ended.run(v.ctx)
+	}()
 	go func() {
 		defer v.wg.Done()
 		v.remindLoop(v.ctx)
@@ -388,15 +393,20 @@ func searchBases(cfg *config.Config) []directory.ProfileBase {
 // directory that cannot be read stays unavailable: its calls answer 503.
 // A custom field with the name of a built-in field (directory.ErrAdopt)
 // stops the start when the store opens with it; unlocked later, the
-// directory stays unavailable with the same message.
-func (v *vaultState) loadDirectory() error {
+// directory stays unavailable with the same message. Before the profiles
+// read it, what ended says of its users is repeated in it (SPEC §42.12);
+// it returns how many users that marked for deletion and disabled.
+func (v *vaultState) loadDirectory(ended map[string]dirstate.End) (deleted, disabled int, err error) {
 	if v.dir == nil || v.dir.Loaded() {
-		return nil
+		return 0, 0, nil
 	}
 	log := v.logger()
 	if err := v.dir.Load(); err != nil {
 		log.Error("own directory unreadable: it stays unavailable", "err", err)
-		return err
+		return 0, 0, err
+	}
+	if deleted, disabled, err = v.endAccess(ended); err != nil {
+		log.Error("own directory: deleted and disabled users of the list not repeated", "err", err)
 	}
 	v.applyDirTerms()
 	if n := v.dir.SharedMails(); n > 0 && v.dir.UniqueMail() {
@@ -406,7 +416,7 @@ func (v *vaultState) loadDirectory() error {
 		log.Warn("directory.posix.primary_group names no group of the own directory: users get no posixAccount until it exists")
 	}
 	v.refreshOwn()
-	return nil
+	return deleted, disabled, err
 }
 
 // readHalf reads and decodes a key half file.
@@ -588,14 +598,11 @@ func (v *vaultState) unlocked() {
 	v.reason = ""
 	log := v.log
 	v.mu.Unlock()
-	if err := v.blocks.Load(); err != nil {
-		log.Error("Insigno blocks unreadable: their accounts stay blocked", "err", err)
-	}
 	v.loadInactive()
 	v.startLog()
 	v.ev.Emit(events.Event{Event: events.StoreUnlocked, Level: events.LevelLow, Data: map[string]any{"reason": reasonUnlocked}})
 	log.Info("store unlocked")
-	_ = v.loadDirectory() //nolint:errcheck // logged; the directory stays unavailable
+	_ = v.ended.open() //nolint:errcheck // logged; the directory stays unavailable
 	v.mergeTOTP()
 	v.keys.load()
 	v.rebuildLost()
@@ -606,6 +613,7 @@ func (v *vaultState) unlocked() {
 	v.noteLogDays()
 	v.keepSystems()
 	v.seals.wake()
+	v.ended.wake()
 	if v.apps != nil {
 		v.apps.Forget()
 	}
@@ -779,6 +787,7 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 	v.configureApprovals(cfg)
 	v.configureSystems(cfg)
 	v.seals.configure(cfg.Privacy.SealDir)
+	v.ended.configure(cfg.Privacy.SealDir)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !reflect.DeepEqual(v.cfg.Key, cfg.Store.Key) {

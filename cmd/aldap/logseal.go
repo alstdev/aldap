@@ -32,8 +32,8 @@ const (
 	sealWait = 10 * time.Second
 )
 
-// errSealsSilent: the volume of the seals does not answer.
-var errSealsSilent = errors.New("the volume of the seals does not answer")
+// errVolumeSilent: the volume of the seals does not answer.
+var errVolumeSilent = errors.New("the volume of the seals does not answer")
 
 // keyLastSeal keeps the last seal written, so a file that is gone or was
 // put back from an older copy is noticed.
@@ -51,11 +51,10 @@ type sealState struct {
 	kick chan struct{}
 	// turn holds one pass or check at a time.
 	turn sync.Mutex
+	vol  volume
 
 	mu  sync.Mutex
 	dir string
-	// busy: a call to the volume has not returned.
-	busy bool
 	// reason says why the seal of the day is not written: a SealReason of
 	// internal/api; "" when it is. since is when that began, told the day
 	// of the last event about it.
@@ -124,18 +123,25 @@ func (s *sealState) run(ctx context.Context) {
 	}
 }
 
-// onVolume runs fn, which reads or writes the file of the seals, and gives
+// volume is a mounted directory that may not answer.
+type volume struct {
+	mu sync.Mutex
+	// busy: a call to it has not returned.
+	busy bool
+}
+
+// onVolume runs fn, which reads or writes a file of the volume, and gives
 // up when the volume does not answer; until it does, further calls fail at
 // once.
-func onVolume[T any](s *sealState, fn func() (T, error)) (T, error) {
+func onVolume[T any](vol *volume, fn func() (T, error)) (T, error) {
 	var none T
-	s.mu.Lock()
-	if s.busy {
-		s.mu.Unlock()
-		return none, errSealsSilent
+	vol.mu.Lock()
+	if vol.busy {
+		vol.mu.Unlock()
+		return none, errVolumeSilent
 	}
-	s.busy = true
-	s.mu.Unlock()
+	vol.busy = true
+	vol.mu.Unlock()
 	type answer struct {
 		out T
 		err error
@@ -143,9 +149,9 @@ func onVolume[T any](s *sealState, fn func() (T, error)) (T, error) {
 	ch := make(chan answer, 1)
 	go func() {
 		out, err := fn()
-		s.mu.Lock()
-		s.busy = false
-		s.mu.Unlock()
+		vol.mu.Lock()
+		vol.busy = false
+		vol.mu.Unlock()
 		ch <- answer{out, err}
 	}()
 	timeout := time.NewTimer(sealWait)
@@ -154,7 +160,7 @@ func onVolume[T any](s *sealState, fn func() (T, error)) (T, error) {
 	case a := <-ch:
 		return a.out, a.err
 	case <-timeout.C:
-		return none, errSealsSilent
+		return none, errVolumeSilent
 	}
 }
 
@@ -200,7 +206,7 @@ func (s *sealState) pass() {
 // later one.
 func (s *sealState) seal(dir, today string) error {
 	v := s.v
-	f, err := onVolume(s, func() (*chain.Seals, error) { return chain.OpenSeals(dir) })
+	f, err := onVolume(&s.vol, func() (*chain.Seals, error) { return chain.OpenSeals(dir) })
 	if err != nil {
 		return err
 	}
@@ -211,7 +217,7 @@ func (s *sealState) seal(dir, today string) error {
 			last.Day = today
 		}
 	}
-	_, closed := onVolume(s, func() (struct{}, error) {
+	_, closed := onVolume(&s.vol, func() (struct{}, error) {
 		if add && err == nil {
 			err := f.Add(last)
 			_ = f.Close() //nolint:errcheck // Add made sure of the line
@@ -317,7 +323,7 @@ func (s *sealState) check(dir string) (logCheck, error) {
 		out.Seals = api.SealNotSet
 	} else {
 		var err error
-		if seals, err = onVolume(s, func() (*chain.Seals, error) { return chain.ReadSeals(dir) }); err != nil {
+		if seals, err = onVolume(&s.vol, func() (*chain.Seals, error) { return chain.ReadSeals(dir) }); err != nil {
 			v.logger().Error("seals of the log of actions with personal data not read", "err", err)
 			out.Seals = api.SealUnavailable
 		}

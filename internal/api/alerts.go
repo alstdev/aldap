@@ -15,10 +15,22 @@ const (
 	AlertDisk        = "disk_low"
 	// AlertSeal is for the role admin only (SPEC §42.4).
 	AlertSeal = "log_seal"
+	// AlertEnded is for the role admin only (SPEC §42.12).
+	AlertEnded = "ended_access"
+)
+
+// Reasons of AlertEnded and of ended_access_failed.
+const (
+	// EndedUnavailable: the file cannot be read or written.
+	EndedUnavailable = "unavailable"
+	// EndedDamaged: the file has lines this store did not write.
+	EndedDamaged = "damaged"
+	// EndedMissing: the file was gone or older than the store.
+	EndedMissing = "missing"
 )
 
 // AlertCauses lists every cause in the order the alerts are shown.
-var AlertCauses = []string{AlertDirectory, AlertStoreLocked, AlertBackup, AlertLockdown, AlertAttack, AlertHeld, AlertDisk, AlertSeal}
+var AlertCauses = []string{AlertDirectory, AlertStoreLocked, AlertBackup, AlertLockdown, AlertAttack, AlertHeld, AlertDisk, AlertSeal, AlertEnded}
 
 // BackupStale is the Reason of AlertBackup when the scheduled copies are
 // late; the other reasons are those of store_backup_failed.
@@ -35,7 +47,8 @@ type Alert struct {
 	Object string `json:"object,omitempty"`
 	// Reason says why: refused for a directory that refuses the service
 	// account, the reason of store_locked or of store_backup_failed,
-	// SealNotSet, SealUnavailable or SealMismatch.
+	// SealNotSet, SealUnavailable or SealMismatch, or EndedUnavailable,
+	// EndedDamaged or EndedMissing.
 	Reason string `json:"reason,omitempty"`
 	// Accounts and Addresses count what an attack touches.
 	Accounts  int `json:"accounts,omitempty"`
@@ -49,7 +62,7 @@ type Alert struct {
 func AlertsBelowAdmin(all []Alert) []Alert {
 	out := make([]Alert, 0, len(all))
 	for i := range all {
-		if all[i].Cause != AlertSeal {
+		if all[i].Cause != AlertSeal && all[i].Cause != AlertEnded {
 			out = append(out, all[i])
 		}
 	}

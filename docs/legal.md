@@ -89,7 +89,7 @@ the log and the record of breaches come from the Typical procedure.
 | Art. 16, 17, 18, 21 ⁉️ | Rectification, erasure, restriction, objection | Requests; the decision is the administrator's (§27.4) |
 | Art. 20 ⁉️ | Portability applies to data provided by the person on consent or contract | Not given: the ground is the legitimate interest (§27.3) |
 | Art. 30 ⁉️ | The record of processing: the controller, purposes, categories of people and data, recipients, time limits for erasure, security measures | The register (§27.7) |
-| Art. 32 ⁉️ | Security of processing | Store encryption, 2FA of administrators, the log of actions with its daily seals (§42.4) |
+| Art. 32 ⁉️ | Security of processing | Store encryption, 2FA of administrators, the log of actions with its daily seals (§42.4); a deletion holds after a restore from a backup (§42.12) |
 | Art. 33 ⁉️ | A breach is reported to the supervisory authority without undue delay and, where feasible, within 72 hours; every breach is documented | The data breaches journal with a 72-hour countdown for cases under the GDPR (§27.10) |
 
 ## What a site keeps in a browser: trusted browsers

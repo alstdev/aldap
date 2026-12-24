@@ -26,6 +26,8 @@ func TestValidate_SealDir(t *testing.T) {
 		{"next_to_store", standaloneTOML + seals("/var/lib/aldap/store-seals"), "", "", false},
 		{"events_file", standaloneTOML + seals("/var/lib/aldap-seals") + "[events.file]\nenabled = true\npath = \"/var/lib/aldap-seals/" + SealsFile + "\"\n",
 			"events.file.path", "the file of the seals", false},
+		{"events_file_list", standaloneTOML + seals("/var/lib/aldap-seals") + "[events.file]\nenabled = true\npath = \"/var/lib/aldap-seals/" + EndedFile + "\"\n",
+			"events.file.path", "the list of deleted and blocked people", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

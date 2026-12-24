@@ -66,6 +66,9 @@ type Notifier struct {
 	ctx    context.Context // delivery context, canceled by Close
 	cancel context.CancelFunc
 	wg     sync.WaitGroup // channel workers
+	// ready is closed by the first Configure.
+	ready     chan struct{}
+	readyOnce sync.Once
 
 	mu          sync.Mutex
 	cooldown    time.Duration
@@ -99,7 +102,7 @@ func New(o Options) *Notifier {
 		o.UserAgent = "aldap"
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Notifier{o: o, log: o.Logger, ctx: ctx, cancel: cancel, last: map[string]time.Time{}, attacks: map[string]time.Time{}}
+	return &Notifier{o: o, log: o.Logger, ctx: ctx, cancel: cancel, ready: make(chan struct{}), last: map[string]time.Time{}, attacks: map[string]time.Time{}}
 }
 
 // Configure builds the channels of cfg and replaces the current ones. On
@@ -142,11 +145,13 @@ func (n *Notifier) Configure(cfg config.Notify) error {
 	n.channels = built
 	n.cooldown = cfg.Cooldown.D()
 	n.interval = cfg.DigestInterval.D()
+	n.readyOnce.Do(func() { close(n.ready) })
 	return nil
 }
 
 // Start reads records from sub until Close. The subscription drops (and
-// counts) records when the notifier lags; the bus never waits for it.
+// counts) records when the notifier lags; the bus never waits for it. The
+// records of the start wait in sub until Configure gave the channels.
 func (n *Notifier) Start(sub *events.Subscription) {
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -156,6 +161,10 @@ func (n *Notifier) Start(sub *events.Subscription) {
 	go func() {
 		defer close(done)
 		defer sub.Close()
+		select {
+		case <-n.ready:
+		case <-ctx.Done():
+		}
 		t := time.NewTicker(tickInterval)
 		defer t.Stop()
 		for {

@@ -69,6 +69,14 @@ const (
 	// PrivacySealFailed reports that the seal of the day of that log is
 	// not written.
 	PrivacySealFailed = "privacy_seal_failed"
+	// EndedAccessRepeated reports a store older than the list of deleted
+	// and blocked people: how many were marked for deletion, disabled and
+	// blocked again before anybody signed in (SPEC §42.12). It names
+	// nobody.
+	EndedAccessRepeated = "ended_access_repeated"
+	// EndedAccessFailed reports that this list cannot be written, has
+	// lines of another origin, or was gone.
+	EndedAccessFailed = "ended_access_failed"
 	// StoreBackupDownloaded reports a copy of the store taken through the
 	// API: who took it, from which address, how much and whether whole.
 	StoreBackupDownloaded = "store_backup_downloaded"

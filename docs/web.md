@@ -312,7 +312,9 @@ links.
 An alert (SPEC §42.2) is a state in which the server cannot work as it should or is under attack: no
 server of a directory can be used, the store is locked, the last scheduled copy of the store failed
 or is late, the protection mode is on, an attack goes on, an update of the copy of the directory is on
-hold, disk space is running out. «Overview» shows a banner for each alert and the menu marks
+hold, disk space is running out; for the role `admin` also: the log of actions with personal data
+gets no seals or does not match them, the list of deleted and blocked people is not written, is
+damaged or was gone. «Overview» shows a banner for each alert and the menu marks
 «Overview» on every page; both end with the cause. The role `admin` sees what the alert is about and a
 link to the page where its cause is removed. The other roles see its name, since when it lasts and
 «Tell an administrator». There is no history of the alerts; the events keep what happened.

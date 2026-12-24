@@ -121,6 +121,12 @@ func TestLogCheck_Access(t *testing.T) {
 	if !strings.Contains(r.body, `href="`+pathLogCheck+`"`) {
 		t.Error("the alert does not lead to the page")
 	}
+	for reason, key := range endedReasons {
+		e.core.set(func(f *fakeCore) {
+			f.alerts = []core.Alert{{Cause: core.AlertEnded, Since: testNow, Reason: reason}}
+		})
+		e.has(e.get(pathHome), "overview.alert.ended", key)
+	}
 	r = e.get(pathLogCheck)
 	if r.Code != http.StatusOK {
 		t.Fatalf("without the section: %d", r.Code)

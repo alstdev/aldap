@@ -535,6 +535,16 @@ func TestLocks_States(t *testing.T) {
 		}
 	}
 
+	// A block that outlived a restore of the store has no name yet.
+	e.core.set(func(f *fakeCore) {
+		f.blocks = []core.Block{{Key: "key-again", By: "insigno", Source: "restore", Created: day(12, 9, 8, 0)}}
+	})
+	r = e.get(pathLocks)
+	e.has(r, "locks.blocks.restored", "user.history.system")
+	if !strings.Contains(r.body, `<span class="strong">key-again</span>`) || strings.Contains(r.body, "insigno<") {
+		t.Error("the block is not shown by its key and its origin")
+	}
+
 	// Nothing is locked, nobody is blocked and nothing is suspicious.
 	e.core.set(func(f *fakeCore) { f.locks, f.blocks, f.indicators = nil, nil, nil })
 	r = e.get(pathLocks)

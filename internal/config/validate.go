@@ -2165,10 +2165,14 @@ const StoreCopyPrefix = "aldap-store-"
 // SealsFile is the name of the file of the seals in privacy.seal_dir.
 const SealsFile = "aldap-privacy-log.seals"
 
+// EndedFile is the name of the list of deleted and blocked people in
+// privacy.seal_dir.
+const EndedFile = "aldap-ended-access.list"
+
 // ownFile names what the output file o would overwrite of the files
 // ALDAP makes itself: the store, its copies, the seals of the log of
-// actions with personal data or the templates of the notifications; ""
-// when nothing.
+// actions with personal data, the list of deleted and blocked people or
+// the templates of the notifications; "" when nothing.
 func (v Validator) ownFile(c *Config, o namedFile) string {
 	in := func(dir string) bool {
 		return dir != "" && (filepath.Dir(o.path) == filepath.Clean(dir) || filepath.Dir(o.real) == v.RealPath(dir))
@@ -2182,6 +2186,9 @@ func (v Validator) ownFile(c *Config, o namedFile) string {
 		}
 		if in(c.Privacy.SealDir) && strings.HasPrefix(name, SealsFile) {
 			return "the file of the seals"
+		}
+		if in(c.Privacy.SealDir) && strings.HasPrefix(name, EndedFile) {
+			return "the list of deleted and blocked people"
 		}
 		for i := range c.Notify.Channels {
 			if in(c.Notify.Channels[i].TemplateDir) && strings.HasSuffix(name, ".tmpl") {
@@ -2246,7 +2253,7 @@ func validateSealDir(c *Config, rep *Report) {
 	const path = "privacy.seal_dir"
 	switch dir := c.Privacy.SealDir; {
 	case dir == "" && c.Store.Enabled():
-		rep.warnf(path, "empty: the log of actions with personal data gets no seals; set a directory of its own, mounted from another volume")
+		rep.warnf(path, "empty: the log of actions with personal data gets no seals, and a restore from a backup lets deleted and blocked people in again; set a directory of its own, mounted from another volume")
 	case dir == "":
 	case !c.Store.Enabled():
 		rep.errorf(path, "[store] is required: the log of actions with personal data is kept in the store")

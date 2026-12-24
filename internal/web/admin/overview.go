@@ -325,6 +325,7 @@ var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the e
 	"store_backup_done": "event.store_backup_done", "store_backup_failed": "event.store_backup_failed",
 	"store_backup_downloaded": "event.store_backup_downloaded",
 	"privacy_seal_failed":     "event.privacy_seal_failed", "privacy_log_mismatch": "event.privacy_log_mismatch",
+	"ended_access_repeated": "event.ended_access_repeated", "ended_access_failed": "event.ended_access_failed",
 	"disk_low": "event.disk_low", "disk_ok": "event.disk_ok",
 	"breached_list_updated": "event.breached_list_updated", "breached_list_failed": "event.breached_list_failed",
 	"breached_passwords_found": "event.breached_passwords_found", "password_breached": "event.password_breached",
@@ -423,6 +424,21 @@ var eventTexts = map[string]func(*ui.Catalog, core.Event) string{
 	"store_backup_done": func(cat *ui.Catalog, e core.Event) string {
 		if keep, ok := e.Data["keep"].(float64); ok && keep >= 1 {
 			return cat.N("event.store_backup_kept", int(keep))
+		}
+		return ""
+	},
+	"ended_access_repeated": func(cat *ui.Catalog, e core.Event) string {
+		n := map[string]int{}
+		for _, k := range []string{"deleted", "disabled", "blocked"} {
+			v, _ := e.Data[k].(float64) //nolint:errcheck // 0 for another type
+			n[k] = int(v)
+		}
+		return cat.T("event.ended_access_repeated_text", "deleted", n["deleted"], "disabled", n["disabled"], "blocked", n["blocked"])
+	},
+	"ended_access_failed": func(cat *ui.Catalog, e core.Event) string {
+		reason, _ := e.Data["reason"].(string) //nolint:errcheck // "" for another type
+		if key := endedReasons[reason]; key != "" {
+			return cat.T(key)
 		}
 		return ""
 	},

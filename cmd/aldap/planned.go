@@ -39,6 +39,9 @@ type plannedHooks struct {
 	// lost lists the accounts without access; ok is false when the
 	// copies of the directory cannot tell.
 	lost func(now time.Time) (lost []privacy.Lost, ok bool)
+	// account finds the account of a key in the own directory or in the
+	// copies; the zero value when neither has it.
+	account func(key string) resolvedAccount
 	// web is the web API of the core, nil without [web].
 	web func() *webapi.Server
 }

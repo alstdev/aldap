@@ -340,7 +340,7 @@ func TestSeals_Refused(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := s.f.Close(); err != nil {
+		if err := s.lines.f.Close(); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.Add(Point{Day: "2026-03-01", Head: head(1)}); !errors.Is(err, ErrSeals) {

@@ -20,6 +20,7 @@ func TestAlertText(t *testing.T) {
 		api.AlertHeld:        "a snapshot of app waits for review: aldapctl sync review app",
 		api.AlertDisk:        "disk space is running out: volume store, 7% free",
 		api.AlertSeal:        "the log of actions with personal data does not match: aldapctl privacy log verify",
+		api.AlertEnded:       "the list of deleted and blocked people is not written: check the volume of privacy.seal_dir",
 	}
 	in := map[string]alertView{
 		api.AlertDirectory:   {Object: "corp"},
@@ -29,6 +30,7 @@ func TestAlertText(t *testing.T) {
 		api.AlertHeld:        {Object: "app"},
 		api.AlertDisk:        {Object: "store", FreePercent: &free},
 		api.AlertSeal:        {Reason: api.SealMismatch},
+		api.AlertEnded:       {Reason: api.EndedUnavailable},
 	}
 	for _, cause := range api.AlertCauses {
 		a := in[cause]
@@ -43,7 +45,9 @@ func TestAlertText(t *testing.T) {
 	}{
 		{alertView{Cause: api.AlertDirectory, Object: "corp", Reason: "refused"}, "directory corp: the service account is refused"},
 		{alertView{Cause: api.AlertBackup, Reason: api.BackupStale}, "the scheduled copies of the store are late"},
-		{alertView{Cause: api.AlertSeal, Reason: api.SealNotSet}, "the log of actions with personal data gets no seals: set privacy.seal_dir in the configuration file"},
+		{alertView{Cause: api.AlertSeal, Reason: api.SealNotSet}, "the log of actions with personal data gets no seals, and a restore from a backup lets deleted and blocked people in again: set privacy.seal_dir"},
+		{alertView{Cause: api.AlertEnded, Reason: api.EndedDamaged}, "the list of deleted and blocked people has lines this server did not write"},
+		{alertView{Cause: api.AlertEnded, Reason: api.EndedMissing}, "the list of deleted and blocked people was gone or older than the store"},
 		{alertView{Cause: api.AlertSeal, Reason: api.SealUnavailable}, "the seal of the log of actions with personal data is not written: check the volume of privacy.seal_dir"},
 		{alertView{Cause: "newer", Object: "x\x1b[2J"}, "newer "},
 	} {

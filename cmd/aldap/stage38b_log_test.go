@@ -88,6 +88,9 @@ func TestSealsFile_OneName(t *testing.T) {
 	if config.SealsFile != chain.SealsFile {
 		t.Errorf("the configuration checks %q, the core writes %q", config.SealsFile, chain.SealsFile)
 	}
+	if config.EndedFile != dirstate.EndListFile {
+		t.Errorf("the configuration checks %q, the core writes %q", config.EndedFile, dirstate.EndListFile)
+	}
 }
 
 // TestStage38b_SealOfTheDay is TESTING.md 453: one line a day without a

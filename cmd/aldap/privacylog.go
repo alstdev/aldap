@@ -146,18 +146,34 @@ func (d *daemon) personOfAccount(a *dirstate.Account) person {
 // personOfKey finds the account of a key in the copies; the zero person
 // when the account is in none.
 func (d *daemon) personOfKey(key string) person {
+	if ca, ok := d.copyOfKey(key); ok {
+		return d.personOfAccount(&ca.acct)
+	}
+	return person{}
+}
+
+// copyOfKey finds the account of a key in the own directory or in the
+// copies.
+func (d *daemon) copyOfKey(key string) (copyAccount, bool) {
 	if x := d.state.vault.ownIndex(); x != nil {
-		if a, ok := x.byKeyOf(key); ok {
-			return d.personOfAccount(&a)
-		}
-		return person{}
+		a, ok := x.byKeyOf(key)
+		return copyAccount{acct: a}, ok
 	}
 	for _, ca := range d.copyAccounts() {
 		if ca.acct.Key() == key {
-			return d.personOfAccount(&ca.acct)
+			return ca, true
 		}
 	}
-	return person{}
+	return copyAccount{}, false
+}
+
+// accountOfKey is copyOfKey as a block names its account.
+func (d *daemon) accountOfKey(key string) resolvedAccount {
+	ca, ok := d.copyOfKey(key)
+	if !ok {
+		return resolvedAccount{}
+	}
+	return resolvedAccount{key: key, account: ca.acct.Name(), dn: ca.acct.DN, upstream: ca.upstream}
 }
 
 // What of the entries made from the history of the own directory and of

@@ -270,6 +270,7 @@ func (v *vaultState) refreshOwn() {
 	default:
 	}
 	v.kickNT()
+	v.ended.wake()
 }
 
 // registerOwnReplicas makes the copies of a started generation the ones a

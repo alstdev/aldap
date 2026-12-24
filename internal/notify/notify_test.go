@@ -584,6 +584,35 @@ func TestStart_BusNotBlocked(t *testing.T) {
 	}
 }
 
+// TestStart_EventsOfTheStart: what the core tells before the channels are
+// configured, for example about a store restored from a backup, is
+// delivered once they are.
+func TestStart_EventsOfTheStart(t *testing.T) {
+	hook := newMockHTTP(t, `{}`, false)
+	e := newEnv(t, nil)
+	e.n.Start(e.bus.Subscribe(4))
+	e.bus.Emit(events.Event{Event: events.EndedAccessRepeated, Level: events.LevelHigh, Data: map[string]any{"deleted": 1, "disabled": 0, "blocked": 2}})
+	time.Sleep(20 * time.Millisecond)
+	c := webhookChannel(hook.srv.URL)
+	c.Events = []string{events.EndedAccessRepeated}
+	e.configure(t, c)
+	waitFor(t, func() bool { return hook.n() == 1 })
+}
+
+// TestStart_ClosedBeforeConfigure: a start that fails before the channels
+// are there still ends.
+func TestStart_ClosedBeforeConfigure(t *testing.T) {
+	e := newEnv(t, nil)
+	e.n.Start(e.bus.Subscribe(4))
+	done := make(chan struct{})
+	go func() { e.n.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close waits for the channels")
+	}
+}
+
 func TestEmail_Modes(t *testing.T) {
 	srvTLS, roots := testCert(t)
 	t.Run("tls", func(t *testing.T) {
