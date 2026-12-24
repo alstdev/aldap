@@ -68,6 +68,8 @@ type Held struct {
 	ID   string
 	Snap Snapshot
 	Diff dirstate.Diff
+	// Since is when the hold started; a newer snapshot keeps it.
+	Since time.Time
 }
 
 // Errors of Decide.
@@ -318,7 +320,10 @@ func (r *Replica) expiryCheck(cur, next any) {
 // hold keeps a new copy for review (stateMu held). sync_held is emitted
 // when a hold starts and when a newer snapshot changes what is lost.
 func (r *Replica) hold(next *Snapshot, d dirstate.Diff) {
-	h := &Held{ID: newHeldID(), Snap: *next, Diff: d}
+	h := &Held{ID: newHeldID(), Snap: *next, Diff: d, Since: next.At}
+	if cur := r.held.Load(); cur != nil {
+		h.Since = cur.Since
+	}
 	prev := r.held.Swap(h)
 	if prev == nil || prev.Diff.Lost != d.Lost || prev.Diff.Before != d.Before {
 		r.o.Events.Emit(r.guardEvent(events.SyncHeld, events.LevelHigh, d, ""))

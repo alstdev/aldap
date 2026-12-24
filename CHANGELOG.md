@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.83.0]
+- **Alerts** (SPEC §42.2): «Overview» shows a banner while no server of a directory can be used, the store is locked, the last scheduled copy of the store failed or is late, the protection mode is on, an attack goes on, an update of the copy of the directory is on hold, or disk space is running out; the menu marks «Overview» on every page. The role `admin` sees the details and a link to where the cause is removed, the other roles the name, the time and «Tell an administrator». `aldapctl status` and `alerts` of `GET /v1/status` show the same.
+- **Free disk space** (Linux): the volumes of the store, of its copies and of the event file are checked every minute. New key `server.disk_free_warn_percent` (default 10, 1–50); new events `disk_low` and `disk_ok`. Webhooks and channels that name their events have to add them.
+
 ## [0.82.0]
 - **The roles `viewer` and `operator` see people, not the server** (SPEC §42.1): the accounts, their sign-ins, blocks and locks, the requests to confirm a sign-in, the age of passwords, the lock for inactivity and, in `standalone`, the own directory. «Applications», «Administrators», «Settings» and «Import» are left out of their menu, and the calls answer `403`. «Overview» shows them the counts about people. The answers of the core to these roles hold only the fields listed for each call.
 - Events: these roles see the events about people only, as a line without the raw data; every type of event is marked as about people or about the server.

@@ -1,5 +1,7 @@
 aldap 1.4.0 (go1.26.10)  uptime 1h2m5s
 lockdown off  learning yes  locks 2  attacks 1  events seq 42
+ALERT directory ad: no server can be used, since 2026-10-23T11:59:50Z
+ALERT disk space is running out: volume store, 7% free, since 2026-10-23T11:00:00Z
 profiles: app, lab
 
 UPSTREAM  SERVER                        STATE    FAILS  P50    P95    CAUSE                                                                                                         LAST ERROR

@@ -33,6 +33,8 @@ type backupState struct {
 	mu     sync.Mutex
 	last   time.Time // the last successful copy; zero while there is none
 	failed string    // the reason of the last failure after it
+	// failedAt is when the copies started to fail.
+	failedAt time.Time
 }
 
 // startBackups starts the scheduled copies of cfg.Store.Backup; nil when
@@ -75,6 +77,9 @@ func (v *vaultState) backupDone(b *backupState, f store.BackupFile, removed []st
 
 func (v *vaultState) backupFailed(b *backupState, reason string, err error) {
 	b.mu.Lock()
+	if b.failed == "" {
+		b.failedAt = b.now()
+	}
 	b.failed = reason
 	b.mu.Unlock()
 	v.logger().Error("scheduled store copy failed: the copies already there stay", "reason", reason, "err", err)
@@ -120,12 +125,15 @@ func (b *backupState) view() *api.StoreBackup {
 
 // staleLocked tells that the last successful copy is older than twice
 // every; with none yet, twice every passed since the start.
-func (b *backupState) staleLocked() bool {
+func (b *backupState) staleLocked() bool { return b.now().After(b.staleAt()) }
+
+// staleAt is when the last successful copy becomes stale.
+func (b *backupState) staleAt() time.Time {
 	ref := b.last
 	if ref.IsZero() {
 		ref = b.started
 	}
-	return b.now().Sub(ref) > staleFactor*b.cfg.Every.D()
+	return ref.Add(staleFactor * b.cfg.Every.D())
 }
 
 // compliance is what the compliance page takes of the scheduled copies.

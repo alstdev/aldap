@@ -45,7 +45,7 @@ return out.join('; ')})()`
 
 // TestBrowser_ConsoleLook is TESTING.md 442.
 func TestBrowser_ConsoleLook(t *testing.T) {
-	vault := []string{pathLocks, pathAdmins, pathSettings, editHref("ratelimit.ip.window"), pathDraft, pathUsers, appHref("chat")}
+	vault := []string{pathHome, pathLocks, pathAdmins, pathSettings, editHref("ratelimit.ip.window"), pathDraft, pathUsers, appHref("chat")}
 	directory := []string{pathLocks, pathUsers, pathDir, pathDirUserNew, pathGroupNew, pathFieldList, pathFieldNew, pathRequests, pathBreaches}
 	people := []string{pathHome, pathUsers, pathLocks, pathEvents}
 	for _, tc := range []struct {
@@ -62,7 +62,7 @@ func TestBrowser_ConsoleLook(t *testing.T) {
 			}
 			e.core.set(func(f *fakeCore) {
 				f.role, f.apps[0].Cache = tc.role, "replica"
-				f.guard.Lockdown = true
+				f.guard.Lockdown, f.alerts = true, everyAlert
 				f.drafts.keys = sampleDraftKeys()
 			})
 			b := webtest.StartBrowser(t, testHost, spki)

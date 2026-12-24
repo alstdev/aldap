@@ -53,7 +53,8 @@ func TestRoles_Menu(t *testing.T) {
 var serverCalls = []string{"apps", "admins", "settings", "breached", "guard", "indicators", "held "}
 
 // TestRoles_Overview: a role below admin sees the counts about people and
-// nothing about the server, and the page does not ask the core for it.
+// nothing about the server but the name of an alert (SPEC §42.2), and the
+// page does not ask the core for more.
 func TestRoles_Overview(t *testing.T) {
 	t.Parallel()
 	for _, role := range []string{core.RoleViewer, core.RoleOperator} {
@@ -64,10 +65,11 @@ func TestRoles_Overview(t *testing.T) {
 			t.Fatalf("%s: %d", role, r.Code)
 		}
 		webtest.CheckNoInline(t, role, r.body)
-		e.has(r, "overview.lead_people", "users.title", "overview.people.all", "overview.blocks.title")
+		e.has(r, "overview.lead_people", "users.title", "overview.people.all", "overview.blocks.title",
+			"overview.held.title", "overview.alert.tell")
 		e.hasNot(r, "overview.lead", "overview.servers.title", "overview.copy.title", "overview.store.title", "overview.apps.title", "overview.events.title",
-			"overview.warnings.title", "overview.held.title", "overview.check")
-		for _, no := range []string{`href="/settings`, `href="/apps`, `href="/sync`, "dc1.example.org"} {
+			"overview.warnings.title", "overview.check")
+		for _, no := range []string{`href="/settings`, `href="/apps`, `href="/sync`, "dc1.example.org", "would lose access"} {
 			if strings.Contains(r.body, no) {
 				t.Errorf("%s: the overview has %q", role, no)
 			}

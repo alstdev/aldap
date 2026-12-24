@@ -113,6 +113,8 @@ type vaultState struct {
 	cfg    config.Store
 	mode   string
 	reason string // why the store is locked; "" once unlocked
+	// lockedAt is since when the store is locked.
+	lockedAt time.Time
 
 	// fetchMu serializes the requests for the second half.
 	fetchMu   sync.Mutex
@@ -214,7 +216,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 		return nil, fmt.Errorf("store: %w", err)
 	}
 	v := &vaultState{ev: ev, secrets: secrets, now: vaultClock, st: st, log: log, cfg: cfg.Store, mode: cfg.Server.Mode, adminKick: make(chan struct{}, 1), ntKick: make(chan struct{}, 1),
-		lostKick: make(chan struct{}, 1)}
+		lostKick: make(chan struct{}, 1), lockedAt: vaultClock()}
 	v.keys = newKeyMover(v)
 	v.ctx, v.cancel = context.WithCancel(context.Background())
 	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log})

@@ -56,6 +56,8 @@ func heldSample() api.HeldSnapshot {
 		Changes: []api.HeldChange{{Account: "jdoe", DN: "CN=jdoe,OU=People,DC=example,DC=org", Change: "removed"}, {Account: "asmith", DN: "CN=asmith,OU=People,DC=example,DC=org", Change: "disabled"}}}
 }
 
+func (b *realBackend) Alerts() []api.Alert { return nil }
+
 func (b *realBackend) Replicas() []api.ReplicaStatus {
 	return []api.ReplicaStatus{{Profile: "app", Synced: true, AgeS: 75, Entries: 40, Source: "disk", Held: true}}
 }

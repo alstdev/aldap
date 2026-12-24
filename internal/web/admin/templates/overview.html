@@ -9,16 +9,17 @@
 </div>
 {{if .Error}}{{template "alert" .Error}}{{end}}
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
-{{range .Held}}<section class="banner" aria-labelledby="hold-{{.Index}}">
+{{range .Alerts}}<section class="banner" aria-labelledby="alert-{{.Index}}">
 <div class="banner-body">
 {{template "icon-warning"}}
 <div class="banner-text">
-<h2 id="hold-{{.Index}}">{{$.T "overview.held.title"}}</h2>
-<span>{{.Text}}</span>
+<h2 id="alert-{{.Index}}">{{.Title}}</h2>
+{{if .Text}}<span>{{.Text}}</span>{{end}}
 {{if .App}}<span class="small muted">{{.App}}</span>{{end}}
+{{if .Since}}<span class="small muted">{{.Since}}</span>{{end}}
 </div>
 </div>
-<a class="btn" href="{{.Href}}">{{$.T "overview.held.review"}}</a>
+{{if .Href}}<a class="btn" href="{{.Href}}">{{.Action}}</a>{{end}}
 </section>
 {{end}}
 {{range .Keys}}<section class="banner" aria-labelledby="keys-{{.Index}}">

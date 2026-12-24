@@ -1,0 +1,42 @@
+package api
+
+// This file: the alerts of /v1/status and of the console (SPEC §42.2).
+
+import "time"
+
+// Causes of an alert.
+const (
+	AlertDirectory   = "directory_down"
+	AlertStoreLocked = "store_locked"
+	AlertBackup      = "backup_failed"
+	AlertLockdown    = "lockdown"
+	AlertAttack      = "attack"
+	AlertHeld        = "sync_held"
+	AlertDisk        = "disk_low"
+)
+
+// AlertCauses lists every cause in the order the alerts are shown.
+var AlertCauses = []string{AlertDirectory, AlertStoreLocked, AlertBackup, AlertLockdown, AlertAttack, AlertHeld, AlertDisk}
+
+// BackupStale is the Reason of AlertBackup when the scheduled copies are
+// late; the other reasons are those of store_backup_failed.
+const BackupStale = "stale"
+
+// Alert is a state in which the server cannot work as it should or is
+// under attack. It lasts while its cause does and leaves no history.
+type Alert struct {
+	Cause string    `json:"cause"`
+	Since time.Time `json:"since"`
+	// Object is what the alert is about: the name of the directory
+	// ([upstream]), the profile, the kind of the attack, or the volume
+	// (store, backup, events).
+	Object string `json:"object,omitempty"`
+	// Reason says why: refused for a directory that refuses the service
+	// account, the reason of store_locked or of store_backup_failed.
+	Reason string `json:"reason,omitempty"`
+	// Accounts and Addresses count what an attack touches.
+	Accounts  int `json:"accounts,omitempty"`
+	Addresses int `json:"addresses,omitempty"`
+	// FreePercent is the free space of the volume.
+	FreePercent *int `json:"free_percent,omitempty"`
+}

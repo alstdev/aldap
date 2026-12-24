@@ -167,6 +167,9 @@ func writeStatus(w io.Writer, st statusView) {
 	fmt.Fprintf(w, "aldap %s (%s)  uptime %s\n", dash(st.Version), dash(st.GoVersion), fmtDur(time.Duration(st.UptimeS)*time.Second))
 	fmt.Fprintf(w, "lockdown %s  learning %s  locks %d  attacks %d  events seq %d\n",
 		yesNo(st.Lockdown, "ON", "off"), yesNo(st.Learning, "yes", "no"), st.LocksActive, st.AttacksActive, st.EventsSeq)
+	for _, a := range st.Alerts {
+		fmt.Fprintf(w, "ALERT %s, since %s\n", alertText(a), fmtTime(a.Since))
+	}
 	profiles := slices.Clone(st.Profiles)
 	sort.Strings(profiles)
 	fmt.Fprintf(w, "profiles: %s\n", dash(strings.Join(profiles, ", ")))
@@ -198,6 +201,37 @@ func writeStatus(w io.Writer, st statusView) {
 		}
 	}
 	_ = tw.Flush() //nolint:errcheck // stdout
+}
+
+// alertText describes an alert; a cause this version does not know is
+// shown by its name.
+func alertText(a alertView) string {
+	object := safeField(a.Object)
+	switch a.Cause {
+	case alertDirectory:
+		if a.Reason != "" {
+			return fmt.Sprintf("directory %s: the service account is refused", object)
+		}
+		return fmt.Sprintf("directory %s: no server can be used", object)
+	case alertStoreLocked:
+		return fmt.Sprintf("the store is locked (%s)", dash(safeField(a.Reason)))
+	case alertBackup:
+		if a.Reason == backupStale {
+			return "the scheduled copies of the store are late"
+		}
+		return fmt.Sprintf("the last scheduled copy of the store failed (%s)", dash(safeField(a.Reason)))
+	case alertLockdown:
+		return "the protection mode (lockdown) is on"
+	case alertAttack:
+		return fmt.Sprintf("attack: %s, accounts %d, addresses %d", object, a.Accounts, a.Addresses)
+	case alertHeld:
+		return fmt.Sprintf("a snapshot of %s waits for review: aldapctl sync review %s", object, object)
+	case alertDisk:
+		if a.FreePercent != nil {
+			return fmt.Sprintf("disk space is running out: volume %s, %d%% free", object, *a.FreePercent)
+		}
+	}
+	return strings.TrimSpace(safeField(a.Cause) + " " + object)
 }
 
 func sortedKeys[T any](m map[string]T) []string {

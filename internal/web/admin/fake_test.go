@@ -88,6 +88,8 @@ type fakeCore struct {
 	// fail holds the error of one call by its name ("login", "overview").
 	fail map[string]error
 	// overview is the answer of AdminOverview.
+	// alerts hold besides the held updates of the overview.
+	alerts   []core.Alert
 	overview core.Overview
 	held     map[string]core.HeldSnapshot
 	users    core.UserPage
@@ -435,7 +437,32 @@ func (f *fakeCore) sessionInfo(kind string) core.SessionInfo {
 	if f.role == core.RoleAdmin {
 		s.Permit = f.permit.info()
 	}
+	s.Alerts = f.alertsFor(f.role)
 	return s
+}
+
+// alertsFor are the alerts the core answers a role with: the ones of the
+// test and the held updates of the overview; below admin one of each
+// cause without its details (SPEC §42.2).
+func (f *fakeCore) alertsFor(role string) []core.Alert {
+	all := slices.Clone(f.alerts)
+	for _, rep := range f.overview.Replicas {
+		if rep.Held {
+			all = append(all, core.Alert{Cause: core.AlertHeld, Since: testNow.Add(-2 * time.Hour), Object: rep.Profile})
+		}
+	}
+	if role == core.RoleAdmin {
+		return all
+	}
+	var out []core.Alert
+	seen := map[string]bool{}
+	for _, a := range all {
+		if !seen[a.Cause] {
+			seen[a.Cause] = true
+			out = append(out, core.Alert{Cause: a.Cause, Since: a.Since})
+		}
+	}
+	return out
 }
 
 func (f *fakeCore) AdminSession(_ context.Context, who core.Caller) (core.SessionInfo, error) {

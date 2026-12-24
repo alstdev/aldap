@@ -119,6 +119,10 @@ type SessionInfo struct {
 	// Trusted: the key of the session is that of a trusted browser (SPEC
 	// §39.2).
 	Trusted *TrustedBrowser `json:"trusted,omitempty"`
+	// Alerts are the states in which the server cannot work as it should
+	// or is under attack (SPEC §42.2). The roles below admin see the
+	// causes and since when, one of each.
+	Alerts []api.Alert `json:"alerts,omitempty"`
 }
 
 // Login is the answer to a sign-in: the only place the session identifier
@@ -168,6 +172,9 @@ func (s *Server) info(c *call, sess *session, now time.Time) SessionInfo {
 	if s.o.Panel != nil {
 		ci := s.o.Panel.Console()
 		out.Console, out.DirectoryPassword = &ci, s.o.Panel.DirectoryPassword()
+		if sess.step == "" {
+			out.Alerts = s.o.Panel.Alerts()
+		}
 	}
 	out.Permit = s.permitOf(sess, c.sid, now)
 	out.Trusted = trustedBrowser(sess)

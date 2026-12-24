@@ -61,13 +61,14 @@ func (c *Config) setOrigin(key, origin string) {
 
 // Server holds process-wide settings ([server]).
 type Server struct {
-	Mode            string   `toml:"mode" doc:"proxy (passwords are checked by the upstream only), vault (Insigno passwords, needs [store]) or standalone (Insigno is the directory: users and groups live in the store, no upstream; needs [store] and [directory.local]); vault and standalone only when set explicitly. Changing it needs a restart."`
-	LogLevel        string   `toml:"log_level" doc:"Log verbosity: debug, info, warn, error."`
-	LogFormat       string   `toml:"log_format" doc:"Log output format: text or json."`
-	IPCSocket       string   `toml:"ipc_socket" doc:"Local control channel for aldapctl without a token (unix socket 0600, named pipe on Windows)."`
-	ShutdownTimeout Duration `toml:"shutdown_timeout" doc:"Graceful drain timeout on stop or reload."`
-	MaxConnections  int      `toml:"max_connections" doc:"Global limit of concurrent client connections."`
-	Include         []string `toml:"include" doc:"Glob patterns of additional TOML files (profiles, upstreams). Duplicate names are an error."`
+	Mode                string   `toml:"mode" doc:"proxy (passwords are checked by the upstream only), vault (Insigno passwords, needs [store]) or standalone (Insigno is the directory: users and groups live in the store, no upstream; needs [store] and [directory.local]); vault and standalone only when set explicitly. Changing it needs a restart."`
+	LogLevel            string   `toml:"log_level" doc:"Log verbosity: debug, info, warn, error."`
+	LogFormat           string   `toml:"log_format" doc:"Log output format: text or json."`
+	IPCSocket           string   `toml:"ipc_socket" doc:"Local control channel for aldapctl without a token (unix socket 0600, named pipe on Windows)."`
+	ShutdownTimeout     Duration `toml:"shutdown_timeout" doc:"Graceful drain timeout on stop or reload."`
+	MaxConnections      int      `toml:"max_connections" doc:"Global limit of concurrent client connections."`
+	DiskFreeWarnPercent int      `toml:"disk_free_warn_percent" doc:"Free space, in percent, below which a volume of the store, of its copies or of the event file raises an alert and the event disk_low (1-50). Checked every minute; Linux only."`
+	Include             []string `toml:"include" doc:"Glob patterns of additional TOML files (profiles, upstreams). Duplicate names are an error."`
 }
 
 // TLS holds listener TLS settings ([tls] and [profile.<name>.tls]).

@@ -80,6 +80,8 @@ type Backend interface {
 	Record(ctx context.Context, profile string, on bool) error
 	// Replicas reports the copy of every replica profile (/v1/status).
 	Replicas() []ReplicaStatus
+	// Alerts lists the alerts that hold now (SPEC §42.2).
+	Alerts() []Alert
 	// Held returns the snapshot of a profile held by the sync guard
 	// (ErrNotHeld when none).
 	Held(profile string) (HeldSnapshot, error)

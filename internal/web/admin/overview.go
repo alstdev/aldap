@@ -15,14 +15,6 @@ import (
 // overviewEvents is how many of the latest events the overview shows.
 const overviewEvents = 10
 
-type heldView struct {
-	Index int
-	Text  string
-	App   string
-	// Href leads to the page that shows the held update.
-	Href string
-}
-
 // keyView is a note about the record keys of a directory.
 type keyView struct {
 	Index int
@@ -80,7 +72,8 @@ type eventView struct {
 type overviewPage struct {
 	*panelPage
 	Loaded bool
-	Held   []heldView
+	// Alerts are the states of SPEC §42.2.
+	Alerts []alertView
 	Keys   []keyView
 	// Versions names the versions of the service and the panel when they
 	// differ (SPEC §21.3).
@@ -138,6 +131,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 	p.Locks = p.T("overview.blocks.locks", "accounts", p.N("count.accounts", ov.LockAccounts), "addresses", p.N("count.addresses", ov.LockAddresses))
 	if !p.Admin() {
 		// The state of the server is for the role admin (SPEC §42.1).
+		p.Alerts = h.alertViews(r, &p, ov)
 		p.People = cat.N("overview.copy.users", ov.Users)
 		if ov.WithPassword != nil && p.Vault() {
 			p.Passwords = cat.N("overview.store.passwords", ov.Users, "with", *ov.WithPassword)
@@ -150,7 +144,6 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 		p.Versions = p.T("overview.versions.text", "core", orText(base.Version, unknown), "web", orText(h.version, unknown))
 	}
 
-	p.Held = h.heldViews(r, &p, ov)
 	for _, k := range ov.Keys {
 		if v, ok := keyNote(p.Page, k); ok {
 			v.Index = len(p.Keys)
@@ -160,6 +153,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 
 	p.Breached = breachedBanner(cat, ov.Breached)
 	p.Refused = refusedOf(cat, ov)
+	p.Alerts = h.alertViews(r, &p, ov)
 	p.Servers, p.Check = serversOf(cat, ov, p.Now)
 	// «Check now» is in the banner while a directory refuses the service
 	// account; only the role admin may ask (SPEC §32.4).
@@ -329,6 +323,7 @@ var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the e
 	"sync_held": "event.sync_held", "sync_approved": "event.sync_approved", "sync_rejected": "event.sync_rejected",
 	"sync_expiry_warning": "event.sync_expiry_warning", "store_keys_migrated": "event.store_keys_migrated",
 	"store_backup_done": "event.store_backup_done", "store_backup_failed": "event.store_backup_failed",
+	"disk_low": "event.disk_low", "disk_ok": "event.disk_ok",
 	"breached_list_updated": "event.breached_list_updated", "breached_list_failed": "event.breached_list_failed",
 	"breached_passwords_found": "event.breached_passwords_found", "password_breached": "event.password_breached",
 	"password_must_change": "event.password_must_change",
@@ -358,28 +353,6 @@ var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the e
 	"breach_closed": "event.breach_closed", "breach_reminder": "event.breach_reminder",
 	"account_inactive_locked": "event.account_inactive_locked", "app_access_inactive": "event.app_access_inactive",
 	"account_inactive_restored": "event.account_inactive_restored", "app_access_restored": "event.app_access_restored",
-}
-
-// heldViews lists the updates of the copies that the sync guard holds.
-func (h *Handler) heldViews(r *http.Request, p *overviewPage, ov core.Overview) []heldView {
-	var out []heldView
-	for _, rep := range ov.Replicas {
-		if !rep.Held {
-			continue
-		}
-		v := heldView{Index: len(out), Href: pathSync + "?" + url.Values{"app": {rep.Profile}}.Encode()}
-		if len(ov.Replicas) > 1 {
-			v.App = p.T("overview.held.app", "app", rep.Profile)
-		}
-		if held, err := h.core.AdminHeld(r.Context(), p.who, rep.Profile); err == nil {
-			v.Text = p.T("overview.held.text", "lost", held.Lost, "before", held.Before,
-				"percent", int(math.Round(held.Percent)), "limit", ov.GuardPercent)
-		} else {
-			h.log.Warn("held update not read", "app", rep.Profile, "err", err)
-		}
-		out = append(out, v)
-	}
-	return out
 }
 
 // serversOf lists the directory servers; down is true when one of them

@@ -57,7 +57,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 
 | Endpoint | Source of the data |
 |---|---|
-| `GET /v1/status`, `/v1/upstreams`, `/v1/profiles` | current daemon (profiles without secrets), `Limiter`, `ids.Engine`, `Bus.Seq` |
+| `GET /v1/status`, `/v1/upstreams`, `/v1/profiles` | current daemon (profiles without secrets), `Limiter`, `ids.Engine`, `Bus.Seq`; `alerts` of the status are the states in which the server cannot work as it should (SPEC §42.2), the same as on «Overview» of the console |
 | `POST /v1/upstreams/{name}/check` (`admin`) | checks every server of the upstream at once with the service account (SPEC §32.4, «Check now»): `202`; `404` unknown upstream; a second check within 10 seconds does nothing |
 | `GET /v1/approvals`, `POST /v1/approvals/{id}/cancel` (`admin`) | the requests of people to confirm their own sign-ins that wait (`approve.Queue`), and the end of one: `204`, the sign-in is refused; `404 not_found` when it does not wait, `404 no_store` without a store. No call approves a request with the scope `admin` or over the IPC socket (SPEC §36.3) |
 | `GET /v1/approvals` (`approvals:read`) | the requests of the people the trusted system can name (`docs/trusted-system.md`): `id`, `person` (as `identify_by` of the token says), `profile`, `title`, `client_ip`, `requested`, `expires`, `decide` (the application takes the answer from this system) and the `fields` of the token (`login`, `name`, `mail`). `wait` (0–30, seconds) holds the answer until the list changes: with `If-None-Match` until it differs from that `ETag`, without it until it is not empty. `304` when nothing changed, `503 too_many_streams` over `api.max_streams` |

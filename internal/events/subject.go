@@ -42,6 +42,7 @@ var subjects = map[string]Subject{
 	ReplicaSyncFailed: AboutServer, ReplicaSynced: AboutServer, CertExpiring: AboutServer, CertRenewed: AboutServer,
 	ConfigReload: AboutServer, InsecureConfig: AboutServer, ShadowDiff: AboutServer, APICall: AboutServer, Startup: AboutServer, Shutdown: AboutServer,
 	StoreLocked: AboutServer, StoreUnlocked: AboutServer, StoreKeysMigrated: AboutServer, StoreBackupDone: AboutServer, StoreBackupFailed: AboutServer,
+	DiskLow: AboutServer, DiskOK: AboutServer,
 	SyncHeld: AboutServer, SyncApproved: AboutServer, SyncRejected: AboutServer, SyncExpiryWarning: AboutServer,
 	BreachedListUpdated: AboutServer, BreachedListFailed: AboutServer, BreachedPasswordsFound: AboutServer,
 	ConsolePasswordSet: AboutServer, ConsolePasswordRemoved: AboutServer, ServerRequest: AboutServer, ConfigChanged: AboutServer,

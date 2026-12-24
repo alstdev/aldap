@@ -65,7 +65,7 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 			"upstreams":{"ad":[{"url":"ldaps://dc1.corp.example:636","state":"up","consecutive_failures":0,"latency_p50_ms":2.1,"latency_p95_ms":5.4},
 			{"url":"ldaps://dc2.corp.example:636","state":"down","consecutive_failures":4,"last_error":"dial tcp: i/o timeout","latency_p50_ms":0,"latency_p95_ms":0,"cause":{"class":"timeout"}},
 			{"url":"ldaps://dc3.corp.example:636","state":"refused","consecutive_failures":1,"last_error":"LDAP Result Code 49","latency_p50_ms":0,"latency_p95_ms":0,"cause":{"class":"service_bind","reason_code":49,"ad_data":"52e"},"suspended":true}]},
-			"locks_active":2,"attacks_active":1,"events_seq":42}`,
+			"locks_active":2,"attacks_active":1,"events_seq":42,"alerts":[{"cause":"directory_down","since":"2026-10-23T11:59:50Z","object":"ad"},{"cause":"disk_low","since":"2026-10-23T11:00:00Z","object":"store","free_percent":7}]}`,
 		"GET /v1/upstreams": `{"ad":[{"url":"ldaps://dc1.corp.example:636","state":"up","consecutive_ok":120,"consecutive_fail":0,"last_check":"2026-10-23T11:59:58Z","p50":2100000,"p95":5400000,"idle_conns":2,"active_conns":1},
 			{"url":"ldaps://dc2.corp.example:636","state":"down","consecutive_ok":0,"consecutive_fail":4,"last_error":"dial tcp: i/o timeout","last_check":"2026-10-23T11:59:50Z","p50":0,"p95":0,"idle_conns":0,"active_conns":0,"cause":{"class":"timeout"}},
 			{"url":"ldaps://dc3.corp.example:636","state":"refused","consecutive_ok":0,"consecutive_fail":1,"last_error":"LDAP Result Code 49","last_check":"2026-10-23T11:59:50Z","p50":0,"p95":0,"idle_conns":0,"active_conns":0,"cause":{"class":"service_bind","reason_code":49,"ad_data":"52e"},"suspended":true}]}`,

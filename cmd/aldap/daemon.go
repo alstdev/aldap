@@ -69,6 +69,8 @@ type runtimeState struct {
 	checked sync.Map
 	// clientBinds records the binds of the technical logins (SPEC §32.9).
 	clientBinds *clientBindLog
+	// disks watches the free space of the volumes (SPEC §42.2).
+	disks *diskWatch
 }
 
 // ipLimiter returns the per-IP connection limiter of a profile.
@@ -98,6 +100,7 @@ func newRuntimeState(cfg *config.Config, log *slog.Logger, host string, secrets 
 	rs.ids = ids.New(cfg.Intrusion, ids.Options{Events: rs, Logger: log, OnAttack: rs.onAttack, OnAttackEnd: rs.onAttackEnd, Metrics: m})
 	rs.notify = notify.New(notify.Options{Hostname: host, Version: version, Secrets: secrets, Logger: log, Metrics: m, UserAgent: "aldap/" + version})
 	rs.notify.Start(bus.Subscribe(notifyQueue))
+	rs.disks = newDiskWatch(rs, log)
 	// Without [store] the store is neither created nor opened (SPEC §15.1).
 	if cfg.Store.Enabled() {
 		if rs.vault, err = openVault(cfg, log, rs, secrets); err != nil {
@@ -717,6 +720,11 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 	go func() {
 		defer d.wg.Done()
 		d.sweepLoop(ctx)
+	}()
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		d.state.disks.run(ctx, d.cfg)
 	}()
 	waits := pool.apply(d, specs)
 	if old == nil {

@@ -459,6 +459,8 @@ type navItem struct {
 	Href    string
 	Label   string
 	Current bool
+	// Alert is the text of the mark that an alert holds (SPEC §42.2).
+	Alert string
 }
 
 // panelPage is the data of a page after sign-in.
@@ -586,17 +588,29 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 		p.Restricted, p.RestrictedText = true, restrictedText(p, sess.Cause)
 		return p, true
 	}
-	for _, n := range navKeys {
-		if (n.own && !p.Standalone()) || (n.privacy && !sess.Privacy) || (n.admin && !p.Admin()) {
-			continue
-		}
-		current := r.URL.Path == n.href || (n.href != pathHome && strings.HasPrefix(r.URL.Path, n.href+"/"))
-		p.Nav = append(p.Nav, navItem{Href: n.href, Label: p.T(n.key), Current: current})
-	}
+	p.Nav = p.nav(r.URL.Path)
 	p.startTimer()
 	p.pinned(r)
 	p.permitOf(r)
 	return p, true
+}
+
+// nav is the menu of the session on the page path; «Overview» has a mark
+// while an alert holds (SPEC §42.2).
+func (p *panelPage) nav(path string) []navItem {
+	var out []navItem
+	for _, n := range navKeys {
+		if (n.own && !p.Standalone()) || (n.privacy && !p.sess.Privacy) || (n.admin && !p.Admin()) {
+			continue
+		}
+		current := path == n.href || (n.href != pathHome && strings.HasPrefix(path, n.href+"/"))
+		item := navItem{Href: n.href, Label: p.T(n.key), Current: current}
+		if n.href == pathHome && len(p.sess.Alerts) > 0 {
+			item.Alert = p.T("nav.alert")
+		}
+		out = append(out, item)
+	}
+	return out
 }
 
 // refused answers a call the core refused or could not serve: an ended

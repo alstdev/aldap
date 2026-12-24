@@ -100,6 +100,9 @@ type status struct {
 	Store string `json:"store,omitempty"`
 	// Replicas lists the copies of the replica profiles (SPEC §23.2).
 	Replicas []ReplicaStatus `json:"replicas"`
+	// Alerts are the states in which the server cannot work as it should
+	// or is under attack (SPEC §42.2).
+	Alerts []Alert `json:"alerts"`
 }
 
 func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
@@ -139,6 +142,9 @@ func (s *Server) statusView() status {
 	}
 	if st.Replicas = s.o.Backend.Replicas(); st.Replicas == nil {
 		st.Replicas = []ReplicaStatus{}
+	}
+	if st.Alerts = s.o.Backend.Alerts(); st.Alerts == nil {
+		st.Alerts = []Alert{}
 	}
 	return st
 }

@@ -91,6 +91,8 @@ const (
 // internal/api, which select the answer.
 type Panel interface {
 	Overview(ctx context.Context) (Overview, error)
+	// Alerts lists the alerts that hold now (SPEC §42.2).
+	Alerts() []api.Alert
 	UserList(ctx context.Context, q UserQuery) (UserPage, error)
 	UserCard(ctx context.Context, account string) (UserCard, error)
 	UserBlock(ctx context.Context, account string, req BlockRequest, by string) (api.Block, error)

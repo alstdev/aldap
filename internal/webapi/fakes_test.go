@@ -362,7 +362,11 @@ type fakePanel struct {
 	recOn    bool
 	people   []string
 	found    []string
+	// alerts are the alerts that hold.
+	alerts []api.Alert
 }
+
+func (p *fakePanel) Alerts() []api.Alert { return p.alerts }
 
 func (p *fakePanel) note(format string, args ...any) error {
 	p.mu.Lock()

@@ -262,6 +262,9 @@ list is refused.
   as about people, about their weak points or about the server in `internal/events/subject.go`),
   with the values of their line in `detail` and without `data`. A type the role does not see is
   left out of `types`; when none is left, the answer is `403`.
+- `alerts` of `GET session` and of the answers to a sign-in and to `POST step-up` are the alerts that
+  hold now (SPEC §42.2). The role `admin` gets what each is about; the roles below it get `cause` and
+  `since` only, one of each cause with the earliest time.
 - A refusal has `error`, `code` and the fields a form needs, no more.
 
 What `admin` sees without the permission of the server (SPEC §33.3): every value of the key of

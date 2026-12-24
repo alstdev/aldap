@@ -227,7 +227,7 @@ func TestOverview_HeldBanner(t *testing.T) {
 	if n := strings.Count(r.body, e.text("overview.held.title")); n != 2 {
 		t.Errorf("%d banners", n)
 	}
-	if !strings.Contains(r.body, e.text("overview.held.app", "app", "wiki")) || !strings.Contains(r.body, `id="hold-1"`) {
+	if !strings.Contains(r.body, e.text("overview.held.app", "app", "wiki")) || !strings.Contains(r.body, `id="alert-1"`) {
 		t.Error("the second banner does not name its application")
 	}
 }

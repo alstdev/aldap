@@ -2,6 +2,13 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 38b, частина 1b, PR 2: тривоги, версія 0.83.0 (2026-12-24)
+- Нова причина тривоги: `api.AlertCauses`, функція в `cmd/aldap/alerts.go`, текст у `internal/web/admin/alerts.go` і в `aldapctl` (`alertText`); тест `TestAlerts_EveryCause`.
+- Тривоги йдуть у відповіді `GET session`; для нижчих ролей їх складає `oneOfEach` у `rolefilter.go`.
+- Місце на диску — `cmd/aldap/diskwatch.go`; у тестах `cmd/aldap` том завжди має 50 % (`alerts_test.go`, `init`), тест зі своїм томом підміняє `disks.free`.
+- Для 38b-4 лишилося: тривога про печатку журналу (лише `admin`) і том `privacy.seal_dir`.
+- Далі: PR 3 — журнал значень налаштувань (§42.3).
+
 ## Stage 38b, частина 1b, PR 1: що бачать ролі, версія 0.82.0 (2026-12-24)
 - Відповіді для ролей нижче `admin` складає `internal/webapi/rolefilter.go`: `roleViews` — поля для кожного виклику; новий виклик нижче `admin` без рядка там відповідає відмовою (`TestRoleViews_EveryCall`).
 - `withoutPermit` там само прибирає з відповідей ролі `admin` значення рівня 3, доки немає дозволу сервера.

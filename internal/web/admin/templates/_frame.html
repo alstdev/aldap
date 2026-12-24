@@ -41,7 +41,7 @@
 </footer>{{end}}
 
 {{define "nav"}}{{if .Nav}}<nav class="nav" aria-label="{{.T "nav.label"}}">
-{{range .Nav}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>
+{{range .Nav}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}{{if .Alert}}{{template "icon-nav-alert" .Alert}}{{end}}</a>
 {{end}}</nav>{{end}}{{end}}
 
 {{define "alert"}}<div class="alert" id="alert" role="alert">{{template "icon-alert"}}<span>{{.}}</span></div>{{end}}

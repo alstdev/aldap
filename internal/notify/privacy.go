@@ -77,6 +77,8 @@ var notifyData = map[string][]string{
 	// §33.4); never a value or who changed them.
 	events.ConfigChanged:       {"origin"},
 	events.StoreBackupFailed:   {"reason"},
+	events.DiskLow:             {"volume", "free_percent"},
+	events.DiskOK:              {"volume", "free_percent"},
 	events.BreachedListUpdated: {"source_host", "entries"},
 	events.BreachedListFailed:  {"source_host", "reason"},
 	// The count only: password_breached and password_must_change name

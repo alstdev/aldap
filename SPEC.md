@@ -992,6 +992,7 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с, приймається поточн
 | `sync_expiry_warning` | high | `{profile, before, changed, percent, earliest}` |
 | `store_keys_migrated` | medium | `{upstream, moved, left}` |
 | `store_backup_done` / `store_backup_failed` | low / high | `{file, bytes}` / `{reason: dir\|write\|rotate}` (§16.1) |
+| `disk_low` / `disk_ok` | medium / low | `{volume: store\|backup\|events, free_percent}` (§42.2) |
 
 `bind_fail.reason` доповнюється значеннями `blocked_local`, `no_local_password`, `totp_not_enrolled`, `totp_invalid`, `store_locked`. `bind_ok.data` — полем `via: local|directory`. Паролі, коди 2FA, коди посилань, секрети TOTP у події не потрапляють.
 

@@ -62,6 +62,11 @@ const (
 	// StoreBackupFailed reports a scheduled copy that was not made, or a
 	// rotation that failed; the copies already there stay.
 	StoreBackupFailed = "store_backup_failed"
+	// DiskLow reports a volume with less free space than
+	// server.disk_free_warn_percent, DiskOK the end of it (SPEC §42.2):
+	// what the server keeps there and the free space, never a path.
+	DiskLow = "disk_low"
+	DiskOK  = "disk_ok"
 	// BreachedListUpdated reports a new copy of a list of breached
 	// passwords by link (SPEC §31.8): the host of the link only, never the
 	// link, and the number of entries.

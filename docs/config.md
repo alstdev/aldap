@@ -16,6 +16,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `server.ipc_socket` | string | `"/run/aldap/aldap.sock"` | Local control channel for aldapctl without a token (unix socket 0600, named pipe on Windows). |
 | `server.shutdown_timeout` | duration | `30s` | Graceful drain timeout on stop or reload. |
 | `server.max_connections` | int | `1024` | Global limit of concurrent client connections. |
+| `server.disk_free_warn_percent` | int | `10` | Free space, in percent, below which a volume of the store, of its copies or of the event file raises an alert and the event disk_low (1-50). Checked every minute; Linux only. |
 | `server.include` | []string | `[]` | Glob patterns of additional TOML files (profiles, upstreams). Duplicate names are an error. |
 | `store` | table |  | Encrypted store of Insigno's own data (blocks; Insigno passwords in vault mode). Without store.dir nothing is created or opened. |
 | `store.dir` | string |  | Store directory on a local disk (not a network share), mode 0700, files 0600; created by aldapctl store init. Required in vault and standalone modes; empty = no store. Changing it needs a restart. |

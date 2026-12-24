@@ -95,6 +95,33 @@ type SessionInfo struct {
 	Permit *Permit `json:"permit,omitempty"`
 	// Trusted: the key of the session is that of a trusted browser.
 	Trusted *TrustedBrowser `json:"trusted,omitempty"`
+	// Alerts are the states in which the server cannot work as it should
+	// or is under attack (SPEC §42.2); for the roles below admin only
+	// Cause and Since are set.
+	Alerts []Alert `json:"alerts,omitempty"`
+}
+
+// Causes of an alert.
+const (
+	AlertDirectory   = "directory_down"
+	AlertStoreLocked = "store_locked"
+	AlertBackup      = "backup_failed"
+	AlertLockdown    = "lockdown"
+	AlertAttack      = "attack"
+	AlertHeld        = "sync_held"
+	AlertDisk        = "disk_low"
+)
+
+// Alert is one of them: what it is about (a directory, an application, a
+// kind of attack or a volume) and why.
+type Alert struct {
+	Cause       string    `json:"cause"`
+	Since       time.Time `json:"since"`
+	Object      string    `json:"object,omitempty"`
+	Reason      string    `json:"reason,omitempty"`
+	Accounts    int       `json:"accounts,omitempty"`
+	Addresses   int       `json:"addresses,omitempty"`
+	FreePercent *int      `json:"free_percent,omitempty"`
 }
 
 // States of a permission of the server.

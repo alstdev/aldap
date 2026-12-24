@@ -62,6 +62,7 @@ type fakeBackend struct {
 	replicas  []ReplicaStatus
 	held      *HeldSnapshot
 	decisions []string
+	alerts    []Alert
 }
 
 func (f *fakeBackend) Profiles() []ProfileInfo {
@@ -140,6 +141,8 @@ func (f *fakeBackend) Reload(context.Context) error {
 	f.reloads++
 	return f.reloadErr
 }
+
+func (f *fakeBackend) Alerts() []Alert { return f.alerts }
 
 func (f *fakeBackend) Replicas() []ReplicaStatus {
 	f.mu.Lock()

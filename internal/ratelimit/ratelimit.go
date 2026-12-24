@@ -326,12 +326,14 @@ type Limiter struct {
 	// relocks remembers recent account locks per scopeKey: a re-lock
 	// doubles the duration and one failure right after an expiry locks
 	// again.
-	relocks   map[string]relock
-	lat       latencies
-	lockdown  bool
-	lockSrc   string
-	attackIPs map[string]struct{}
-	tarpitted int
+	relocks  map[string]relock
+	lat      latencies
+	lockdown bool
+	lockSrc  string
+	// lockdownAt is when lockdown changed last.
+	lockdownAt time.Time
+	attackIPs  map[string]struct{}
+	tarpitted  int
 }
 
 // pendingTTL bounds how long an in-flight reservation counts when its
@@ -757,6 +759,9 @@ func (l *Limiter) SetLockdown(on bool, source string) bool {
 	l.mu.Lock()
 	changed := l.lockdown != on
 	l.lockdown, l.lockSrc = on, source
+	if changed {
+		l.lockdownAt = l.now()
+	}
 	l.mu.Unlock()
 	if !changed {
 		return false
@@ -775,6 +780,13 @@ func (l *Limiter) Lockdown() (bool, string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.lockdown, l.lockSrc
+}
+
+// LockdownSince is when the lockdown state changed last.
+func (l *Limiter) LockdownSince() time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.lockdownAt
 }
 
 // SetAttack marks an IP as attacking (tarpit candidate) or clears it.

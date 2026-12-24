@@ -247,6 +247,19 @@ components:
         mode: { type: string, enum: [proxy, vault], description: "server.mode" }
         store: { type: string, enum: [none, locked, unlocked], description: "state of the store" }
         replicas: { type: array, items: { $ref: "#/components/schemas/ReplicaStatus" }, description: "the copies of the profiles with cache.mode = replica" }
+        alerts: { type: array, items: { $ref: "#/components/schemas/Alert" }, description: "the alerts that hold now (SPEC §42.2); empty when there is none" }
+    Alert:
+      type: object
+      required: [cause, since]
+      description: a state in which the server cannot work as it should or is under attack; it ends with its cause
+      properties:
+        cause: { type: string, enum: [directory_down, store_locked, backup_failed, lockdown, attack, sync_held, disk_low], description: "a later version may add causes" }
+        since: { type: string, format: date-time }
+        object: { type: string, description: "what the alert is about: the upstream of directory_down, the profile of sync_held, the kind of the attack, the volume of disk_low (store, backup, events)" }
+        reason: { type: string, description: "directory_down: refused when the directory refuses the service account; store_locked: why the store is locked; backup_failed: dir, write or rotate, stale when the copies are late" }
+        accounts: { type: integer, description: "attack: how many accounts it tried" }
+        addresses: { type: integer, description: "attack: from how many addresses" }
+        free_percent: { type: integer, description: "disk_low: the free space of the volume, rounded down" }
     ReplicaStatus:
       type: object
       required: [profile, synced, age_s, entries, held]
@@ -549,6 +562,7 @@ components:
         console: { $ref: "#/components/schemas/WebConsoleInfo" }
         permit: { $ref: "#/components/schemas/WebPermit" }
         trusted: { $ref: "#/components/schemas/TrustedBrowser" }
+        alerts: { type: array, items: { $ref: "#/components/schemas/Alert" }, description: "the alerts that hold now (SPEC §42.2); a role below admin gets cause and since only, one of each cause; absent while the session has a step to do and when there is none" }
         step:
           type: string
           enum: [set_password]

@@ -1,0 +1,131 @@
+package admin
+
+// This file: the alerts on the overview and the mark in the menu (SPEC
+// §42.2). The role admin sees what the alert is about and where its cause
+// is removed; the other roles see its name, since when it lasts and whom
+// to tell.
+
+import (
+	"math"
+	"net/http"
+	"net/url"
+
+	"aldap/internal/web/core"
+)
+
+// alertView is one banner of the overview.
+type alertView struct {
+	Index int
+	Title string
+	Text  string
+	App   string
+	Since string
+	// Href leads to the page where the cause is removed, Action names it.
+	Href, Action string
+}
+
+// alertCause is how the panel shows one cause: the title for every role,
+// the page for the role admin with the name of the link.
+type alertCause struct{ title, href, action string }
+
+// alertCauses are the causes of the core in this version; a cause the
+// panel does not know has a general title.
+var alertCauses = map[string]alertCause{
+	core.AlertDirectory:   {"overview.alert.directory", "#ds-h", "overview.alert.servers"},
+	core.AlertStoreLocked: {"overview.alert.store", "#st-h", "overview.alert.storage"},
+	core.AlertBackup:      {"overview.alert.backup", "#bk-h", "overview.alert.copies"},
+	core.AlertLockdown:    {"overview.alert.lockdown", pathLocks + "#pm-h", "overview.alert.locks"},
+	core.AlertAttack:      {"overview.alert.attack", pathLocks + "#sp-h", "overview.alert.locks"},
+	core.AlertHeld:        {"overview.held.title", pathSync, "overview.held.review"},
+	core.AlertDisk:        {"overview.alert.disk", "", "overview.alert.settings"},
+}
+
+// alertVolumes are the names of the volumes with the key that says how
+// much is kept there.
+var alertVolumes = map[string]struct{ name, key string }{
+	"store":  {"overview.alert.volume.store", "server.disk_free_warn_percent"},
+	"backup": {"overview.alert.volume.backup", "store.backup.keep"},
+	"events": {"overview.alert.volume.events", "events.file.max_files"},
+}
+
+// alertReasons say why the last scheduled copy is missing.
+var alertReasons = map[string]string{
+	"dir": "overview.alert.backup_dir", "write": "overview.alert.backup_write", "rotate": "overview.alert.backup_rotate",
+	"stale": "overview.backup.stale",
+}
+
+// alertKinds are the texts of the kinds of an attack.
+var alertKinds = map[string]string{
+	"spray": "overview.alert.spray", "stuffing": "overview.alert.stuffing", "slow_brute": "overview.alert.slow_brute", "enumeration": "overview.alert.enumeration",
+}
+
+// alertViews are the banners of the alerts of the session. Of a directory
+// that refuses the service account the banner of the refusal tells more.
+func (h *Handler) alertViews(r *http.Request, p *overviewPage, ov core.Overview) []alertView {
+	var out []alertView
+	for _, a := range p.sess.Alerts {
+		if p.Refused != nil && a.Cause == core.AlertDirectory && a.Reason == "refused" {
+			continue
+		}
+		cause, known := alertCauses[a.Cause]
+		if !known {
+			cause = alertCause{title: "overview.alert.unknown"}
+		}
+		v := alertView{Index: len(out), Title: p.T(cause.title)}
+		if !a.Since.IsZero() {
+			v.Since = p.T("overview.alert.since", "time", p.Catalog().ClockOrDay(a.Since, p.Now))
+		}
+		if p.Admin() {
+			h.alertDetail(r, p, ov, a, &v)
+			if cause.action != "" {
+				v.Action = p.T(cause.action)
+				if v.Href == "" {
+					v.Href = cause.href
+				}
+			}
+		} else {
+			v.Text = p.T("overview.alert.tell")
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// alertDetail fills what the role admin sees besides.
+func (h *Handler) alertDetail(r *http.Request, p *overviewPage, ov core.Overview, a core.Alert, v *alertView) {
+	switch a.Cause {
+	case core.AlertDirectory:
+		v.Text = p.T("overview.alert.directory_text", "directory", a.Object)
+	case core.AlertStoreLocked:
+		v.Text = p.T("overview.store.locked_note")
+	case core.AlertBackup:
+		if key := alertReasons[a.Reason]; key != "" {
+			v.Text = p.T(key)
+		}
+	case core.AlertLockdown:
+		v.Text = p.T("locks.mode.on_text")
+	case core.AlertAttack:
+		if key := alertKinds[a.Object]; key != "" {
+			v.Text = p.T(key, "accounts", p.N("count.accounts", a.Accounts), "addresses", p.N("count.addresses", a.Addresses))
+		}
+	case core.AlertHeld:
+		v.Href = pathSync + "?" + url.Values{"app": {a.Object}}.Encode()
+		if len(ov.Replicas) > 1 {
+			v.App = p.T("overview.held.app", "app", a.Object)
+		}
+		held, err := h.core.AdminHeld(r.Context(), p.who, a.Object)
+		if err != nil {
+			h.log.Warn("held update not read", "app", a.Object, "err", err)
+			return
+		}
+		v.Text = p.T("overview.held.text", "lost", held.Lost, "before", held.Before,
+			"percent", int(math.Round(held.Percent)), "limit", ov.GuardPercent)
+	case core.AlertDisk:
+		vol := alertVolumes[a.Object]
+		if vol.name == "" || a.FreePercent == nil {
+			return
+		}
+		v.Href = editHref(vol.key)
+		v.Text = p.T("overview.alert.disk_text", "volume", p.T(vol.name), "percent", *a.FreePercent)
+	}
+}

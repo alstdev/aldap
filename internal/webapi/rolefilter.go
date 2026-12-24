@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"aldap/internal/browsers"
 	"aldap/internal/events"
@@ -158,7 +159,8 @@ const (
 	// errorFields are the fields of a refusal.
 	errorFields = `error code field count`
 	// sessionFields describe the session itself.
-	sessionFields = `mode account kind role expires step_up_required version confirm_until directory_password step cause proof_in trusted.key trusted.until`
+	sessionFields = `mode account kind role expires step_up_required version confirm_until directory_password step cause proof_in trusted.key trusted.until
+		alerts.cause alerts.since`
 )
 
 // Views of the answers several calls give.
@@ -180,10 +182,10 @@ var (
 // by method and path. A call that is missing here answers such a role with
 // a refusal (TestRoleViews_EveryCall).
 var roleViews = map[string]roleView{
-	"POST login":             {viewer: `session csrf ` + sessionFields},
-	"GET session":            {viewer: sessionFields},
+	"POST login":             {viewer: `session csrf ` + sessionFields, rows: oneOfEach},
+	"GET session":            {viewer: sessionFields, rows: oneOfEach},
 	"POST logout":            noAnswer,
-	"POST step-up":           {viewer: sessionFields},
+	"POST step-up":           {viewer: sessionFields, rows: oneOfEach},
 	"POST session/challenge": {viewer: `challenge key expires proof_in`},
 	"POST session/proof":     {viewer: `session proof_in`},
 	"GET account":            {viewer: `password_applies password_set totp_origin min_length`},
@@ -394,6 +396,40 @@ func (v *reader) list(doc any, name string, change func(any) any) any {
 		}
 		return items
 	})
+}
+
+// oneOfEach keeps one alert of each cause, the oldest one, so a role below
+// admin does not learn how many directories or applications there are.
+func oneOfEach(v *reader, doc any) any {
+	return v.field(doc, "alerts", func(list any) any {
+		items, ok := list.([]any)
+		if !ok {
+			return nil
+		}
+		first := map[string]map[string]any{}
+		out := make([]any, 0, len(items))
+		for _, item := range items {
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			cause := text(m, "cause")
+			if have := first[cause]; have == nil {
+				first[cause] = m
+				out = append(out, m)
+			} else if earlier(text(m, "since"), text(have, "since")) {
+				have["since"] = m["since"]
+			}
+		}
+		return out
+	})
+}
+
+// earlier compares two times of an answer.
+func earlier(a, b string) bool {
+	ta, errA := time.Parse(time.RFC3339Nano, a)
+	tb, errB := time.Parse(time.RFC3339Nano, b)
+	return errA == nil && errB == nil && ta.Before(tb)
 }
 
 // weaknessFields are the fields of an account with its weak points.

@@ -332,6 +332,9 @@ func (s *Server) validate(path string, rep *Report) {
 	oneOf(rep, path+".log_format", s.LogFormat, "text", "json")
 	positive(rep, path+".shutdown_timeout", s.ShutdownTimeout)
 	atLeast(rep, path+".max_connections", s.MaxConnections, 1)
+	if s.DiskFreeWarnPercent < 1 || s.DiskFreeWarnPercent > 50 {
+		rep.errorf(path+".disk_free_warn_percent", "%d is out of range: 1 to 50", s.DiskFreeWarnPercent)
+	}
 	if s.IPCSocket == "" {
 		rep.errorf(path+".ipc_socket", "required")
 	}

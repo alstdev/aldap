@@ -328,6 +328,31 @@ type statusView struct {
 	AttacksActive int                        `json:"attacks_active"`
 	EventsSeq     uint64                     `json:"events_seq"`
 	Replicas      []replicaView              `json:"replicas,omitempty"`
+	Alerts        []alertView                `json:"alerts,omitempty"`
+}
+
+// Causes of an alert, and the reason of late copies (internal/api).
+const (
+	alertDirectory   = "directory_down"
+	alertStoreLocked = "store_locked"
+	alertBackup      = "backup_failed"
+	alertLockdown    = "lockdown"
+	alertAttack      = "attack"
+	alertHeld        = "sync_held"
+	alertDisk        = "disk_low"
+
+	backupStale = "stale"
+)
+
+// alertView is one alert of /v1/status (SPEC §42.2).
+type alertView struct {
+	Cause       string    `json:"cause"`
+	Since       time.Time `json:"since"`
+	Object      string    `json:"object,omitempty"`
+	Reason      string    `json:"reason,omitempty"`
+	Accounts    int       `json:"accounts,omitempty"`
+	Addresses   int       `json:"addresses,omitempty"`
+	FreePercent *int      `json:"free_percent,omitempty"`
 }
 
 // replicaView is the copy of one replica profile in /v1/status.
