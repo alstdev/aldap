@@ -487,6 +487,55 @@ func (c *Client) AdminDirEntries(ctx context.Context, who Caller, q DirEntryQuer
 	return out, c.do(ctx, who, http.MethodGet, path, nil, &out)
 }
 
+// CardChanges are the values of the card of a user before and after their
+// changes, the newest first.
+type CardChanges struct {
+	// Days is the term of the records; 0: none are written.
+	Days int `json:"days"`
+	// UID is the login of the user.
+	UID     string       `json:"uid"`
+	Entries []CardChange `json:"entries"`
+	// More: older records follow the last.
+	More bool `json:"more"`
+}
+
+// The fields of CardChange that are no attribute.
+const (
+	CardGroups          = "groups"
+	CardParent          = "parent"
+	CardMarked          = "marked_for_deletion"
+	CardPassword        = "password"
+	CardTOTP            = "totp"
+	CardAppPassword     = "app_password"
+	CardConsolePassword = "console_password"
+)
+
+// BySystem is CardChange.By of a change the service made itself.
+const BySystem = "aldap"
+
+// CardChange is one change of a value of a card. Without From or To there
+// was or is no value; a secret has neither.
+type CardChange struct {
+	ID     string    `json:"id"`
+	At     time.Time `json:"at"`
+	By     string    `json:"by"`
+	Field  string    `json:"field"`
+	From   []string  `json:"from,omitempty"`
+	To     []string  `json:"to,omitempty"`
+	Secret bool      `json:"secret,omitempty"`
+}
+
+// AdminDirUserChanges returns the records of the log of values of a user,
+// at most limit before the record before.
+func (c *Client) AdminDirUserChanges(ctx context.Context, who Caller, id, before string, limit int) (CardChanges, error) {
+	v := url.Values{"limit": {strconv.Itoa(limit)}}
+	if before != "" {
+		v.Set("before", before)
+	}
+	var out CardChanges
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"dir/users/"+seg(id)+"/changes?"+v.Encode(), nil, &out)
+}
+
 // AdminDirUser returns the card of a user.
 func (c *Client) AdminDirUser(ctx context.Context, who Caller, id string) (DirUserCard, error) {
 	var out DirUserCard

@@ -38,6 +38,10 @@ const (
 	// links that hold the hash of every record and of the link before,
 	// keyed by number (format 2).
 	BucketDirChain = "dir_chain"
+	// BucketDirValues holds the log of values of the users (SPEC §42.3):
+	// the value of a field before and after a change, keyed by the
+	// entryUUID of the user and a number.
+	BucketDirValues = "dir_values"
 	// bucketDirHeader is the open header of the file: the store it
 	// belongs to and its format. Nothing in it is a value of a person.
 	bucketDirHeader = "dir_header"
@@ -45,7 +49,7 @@ const (
 
 // directoryFormat is the format of directory.db this binary reads and
 // writes; a newer one is refused, migrations only add.
-const directoryFormat = 2
+const directoryFormat = 3
 
 // Keys of the open header of directory.db.
 const (
@@ -54,7 +58,11 @@ const (
 )
 
 // dirBuckets are the sealed buckets of directory.db.
-var dirBuckets = []string{BucketDirEntries, BucketDirHistory, BucketDirMeta, BucketDirChain}
+var dirBuckets = []string{BucketDirEntries, BucketDirHistory, BucketDirMeta, BucketDirChain, BucketDirValues}
+
+// dirBucketSince is the first format with a bucket that came after the
+// first one.
+var dirBucketSince = map[string]uint32{BucketDirChain: 2, BucketDirValues: 3}
 
 // Errors of the own directory.
 var (
@@ -219,7 +227,7 @@ func (s *Store) checkDirectoryHeader(db *bolt.DB) (err error) {
 			return ErrForeignDirectory
 		}
 		for _, b := range dirBuckets {
-			if tx.Bucket([]byte(b)) == nil && (b != BucketDirChain || binary.BigEndian.Uint32(format) >= directoryFormat) {
+			if tx.Bucket([]byte(b)) == nil && binary.BigEndian.Uint32(format) >= dirBucketSince[b] {
 				return ErrCorrupted
 			}
 		}
@@ -236,8 +244,10 @@ func migrateDirectory(db *bolt.DB) (err error) {
 		if binary.BigEndian.Uint32(h.Get([]byte(dirHeaderFormat))) == directoryFormat {
 			return nil
 		}
-		if _, err := tx.CreateBucketIfNotExists([]byte(BucketDirChain)); err != nil {
-			return err
+		for b := range dirBucketSince {
+			if _, err := tx.CreateBucketIfNotExists([]byte(b)); err != nil {
+				return err
+			}
 		}
 		return h.Put([]byte(dirHeaderFormat), binary.BigEndian.AppendUint32(nil, directoryFormat))
 	})

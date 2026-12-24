@@ -715,7 +715,11 @@ func (f settingFields) privacy(pr *core.PrivacySettings, form settingsForm) []se
 		if n.key == privacyAccounts {
 			plural, unit = "settings.accounts", p.T("settings.unit.accounts")
 		}
-		v := f.number(n.prefix, n.key, p.N(plural, e.Days[n.key]), form.days[n.key], rg.Min, rg.Max, unit)
+		prefix := n.prefix
+		if n.key == fieldValuesDays && p.Standalone() {
+			prefix = "settings.privacy.person_values." // the log has the data of people too
+		}
+		v := f.number(prefix, n.key, p.N(plural, e.Days[n.key]), form.days[n.key], rg.Min, rg.Max, unit)
 		if n.key == fieldValuesDays && f.refused[fieldValuesOrder] {
 			v.Error = p.T("settings.privacy.change_values.too_long")
 		}

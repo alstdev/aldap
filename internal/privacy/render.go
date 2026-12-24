@@ -209,6 +209,9 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 		plain(upperFirst(c.t("notice.terms_anonymise", "period", c.period(in.AnonymiseAfterDays)))),
 		plain(c.t("notice.terms_log")),
 	}
+	if in.ValueDays > 0 {
+		terms = append(terms, plain(upperFirst(c.t("notice.terms_values", "period", c.period(in.ValueDays)))))
+	}
 	if in.BackupDays > 0 {
 		terms = append(terms, plain(c.t("notice.terms_backup", "period", c.period(in.BackupDays))))
 	}

@@ -86,6 +86,10 @@ refusal and where a lock applied. Equal records of one day are one line with the
 the section says that the history is not kept. A copy holds at most 5000 lines, the newest ones;
 the others are found with `aldapctl events --account <name>`.
 
+In `standalone` the section «Your data before and after changes» lists every change of the data of
+this person within `privacy.change_values_days`: the time, the field, the value before and after,
+never the employee; of a password only that it changed. It holds the newest 5000 changes.
+
 The section «Your browsers» lists the browsers kept for this person: the page (user page or admin
 console), the kind of the browser and of its system, the dates it was added and used last, and the
 days of sign-ins within the last 30 days.
@@ -95,8 +99,8 @@ days of sign-ins within the last 30 days.
 The core records:
 
 - collecting, changes, blocks and other restrictions, deletion and anonymisation;
-- views of the card of a user, of the sign-in history of a person (`signin_history`), of this log
-  (`log`) and of a request (`request`);
+- views of the card of a user, of its data before and after changes (`change_values`), of the
+  sign-in history of a person (`signin_history`), of this log (`log`) and of a request (`request`);
 - exports: the sign-in history (an entry of every person in the file), the lists of password age
   and of inactivity, a recording of requests, a diagnostic file (`aldapctl bundle` included);
 - forming and downloading a copy of data;
@@ -188,6 +192,15 @@ most `anonymise_after_days`) with the administrator who changed them, the time a
 Only the role `admin` reads them, with the permission of the server («Changes of settings») or on
 the server (`aldapctl config changes`); the same pass deletes the records past the term
 (`data_deleted`, kind `change_values`, rule `change_values_days`).
+
+In `standalone` the same term holds for the data of a user before and after every change
+([standalone.md](standalone.md) «Changes and history»): the role `admin` reads it on the card of the
+user («Changes of data») or with `aldapctl dir user changes`, and every view is in the log of
+actions with personal data (`change_values`). The notice names this data with its term, so another
+`change_values_days` asks for a new version of the notice, and the register of processing names the
+purpose. In `vault` and `proxy` Insigno changes no data of people in the directory, so there are no
+such records. **After the update to this version** the published notice of a `standalone` server is
+out of date for this reason: publish the next one on the page «Personal data».
 
 A trusted browser without sign-ins for `[trusted_browsers] idle` is forgotten by the same pass
 (`data_deleted`, kind `browsers`, rule `browser_idle`, and `browser_removed` for each); the others go

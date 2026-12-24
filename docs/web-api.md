@@ -811,6 +811,7 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
 |---|---|---|
 | `GET dir/info`, `GET dir/ous`, `GET dir/entries` (`parent`, `show`, `page`, `per_page`), `GET dir/users/{id}`, `GET dir/groups` (`q`, `name`, `show`, `page`, `per_page`), `GET dir/groups/{id}` (`page`), `GET dir/fields` (`kind`), `GET dir/fields/{name}` | viewer | |
 | `GET dir/import` | admin | |
+| `GET dir/users/{id}/changes` (`before`, `limit`) | admin | |
 | `POST dir/users`, `PATCH dir/users/{id}`, `POST dir/users/{id}/groups`, `POST dir/groups/{id}/members` | operator | sensitive |
 | `POST dir/bulk/check` | operator; admin for `delete` | |
 | `POST dir/bulk` | operator; admin for `delete` | confirmation |
@@ -831,6 +832,10 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
   the number of `directory.posix.primary_group` (`primary_gid`) and, unless the user is marked for
   deletion, the state of the account as `GET users/{account}` gives it (`account`).
 - `GET dir/users/{id}` names the direct groups in `group_info` with their descriptions.
+- `GET dir/users/{id}/changes?before=<id>&limit=<n>` gives the data of the user before and after its
+  changes, as `GET /v1/dir/users/{id}/changes` ([api.md](api.md)). It needs no permission of the
+  server: the values are not of level 3. Each view is an entry of the log of actions with personal
+  data (`view`, `change_values`), written before the answer.
 - `GET dir/groups` lists the groups of the whole directory whose name or description holds `q`
   (`name` is one exact name), sorted by name; `show` is `all` or `marked`, and `counts` has the
   number of each. `GET dir/groups/{id}` adds the groups it is a direct member of (`member_of`), one

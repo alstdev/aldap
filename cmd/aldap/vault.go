@@ -272,7 +272,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	if err != nil {
 		return fail(err)
 	}
-	if v.twofa, err = vault.New(vault.Options{Store: st, Events: ev, Logger: log, Now: vaultClock}, vc); err != nil {
+	if v.twofa, err = vault.New(vault.Options{Store: st, Events: ev, Logger: log, Now: vaultClock, Changed: v.noteSecret}, vc); err != nil {
 		return fail(err)
 	}
 	if cfg.Server.Mode == "vault" || cfg.Server.Mode == "standalone" {
@@ -360,7 +360,7 @@ func dirSettings(cfg *config.Config) directory.Settings {
 	return directory.Settings{BaseDN: l.BaseDN, UniqueMail: l.UniqueMail, NestedMemberOf: l.MemberOf == "nested",
 		Posix: directory.Posix{Enabled: p.Enabled, UIDMin: int64(p.UIDMin), GIDMin: int64(p.GIDMin),
 			PrimaryGroup: p.PrimaryGroup, Home: p.Home, Shell: p.Shell},
-		MassGuard: cfg.Privacy.MassGuard, Bases: searchBases(cfg), RoleGroups: roles}
+		MassGuard: cfg.Privacy.MassGuard, ValueDays: cfg.Privacy.ChangeValuesDays, Bases: searchBases(cfg), RoleGroups: roles}
 }
 
 // searchBases lists the search bases of the profiles, sorted, for the

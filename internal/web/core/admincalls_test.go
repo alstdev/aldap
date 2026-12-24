@@ -35,6 +35,12 @@ func TestClient_AdminCalls(t *testing.T) {
 			func(c *Client) (any, error) {
 				return c.AdminConfigChanges(ctx, browser, ChangesQuery{Key: "vault.policy", Before: "e1", Limit: 10})
 			}, ValueChanges{Entries: []ValueChange{}}},
+		{"data of a user before and after", http.MethodGet, "/v1/web/admin/dir/users/u-1/changes?before=0a&limit=50", "",
+			`{"days":90,"uid":"ivan","entries":[{"id":"09","at":"2026-12-24T10:00:00Z","by":"alice.adams","field":"mail","from":["old@example.org"],"to":["new@example.org"]},{"id":"08","at":"2026-12-24T10:00:00Z","by":"aldap","field":"password","secret":true}],"more":true}`,
+			func(c *Client) (any, error) { return c.AdminDirUserChanges(ctx, browser, "u-1", "0a", 50) },
+			CardChanges{Days: 90, UID: "ivan", More: true, Entries: []CardChange{
+				{ID: "09", At: at, By: "alice.adams", Field: "mail", From: []string{"old@example.org"}, To: []string{"new@example.org"}},
+				{ID: "08", At: at, By: BySystem, Field: CardPassword, Secret: true}}}},
 		{"permission", http.MethodPost, "/v1/web/admin/requests", `{"kind":"session","challenge":"c1","signature":"s1"}`, `{"state":"active"}`,
 			func(c *Client) (any, error) { return c.AdminPermitRequest(ctx, browser, RequestSession, "c1", "s1") }, Permit{State: PermitActive}},
 		{"challenge", http.MethodPost, "/v1/web/admin/session/challenge", `{"action":"request","digest":"session"}`, `{"challenge":"c1"}`,

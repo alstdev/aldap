@@ -745,6 +745,27 @@ components:
         origin: { type: string, enum: [console, file], description: file when the value of the configuration file applies again }
         by: { type: string, description: "the administrator, the name of the API token, or ipc for aldapctl on the server" }
         ip: { type: string }
+    CardChanges:
+      type: object
+      required: [days, uid, entries, more]
+      description: The data of a person before and after its changes (SPEC §42.3), the newest record first.
+      properties:
+        days: { type: integer, description: privacy.change_values_days in force; 0 when no log is kept }
+        uid: { type: string }
+        entries: { type: array, items: { $ref: "#/components/schemas/CardChange" } }
+        more: { type: boolean, description: older records follow the last; its id is before of the next page }
+    CardChange:
+      type: object
+      required: [id, at, by, field]
+      description: One field of a person before and after a change.
+      properties:
+        id: { type: string }
+        at: { type: string, format: date-time }
+        by: { type: string, description: "the administrator, the name of the API token, the account of the person, aldap for the core, or the entryUUID of a person whose record was anonymised" }
+        field: { type: string, description: "an attribute of the entry, or disabled, expires, parent, groups, marked_for_deletion; of a secret: password, totp, app_password, console_password" }
+        from: { type: array, items: { type: string }, description: the values before; absent for none and for a secret }
+        to: { type: array, items: { type: string }, description: the values after; an SSH key is its fingerprint }
+        secret: { type: boolean, description: a secret changed; it has no values }
     ServerRequest:
       type: object
       required: [prefix, kind, state, account, role, client_ip, signed_in, created, expires]
@@ -1620,7 +1641,7 @@ components:
         current: { $ref: "#/components/schemas/PrivacyVersion" }
         next: { type: integer, description: the number the next version gets }
         stale: { type: boolean, description: the version in force no longer matches the settings or the draft }
-        reasons: { type: array, items: { type: string, enum: [controller, contact, fields, source, recipients, grace_days, anonymise_after_days, change_notice_days, backup_days, browser_days, approvals, text] } }
+        reasons: { type: array, items: { type: string, enum: [controller, contact, fields, source, recipients, grace_days, anonymise_after_days, change_notice_days, backup_days, browser_days, change_values_days, approvals, text] } }
         no_controller: { type: boolean, description: the notice would name no controller and is not published until one is set }
         read: { type: integer, description: people who acknowledged the version in force }
         people: { type: integer, description: "people who can read it; -1: unknown" }
@@ -4557,6 +4578,25 @@ paths:
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/dir/users/{id}/changes:
+    get:
+      x-scope: admin
+      description: |
+        The data of a user before and after its changes (SPEC §42.3): the fields, the unit, the
+        state, the groups and the mark for deletion, the newest first; of a secret only that it
+        changed. Each view is recorded in the log of actions with personal data before the answer
+        (view of change_values). For aldapctl dir user changes. 404 not_standalone outside
+        standalone; 503 when the view cannot be recorded.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
+        - { name: before, in: query, schema: { type: string }, description: only the records before the one with this id }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CardChanges" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/dir/users/{id}/restore:
     post:
       x-scope: dir:write
@@ -6531,6 +6571,24 @@ paths:
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/dir/users/{id}/changes:
+    get:
+      x-scope: web:admin
+      description: |
+        The data of a user before and after its changes (SPEC §42.3), as GET
+        /v1/dir/users/{id}/changes. Role admin. The view is recorded in the log of actions with
+        personal data before the answer.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, maxLength: 64 }, description: entryUUID }
+        - { name: before, in: query, schema: { type: string }, description: only the records before the one with this id }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CardChanges" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/dir/users/{id}/delete:
     post:

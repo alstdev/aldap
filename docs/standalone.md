@@ -209,7 +209,7 @@ The first start creates `ou=people`, `ou=groups` and the group `cn=users,ou=grou
 
 | Entry | DN | Rules |
 |---|---|---|
-| Organizational unit | `ou=<name>,<parent>` | any depth; the name is unique among its siblings; deleted only when empty; it holds no data of people, so it is deleted at once together with its history |
+| Organizational unit | `ou=<name>,<parent>` | any depth; the name is unique among its siblings; deleted only when empty; it holds no data of people, so it is deleted at once; its history stays until its term |
 | User | `uid=<login>,<unit>` | in any unit |
 | Group | `cn=<name>,<unit>` | in any unit; the name is unique in the whole directory |
 
@@ -659,6 +659,14 @@ password signs in with the password of the server, which then becomes the Insign
   nothing.
 - `by` is the name of the API token, `ipc` for the IPC socket, or `aldap` for the default tree.
 - The history is kept with the entry; the last 100 records are shown.
+- The values before and after a change of a user are kept apart, in the bucket `dir_values` of
+  `directory.db` (format 3), for `privacy.change_values_days` days: the fields and the custom fields,
+  the login, the unit, the state, the mark for deletion, the group the user was added to or taken
+  out of. They are written in the transaction of the change. An SSH key is its fingerprint; a
+  password, 2FA, a password of an application or of the console is only named. A new user has no
+  such records of its fields: the card shows them; renaming a group or a unit is no change of its
+  members. Only the role `admin` reads them («Changes of data» on the card, `aldapctl dir user
+  changes`). They go with the term, and at once when the user is anonymised or removed.
 
 ## API
 

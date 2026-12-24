@@ -52,6 +52,9 @@ type sshKeyView struct {
 // dirUserPage is the data of the card of a user of the own directory.
 type dirUserPage struct {
 	userPage
+	// ChangesHref is the page of the data before and after its changes,
+	// for an administrator.
+	ChangesHref string
 	dirCardState
 	ID string
 	// Rev is the version of the user a form changes.
@@ -158,6 +161,9 @@ func (h *Handler) dirCard(w http.ResponseWriter, r *http.Request, base *panelPag
 	}
 	p.Crumbs = append(t.pageCrumbs(base, u.Parent), crumb{Text: p.Name})
 	p.state(&card)
+	if p.Admin() {
+		p.ChangesHref = dirUserChangesHref(u.ID)
+	}
 	if card.Account != nil {
 		h.console(r, &p.userPage, card.Account)
 	}
@@ -269,7 +275,7 @@ func fieldLabel(lang string, f *core.DirField) string {
 }
 
 // birthDate is a date of birth (YYYY-MM-DD) as the card shows it.
-func (p *dirUserPage) birthDate(v string) string {
+func (p *panelPage) birthDate(v string) string {
 	t, err := time.Parse(time.DateOnly, v)
 	if err != nil {
 		return orDash(v)
@@ -307,7 +313,7 @@ func (p *dirUserPage) details(t *dirTree, u *core.DirUser, fields []core.DirFiel
 }
 
 // fieldValue writes the values of a custom field.
-func (p *dirUserPage) fieldValue(f *core.DirField, values []string) string {
+func (p *panelPage) fieldValue(f *core.DirField, values []string) string {
 	cat := p.Catalog()
 	shown := make([]string, 0, len(values))
 	for _, v := range values {

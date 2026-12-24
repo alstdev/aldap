@@ -57,9 +57,12 @@ type Importer struct {
 	// Account names the account of a user for the vault, as the sign-in
 	// names it.
 	Account func(directory.User) vault.Account
-	Events  events.Sink
-	Logger  *slog.Logger
-	Now     func() time.Time
+	// PasswordSet is told of a password by gave a user who was there
+	// before the import; nil without a log of values.
+	PasswordSet func(u directory.User, by string)
+	Events      events.Sink
+	Logger      *slog.Logger
+	Now         func() time.Time
 	// Source returns the server of [migration] in force; nil (or a nil
 	// result) without one.
 	Source func() *Source
@@ -248,6 +251,9 @@ func (im *Importer) Apply(ctx context.Context, data []byte, o Options, by, confi
 			im.log().Warn("imported password hash not kept", "err", err)
 		case changed:
 			rep.Passwords.Stored++
+			if im.PasswordSet != nil && !h.made {
+				im.PasswordSet(h.user, by)
+			}
 		}
 	}
 	if im.Events != nil {

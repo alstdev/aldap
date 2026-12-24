@@ -333,12 +333,12 @@ func (v *Vault) TouchApp(key, profile string) {
 // GenerateAppPassword gives the account a new random password for the
 // application of profile (app_password = "generated") and returns it: the
 // caller shows it once. The one there was stops at once.
-func (v *Vault) GenerateAppPassword(ctx context.Context, a Account, profile string) (string, error) {
+func (v *Vault) GenerateAppPassword(ctx context.Context, a Account, profile string) (pw string, err error) {
+	defer v.tell(a, SecretAppPassword, a.Name, &err)
 	if a.Key == "" || profile == "" {
 		return "", errors.New("vault: account key and profile are required")
 	}
-	pw, err := generateChars(AppGeneratedLen)
-	if err != nil {
+	if pw, err = generateChars(AppGeneratedLen); err != nil {
 		return "", err
 	}
 	hash, err := v.h.hash(ctx, []byte(pw))
@@ -359,7 +359,8 @@ func (v *Vault) GenerateAppPassword(ctx context.Context, a Account, profile stri
 // from the own password (PolicyError names the broken rules). confirm,
 // when not nil, runs once the password has passed every rule and before it
 // is kept, as in SetPasswordAfter.
-func (v *Vault) SetAppPassword(ctx context.Context, a Account, profile string, password []byte, confirm func() error) error {
+func (v *Vault) SetAppPassword(ctx context.Context, a Account, profile string, password []byte, confirm func() error) (err error) {
+	defer v.tell(a, SecretAppPassword, a.Name, &err)
 	if a.Key == "" || profile == "" {
 		return errors.New("vault: account key and profile are required")
 	}
@@ -500,7 +501,8 @@ func (v *Vault) appSet(a Account, profile, kind string) {
 // RevokeAppPassword deletes the password of the application of profile;
 // by names who revoked it (an administrator, or the account itself).
 // ErrNotFound: there is none.
-func (v *Vault) RevokeAppPassword(a Account, profile, by string) error {
+func (v *Vault) RevokeAppPassword(a Account, profile, by string) (err error) {
+	defer v.tell(a, SecretAppPassword, by, &err)
 	defer v.passwords.lock(a.Key)()
 	r, err := v.appRecord(a.Key)
 	if err != nil {
@@ -519,7 +521,12 @@ func (v *Vault) RevokeAppPassword(a Account, profile, by string) error {
 
 // RevokeAppPasswords deletes every password of applications of the
 // account and returns how many there were; by names who revoked them.
-func (v *Vault) RevokeAppPasswords(a Account, by string) (int, error) {
+func (v *Vault) RevokeAppPasswords(a Account, by string) (n int, err error) {
+	defer func() {
+		if n > 0 {
+			v.tell(a, SecretAppPassword, by, &err)
+		}
+	}()
 	defer v.passwords.lock(a.Key)()
 	r, err := v.appRecord(a.Key)
 	if errors.Is(err, ErrNotFound) {

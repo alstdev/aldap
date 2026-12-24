@@ -638,7 +638,8 @@ var logWhatKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the
 	"delete/secrets": "log.delete_secrets", "delete/anonymise": "log.anonymise",
 	"export/recording": "log.export_recording", "view/recording": "log.view_recording",
 	"export/diagnostics": "log.export_diagnostics", "view/log": "log.view_log", "view/request": "log.view_request",
-	"link/password": "log.link_password", "link/totp": "log.link_totp", "link/console": "log.link_console",
+	"view/change_values": "log.view_changes",
+	"link/password":      "log.link_password", "link/totp": "log.link_totp", "link/console": "log.link_console",
 	"request/registered": "log.request_registered", "request/closed": "log.request_closed",
 }
 

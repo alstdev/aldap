@@ -122,6 +122,26 @@ type Options struct {
 	Events events.Sink
 	Logger *slog.Logger
 	Now    func() time.Time
+	// Changed is told of every secret of an account that was set or
+	// removed (Secret*), and by whom; "" is the service itself. It is
+	// called with no lock of the vault held, after the change is stored.
+	Changed func(a Account, secret, by string)
+}
+
+// The secrets Options.Changed names.
+const (
+	SecretPassword        = "password"
+	SecretTOTP            = "totp"
+	SecretAppPassword     = "app_password"
+	SecretConsolePassword = "console_password"
+)
+
+// tell reports a change of a secret that *err says took place. A caller
+// defers it before it takes the locks of the account.
+func (v *Vault) tell(a Account, secret, by string, err *error) {
+	if *err == nil && v.onChange != nil {
+		v.onChange(a, secret, by)
+	}
 }
 
 // Sentinel errors, matched with errors.Is.
@@ -147,6 +167,8 @@ type Vault struct {
 	log *slog.Logger
 	now func() time.Time
 	h   *hasher
+	// onChange is Options.Changed.
+	onChange func(a Account, secret, by string)
 
 	cfg atomic.Pointer[Config]
 
@@ -207,7 +229,7 @@ func New(o Options, c Config) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &Vault{st: o.Store, ev: o.Events, log: o.Logger, now: o.Now, h: h, sleep: sleepCtx, appTouch: appTouches{written: map[string]time.Time{}}}
+	v := &Vault{st: o.Store, ev: o.Events, log: o.Logger, now: o.Now, onChange: o.Changed, h: h, sleep: sleepCtx, appTouch: appTouches{written: map[string]time.Time{}}}
 	if v.ev == nil {
 		v.ev = events.Discard
 	}

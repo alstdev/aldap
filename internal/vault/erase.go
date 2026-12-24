@@ -27,8 +27,14 @@ func (v *Vault) DeleteSecrets(keys ...string) (bool, error) {
 		if key == "" {
 			continue
 		}
-		some, err := v.deleteSecrets(key)
-		deleted = deleted || some
+		gone, err := v.deleteSecrets(key)
+		deleted = deleted || len(gone) > 0
+		var told error // what went is gone, whatever failed after it
+		for _, b := range gone {
+			if secret, ok := bucketSecrets[b]; ok {
+				v.tell(Account{Key: key}, secret, "", &told)
+			}
+		}
 		if err != nil {
 			return deleted, err
 		}
@@ -36,8 +42,15 @@ func (v *Vault) DeleteSecrets(keys ...string) (bool, error) {
 	return deleted, nil
 }
 
-// deleteSecrets is DeleteSecrets for one key.
-func (v *Vault) deleteSecrets(key string) (deleted bool, err error) {
+// bucketSecrets are the secrets of secretBuckets Options.Changed names.
+var bucketSecrets = map[string]string{
+	store.BucketPasswords: SecretPassword, store.BucketTOTP: SecretTOTP,
+	store.BucketConsolePasswords: SecretConsolePassword, store.BucketAppPasswords: SecretAppPassword,
+}
+
+// deleteSecrets is DeleteSecrets for one key; it lists the buckets that
+// had one.
+func (v *Vault) deleteSecrets(key string) (gone []string, err error) {
 	// The order of the locks is that of every path (Vault).
 	defer v.links.lock(key)()
 	defer v.passwords.lock(key)()
@@ -47,14 +60,14 @@ func (v *Vault) deleteSecrets(key string) (deleted bool, err error) {
 		err := v.st.Delete(b, key)
 		switch {
 		case err == nil:
-			deleted = true
+			gone = append(gone, b)
 			v.written.Store(true)
 		case errors.Is(err, store.ErrNotFound):
 		default:
-			return deleted, fmt.Errorf("vault: delete secrets: %w", err)
+			return gone, fmt.Errorf("vault: delete secrets: %w", err)
 		}
 	}
-	return deleted, nil
+	return gone, nil
 }
 
 // HasSecrets reports whether the key has any of the secrets DeleteSecrets

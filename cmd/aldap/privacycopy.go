@@ -143,7 +143,44 @@ func (d *daemon) copyData(_ context.Context, v *vaultState, r *privacy.Request) 
 	if err := d.copySignins(v, &p, &out); err != nil {
 		return privacy.CopyData{}, vaultAPIError(err)
 	}
+	if v.dir != nil && p.dirID != "" {
+		if err := v.copyValues(p.dirID, &out); err != nil {
+			return privacy.CopyData{}, privacyAPIError(err)
+		}
+	}
 	return out, nil
+}
+
+// maxCopyValues bounds the changes of data in a copy.
+const maxCopyValues = 5000
+
+// copyValues fills the section of the data before and after its changes
+// (SPEC §42.3): the records of the log of values of the user id, without
+// who made the change.
+func (v *vaultState) copyValues(id string, out *privacy.CopyData) error {
+	list, more, err := v.dir.Values(id, "", maxCopyValues)
+	if err != nil {
+		if errors.Is(err, directory.ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	fields, err := v.dir.Fields(directory.KindUser)
+	if err != nil {
+		return err
+	}
+	labels := make(map[string]privacy.Lang, len(fields))
+	for i := range fields {
+		labels[fields[i].Name] = privacy.Lang{EN: fields[i].Labels.EN, UK: fields[i].Labels.UK}
+	}
+	if v.values != nil {
+		out.ValueDays = int(max(v.values.days.Load(), 0))
+	}
+	out.ValuesCut = more
+	for _, e := range slices.Backward(list) {
+		out.Values = append(out.Values, privacy.CopyValue{At: e.At, Attr: e.Field, Labels: labels[e.Field], From: e.From, To: e.To, Secret: e.Secret})
+	}
+	return nil
 }
 
 // maxCopySignins bounds the entries of the sign-in history in a copy, so

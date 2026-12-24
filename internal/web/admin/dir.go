@@ -27,12 +27,14 @@ const (
 	pathDirUser     = "/directory/user"
 	pathDirUserNew  = "/directory/user/new"
 	pathDirUserEdit = "/directory/user/edit"
-	pathDirDelete   = "/directory/user/delete"
-	pathDirRestore  = "/directory/user/restore"
-	pathDirAccess   = "/directory/user/access"
-	pathDirGroups   = "/directory/user/groups"
-	pathDirKeys     = "/directory/user/keys"
-	pathDirKeyDel   = "/directory/user/keys/remove"
+	// pathDirUserChanges is the page of the changes of a user.
+	pathDirUserChanges = "/directory/user/changes"
+	pathDirDelete      = "/directory/user/delete"
+	pathDirRestore     = "/directory/user/restore"
+	pathDirAccess      = "/directory/user/access"
+	pathDirGroups      = "/directory/user/groups"
+	pathDirKeys        = "/directory/user/keys"
+	pathDirKeyDel      = "/directory/user/keys/remove"
 )
 
 const (
@@ -64,6 +66,7 @@ func (h *Handler) dirRoutes() {
 	h.mux.HandleFunc("POST "+pathDirUserNew, h.userCreate)
 	h.mux.HandleFunc("GET "+pathDirUserEdit, h.userEditForm)
 	h.mux.HandleFunc("POST "+pathDirUserEdit, h.userSave)
+	h.mux.HandleFunc("GET "+pathDirUserChanges, h.dirUserChanges)
 	h.mux.HandleFunc("POST "+pathDirDelete, h.userDelete)
 	h.mux.HandleFunc("POST "+pathDirRestore, h.userRestore)
 	h.mux.HandleFunc("POST "+pathDirAccess, h.userAccess)

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.91.0]
+- **Changes of the data of a person, with the values before and after** (`standalone`): every changed field, the unit, the state, the groups and the mark for deletion, with who made the change and when. The role `admin` reads them on the card of the user («Changes of data») or with `aldapctl dir user changes`; every view is in the log of actions with personal data. An SSH key is its fingerprint; a password, 2FA and a password of an application only say that they changed.
+- They are kept for `privacy.change_values_days` (90 days by default; `0`: none), like the changes of settings, and go at once when the person is anonymised.
+- **Publish the next version of the privacy notice** after the update of a `standalone` server: the notice now names this data and its term, and another term asks for a new version again. The copy of data of a person lists the changes with their dates, without the employee.
+- New calls `GET /v1/dir/users/{id}/changes` (scope `admin`) and `GET /v1/web/admin/dir/users/{id}/changes`.
+- The format of `directory.db` is 3: an older version does not open it. Take a copy of the store before the update to be able to go back.
+
 ## [0.90.0]
 - **The log of actions with personal data can be checked.** Every record is tied to the one before by a hash, in `standalone` also the history of the own directory. Once a day the core adds a seal (the date, a number, a hash) to a file in the new `privacy.seal_dir`, outside the store. The check runs every day, at the start, in the console («Personal data», «Log of actions») and with `aldapctl privacy log verify`; it names the first record that does not match (docs/privacy.md «Seals and the check»).
 - **Set `privacy.seal_dir`** to a directory on a volume of its own and copy its file regularly to a place outside the server. Until then `aldap check` warns and the role `admin` has an alert. The Compose examples have the volume `aldap-seals`; an existing deployment adds the volume and the key.

@@ -552,6 +552,33 @@ func (s *Server) handleDirUser(w http.ResponseWriter, r *http.Request, c *call) 
 	writeJSON(w, card)
 }
 
+// handleDirUserChanges answers the log of values of a user (SPEC §42.3):
+// the core writes the reading into the log of actions with personal data
+// first.
+func (s *Server) handleDirUserChanges(w http.ResponseWriter, r *http.Request, c *call) {
+	if _, ok := s.own(w, c); !ok {
+		return
+	}
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	q, msg := api.ParseCardChangesQuery(r.URL.Query())
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, "bad_request", msg)
+		return
+	}
+	out, err := p.CardChanges(r.Context(), c.params["id"], q)
+	switch {
+	case errors.Is(err, directory.ErrNotFound), errors.Is(err, directory.ErrUnavailable):
+		s.dirError(w, err)
+	case err != nil:
+		s.panelError(w, err)
+	default:
+		writeJSON(w, out)
+	}
+}
+
 // nestedGroups lists the groups that hold the groups direct, through any
 // depth, without the direct ones; a group marked for deletion is left
 // out with what it holds.

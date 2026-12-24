@@ -352,7 +352,9 @@ type fakePanel struct {
 	settings []api.Setting
 	config   ConfigView
 	values   api.ValueChanges
-	// valuesErr is the answer of ValueChanges, when set.
+	// cards is the log of values of a user.
+	cards api.CardChanges
+	// valuesErr is the answer of ValueChanges and CardChanges, when set.
 	valuesErr error
 	// reloadErr, copyErr and unlockErr are the refusals of Reload,
 	// BackupNow and StoreUnlock; locked makes StoreUnlock answer a store
@@ -615,6 +617,13 @@ func (p *fakePanel) ValueChanges(q changes.Query) (api.ValueChanges, error) {
 		return api.ValueChanges{}, p.valuesErr
 	}
 	return p.values, p.note("changes %q %d %q", q.Field, q.Limit, q.Before)
+}
+
+func (p *fakePanel) CardChanges(_ context.Context, id string, q changes.Query) (api.CardChanges, error) {
+	if p.valuesErr != nil {
+		return api.CardChanges{}, p.valuesErr
+	}
+	return p.cards, p.note("card changes %s %d %q", id, q.Limit, q.Before)
 }
 
 func (p *fakePanel) SetTransition(profile string, until *time.Time, _, _ string) (App, error) {

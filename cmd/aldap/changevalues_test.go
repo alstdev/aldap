@@ -1,11 +1,12 @@
 package main
 
-// This file: the log of values of the settings (SPEC §42.3, TESTING.md
-// 448) on a real core.
+// This file: the log of values (SPEC §42.3, TESTING.md 448-450) on a real
+// core.
 
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -18,9 +19,13 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/changes"
 	"aldap/internal/config"
+	"aldap/internal/directory"
+	"aldap/internal/dirstate"
 	"aldap/internal/events"
 	"aldap/internal/events/schematest"
+	"aldap/internal/migrate"
 	"aldap/internal/privacy"
+	"aldap/internal/store"
 	"aldap/internal/vault"
 	"aldap/internal/webapi"
 )
@@ -267,5 +272,228 @@ func TestStage38b_ValueLogTerm(t *testing.T) {
 	raw, err := json.Marshal(valueRecords(t, p.ctl))
 	if err != nil || string(raw) != "[]" {
 		t.Errorf("after the pass: %s %v", raw, err)
+	}
+}
+
+// cardLines are the records of the log of values of a user, the oldest
+// first, as «by field from → to».
+func cardLines(t *testing.T, c *controller, id string) []string {
+	t.Helper()
+	list, err := c.CardChanges(logCtx(), id, changes.Query{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]string, 0, len(list.Entries))
+	for _, e := range list.Entries {
+		line := e.By + " " + e.Field
+		if !e.Secret {
+			line += " " + strings.Join(e.From, ",") + " → " + strings.Join(e.To, ",")
+		}
+		out = append(out, line)
+	}
+	slices.Reverse(out)
+	return out
+}
+
+func wantLines(t *testing.T, what string, got []string, want ...string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Errorf("%s:\n got %s\nwant %s", what, strings.Join(got, "\n     "), strings.Join(want, "\n     "))
+	}
+}
+
+// TestStage38b_CardValues is TESTING.md 449 and 450 on the core: the
+// changes of a user of the own directory with their values, of its password
+// and 2FA without them; a reading of the log is in the log of actions with
+// personal data and is refused when that log cannot be written; the pass of
+// deletion removes the records past the term, and the erasure of the person
+// removes all of them.
+func TestStage38b_CardValues(t *testing.T) {
+	t.Setenv("ALDAP_WEB_ADMIN_CONSOLE_EDIT", "privacy")
+	r, clk, us := privacyApp(t, "ann", "bea")
+	c, v := r.controller(), r.d.state.vault
+	days := func(n int) {
+		t.Helper()
+		if _, _, err := c.SetPrivacySettings(privacy.TermsOverride{Days: map[string]int{"change_values_days": n}}, "test", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ann, key := us[0].ID, dirstate.IDKey(us[0].ID)
+	acct := vault.Account{Key: key, Name: "ann", Names: []string{"ann"}}
+	wantLines(t, "a new user in a group", cardLines(t, c, ann), "admin groups  → staff")
+
+	if _, err := v.dir.UpdateUser(ann, directory.UserInput{Mail: sptr("ann@example.org")}, "keeper"); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.pw.SetPassword(t.Context(), acct, []byte("Correct-horse-battery-1"), vault.ViaSelfEnroll); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.pw.RemovePassword(acct, "keeper"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.dir.DeleteUser(ann, nil, "keeper"); err != nil {
+		t.Fatal(err)
+	}
+	// A user marked for deletion is not among the accounts, and the change
+	// is still in the log.
+	v.noteSecret(vault.Account{Key: adminKeyPrefix + key}, vault.SecretConsolePassword, "")
+	v.noteSecret(vault.Account{Key: dirstate.IDKey("nobody")}, vault.SecretPassword, "keeper")
+	marked := clk.now().UTC().Format(time.RFC3339)
+	wantLines(t, "changes", cardLines(t, c, ann), "admin groups  → staff", "keeper mail  → ann@example.org", "ann password", "keeper password",
+		"keeper marked_for_deletion  → "+marked, "aldap console_password")
+	if !slices.Contains(viewsBy(t, v, key, privacy.ActView), whatChangeValues) {
+		t.Error("the reading is not in the log of actions with personal data")
+	}
+	for _, e := range kindEvents(r, events.DirChanged) {
+		if strings.Contains(string(e.JSON()), "ann@example.org") {
+			t.Errorf("an event holds a value: %s", e.JSON())
+		}
+	}
+
+	if _, err := c.CardChanges(logCtx(), "nobody", changes.Query{}); !errors.Is(err, directory.ErrNotFound) {
+		t.Errorf("no user: %v", err)
+	}
+	// The term: the records of today stay, those past it go.
+	days(10)
+	if n, err := v.pruneValues(clk.now().AddDate(0, 0, 9)); err != nil || n != 0 {
+		t.Errorf("within the term: %d %v", n, err)
+	}
+	if n, err := v.pruneValues(clk.now().AddDate(0, 0, 11)); err != nil || n < 7 { // with the group of bea
+		t.Errorf("past the term: %d %v", n, err)
+	}
+	wantLines(t, "past the term", cardLines(t, c, ann))
+
+	v.noteSecret(acct, vault.SecretTOTP, "keeper")
+	wantLines(t, "after the pass", cardLines(t, c, ann), "keeper totp")
+	if err := v.dir.Anonymise(ann, clk.now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.st.DirectoryView(func(tx *store.DirTx) error {
+		keys, err := tx.Keys(store.BucketDirValues)
+		if len(keys) != 0 {
+			t.Errorf("records of an erased person: %q", keys)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// With 0 days nothing is written.
+	days(0)
+	if _, err := v.dir.UpdateUser(us[1].ID, directory.UserInput{Mail: sptr("bea@example.org")}, "keeper"); err != nil {
+		t.Fatal(err)
+	}
+	wantLines(t, "no log", cardLines(t, c, us[1].ID))
+}
+
+// TestStage38b_CardValuesImport: an import writes the password it gives a
+// user who was there, and none for a user it makes.
+func TestStage38b_CardValuesImport(t *testing.T) {
+	r, _, us := privacyApp(t, "ann")
+	v := r.d.state.vault
+	im := v.importer(nil)
+	const ldif = `dn: uid=ann,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: ann
+cn: Person ann
+sn: Example
+title: Engineer
+userPassword: {ARGON2}` + a7ArgonHash + `
+
+dn: uid=new,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: new
+cn: Person new
+sn: Example
+userPassword: {ARGON2}` + a7ArgonHash + `
+`
+	o := migrate.Options{Format: migrate.FormatLDIF, Update: true}
+	res, err := im.Check(t.Context(), []byte(ldif), o, "keeper")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err = im.Apply(t.Context(), []byte(ldif), o, "keeper", res.Confirm); err != nil || res.Report.Passwords.Stored != 2 {
+		t.Fatalf("import: %+v %v", res.Report, err)
+	}
+	wantLines(t, "a user who was there", cardLines(t, r.controller(), us[0].ID), "admin groups  → staff", "keeper title  → Engineer", "keeper password")
+	id := v.dir.UserID(func(id string) bool { u, err := v.dir.User(id); return err == nil && u.UID == "new" })
+	wantLines(t, "a user of the import", cardLines(t, r.controller(), id))
+}
+
+// TestStage38b_CardValuesOfPerson is TESTING.md 451 on the core: the
+// notice names the data before and after its changes with the term, and
+// another term asks for a new version, which the person reads again; the
+// copy of data has the values with their dates and without the employee.
+func TestStage38b_CardValuesOfPerson(t *testing.T) {
+	t.Setenv("ALDAP_WEB_ADMIN_CONSOLE_EDIT", "privacy")
+	r, _, us := privacyApp(t, "ann")
+	c, v, ctx := r.controller(), r.d.state.vault, t.Context()
+	key := dirstate.IDKey(us[0].ID)
+	publish := func(n int) string {
+		t.Helper()
+		if _, err := c.PublishNotice(ctx, "admin", n); err != nil {
+			t.Fatal(err)
+		}
+		ver, err := v.priv.Version(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(ver.Doc(privacy.LangEN))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	unread := func(want int) {
+		t.Helper()
+		if n, err := v.priv.Pending(key); err != nil || n != want {
+			t.Errorf("the version to read: %d %v, want %d", n, err, want)
+		}
+	}
+	if doc := publish(1); !strings.Contains(doc, "before and after every change: 90 days") {
+		t.Errorf("the notice: %s", doc)
+	}
+	unread(1)
+	if err := v.priv.Acknowledge(privacy.Account{Key: key, Name: "ann"}, 1); err != nil {
+		t.Fatal(err)
+	}
+	unread(0)
+	if _, _, err := c.SetPrivacySettings(privacy.TermsOverride{Days: map[string]int{"change_values_days": 30}}, "test", ""); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := v.priv.Notice(ctx); err != nil || !slices.Equal(st.Reasons, []string{privacy.ReasonValues}) {
+		t.Errorf("after another term: %v %v", st.Reasons, err)
+	}
+	if doc := publish(2); !strings.Contains(doc, "before and after every change: 30 days") {
+		t.Errorf("the next notice: %s", doc)
+	}
+	unread(2)
+
+	if _, err := v.dir.UpdateUser(us[0].ID, directory.UserInput{Mail: sptr("ann@example.org"), Title: sptr("Engineer")}, "keeper"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.dir.UpdateUser(us[0].ID, directory.UserInput{Mail: sptr("ann.adams@example.org")}, "keeper"); err != nil {
+		t.Fatal(err)
+	}
+	r.syncCopy(t)
+	rq, err := v.priv.CreateRequest(privacy.NewRequest{Key: key, Account: "ann", Type: privacy.ReqCopy, Source: privacy.SourceLetter, Note: "a letter", By: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.FormCopy(ctx, rq.ID, privacy.LangEN, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := v.priv.ReadCopy(ctx, rq.ID, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(raw), "<h2>Your data before and after changes</h2>")
+	section, _, _ = strings.Cut(section, "<h2>")
+	if !ok || !strings.Contains(section, "<td>ann@example.org</td><td>ann.adams@example.org</td>") || !strings.Contains(section, "<td>Engineer</td>") ||
+		!strings.Contains(section, "<td></td><td>staff</td>") || !strings.Contains(section, "30 days") {
+		t.Errorf("the copy of data: %s", section)
+	}
+	if strings.Contains(section, "keeper") || strings.Contains(section, "admin") {
+		t.Errorf("the copy names the employee: %s", section)
 	}
 }

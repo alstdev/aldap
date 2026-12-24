@@ -29,6 +29,7 @@ var notAccountBuckets = map[string]string{
 	store.BucketDirHistory:   "the own directory",
 	store.BucketDirMeta:      "the own directory",
 	store.BucketDirChain:     "links of the history of the own directory; no account",
+	store.BucketDirValues:    "the own directory, by entryUUID",
 	store.BucketPrivacyChain: "links of the log of actions; its notes keep the pairs of a move, or the log could not be checked",
 }
 

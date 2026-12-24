@@ -142,6 +142,7 @@ or adds a row with the reason.
 | Rename or move a unit | 2 | `PATCH /v1/dir/ous/{id}`, `PATCH /v1/web/admin/dir/ous/{id}` | `POST /directory/units/change` | `dir ou set`, `dir ou move` | — |
 | Delete a unit | 2 | `DELETE /v1/dir/ous/{id}`, `POST /v1/web/admin/dir/ous/{id}/delete` | `POST /directory/units/delete` | `dir ou delete` | — |
 | Users: list and show | 1 | `GET /v1/dir/users`, `GET /v1/dir/users/{id}`, `GET /v1/web/admin/dir/entries`, `GET /v1/web/admin/dir/users/{id}` | `GET /directory`, `GET /directory/user` | `dir user list`, `dir user show` | — |
+| Data of a user before and after its changes: who and when; a secret has no value (SPEC §42.3) | 1 | `GET /v1/dir/users/{id}/changes`, `GET /v1/web/admin/dir/users/{id}/changes` | `GET /directory/user/changes` | `dir user changes` | — |
 | Create a user | 2 | `POST /v1/dir/users`, `POST /v1/web/admin/dir/users` | `GET /directory/user/new`, `POST /directory/user/new` | `dir user add` | — |
 | Change or move a user, their keys and access | 2 | `PATCH /v1/dir/users/{id}`, `PATCH /v1/web/admin/dir/users/{id}` | `GET /directory/user/edit`, `POST /directory/user/edit`, `POST /directory/user/keys`, `POST /directory/user/keys/remove`, `POST /directory/user/access` | `dir user set`, `dir user move`, `dir user disable` | — |
 | Groups of a user | 2 | `PATCH /v1/dir/groups/{id}`, `POST /v1/web/admin/dir/users/{id}/groups` | `POST /directory/user/groups` | `dir group set` | — |

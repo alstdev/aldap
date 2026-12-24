@@ -2313,6 +2313,15 @@ deleted = "Marked for deletion"
 restored = "Restored"
 keys = "SSH keys"
 groups = "Groups"
+[dir.changes]
+title = "Changes of data"
+lead = "The data of the person before and after every change. Passwords are not kept: the page only says that they changed."
+password = "Password"
+totp = "Authenticator app"
+app_password = "Application password"
+console_password = "Console password"
+[dir.changes.col]
+field = "Data"
 
 [groups]
 title = "Groups"
@@ -2777,6 +2786,10 @@ hint = "The block «Changes of your data» on the user page."
 [settings.privacy.signin_history]
 label = "How long to keep the sign-in history"
 hint = "0: do not keep it; the kept history is deleted the next night."
+[settings.privacy.person_values]
+label = "How long to keep changes of settings and of the data of people"
+hint = "The values before and after a change. 0: do not keep them; the kept ones are deleted the next night. The privacy notice names this period."
+
 [settings.privacy.change_values]
 label = "How long to keep changes of settings"
 hint = "The values before and after a change. 0: do not keep them; the kept ones are deleted the next night."
@@ -2852,6 +2865,7 @@ anonymise_after_days = "The anonymisation term was changed."
 change_notice_days = "The period of showing changes of data was changed."
 backup_days = "The period backup copies are kept was changed."
 browser_days = "The period browsers without sign-ins are kept was changed, or the notice does not name them yet."
+change_values_days = "The period the data before and after its changes is kept was changed, or the notice does not name it yet."
 approvals = "Applications began or stopped asking people to confirm sign-ins."
 text = "The text of the administrator was changed."
 [privacy.auto]
@@ -2994,6 +3008,7 @@ view_recording = "View: a replay of the recorded requests of an application"
 export_diagnostics = "Export to a file: the diagnostic file of the service"
 view_log = "View: this log"
 view_request = "View: a request of the person"
+view_changes = "View: changes of data"
 link_password = "Link created: to set a password"
 link_totp = "Link created: to connect an authenticator app"
 link_console = "Link created: to sign in to the console"
@@ -4027,7 +4042,7 @@ read_only = "The configuration file does not allow the console to change the con
 "privacy.mass_guard" = "An action or deletion pass that disables, marks for deletion or deletes more accounts than this at once (1-1000) needs a separate confirmation of the list."
 "privacy.change_notice_days" = "Days (1-90) the user page shows a line about a change to the person's data."
 "privacy.signin_history_days" = "Days (0-365) the storage keeps the sign-in history. 0: no history is kept, and the kept history is deleted at the next nightly pass."
-"privacy.change_values_days" = "Days (0-3650) the storage keeps the values of settings before and after a change; not longer than anonymise_after_days. 0: none are kept, and the kept ones are deleted at the next nightly pass."
+"privacy.change_values_days" = "Days (0-3650) the storage keeps the values before and after a change: of settings, and in standalone of the data of people; not longer than anonymise_after_days. 0: none are kept, and the kept ones are deleted at the next nightly pass."
 "privacy.seal_dir" = "Directory for the daily seals of the log of actions with personal data: on a separately mounted volume, not in the storage or its backups. Empty: no seals are written, and the console shows an alert."
 "trusted_browsers" = "The browsers people sign in from to the user page and the console. Recording changes nothing about the sign-in itself."
 "trusted_browsers.portal" = "Browsers of the user page. learn: a sign-in with the password and a 2FA code records the browser, once the person has read a data notice that names it. off: none is recorded."

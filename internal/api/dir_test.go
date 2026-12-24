@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"aldap/internal/changes"
 	"aldap/internal/directory"
 	"aldap/internal/events"
 	"aldap/internal/events/schematest"
@@ -302,7 +304,7 @@ func TestDir_NotStandalone(t *testing.T) {
 			dirRoutes = append(dirRoutes, rt)
 		}
 	}
-	if len(dirRoutes) != 27 {
+	if len(dirRoutes) != 28 {
 		t.Fatalf("dir routes: %d", len(dirRoutes))
 	}
 	for _, rt := range dirRoutes {
@@ -314,6 +316,7 @@ func TestDir_NotStandalone(t *testing.T) {
 	e2, _ := newDirEnv(t)
 	notLoaded := directory.New(nil, directory.Options{})
 	e2.s.o.Directory = notLoaded
+	e2.s.o.Values = &cardLog{d: notLoaded}
 	e2.s.o.Importer = &migrate.Importer{Dir: notLoaded}
 	for _, rt := range dirRoutes {
 		if rt.Path == "/v1/dir/import/capture" {
@@ -386,5 +389,84 @@ func TestDir_Capture(t *testing.T) {
 	fail = fmt.Errorf("wrapped: %w", ErrStoreLocked)
 	if w := e.do(http.MethodPut, "/v1/dir/import/capture", tokAdmin, `{"until":"2027-03-31T21:59:59Z"}`); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("store locked: %d", w.Code)
+	}
+}
+
+// cardLog answers the log of values of the users of a directory.
+type cardLog struct {
+	ValueLog
+	d   *directory.Directory
+	err error
+	// views counts the answers.
+	views int
+}
+
+func (l *cardLog) CardChanges(_ context.Context, id string, q changes.Query) (CardChanges, error) {
+	if l.err != nil {
+		return CardChanges{}, l.err
+	}
+	l.views++
+	u, err := l.d.User(id)
+	if err != nil {
+		return CardChanges{}, err
+	}
+	list, more, err := l.d.Values(id, q.Before, q.Limit)
+	return CardChanges{Days: 90, UID: u.UID, Entries: list, More: more}, err
+}
+
+// TestDirUserChanges is TESTING.md 449 on the API: the data of a user
+// before and after its changes needs the scope admin; the scopes of the
+// directory do not read it.
+func TestDirUserChanges(t *testing.T) {
+	e, d := newDirEnv(t)
+	d.Configure(directory.Settings{BaseDN: "dc=example,dc=org", ValueDays: 90})
+	people, uid, sn := "", "ivan", "Melnyk"
+	u, err := d.CreateUser(directory.UserInput{UID: &uid, SN: &sn, Parent: &people}, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, title := range []string{"Engineer", "Lead"} {
+		if _, err := d.UpdateUser(u.ID, directory.UserInput{Title: &title}, "alice"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := "/v1/dir/users/" + u.ID + "/changes"
+	if w := e.do("GET", path, tokAdmin, ""); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "no_store") {
+		t.Errorf("no log: %d %s", w.Code, w.Body)
+	}
+	l := &cardLog{d: d}
+	e.s.o.Values = l
+	for _, tok := range []string{tokDirR, tokDirW} {
+		if w := e.do("GET", path, tok, ""); w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "Engineer") {
+			t.Errorf("a scope of the directory: %d %s", w.Code, w.Body)
+		}
+	}
+	if l.views != 0 {
+		t.Errorf("%d readings refused later", l.views)
+	}
+	var out CardChanges
+	w := e.do("GET", path+"?limit=1", tokAdmin, "")
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK || out.UID != uid || !out.More || len(out.Entries) != 1 ||
+		out.Entries[0].Field != "title" || out.Entries[0].From[0] != "Engineer" || out.Entries[0].To[0] != "Lead" || out.Entries[0].By != "alice" {
+		t.Fatalf("the newest: %d %s", w.Code, w.Body)
+	}
+	w = e.do("GET", path+"?before="+out.Entries[0].ID, tokAdmin, "")
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "Lead") || !strings.Contains(w.Body.String(), "Engineer") {
+		t.Errorf("the one before: %d %s", w.Code, w.Body)
+	}
+	for q, status := range map[string]int{path + "?limit=0": 400, path + "?before=zz": 400, "/v1/dir/users/nobody/changes": 404} {
+		if w := e.do("GET", q, tokAdmin, ""); w.Code != status {
+			t.Errorf("%s: %d %s", q, w.Code, w.Body)
+		}
+	}
+	for err, code := range map[error]string{ErrStoreLocked: "store_locked", directory.ErrUnavailable: "unavailable"} {
+		l.err = err
+		if w := e.do("GET", path, tokAdmin, ""); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), code) {
+			t.Errorf("%v: %d %s", err, w.Code, w.Body)
+		}
+	}
+	e.s.o.Directory = nil
+	if w := e.do("GET", path, tokAdmin, ""); w.Code != http.StatusNotFound {
+		t.Errorf("not standalone: %d", w.Code)
 	}
 }

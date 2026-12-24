@@ -98,7 +98,7 @@ func (v *vaultState) privacyTerms(cfg *config.Config) config.Privacy {
 }
 
 // configureDir gives the own directory the settings of cfg with the
-// mass_guard in force.
+// mass_guard and the term of the log of values in force.
 func (v *vaultState) configureDir(cfg *config.Config) {
 	if v.dir == nil {
 		return
@@ -108,8 +108,9 @@ func (v *vaultState) configureDir(cfg *config.Config) {
 	v.applyDirTerms()
 }
 
-// applyDirTerms gives the own directory the mass_guard kept in the store,
-// once it can be read; the configuration's value until then.
+// applyDirTerms gives the own directory the mass_guard and the term of the
+// log of values kept in the store, once it can be read; the values of the
+// configuration until then.
 func (v *vaultState) applyDirTerms() {
 	base := v.dirBase.Load()
 	if v.dir == nil || base == nil {
@@ -121,7 +122,7 @@ func (v *vaultState) applyDirTerms() {
 		if err != nil {
 			v.logger().Warn("stored personal data settings unreadable: the configuration applies", "err", err)
 		} else {
-			s.MassGuard = t.MassGuard
+			s.MassGuard, s.ValueDays = t.MassGuard, t.ChangeValuesDays
 		}
 	}
 	v.dir.Configure(s)

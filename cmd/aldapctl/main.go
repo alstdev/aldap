@@ -372,6 +372,7 @@ var commands = []command{
 	{name: "dir ou delete", args: "<unit>", summary: "delete an empty unit with its history", mutating: true, min: 1, max: 1, run: cmdDirOUDelete},
 	{name: "dir user list", summary: "users of the own directory; --deleted lists those marked for deletion", flags: []string{"search", "parent", "deleted", "json"}, run: cmdDirUserList},
 	{name: "dir user show", args: "<user>", summary: "one user with its groups and history", flags: []string{"json"}, min: 1, max: 1, run: cmdDirUserShow},
+	{name: "dir user changes", args: "<user>", summary: "the data of a user before and after its changes, the newest first: when and who; a password only says that it changed; the reading is written into the log of actions with personal data", flags: []string{"limit", "before", "json"}, min: 1, max: 1, run: cmdDirUserChanges},
 	{name: "dir user add", args: "<uid>", summary: "create a user without a password under --parent; --attr sn=SURNAME is required", mutating: true, flags: []string{"attr", "parent"}, min: 1, max: 1, run: cmdDirUserAdd},
 	{name: "dir user set", args: "<user>", summary: "change a user: --attr NAME=VALUE (built-in or custom field), uid=NEW renames, disabled=true or false", mutating: true, flags: []string{"attr"}, min: 1, max: 1, run: cmdDirUserSet},
 	{name: "dir user move", args: "<user>", summary: "move a user to --parent", mutating: true, flags: []string{"parent"}, min: 1, max: 1, run: cmdDirUserMove},

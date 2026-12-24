@@ -47,6 +47,8 @@ var suffixTypes = []string{"dc", "o", "c", "l", "st"}
 type hashTask struct {
 	user  directory.User
 	value string
+	// made: the import creates the user.
+	made bool
 }
 
 // groupJob is a group of the file whose members are set after every
@@ -632,7 +634,7 @@ func (p *planner) newUser(it Item, key, src, parent string, u userInput) error {
 	if err := p.entryDone(key, u, user); err != nil {
 		return err
 	}
-	p.password(u, user)
+	p.password(u, user, true)
 	return nil
 }
 
@@ -678,7 +680,7 @@ func (p *planner) oldUser(it Item, key, id, src, parent string, u userInput, byL
 		p.sameLogin(it, src, u, user)
 		return nil
 	}
-	p.password(u, user)
+	p.password(u, user, false)
 	return nil
 }
 
@@ -703,7 +705,7 @@ func (p *planner) sameLogin(it Item, src string, u userInput, user directory.Use
 		it.Reason = ReasonSameLogin
 		withheld := u.hash != "" && !p.own(user)
 		if !withheld {
-			p.password(u, user)
+			p.password(u, user, false)
 		}
 		if src != "" || withheld {
 			p.rep.Matched = append(p.rep.Matched, it)
@@ -711,7 +713,7 @@ func (p *planner) sameLogin(it Item, src string, u userInput, user directory.Use
 		return
 	}
 	moved := p.rep.Passwords.Moved
-	p.password(u, user)
+	p.password(u, user, false)
 	if src != "" || p.rep.Passwords.Moved > moved {
 		p.rep.Matched = append(p.rep.Matched, it)
 	}
@@ -800,8 +802,8 @@ func (p *planner) own(user directory.User) bool {
 
 // password counts the hash of a user and keeps it for after the import.
 // A user who already has an own password here keeps it: the hash of the
-// file, safe or not, is not moved.
-func (p *planner) password(u userInput, user directory.User) {
+// file, safe or not, is not moved. made tells a user the import creates.
+func (p *planner) password(u userInput, user directory.User, made bool) {
 	if p.own(user) {
 		p.rep.Passwords.Kept++
 		return
@@ -831,5 +833,5 @@ func (p *planner) password(u userInput, user directory.User) {
 		return
 	}
 	p.rep.Passwords.Moved++
-	p.hashes = append(p.hashes, hashTask{user: user, value: u.hash})
+	p.hashes = append(p.hashes, hashTask{user: user, value: u.hash, made: made})
 }

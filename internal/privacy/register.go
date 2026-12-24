@@ -215,6 +215,9 @@ func registerPurposes(in *registerInputs) []string {
 	if in.ValuesDays > 0 {
 		keys = append(keys, "register.purpose_change_values")
 	}
+	if in.Notice.ValueDays > 0 {
+		keys = append(keys, "register.purpose_person_values")
+	}
 	if in.Notice.BrowserDays > 0 {
 		keys = append(keys, "register.purpose_browsers")
 	}
@@ -240,6 +243,9 @@ func registerTerms(c *catalog, in *registerInputs) []string {
 	}
 	if in.ValuesDays > 0 {
 		item(c.t("register.terms_change_values", "period", c.period(in.ValuesDays)))
+	}
+	if n.ValueDays > 0 {
+		item(c.t("register.terms_person_values", "period", c.period(n.ValueDays)))
 	}
 	if n.BrowserDays > 0 {
 		item(c.t("register.terms_browsers", "period", c.period(n.BrowserDays)))

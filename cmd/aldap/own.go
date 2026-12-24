@@ -121,7 +121,8 @@ func (v *vaultState) importer(source func() *migrate.Source) api.Importer {
 	if v.dir == nil || v.pw == nil {
 		return nil
 	}
-	return &migrate.Importer{Dir: v.dir, Vault: v.pw, Account: importAccount, Events: v.ev, Logger: v.log, Now: v.now, Source: source}
+	return &migrate.Importer{Dir: v.dir, Vault: v.pw, Account: importAccount, Events: v.ev, Logger: v.log, Now: v.now, Source: source,
+		PasswordSet: func(u directory.User, by string) { v.noteSecret(importAccount(u), vault.SecretPassword, by) }}
 }
 
 func buildOwnIndex(es []directory.Entry) *ownIndex {

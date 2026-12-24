@@ -93,6 +93,7 @@ usage error.
 | `dir ou add <name> --parent UNIT` *, `dir ou set <unit> --attr ou=NAME` *, `dir ou move <unit> --parent UNIT` * | `POST /v1/dir/ous`, `PATCH /v1/dir/ous/{id}` |
 | `dir ou delete <unit>` * | `DELETE /v1/dir/ous/{id}?version=` (an empty unit only) |
 | `dir user list [--search TEXT] [--parent UNIT] [--deleted] [--json]`, `dir user show <user> [--json]` | `GET /v1/dir/users` (`--deleted`: `?deleted=true`), `GET /v1/dir/users/{id}`; `show` finds marked users too |
+| `dir user changes <user> [--limit N] [--before ID] [--json]` | `GET /v1/dir/users/{id}/changes`, scope `admin`: the data of the user before and after its changes, the newest first, with when and who; a password or 2FA shows `(secret)`; the view is recorded in the log of actions with personal data |
 | `dir user add <uid> --parent UNIT --attr sn=SURNAME [--attr NAME=VALUE …]` * | `POST /v1/dir/users` (no password) |
 | `dir user set <user> --attr NAME=VALUE …` *, `dir user move <user> --parent UNIT` * | `PATCH /v1/dir/users/{id}` |
 | `dir user delete <user>` * | `DELETE /v1/dir/users/{id}?version=`: marks the user for deletion |

@@ -40,6 +40,9 @@ type Settings struct {
 	// needs a confirmation of its list (SPEC §25.9); zero is the default,
 	// 20.
 	MassGuard int
+	// ValueDays is privacy.change_values_days: how long the log of values
+	// of the users is kept (SPEC §42.3); zero: it is not written.
+	ValueDays int
 	// Bases are the search bases of the profiles: an organizational unit
 	// that is one of them or holds one is not renamed, moved or deleted.
 	Bases []ProfileBase
@@ -540,6 +543,8 @@ type change struct {
 	del  []string
 	hist []histRec
 	evs  []pendingEvent
+	// vals are the records of the log of values (noteValues).
+	vals []valueRec
 	// nums and defs, when set, replace the numbers and the field
 	// definitions.
 	nums *numbers
@@ -603,6 +608,7 @@ func (d *Directory) commit(c change) ([]events.Event, error) {
 			return nil, err
 		}
 	}
+	d.noteValues(&c)
 	if d.batch != nil {
 		d.stage(c)
 		return nil, nil
@@ -698,7 +704,7 @@ func writeEntries(h *history, c change, st *state, now time.Time) error {
 			return err
 		}
 	}
-	return nil
+	return h.writeValues(c, st, now)
 }
 
 func putJSON(tx *store.DirTx, bucket, key string, v any) error {
@@ -807,21 +813,9 @@ func createdFields(e *entry) []string {
 	f := []string{rdnAttr(e.Kind), "parent"}
 	switch {
 	case e.User != nil:
-		u := e.User
-		for _, c := range []struct {
-			name string
-			set  bool
-		}{
-			{"givenName", u.GivenName != ""}, {"sn", u.SN != ""}, {"cn", u.CN != ""}, {"displayName", u.DisplayName != ""},
-			{"mail", u.Mail != ""}, {"telephoneNumber", len(u.TelephoneNumber) > 0}, {"mobile", len(u.Mobile) > 0},
-			{"title", u.Title != ""}, {"departmentNumber", u.DepartmentNumber != ""}, {"o", u.O != ""},
-			{"employeeNumber", u.EmployeeNumber != ""}, {"description", u.Description != ""},
-			{"preferredLanguage", u.PreferredLanguage != ""}, {"dateOfBirth", u.DateOfBirth != ""}, {"disabled", u.Disabled}, {"expires", u.Expires != nil},
-			{"uidNumber", u.UIDNumber != 0}, {"homeDirectory", u.HomeDirectory != ""}, {"loginShell", u.LoginShell != ""},
-			{"sshPublicKey", len(u.SSHPublicKey) > 0},
-		} {
-			if c.set {
-				f = append(f, c.name)
+		for _, v := range e.User.fields() {
+			if len(v.values) > 0 {
+				f = append(f, v.name)
 			}
 		}
 	case e.Group != nil:

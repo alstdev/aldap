@@ -1,0 +1,27 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "pinned" .}}
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.T "dir.changes.title"}}</h1>
+<span class="muted">{{.T "dir.changes.lead"}}</span>
+</div>
+{{if .Off}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.T "config.changes.off"}}</span></div>
+{{end}}<div class="table-box">
+{{if .Rows}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "dir.changes.col.field"}}</th><th scope="col">{{.T "config.changes.col.from"}}</th><th scope="col">{{.T "config.changes.col.to"}}</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td>{{.Field}}<span class="cell-sub"><time datetime="{{.ISO}}">{{.Time}}</time></span><span class="cell-sub{{if .Account}} mono{{end}}">{{.Who}}</span></td>
+{{if .Secret}}<td colspan="2"><span class="muted">{{$.T "config.changes.secret"}}</span></td>
+{{else}}{{range .Values}}<td>{{if not .Text}}<span class="muted">{{$.T "keys.unset"}}</span>{{else if .Mono}}<code class="code-cell">{{.Text}}</code>{{else}}<span class="code-cell">{{.Text}}</span>{{end}}</td>
+{{end}}{{end}}</tr>
+{{end}}</tbody>
+</table>
+{{else}}<div class="empty">{{.T "config.changes.empty"}}</div>
+{{end}}</div>
+{{if .Older}}<div class="actions"><a class="btn-plain" href="{{.Older}}">{{.T "config.changes.older"}}</a></div>
+{{end}}</main>
+</div>
+{{template "foot" .}}{{end}}

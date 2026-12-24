@@ -47,6 +47,8 @@ type fixture struct {
 	ev     *recorder
 	now    time.Time
 	posix  Posix
+	// values is privacy.change_values_days.
+	values int
 }
 
 func half(t *testing.T) []byte {
@@ -87,7 +89,7 @@ func (f *fixture) open(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.st = st
-	f.d = New(st, Options{Settings: Settings{BaseDN: "dc=example,dc=org", UniqueMail: true, NestedMemberOf: true, Posix: f.posix}, Events: f.ev, Now: func() time.Time { return f.now }})
+	f.d = New(st, Options{Settings: Settings{BaseDN: "dc=example,dc=org", UniqueMail: true, NestedMemberOf: true, Posix: f.posix, ValueDays: f.values}, Events: f.ev, Now: func() time.Time { return f.now }})
 	if err := f.d.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}

@@ -171,7 +171,8 @@ type Options struct {
 	// SigninHistory answers the selections of sign-ins of /v1/events from the
 	// history kept in the store (nil = the buffer of events answers).
 	SigninHistory SigninHistory
-	// Values serves /v1/config/changes (nil = 404 no_store).
+	// Values serves /v1/config/changes and /v1/dir/users/{id}/changes
+	// (nil = 404 no_store).
 	Values ValueLog
 	// Settings serves /v1/settings (nil = 404 no_store).
 	Settings SettingsPanel
@@ -343,6 +344,7 @@ var routeTable = []route{
 	{Route{"POST", "/v1/dir/users", ScopeDirWrite}, (*Server).handleDirUserCreate},
 	{Route{"GET", "/v1/dir/users/{id}", ScopeDirRead}, (*Server).handleDirUser},
 	{Route{"PATCH", "/v1/dir/users/{id}", ScopeDirWrite}, (*Server).handleDirUserUpdate},
+	{Route{"GET", "/v1/dir/users/{id}/changes", ScopeAdmin}, (*Server).handleDirUserChanges},
 	{Route{"DELETE", "/v1/dir/users/{id}", ScopeDirWrite}, (*Server).handleDirUserDelete},
 	{Route{"POST", "/v1/dir/users/{id}/restore", ScopeDirWrite}, (*Server).handleDirUserRestore},
 	{Route{"POST", "/v1/dir/users/bulk", ScopeDirWrite}, (*Server).handleDirBulk},

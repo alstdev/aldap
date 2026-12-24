@@ -250,9 +250,9 @@ var spec258 = map[string]struct {
 
 // adminViews are the readings of the own directory open to the role
 // admin alone: a check of an import belongs to the administrator who
-// made it, and the source of an import is part of the server (SPEC
-// §42.1).
-var adminViews = map[string]bool{"GET dir/import/check/{id}": true, "GET dir/import": true}
+// made it, the source of an import is part of the server (SPEC §42.1),
+// and the log of values is for administrators (SPEC §42.3).
+var adminViews = map[string]bool{"GET dir/import/check/{id}": true, "GET dir/import": true, "GET dir/users/{id}/changes": true}
 
 // TestRouteTable_SPEC258 pins the roles of the calls of the own directory
 // to the table of SPEC §25.8; every one of them exists only in standalone.
@@ -311,7 +311,7 @@ func TestDir_NotStandalone(t *testing.T) {
 		sessions[role] = e.sessionOf(a)
 	}
 	routes := dirRoutes()
-	if len(routes) != 33 {
+	if len(routes) != 34 {
 		t.Fatalf("%d calls of the own directory", len(routes))
 	}
 	for _, rt := range routes {
@@ -444,6 +444,8 @@ func (o *ownEnv) prepare(t *testing.T, rt Route, who string) prepared {
 		return prepared{path: "dir/entries?parent=" + o.people}
 	case "GET dir/users/{id}":
 		return prepared{path: "dir/users/" + o.user(t).ID}
+	case "GET dir/users/{id}/changes":
+		return prepared{path: "dir/users/" + o.user(t).ID + "/changes?limit=10"}
 	case "POST dir/ous":
 		return prepared{path: "dir/ous", body: directory.OUInput{Name: ptr(o.name("unit")), Parent: ptr(o.people)}}
 	case "PATCH dir/ous/{id}":
@@ -1118,5 +1120,46 @@ func TestWebClient_DirContract(t *testing.T) {
 	if _, err := c.AdminDirFieldCreate(ctx, who, core.DirFieldInput{Name: ptr("costCentre"), Kind: ptr(core.DirKindGroup),
 		Labels: &core.DirLabels{EN: "Cost center", UK: "Центр витрат"}, Type: ptr(core.FieldString), Required: ptr(true)}); !errors.As(err, &refusal) || refusal.Code != "conflict" || refusal.Field != "required" || refusal.Count == nil || *refusal.Count < 3 {
 		t.Fatalf("a required field of groups that exist: %v", err)
+	}
+}
+
+// TestDirUserChanges is TESTING.md 449 on the calls of the console: the
+// selection goes to the core, a selection that is none is refused, and the
+// answers of the core keep their codes.
+func TestDirUserChanges(t *testing.T) {
+	o := newOwnEnv(t)
+	p, ok := o.s.o.Panel.(*fakePanel)
+	if !ok {
+		t.Fatal("no panel")
+	}
+	p.cards = api.CardChanges{Days: 90, UID: "ivan", Entries: []directory.ValueChange{{ID: "0000000000000009", By: "alice", Field: "mail", To: []string{"ivan@example.org"}}}, More: true}
+	id := o.user(t).ID
+	path := "dir/users/" + id + "/changes"
+	r := o.send(admin, http.MethodGet, prepared{path: path + "?limit=1&before=000000000000000a"})
+	var out api.CardChanges
+	if err := json.Unmarshal(r.body, &out); err != nil || r.status != http.StatusOK || !reflect.DeepEqual(out, p.cards) {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	if want := "card changes " + id + ` 1 "000000000000000a"`; !slices.Contains(p.calls, want) {
+		t.Errorf("no call %q in %q", want, p.calls)
+	}
+	for _, q := range []string{"?limit=0", "?limit=501", "?before=zz", "?before=0009"} {
+		if r := o.send(admin, http.MethodGet, prepared{path: path + q}); r.status != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", q, r.status, r.body)
+		}
+	}
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{directory.ErrNotFound, http.StatusNotFound, "not_found"},
+		{directory.ErrUnavailable, http.StatusServiceUnavailable, "unavailable"},
+		{api.ErrStoreLocked, http.StatusServiceUnavailable, "store_locked"},
+	} {
+		p.valuesErr = tc.err
+		if r := o.send(admin, http.MethodGet, prepared{path: path}); r.status != tc.status || r.code() != tc.code {
+			t.Errorf("%v: %d %s", tc.err, r.status, r.body)
+		}
 	}
 }

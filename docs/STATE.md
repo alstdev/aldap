@@ -2,6 +2,13 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 38b, частина 4d: журнал значень для карток людей, версія 0.91.0 (2026-12-24)
+- Записи — розділ `dir_values` (`directory.db`, формат 3), `internal/directory/values.go`. Їх дає різниця записів у `commit` (`noteValues`), тож новий спосіб змінити людину пише їх сам; нове поле людини — у `(*userData).fields()`, інакше його не буде ні тут, ні в історії (`TestValues_EveryField`).
+- Секрети — `vault.Options.Changed` → `noteSecret` (`cmd/aldap/changevalues.go`): окрема транзакція після зміни секрету; збій — рядок у журналі сервера, зміна діє.
+- Читання — `controller.CardChanges` (`recordRead` до показу), консоль `/directory/user/changes`, `aldapctl dir user changes`.
+- Повідомлення про обробку — `Inputs.ValueDays` (лише `standalone`), причина `change_values_days`; копія даних — `CopyData.Values`.
+- Далі: 38b-4e — видалені й заблоковані люди після відновлення з копії.
+
 ## Stage 38b, частина 4c: журнал дій з персональними даними, версія 0.90.0 (2026-12-24)
 - Ланцюжок — `internal/chain` (`Writer`, `Read`, `Hold`, файл печаток `Seals`); розділи `privacy_chain` (`vault.db`) і `dir_chain` (`directory.db`). Запис у журнал — лише через `Log.Record`/`RecordAll`/`Collect`, в історію каталогу — через `internal/directory/chain.go`; прямий `Put` у `privacy_log` чи `dir_history` перевірка назве зміненим записом.
 - Правомірне прибирання запису потребує контрольної точки (`Cut`) або примітки (`Note`): нове правило видалення без неї ламає перевірку.

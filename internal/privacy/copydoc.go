@@ -84,7 +84,7 @@ var copyFieldKeys = map[string]string{
 	"employeenumber": "emp", "employeeid": "emp", "preferredlanguage": "lang", "description": "descr",
 	"dateofbirth": "birth", "schacdateofbirth": "birth", "birthdate": "birth",
 	"uidnumber": "uidn", "homedirectory": "home", "loginshell": "shell", "sshpublickey": "keys",
-	"parent": "unit", "ou": "unit", "memberof": "groups", "member": "groups",
+	"parent": "unit", "ou": "unit", "memberof": "groups", "member": "groups", ValueGroups: "groups",
 }
 
 // copyWhatKeys name the entries of the log whose kind says more than the
@@ -97,7 +97,7 @@ var copyWhatKeys = map[string]string{
 	"export/acknowledgements": "export_acks", "export/copy": "export_copy", "export/copy_download": "download_copy",
 	"restrict/password": "must_change", "export/password_age": "export_password_age",
 	"export/recording": "export_recording", "view/recording": "view_recording",
-	"export/diagnostics": "export_diagnostics", "view/log": "view_log", "view/request": "view_request",
+	"export/diagnostics": "export_diagnostics", "view/log": "view_log", "view/request": "view_request", "view/change_values": "view_changes",
 	"link/password": "link_password", "link/totp": "link_totp", "link/console": "link_console",
 	"request/registered": "request_registered", "request/closed": "request_closed",
 }
@@ -189,7 +189,11 @@ func renderCopy(lang string, d *CopyData, r *Request, reqs []Request, acks []Ack
 	if len(d.Systems) > 0 {
 		v.Lists = append(v.Lists, c.systemsTable(d))
 	}
-	v.Lists = append(v.Lists, c.signinsTable(d), c.logTable(d.Entries, labels))
+	v.Lists = append(v.Lists, c.signinsTable(d))
+	if d.ValueDays > 0 || len(d.Values) > 0 {
+		v.Lists = append(v.Lists, c.valuesTable(d))
+	}
+	v.Lists = append(v.Lists, c.logTable(d.Entries, labels))
 	var buf bytes.Buffer
 	if err := copyTemplate.Execute(&buf, &v); err != nil {
 		return nil, err
@@ -302,6 +306,61 @@ func (c *catalog) browsersTable(d *CopyData) copyTable {
 		t.Rows = append(t.Rows, copyRow{Cells: []string{c.t("copy.signin_page." + b.Page), c.browser(b), c.date(b.Added), c.date(b.Used), strings.Join(days, ", ")}})
 	}
 	return t
+}
+
+// valueLabel names what a change is of.
+func (c *catalog) valueLabel(e *CopyValue) string {
+	switch e.Attr {
+	case ValueDisabled:
+		return c.t("copy.access_state")
+	case ValueExpires, ValueMarked, ValuePassword, ValueAppPassword, ValueConsolePassword:
+		return c.t("copy.value." + e.Attr)
+	case ValueTOTP:
+		return c.t("copy.totp")
+	}
+	return c.fieldLabel(e.Attr, e.Labels) // "groups" is among the fields
+}
+
+// valuesTable lists the data of the person before and after its changes,
+// the oldest first.
+func (c *catalog) valuesTable(d *CopyData) copyTable {
+	t := copyTable{Title: c.t("copy.values"), None: c.t("copy.none")}
+	if d.ValueDays > 0 {
+		t.Note = c.t("copy.values_text", "period", c.period(d.ValueDays))
+	}
+	if d.ValuesCut {
+		t.Note += " " + c.t("copy.signins_cut")
+	}
+	for _, k := range []string{"when", "data", "from", "to"} {
+		t.Cols = append(t.Cols, c.t("copy.col."+k))
+	}
+	for i := range d.Values {
+		e := &d.Values[i]
+		from, to := c.changed(e.Attr, e.From), c.changed(e.Attr, e.To)
+		if e.Secret {
+			from, to = "", c.t("copy.value.changed")
+		}
+		t.Rows = append(t.Rows, copyRow{Cells: []string{c.dayTime(e.At), c.valueLabel(e), from, to}})
+	}
+	return t
+}
+
+// changed writes the values of a field before or after a change.
+func (c *catalog) changed(attr string, vals []string) string {
+	switch attr {
+	case ValueDisabled:
+		if len(vals) == 0 {
+			return c.t("copy.state.active")
+		}
+		return c.t("copy.state.disabled")
+	case ValueExpires, ValueMarked:
+		if len(vals) > 0 {
+			if t, err := time.Parse(time.RFC3339, vals[0]); err == nil {
+				return c.dayTime(t)
+			}
+		}
+	}
+	return c.values(vals)
 }
 
 // systemsTable lists the systems that show the person the sign-in

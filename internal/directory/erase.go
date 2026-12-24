@@ -117,11 +117,12 @@ func disabledAt(tx *store.DirTx, id string) (time.Time, error) {
 }
 
 // Anonymise removes the user id from the directory (SPEC §27.5): its
-// entry and its memberships go; its entryUUID stays with the year its
-// access ended (closed), its uidNumber is never given again, and its
-// history stays for its own term, with the login of the user as the author
-// of a record replaced by the entryUUID. A user that can sign in is
-// refused with ErrConflict; a user already anonymised is not an error.
+// entry, its memberships and its records in the log of values go; its
+// entryUUID stays with the year its access ended (closed), its uidNumber is
+// never given again, and its history stays for its own term, with the login
+// of the user as the author of a record replaced by the entryUUID. A user
+// that can sign in is refused with ErrConflict; a user already anonymised
+// is not an error.
 func (d *Directory) Anonymise(id string, closed time.Time) error {
 	evs, err := func() ([]events.Event, error) {
 		d.mu.Lock()
@@ -237,6 +238,26 @@ func (d *Directory) tombstone(e *entry, closed time.Time, nums *numbers, authors
 	return Tombstone{ID: e.ID, Kind: e.Kind, Year: year.UTC().Year()}
 }
 
+// leaveGroups adds to c the groups that hold the entries gone, without
+// them. The caller holds mu.
+func (d *Directory) leaveGroups(c *change, gone []*entry, ids map[string]bool) {
+	holders := map[string]bool{}
+	for _, e := range gone {
+		for _, g := range d.memberOf[e.ID] {
+			if !ids[g] {
+				holders[g] = true
+			}
+		}
+	}
+	for _, g := range slices.Sorted(maps.Keys(holders)) {
+		n := d.entries[g].clone()
+		n.Group.Members = slices.DeleteFunc(n.Group.Members, func(m string) bool { return ids[m] })
+		d.touch(n)
+		c.put = append(c.put, n)
+		c.record(n, ActionUpdate, []string{"member"}, By)
+	}
+}
+
 // eraseLocked removes the entries gone from the directory and from the
 // groups that hold them, in one transaction: their history stays, each
 // gets a tombstone with the year of closed (the year of its mark when
@@ -253,21 +274,8 @@ func (d *Directory) eraseLocked(gone []*entry, closed time.Time) ([]events.Event
 		ids[e.ID] = true
 		tombs = append(tombs, d.tombstone(e, closed, &nums, authors))
 	}
-	holders := map[string]bool{}
-	for _, e := range gone {
-		for _, g := range d.memberOf[e.ID] {
-			if !ids[g] {
-				holders[g] = true
-			}
-		}
-	}
-	for _, g := range slices.Sorted(maps.Keys(holders)) {
-		n := d.entries[g].clone()
-		n.Group.Members = slices.DeleteFunc(n.Group.Members, func(m string) bool { return ids[m] })
-		d.touch(n)
-		c.put = append(c.put, n)
-		c.record(n, ActionUpdate, []string{"member"}, By)
-	}
+	d.leaveGroups(&c, gone, ids)
+	d.eraseNotes(&c, gone, ids)
 	now := d.o.Now().UTC()
 	st := state{Seeded: true, Seq: d.seq, numbers: nums}
 	err := d.st.DirectoryUpdate(func(tx *store.DirTx) error {
@@ -276,6 +284,9 @@ func (d *Directory) eraseLocked(gone []*entry, closed time.Time) ([]events.Event
 			return err
 		}
 		if err := writeEntries(h, c, &st, now); err != nil {
+			return err
+		}
+		if err := eraseValues(tx, ids, authors); err != nil {
 			return err
 		}
 		if err := h.replaceAuthors(authors, now); err != nil {

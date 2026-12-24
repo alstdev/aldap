@@ -39,6 +39,7 @@ func TestPreview(t *testing.T) {
 	case core.ModeStandalone:
 		fc.standalone()
 		fc.confirmed(252 * time.Second)
+		fc.dir.changes = sampleCardChanges()
 		now = dirNow
 	}
 	for i, base := range []string{"dc=chat,dc=example,dc=org", "dc=wiki,dc=example,dc=org", "dc=crm,dc=example,dc=org"} {

@@ -366,6 +366,7 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: adminPrefix + "dir/entries", App: AppAdmin, Own: true, Session: true, MinRole: viewer}, h: (*Server).handleDirEntries},
 	{Route: Route{Method: "POST", Path: adminPrefix + "dir/users", App: AppAdmin, Own: true, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleDirUserCreate},
 	{Route: Route{Method: "GET", Path: adminPrefix + "dir/users/{id}", App: AppAdmin, Own: true, Session: true, MinRole: viewer}, h: (*Server).handleDirUser},
+	{Route: Route{Method: "GET", Path: adminPrefix + "dir/users/{id}/changes", App: AppAdmin, Own: true, Session: true, MinRole: admin}, h: (*Server).handleDirUserChanges},
 	{Route: Route{Method: "PATCH", Path: adminPrefix + "dir/users/{id}", App: AppAdmin, Own: true, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleDirUserUpdate},
 	{Route: Route{Method: "POST", Path: adminPrefix + "dir/users/{id}/delete", App: AppAdmin, Own: true, Session: true, MinRole: admin, Confirm: true}, h: (*Server).handleDirUserDelete},
 	{Route: Route{Method: "POST", Path: adminPrefix + "dir/users/{id}/restore", App: AppAdmin, Own: true, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleDirUserRestore},

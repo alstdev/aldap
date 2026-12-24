@@ -139,3 +139,6 @@
 </main>
 </div>
 {{template "foot" .}}{{end}}
+
+{{define "card-changes"}}{{if .ChangesHref}}<a class="small" href="{{.ChangesHref}}">{{.T "dir.changes.title"}}</a>
+{{end}}{{end}}

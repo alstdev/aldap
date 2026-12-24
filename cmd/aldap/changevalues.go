@@ -5,11 +5,13 @@ package main
 // API or aldapctl, for privacy.change_values_days days: the applied
 // drafts, the values returned to the file, the groups of settings, the
 // applications, the ends of the transition periods and of keeping
-// passwords at sign-in. The events name the keys only. The pass of
-// deletion (planned.go, signinhistory.go) deletes the records past the
-// term.
+// passwords at sign-in. In standalone the own directory keeps the values of
+// the cards of people the same way (directory/values.go). The events name
+// the keys only. The pass of deletion (planned.go, signinhistory.go)
+// deletes the records past the term.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,12 +22,18 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/changes"
 	"aldap/internal/config"
+	"aldap/internal/directory"
+	"aldap/internal/dirstate"
 	"aldap/internal/privacy"
 	"aldap/internal/vault"
 )
 
 // The controller answers the log of values of the API.
 var _ api.ValueLog = (*controller)(nil)
+
+// whatChangeValues names the values before and after the changes of a
+// person in the log of actions with personal data.
+const whatChangeValues = "change_values"
 
 // valuesState is the log of values of a store.
 type valuesState struct {
@@ -57,6 +65,34 @@ func (v *vaultState) logValues(by, ip string, list []changes.Change) {
 	}
 }
 
+// noteSecret writes that a secret of a user of the own directory was set
+// or removed by by, "" for the system. The change is in force already: a
+// record that cannot be written is reported and does not undo it.
+func (v *vaultState) noteSecret(a vault.Account, secret, by string) {
+	if v.dir == nil || !v.dir.Loaded() {
+		return
+	}
+	key := strings.TrimPrefix(a.Key, adminKeyPrefix)
+	var id string
+	if x := v.ownIndex(); x != nil {
+		if i, ok := x.byKey[key]; ok {
+			id = x.accts[i].ID
+		}
+	}
+	if id == "" { // a user marked for deletion is not in the index
+		id = v.dir.UserID(func(id string) bool { return dirstate.IDKey(id) == key })
+	}
+	if id == "" {
+		return
+	}
+	if by == "" {
+		by = directory.By
+	}
+	if err := v.dir.NoteSecret(id, secret, by); err != nil && !errors.Is(err, directory.ErrNotFound) {
+		v.logger().Error("a secret of a user changed, but the change is not in the log of values", "secret", secret, "by", by, "err", err)
+	}
+}
+
 // pruneValues deletes the records of the log of values past the term;
 // with 0 days every record (a task of the pass of deletion).
 func (v *vaultState) pruneValues(now time.Time) (int, error) {
@@ -67,7 +103,37 @@ func (v *vaultState) pruneValues(now time.Time) (int, error) {
 	if days < 0 {
 		return 0, nil
 	}
-	return v.values.log.Prune(now, int(days))
+	n, err := v.values.log.Prune(now, int(days))
+	if err != nil || v.dir == nil {
+		return n, err
+	}
+	cards, err := v.dir.PruneValues(now.AddDate(0, 0, -int(days)), days == 0)
+	return n + cards, err
+}
+
+// CardChanges implements api.ValueLog: the reading is a view of the
+// person's data in the log of actions with personal data.
+func (c *controller) CardChanges(ctx context.Context, id string, q changes.Query) (api.CardChanges, error) {
+	d := c.daemon()
+	v := d.state.vault
+	if v == nil || v.dir == nil || v.values == nil {
+		return api.CardChanges{}, api.ErrNoStore
+	}
+	if v.Locked() {
+		return api.CardChanges{}, api.ErrStoreLocked
+	}
+	u, err := v.dir.User(id)
+	if err != nil {
+		return api.CardChanges{}, err
+	}
+	list, more, err := v.dir.Values(id, q.Before, q.Limit)
+	if err != nil {
+		return api.CardChanges{}, err
+	}
+	if err := d.recordRead(ctx, privacy.LogEntry{Action: privacy.ActView, What: []string{whatChangeValues}}, dirstate.IDKey(id)); err != nil {
+		return api.CardChanges{}, err
+	}
+	return api.CardChanges{Days: int(max(v.values.days.Load(), 0)), UID: u.UID, Entries: list, More: more}, nil
 }
 
 // ValueChanges implements api.ValueLog.

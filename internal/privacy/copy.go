@@ -87,6 +87,12 @@ type CopyData struct {
 	// Systems show the person the requests to confirm a sign-in (SPEC
 	// §36.7).
 	Systems []CopySystem
+	// ValueDays is how many days the data before and after a change is
+	// kept (SPEC §42.3), 0 when it is not; Values are the changes, the
+	// oldest first. ValuesCut tells that older ones did not fit.
+	ValueDays int
+	Values    []CopyValue
+	ValuesCut bool
 	// Entries are the entries of the log of the person, the history of
 	// the own directory included, with the requests they answer.
 	Entries []LogEntry
@@ -99,6 +105,31 @@ type CopyField struct {
 	Labels Lang
 	Values []string
 }
+
+// CopyValue is a change of the data of the person: never who made it.
+type CopyValue struct {
+	At time.Time
+	// Attr is a field of the record or one of the Value* codes; Labels
+	// names a custom field.
+	Attr   string
+	Labels Lang
+	// From and To are the values before and after; empty: none.
+	From, To []string
+	// Secret: a password or a 2FA secret changed; it has no values.
+	Secret bool
+}
+
+// The codes of CopyValue.Attr that are no field of the record.
+const (
+	ValueDisabled        = "disabled"
+	ValueExpires         = "expires"
+	ValueGroups          = "groups"
+	ValueMarked          = "marked_for_deletion"
+	ValuePassword        = "password"
+	ValueTOTP            = "totp"
+	ValueAppPassword     = "app_password"
+	ValueConsolePassword = "console_password"
+)
 
 // CopyAppPassword is a password of an application: never the password or
 // its hash.

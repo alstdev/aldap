@@ -278,7 +278,7 @@ func TestDirectory_NotInOtherModes(t *testing.T) {
 		e := newEnv(t)
 		e.core.set(func(f *fakeCore) { f.mode = mode })
 		e.signIn()
-		for _, target := range []string{pathDir, dirHref(ouPeople, "", 1, ""), dirUserHref(idKoval), pathDirUserNew, formHref(idKoval),
+		for _, target := range []string{pathDir, dirHref(ouPeople, "", 1, ""), dirUserHref(idKoval), dirUserChangesHref(idKoval), pathDirUserNew, formHref(idKoval),
 			pathGroupList, groupHref("g-developers", 1, ""), pathGroupNew, pathGroupEdit + "?id=g-developers",
 			pathFieldList, fieldHref("room", ""), pathFieldNew} {
 			if r := e.get(target); r.Code != http.StatusNotFound {
@@ -533,6 +533,7 @@ func TestDirectory_UnknownAddresses(t *testing.T) {
 	for _, target := range []string{
 		pathDir + "?unit=ou-missing", pathDir + "?show=everything", pathDir + "?page=0", pathDir + "?open=nothing",
 		pathDir + "?unit=a/b", pathDirUser, pathDirUser + "?id=id-missing", pathDirUser + "?id=" + idKoval + "&open=nothing",
+		pathDirUserChanges, pathDirUserChanges + "?id=a/b", dirUserChangesHref("id-missing"), dirUserChangesHref(idKoval) + "&before=" + strings.Repeat("0", maxChangesKey+1),
 	} {
 		if r := e.get(target); r.Code != http.StatusNotFound {
 			t.Errorf("%s: %d", target, r.Code)

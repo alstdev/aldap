@@ -132,7 +132,8 @@ func validOrigin(o string) bool {
 // (ErrCode otherwise). by names who did it: the account itself or an
 // administrator; origin is one of the Origin values. A secret the account
 // already has is replaced.
-func (v *Vault) EnrollTOTP(a Account, secret []byte, code, by, origin string) error {
+func (v *Vault) EnrollTOTP(a Account, secret []byte, code, by, origin string) (err error) {
+	defer v.tell(a, SecretTOTP, by, &err)
 	if a.Key == "" {
 		return errors.New("vault: account key is required")
 	}
@@ -175,7 +176,8 @@ func (v *Vault) CloseMerged(key string) error {
 
 // ResetTOTP disconnects the 2FA of an account; ErrNotFound when it has
 // none.
-func (v *Vault) ResetTOTP(a Account, by string) error {
+func (v *Vault) ResetTOTP(a Account, by string) (err error) {
+	defer v.tell(a, SecretTOTP, by, &err)
 	v.totpMu.Lock()
 	defer v.totpMu.Unlock()
 	data := map[string]any{"by": by}

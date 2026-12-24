@@ -249,17 +249,20 @@ func TestDirectory_MovedRecordDoesNotOpen(t *testing.T) {
 }
 
 // TestDirectory_OlderFormat: a file made before the chain of the history
-// gains its bucket and keeps its records; a file of this format without
-// the bucket is damaged.
+// or the log of values gains the bucket and keeps its records; a file
+// whose format has the bucket and that lacks it is damaged.
 func TestDirectory_OlderFormat(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		name   string
 		format uint32
+		gone   []string
 		want   error
 	}{
-		{"older", 1, nil},
-		{"damaged", directoryFormat, ErrCorrupted},
+		{"first", 1, []string{BucketDirChain, BucketDirValues}, nil},
+		{"before_values", 2, []string{BucketDirValues}, nil},
+		{"damaged_chain", 2, []string{BucketDirChain, BucketDirValues}, ErrCorrupted},
+		{"damaged_values", directoryFormat, []string{BucketDirValues}, ErrCorrupted},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -273,8 +276,10 @@ func TestDirectory_OlderFormat(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = db.Update(func(tx *bolt.Tx) error {
-				if err := tx.DeleteBucket([]byte(BucketDirChain)); err != nil {
-					return err
+				for _, b := range tt.gone {
+					if err := tx.DeleteBucket([]byte(b)); err != nil {
+						return err
+					}
 				}
 				return tx.Bucket([]byte(bucketDirHeader)).Put([]byte(dirHeaderFormat), binary.BigEndian.AppendUint32(nil, tt.format))
 			})
@@ -294,6 +299,7 @@ func TestDirectory_OlderFormat(t *testing.T) {
 						t.Fatal(err)
 					}
 					dirPut(t, r, BucketDirChain, "1", "a link")
+					dirPut(t, r, BucketDirValues, "e1/1", "a value")
 					if v, err := dirGet(r, BucketDirHistory, "e1/1"); err != nil || v != "a record" {
 						t.Fatalf("record = %q, %v", v, err)
 					}

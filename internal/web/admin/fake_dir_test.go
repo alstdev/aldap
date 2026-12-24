@@ -60,6 +60,8 @@ type fakeDir struct {
 	// groupErr is the refusal of the next change of a group.
 	groupErr *core.Error
 	fieldIn  core.DirFieldInput
+	// changes is the log of values of every user, the newest first.
+	changes core.CardChanges
 }
 
 // standalone makes the fake core a core with the own directory.
@@ -764,4 +766,31 @@ func (f *fakeCore) AdminDirFieldRestore(_ context.Context, who core.Caller, name
 		return core.DirField{}, &core.Error{Status: http.StatusConflict, Code: "conflict", Field: "required", Count: &n, Message: "2 entries have no value"}
 	}
 	return core.DirField{Name: name}, nil
+}
+
+// AdminDirUserChanges answers the log of values of a user: the records
+// of dir.changes, a page at a time.
+func (f *fakeCore) AdminDirUserChanges(_ context.Context, who core.Caller, id, before string, limit int) (core.CardChanges, error) {
+	if err := f.dirRead(who, "dir-user-changes "+id+" "+before); err != nil {
+		return core.CardChanges{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.dir.cards[id]
+	switch {
+	case f.role != core.RoleAdmin:
+		return core.CardChanges{}, &core.Error{Status: http.StatusForbidden, Code: "forbidden", Message: "role"}
+	case !ok:
+		return core.CardChanges{}, errDirNotFound
+	}
+	out := core.CardChanges{Days: f.dir.changes.Days, UID: c.UID}
+	for _, e := range f.dir.changes.Entries {
+		if before == "" || e.ID < before {
+			out.Entries = append(out.Entries, e)
+		}
+	}
+	if len(out.Entries) > limit {
+		out.Entries, out.More = out.Entries[:limit], true
+	}
+	return out, nil
 }

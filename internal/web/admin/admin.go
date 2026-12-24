@@ -154,6 +154,7 @@ type Core interface {
 	AdminDirOUDelete(ctx context.Context, who core.Caller, id string, version *int64, code string) error
 	AdminDirEntries(ctx context.Context, who core.Caller, q core.DirEntryQuery) (core.DirEntries, error)
 	AdminDirUser(ctx context.Context, who core.Caller, id string) (core.DirUserCard, error)
+	AdminDirUserChanges(ctx context.Context, who core.Caller, id, before string, limit int) (core.CardChanges, error)
 	AdminDirUserCreate(ctx context.Context, who core.Caller, in core.DirUserInput) (core.DirUser, error)
 	AdminDirUserUpdate(ctx context.Context, who core.Caller, id string, in core.DirUserInput) (core.DirUser, error)
 	AdminDirUserDelete(ctx context.Context, who core.Caller, id string, version *int64, code string) (core.DirUser, error)

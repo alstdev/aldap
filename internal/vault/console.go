@@ -184,7 +184,8 @@ func (v *Vault) ConsoleHash(ctx context.Context, a Account, password []byte) (st
 // PutConsolePassword keeps hash, made by ConsoleHash, as the console
 // password of the account; the one in force goes to the history. by names
 // who did it: the account itself or the administrator of the link.
-func (v *Vault) PutConsolePassword(a Account, hash, by string) error {
+func (v *Vault) PutConsolePassword(a Account, hash, by string) (err error) {
+	defer v.tell(a, SecretConsolePassword, by, &err)
 	if a.Key == "" || hash == "" {
 		return errors.New("vault: account key and hash are required")
 	}
@@ -216,7 +217,8 @@ func (v *Vault) PutConsolePassword(a Account, hash, by string) error {
 
 // DeleteConsolePassword removes the console password of the account and
 // its history; ErrNotFound when it has none.
-func (v *Vault) DeleteConsolePassword(key string) error {
+func (v *Vault) DeleteConsolePassword(key string) (err error) {
+	defer v.tell(Account{Key: key}, SecretConsolePassword, "", &err)
 	defer v.passwords.lock(key)()
 	if err := v.st.Delete(store.BucketConsolePasswords, key); err != nil {
 		return storeErr(err)

@@ -72,6 +72,7 @@ Commands:
   dir ou delete <unit>           delete an empty unit with its history *
   dir user list                  users of the own directory; --deleted lists those marked for deletion
   dir user show <user>           one user with its groups and history
+  dir user changes <user>        the data of a user before and after its changes, the newest first: when and who; a password only says that it changed; the reading is written into the log of actions with personal data
   dir user add <uid>             create a user without a password under --parent; --attr sn=SURNAME is required *
   dir user set <user>            change a user: --attr NAME=VALUE (built-in or custom field), uid=NEW renames, disabled=true or false *
   dir user move <user>           move a user to --parent *

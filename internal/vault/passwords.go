@@ -157,7 +157,8 @@ func (v *Vault) PasswordKeys() (map[string]bool, error) {
 // and NT hash (SPEC §35.7): the person signs in to the user page with the
 // password of the directory again. by names the administrator. ErrNotFound:
 // there is none.
-func (v *Vault) RemovePassword(a Account, by string) error {
+func (v *Vault) RemovePassword(a Account, by string) (err error) {
+	defer v.tell(a, SecretPassword, by, &err)
 	defer v.passwords.lock(a.Key)()
 	if err := v.st.Delete(store.BucketPasswords, a.Key); err != nil {
 		return storeErr(err)
@@ -324,7 +325,8 @@ func (v *Vault) notUsed(ctx context.Context, key string, past []string, password
 // nil) runs once the new password has passed every rule and before it is
 // kept. When confirm fails its error is returned and nothing changes, so
 // a 2FA code is used up only for a password that is accepted.
-func (v *Vault) SetPasswordAfter(ctx context.Context, a Account, password []byte, via string, confirm func() error) error {
+func (v *Vault) SetPasswordAfter(ctx context.Context, a Account, password []byte, via string, confirm func() error) (err error) {
+	defer v.tell(a, SecretPassword, a.Name, &err)
 	if a.Key == "" {
 		return errors.New("vault: account key is required")
 	}
