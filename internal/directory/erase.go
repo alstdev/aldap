@@ -271,7 +271,17 @@ func (d *Directory) eraseLocked(gone []*entry, closed time.Time) ([]events.Event
 	now := d.o.Now().UTC()
 	st := state{Seeded: true, Seq: d.seq, numbers: nums}
 	err := d.st.DirectoryUpdate(func(tx *store.DirTx) error {
-		if err := writeEntries(tx, c, &st, now); err != nil {
+		h, err := d.openHistory(tx, now)
+		if err != nil {
+			return err
+		}
+		if err := writeEntries(h, c, &st, now); err != nil {
+			return err
+		}
+		if err := h.replaceAuthors(authors, now); err != nil {
+			return err
+		}
+		if err := h.close(); err != nil {
 			return err
 		}
 		for _, e := range gone {
@@ -284,9 +294,6 @@ func (d *Directory) eraseLocked(gone []*entry, closed time.Time) ([]events.Event
 			return err
 		}
 		if err := putJSON(tx, store.BucketDirMeta, metaTombstones, append(all, tombs...)); err != nil {
-			return err
-		}
-		if err := replaceAuthors(tx, authors); err != nil {
 			return err
 		}
 		return putJSON(tx, store.BucketDirMeta, metaState, &st)
@@ -317,42 +324,10 @@ func (d *Directory) eraseLocked(gone []*entry, closed time.Time) ([]events.Event
 	return evs, nil
 }
 
-// replaceAuthors replaces, in every history record, an author that is a
-// key of authors (a folded login) by its value (an entryUUID).
-func replaceAuthors(tx *store.DirTx, authors map[string]string) error {
-	if len(authors) == 0 {
-		return nil
-	}
-	type rec struct {
-		key string
-		c   Change
-	}
-	var todo []rec
-	err := tx.ForEach(store.BucketDirHistory, func(k string, v []byte) error {
-		var c Change
-		if err := json.Unmarshal(v, &c); err != nil {
-			return fmt.Errorf("history record: %w", store.ErrCorrupted)
-		}
-		if id, ok := authors[fold(c.By)]; ok && c.By != "" {
-			c.By = id
-			todo = append(todo, rec{k, c})
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	for _, r := range todo {
-		if err := putJSON(tx, store.BucketDirHistory, r.key, r.c); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // PruneHistory deletes the history records made before before: the
 // history is part of the log of actions with personal data and has its
-// term (SPEC §27.6). It returns the number of records deleted.
+// term (SPEC §27.6); the chain keeps a checkpoint in their place (SPEC
+// §42.4). It returns the number of records deleted.
 func (d *Directory) PruneHistory(before time.Time) (int, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -361,26 +336,21 @@ func (d *Directory) PruneHistory(before time.Time) (int, error) {
 	}
 	n := 0
 	err := d.st.DirectoryUpdate(func(tx *store.DirTx) error {
-		var old []string
-		if err := tx.ForEach(store.BucketDirHistory, func(k string, v []byte) error {
-			var c Change
-			if err := json.Unmarshal(v, &c); err != nil {
-				return fmt.Errorf("history record: %w", store.ErrCorrupted)
-			}
-			if c.At.Before(before) {
-				old = append(old, k)
-			}
-			return nil
-		}); err != nil {
+		n = 0
+		h, err := d.openHistory(tx, d.o.Now().UTC())
+		if err != nil {
 			return err
 		}
-		for _, k := range old {
-			if err := tx.Delete(store.BucketDirHistory, k); err != nil {
+		last, err := h.w.Cut(before)
+		if err != nil {
+			return err
+		}
+		if last > 0 {
+			if n, err = deleteHistory(tx, last); err != nil {
 				return err
 			}
 		}
-		n = len(old)
-		return nil
+		return h.close()
 	})
 	if err != nil {
 		if errors.Is(err, store.ErrLocked) {
@@ -389,4 +359,28 @@ func (d *Directory) PruneHistory(before time.Time) (int, error) {
 		return 0, err
 	}
 	return n, nil
+}
+
+// deleteHistory deletes the history records with the numbers up to last.
+func deleteHistory(tx *store.DirTx, last uint64) (int, error) {
+	var old []string
+	err := tx.ForEach(store.BucketDirHistory, func(k string, v []byte) error {
+		var r histRecord
+		if err := json.Unmarshal(v, &r); err != nil {
+			return errHistoryRecord()
+		}
+		if r.N <= last {
+			old = append(old, k)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	for _, k := range old {
+		if err := tx.Delete(store.BucketDirHistory, k); err != nil {
+			return 0, err
+		}
+	}
+	return len(old), nil
 }

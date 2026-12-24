@@ -101,9 +101,15 @@ type Vault interface {
 	// UserLog returns a page of the log of actions with personal data of
 	// an account (SPEC §27.6).
 	UserLog(ctx context.Context, account string, offset, limit int) (PrivacyLog, error)
+	// LogVerifier checks that log against its seals (SPEC §42.4).
+	LogVerifier
 	// CardViewed records a view of the card of a user of the own
-	// directory in the log.
-	CardViewed(ctx context.Context, dirID string)
+	// directory in the log; with an error the card is not shown.
+	CardViewed(ctx context.Context, dirID string) error
+	// DiagnosticsPeople records an export of a diagnostic file in the log
+	// of every person one of names denotes; with an error the events are
+	// not handed out.
+	DiagnosticsPeople(ctx context.Context, names []string) error
 }
 
 // StoreStatus is GET /v1/store: the state of the store, never a key.

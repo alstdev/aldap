@@ -155,6 +155,9 @@ type vaultState struct {
 	// bk runs the scheduled copies of the store (nil while
 	// [store.backup] is off).
 	bk *backupState
+	// seals writes the seals of the log of actions with personal data
+	// (SPEC §42.4, logseal.go).
+	seals *sealState
 
 	// browsers are the trusted browsers of people (SPEC §39.2).
 	browsers *browsers.Service
@@ -220,6 +223,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	v := &vaultState{ev: ev, secrets: secrets, now: vaultClock, st: st, log: log, cfg: cfg.Store, mode: cfg.Server.Mode, adminKick: make(chan struct{}, 1), ntKick: make(chan struct{}, 1),
 		lostKick: make(chan struct{}, 1), lockedAt: vaultClock()}
 	v.keys = newKeyMover(v)
+	v.seals = newSealState(v, cfg.Privacy.SealDir)
 	v.ctx, v.cancel = context.WithCancel(context.Background())
 	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log})
 	v.plog = privacy.NewLog(st, vaultClock)
@@ -281,6 +285,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 		log.Error("Insigno blocks unreadable: their accounts stay blocked", "err", err)
 	}
 	v.loadInactive()
+	v.startLog()
 	if !st.Locked() {
 		if err := v.loadDirectory(); errors.Is(err, directory.ErrAdopt) {
 			return fail(err)
@@ -295,10 +300,14 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 			v.ownExpiryLoop(v.ctx)
 		}()
 	}
-	v.wg.Add(2)
+	v.wg.Add(3)
 	go func() {
 		defer v.wg.Done()
 		v.remindLoop(v.ctx)
+	}()
+	go func() {
+		defer v.wg.Done()
+		v.seals.run(v.ctx)
 	}()
 	go func() {
 		defer v.wg.Done()
@@ -583,6 +592,7 @@ func (v *vaultState) unlocked() {
 		log.Error("Insigno blocks unreadable: their accounts stay blocked", "err", err)
 	}
 	v.loadInactive()
+	v.startLog()
 	v.ev.Emit(events.Event{Event: events.StoreUnlocked, Level: events.LevelLow, Data: map[string]any{"reason": reasonUnlocked}})
 	log.Info("store unlocked")
 	_ = v.loadDirectory() //nolint:errcheck // logged; the directory stays unavailable
@@ -595,6 +605,7 @@ func (v *vaultState) unlocked() {
 	v.noteInactive()
 	v.noteLogDays()
 	v.keepSystems()
+	v.seals.wake()
 	if v.apps != nil {
 		v.apps.Forget()
 	}
@@ -610,6 +621,17 @@ func (v *vaultState) unlocked() {
 	default:
 	}
 	v.kickNT()
+}
+
+// startLog begins the chain of the log of actions with personal data over
+// the entries of a former version (SPEC §42.4).
+func (v *vaultState) startLog() {
+	if v.st.Locked() {
+		return
+	}
+	if err := v.plog.Start(); err != nil {
+		v.logger().Error("log of actions with personal data unreadable: nothing is added to it, and data of people is not shown", "err", err)
+	}
 }
 
 // mergeTOTP brings the 2FA records written before one 2FA per account to
@@ -756,6 +778,7 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 	v.configureBrowsers(cfg)
 	v.configureApprovals(cfg)
 	v.configureSystems(cfg)
+	v.seals.configure(cfg.Privacy.SealDir)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !reflect.DeepEqual(v.cfg.Key, cfg.Store.Key) {

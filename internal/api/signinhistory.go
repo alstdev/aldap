@@ -51,6 +51,8 @@ type eventQuery struct {
 	types map[string]bool
 	// signin is set for a selection of sign-ins.
 	signin *signin.Query
+	// bundle: the records go into a diagnostic file.
+	bundle bool
 }
 
 // parseEventQuery reads the parameters of GET /v1/events; the error is
@@ -72,9 +74,16 @@ func parseEventQuery(r *http.Request, now time.Time) (eventQuery, string) {
 		}
 		q.limit = n
 	}
+	var err error
+	if q.bundle, err = boolParam(r, "bundle"); err != nil {
+		return q, err.Error()
+	}
 	sq, given, msg := ParseSigninQuery(v, now)
 	if msg != "" {
 		return q, msg
+	}
+	if given && q.bundle {
+		return q, "bundle does not go with account, address, app, result, since or until"
 	}
 	if !given {
 		return q, ""

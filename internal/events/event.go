@@ -62,6 +62,13 @@ const (
 	// StoreBackupFailed reports a scheduled copy that was not made, or a
 	// rotation that failed; the copies already there stay.
 	StoreBackupFailed = "store_backup_failed"
+	// PrivacyLogMismatch reports a record of the log of actions with
+	// personal data that does not match its chain or its seals (SPEC
+	// §42.4); it names nobody.
+	PrivacyLogMismatch = "privacy_log_mismatch"
+	// PrivacySealFailed reports that the seal of the day of that log is
+	// not written.
+	PrivacySealFailed = "privacy_seal_failed"
 	// StoreBackupDownloaded reports a copy of the store taken through the
 	// API: who took it, from which address, how much and whether whole.
 	StoreBackupDownloaded = "store_backup_downloaded"

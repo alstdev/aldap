@@ -218,13 +218,41 @@ func TestComposeExamples_ScheduledBackups(t *testing.T) {
 		}
 	}
 	docker := repoFile(t, "Dockerfile")
-	if strings.Count(docker, "mkdir -p -m 0700 /out/state/var/lib/aldap /out/state/var/backups/aldap /out/state/run/aldap\n") != 2 {
+	if strings.Count(docker, "mkdir -p -m 0700 /out/state/var/lib/aldap /out/state/var/lib/aldap-seals /out/state/var/backups/aldap /out/state/run/aldap\n") != 2 {
 		t.Error("a build stage does not make the directories of the image user with mode 0700")
 	}
 	for _, stage := range []string{"build-dhi", "build-plain"} {
 		if !strings.Contains(docker, "COPY --from="+stage+" --chown=65532:65532 /out/state/var/backups/ /var/backups/\n") {
 			t.Errorf("the %s image has no /var/backups/aldap of its user", stage)
 		}
+	}
+}
+
+// TestComposeExamples_Seals: every example with a store writes the seals of
+// the log of actions with personal data into a volume of the core of their
+// own, which the image gives to its user; no web container and no tool sees
+// it (SPEC §42.4).
+func TestComposeExamples_Seals(t *testing.T) {
+	for _, mode := range []string{"proxy-admin", "vault", "standalone"} {
+		cfg, _ := exampleConfig(t, mode)
+		dir := cfg.Privacy.SealDir
+		if dir == "" {
+			t.Errorf("%s: no privacy.seal_dir", mode)
+			continue
+		}
+		mount := "aldap-seals:" + dir
+		for _, svc := range composeServices(t, repoPath(t, "deploy", "compose", mode+".yml")) {
+			has := slices.Contains(svc.list("volumes"), mount)
+			if (svc.name == "aldap") != has {
+				t.Errorf("%s.yml %s: mounts %s = %v", mode, svc.name, mount, has)
+			}
+		}
+		if !strings.Contains(repoFile(t, "Dockerfile"), " /out/state"+dir+" ") {
+			t.Errorf("%s: the image has no %s of its user", mode, dir)
+		}
+	}
+	if unit := repoFile(t, filepath.Join("deploy", "aldap.service")); !strings.Contains(unit, "\nStateDirectory=aldap aldap-seals\n") {
+		t.Error("the systemd unit has no directory for the seals")
 	}
 }
 

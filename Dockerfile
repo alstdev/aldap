@@ -32,7 +32,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldapctl ./cmd/aldapctl && \
     go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldap-web ./cmd/aldap-web && \
     mkdir -p /out/empty && \
-    mkdir -p -m 0700 /out/state/var/lib/aldap /out/state/var/backups/aldap /out/state/run/aldap
+    mkdir -p -m 0700 /out/state/var/lib/aldap /out/state/var/lib/aldap-seals /out/state/var/backups/aldap /out/state/run/aldap
 
 # ---------- build stage: plain ----------
 FROM golang:${GO_MINOR}-alpine${GOLANG_DIGEST:+@${GOLANG_DIGEST}} AS build-plain
@@ -49,7 +49,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldapctl ./cmd/aldapctl && \
     go build -buildvcs=false -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" -o /out/aldap-web ./cmd/aldap-web && \
     mkdir -p /out/empty && \
-    mkdir -p -m 0700 /out/state/var/lib/aldap /out/state/var/backups/aldap /out/state/run/aldap
+    mkdir -p -m 0700 /out/state/var/lib/aldap /out/state/var/lib/aldap-seals /out/state/var/backups/aldap /out/state/run/aldap
 
 # ---------- runtime: DHI static ----------
 FROM dhi.io/static:${DHI_STATIC_TAG}${DHI_STATIC_DIGEST:+@${DHI_STATIC_DIGEST}} AS dhi
@@ -70,8 +70,9 @@ COPY --from=build-dhi --chown=65532:65532 /out/aldapctl /usr/local/bin/aldapctl
 # stay root-owned. They are copied as entries of their parents: podman
 # build creates a copied directory itself with mode 0755 and ignores
 # --chmod on it, but keeps the mode of the entries inside. /var/backups/aldap
-# is the [store.backup] dir of the examples; not a VOLUME, since without
-# scheduled copies nothing is mounted there.
+# is the [store.backup] dir and /var/lib/aldap-seals the [privacy] seal_dir
+# of the examples; neither is a VOLUME, since without scheduled copies and
+# seals nothing is mounted there.
 COPY --from=build-dhi /out/empty /var/lib
 COPY --from=build-dhi /out/empty /var/backups
 COPY --from=build-dhi /out/empty /run

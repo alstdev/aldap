@@ -22,6 +22,12 @@ dir = "/var/lib/aldap/store"
 half1_file = "/run/secrets/store_half1"
 half2_file = "/run/secrets/store_half2"
 
+# The log of actions with personal data gets a seal a day in this directory,
+# the volume aldap-seals: with it a check finds a log that was changed
+# (docs/privacy.md, "Seals and the check").
+[privacy]
+seal_dir = "/var/lib/aldap-seals"
+
 [upstream.ad]
 servers            = ["ldaps://dc1.corp.example:636"]     # EDIT
 tls_ca_file        = "/etc/aldap/ad-ca.pem"               # the CA of your DCs (proxy-admin/aldap/ad-ca.pem)

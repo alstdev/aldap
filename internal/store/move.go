@@ -27,6 +27,12 @@ type Record struct {
 // skipped; a move whose new key is taken leaves its record where it is.
 // It returns the moves done and those left for a taken key.
 func (s *Store) MoveKeys(moves []Move, puts []Record) (done, left []Move, err error) {
+	return s.MoveKeysThen(moves, puts, nil)
+}
+
+// MoveKeysThen is MoveKeys with then as the last step of the transaction:
+// it gets the moves done, and its error takes everything back.
+func (s *Store) MoveKeysThen(moves []Move, puts []Record, then func(tx *Tx, done []Move) error) (done, left []Move, err error) {
 	aead, err := s.key()
 	if err != nil {
 		return nil, nil, err
@@ -60,6 +66,9 @@ func (s *Store) MoveKeys(moves []Move, puts []Record) (done, left []Move, err er
 			if err := b.Put([]byte(r.Key), out); err != nil {
 				return err
 			}
+		}
+		if then != nil {
+			return then(&Tx{tx: tx, aead: aead, buckets: dataBuckets}, done)
 		}
 		return nil
 	})

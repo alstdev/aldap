@@ -59,7 +59,7 @@ var EventKinds = []string{
 	"cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff", "api_call",
 	"startup", "shutdown", "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
 	"sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
-	"store_backup_done", "store_backup_failed", "store_backup_downloaded", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed",
+	"store_backup_done", "store_backup_failed", "store_backup_downloaded", "privacy_seal_failed", "privacy_log_mismatch", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed",
 	"password_set", "password_changed", "password_captured", "password_removed", "password_link_created", "password_link_used", "password_link_revoked",
 	"totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
 	"app_password_set", "app_password_revoked", "password_breached", "password_must_change", "breached_passwords_found",

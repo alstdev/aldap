@@ -366,6 +366,8 @@ type fakePanel struct {
 	recOn    bool
 	people   []string
 	found    []string
+	// logErr: the log of actions with personal data is not written.
+	logErr error
 	// alerts are the alerts that hold.
 	alerts []api.Alert
 }
@@ -586,16 +588,18 @@ func (p *fakePanel) Diagnostics(_ context.Context, n int) (api.Bundle, error) {
 		Errors: map[string]string{"metrics.txt": "metrics are disabled"}, Names: []string{"dan", "admin0"}}, nil
 }
 
-func (p *fakePanel) DiagnosticsPeople(_ context.Context, names []string) {
+func (p *fakePanel) DiagnosticsPeople(_ context.Context, names []string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.people = append(p.people, "export diagnostics "+strings.Join(names, "|"))
+	return p.logErr
 }
 
-func (p *fakePanel) RecordingPeople(_ context.Context, profile string, dns []string, act string) {
+func (p *fakePanel) RecordingPeople(_ context.Context, profile string, dns []string, act string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.people = append(p.people, act+" "+profile+" "+strings.Join(dns, "|"))
+	return p.logErr
 }
 
 func (p *fakePanel) ConfigView() (ConfigView, error) {

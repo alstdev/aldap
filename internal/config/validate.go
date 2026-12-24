@@ -135,6 +135,7 @@ func (v Validator) Validate(c *Config) *Report {
 	validateConsole(c, rep)
 	c.Privacy.validate("privacy", rep)
 	validateProxyPrivacy(c, rep)
+	validateSealDir(c, rep)
 	c.Trusted.validate("trusted_browsers", rep)
 	c.Approve.validate("approve", rep)
 	validateApprovals(c, rep)
@@ -2161,9 +2162,13 @@ var StoreFiles = []string{"vault.db", "replica.db", "directory.db"}
 // StoreCopyPrefix starts the names of the copies of the store.
 const StoreCopyPrefix = "aldap-store-"
 
+// SealsFile is the name of the file of the seals in privacy.seal_dir.
+const SealsFile = "aldap-privacy-log.seals"
+
 // ownFile names what the output file o would overwrite of the files
-// ALDAP makes itself: the store, its copies or the templates of the
-// notifications; "" when nothing.
+// ALDAP makes itself: the store, its copies, the seals of the log of
+// actions with personal data or the templates of the notifications; ""
+// when nothing.
 func (v Validator) ownFile(c *Config, o namedFile) string {
 	in := func(dir string) bool {
 		return dir != "" && (filepath.Dir(o.path) == filepath.Clean(dir) || filepath.Dir(o.real) == v.RealPath(dir))
@@ -2174,6 +2179,9 @@ func (v Validator) ownFile(c *Config, o namedFile) string {
 		}
 		if in(c.Store.Backup.Dir) && strings.HasPrefix(name, StoreCopyPrefix) {
 			return "a copy of the store"
+		}
+		if in(c.Privacy.SealDir) && strings.HasPrefix(name, SealsFile) {
+			return "the file of the seals"
 		}
 		for i := range c.Notify.Channels {
 			if in(c.Notify.Channels[i].TemplateDir) && strings.HasSuffix(name, ".tmpl") {
@@ -2211,14 +2219,15 @@ const (
 )
 
 // validateProxyPrivacy: without the personal data section [privacy] holds
-// only the terms of the sign-in history and of the log of values, and
-// those only with [store], which keeps them (SPEC §38.5, §42.3).
+// only the terms of the sign-in history and of the log of values and the
+// directory of the seals, and those only with [store], which keeps what
+// they are for (SPEC §38.5, §42.3, §42.4).
 func validateProxyPrivacy(c *Config, rep *Report) {
 	if c.PrivacySection() {
 		return
 	}
 	p := c.Privacy
-	p.SigninHistoryDays, p.ChangeValuesDays = DefaultSigninHistoryDays, DefaultChangeValuesDays
+	p.SigninHistoryDays, p.ChangeValuesDays, p.SealDir = DefaultSigninHistoryDays, DefaultChangeValuesDays, ""
 	switch {
 	case p != DefaultPrivacy():
 		rep.errorf("privacy", "needs server.mode = vault or standalone, or a profile with auth = upstream and a second_factor")
@@ -2227,6 +2236,37 @@ func validateProxyPrivacy(c *Config, rep *Report) {
 	case c.Privacy.ChangeValuesDays != DefaultChangeValuesDays && !c.Store.Enabled():
 		rep.errorf("privacy.change_values_days", "[store] is required: the log of values is kept in the store")
 	}
+}
+
+// validateSealDir checks privacy.seal_dir (SPEC §42.4): an absolute
+// directory of its own, apart from the store and its copies. A store
+// without one is a warning: nothing outside the store shows how the log
+// of actions with personal data was.
+func validateSealDir(c *Config, rep *Report) {
+	const path = "privacy.seal_dir"
+	switch dir := c.Privacy.SealDir; {
+	case dir == "" && c.Store.Enabled():
+		rep.warnf(path, "empty: the log of actions with personal data gets no seals; set a directory of its own, mounted from another volume")
+	case dir == "":
+	case !c.Store.Enabled():
+		rep.errorf(path, "[store] is required: the log of actions with personal data is kept in the store")
+	case !filepath.IsAbs(dir):
+		rep.errorf(path, "must be an absolute path")
+	default:
+		for _, other := range []string{c.Store.Dir, c.Store.Backup.Dir} {
+			if other != "" && nestedDirs(dir, other) {
+				rep.errorf(path, "must be its own directory, outside %s", other)
+			}
+		}
+	}
+}
+
+// nestedDirs reports two directories of which one is the other or lies
+// in it.
+func nestedDirs(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	const sep = string(filepath.Separator)
+	return a == b || strings.HasPrefix(a, strings.TrimSuffix(b, sep)+sep) || strings.HasPrefix(b, strings.TrimSuffix(a, sep)+sep)
 }
 
 // validateServiceRefusal checks [directory] on_service_refusal and

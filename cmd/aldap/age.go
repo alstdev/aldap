@@ -324,8 +324,8 @@ func (c *controller) PasswordExpiry(ctx context.Context, q api.ExpiryQuery) (api
 	}
 	slices.SortFunc(out.Passwords, comparePasswordExpiry)
 	if privacy.ActorOf(ctx).Role == privacy.RoleAPI {
-		for key := range sent {
-			d.recordData(ctx, key, privacy.LogEntry{Action: privacy.ActExport, What: []string{whatPasswordAge}})
+		if err := d.recordRead(ctx, privacy.LogEntry{Action: privacy.ActExport, What: []string{whatPasswordAge}}, sortedKeys(sent)...); err != nil {
+			return api.PasswordExpiryList{}, err
 		}
 	}
 	return out, nil

@@ -9,13 +9,13 @@ company are in [legal.md](legal.md). This file describes how the section works.
 | Mode | The section |
 |---|---|
 | `proxy` without `[store]` | nothing: no route, page or file |
-| `proxy` with `[store]` | only the log of actions with personal data, which records the views of the card of a user, and the terms of the sign-in history (`signin_history_days`) and of the log of values (`change_values_days`), the only keys of `[privacy]` there |
+| `proxy` with `[store]` | only the log of actions with personal data, which records the views of the card and of the sign-ins of a user, with its seals and its check (`seal_dir`), and the terms of the sign-in history (`signin_history_days`) and of the log of values (`change_values_days`), the only other keys of `[privacy]` there |
 | `proxy` with `[store]` and a profile that checks a 2FA code before the password of the directory (`auth = "upstream"`, `second_factor = "totp"`) | everything below, with the differences of «In `proxy`» |
 | `vault`, `standalone` | everything below |
 
 Every page and call of the section is for the role `admin` only. In the console it is the menu
-item «Personal data» with five tabs: «Requests», «Planned deletion», «Data breaches», «Notice»
-and «Compliance». Every action of the console is also a command of `aldapctl privacy`
+item «Personal data» with six tabs: «Requests», «Planned deletion», «Data breaches», «Notice»,
+«Compliance» and «Log of actions». Every action of the console is also a command of `aldapctl privacy`
 ([aldapctl.md](aldapctl.md)) and a call of the API ([api.md](api.md) «Privacy»). Every download
 from the console asks for a 2FA code each time.
 
@@ -92,13 +92,82 @@ days of sign-ins within the last 30 days.
 
 ## Log of actions with personal data
 
-The core records collecting, changes, views of the card of a user, selections of the sign-in
-history by a person (`view`, `signin_history`), exports (of the sign-in history: an entry
-`export` of every person in the file), forming and downloading a copy, deletion and
-anonymisation: when, who, the role, the purpose and the ground.
-A record cannot be changed or deleted. Only an administrator sees the full record, on the card
-of a user; the person sees the date, the action and the purpose in the copy of their data. The
-log is kept until the end of the year after the year of the record.
+The core records:
+
+- collecting, changes, blocks and other restrictions, deletion and anonymisation;
+- views of the card of a user, of the sign-in history of a person (`signin_history`), of this log
+  (`log`) and of a request (`request`);
+- exports: the sign-in history (an entry of every person in the file), the lists of password age
+  and of inactivity, a recording of requests, a diagnostic file (`aldapctl bundle` included);
+- forming and downloading a copy of data;
+- links for setting a password, for connecting 2FA and for the console (`link`);
+- registering and closing a request (`request`), putting off a deletion (`postpone`).
+
+Every record says when, who, the role, the purpose and the ground. Views of the same data by the
+same employee within ten minutes are one record; a view of the card hides no other view.
+
+**No record, no data.** Data of a person is shown and handed out only when the record of it is
+written: otherwise the call is refused with `503 unavailable`. A change and a sign-in go on, and
+the log of the server names the record that is missing.
+
+A person no copy of the directory has any more is recorded under the account that left the copies.
+A name that belongs to no known account is recorded under a keyed hash of the name: the log holds
+no such name, and `aldapctl privacy log <name>` finds the record.
+
+Only an administrator sees the full record, on the card of a user; the person sees the date, the
+action and the purpose in the copy of their data. The log is kept until the end of the year after
+the year of the record.
+
+### Seals and the check
+
+A record is never changed or deleted before its term. Every record has a number and is tied to
+the one before by a hash (SHA-256). In `standalone` the history of the own directory is tied in
+the same way, and the log keeps the end of it. Whoever changes a record, takes one out or adds one
+in the file of the store leaves a trace the check finds.
+
+A hash alone does not stop somebody who writes the whole log anew. For that there is a seal: once
+a day, by UTC, the core adds a line to the file `aldap-privacy-log.seals` in `privacy.seal_dir`:
+the date, the number of the last record and its hash. No name and no data of people is in it, and
+the core never deletes or changes a line.
+
+- Set `privacy.seal_dir` to a directory of its own on another volume than the store; the examples of
+  `deploy/compose/` have the volume `aldap-seals`. The core does not create the directory.
+- **Copy the file to a place outside the server regularly.** Whoever controls the server can
+  change the log and the file together; the earlier seals in your copy prove what the log was.
+- Without the directory, or when it cannot be written, the role `admin` has an alert on the
+  «Overview» page and in `aldapctl status`, and the event `privacy_seal_failed` is sent once a day.
+  Sign-ins go on.
+
+The core checks the log once a day and at every start. An administrator checks it at once in the
+console («Personal data», «Log of actions») or with `aldapctl privacy log verify`, which ends with
+the exit code 1 when something does not match. The first record that does not match is named, with
+its person; the alert stays until a check finds nothing. The event `privacy_log_mismatch` names
+nobody.
+
+| `reason` | What it means |
+|---|---|
+| `changed` | the record is not the one that was written |
+| `missing` | a record is gone |
+| `extra` | a record the core did not write |
+| `seal` | the records are not those a seal was made of: the log was written anew |
+| `short` | the log ends before a seal does: records are gone, or an older copy of the store was restored |
+| `early` | records were deleted before their term |
+| `damaged` | the file of the seals has a line that is not a seal |
+| `gone` | the last seal the core wrote is not in the file: it was replaced or put back from an older copy |
+| `unreadable` | the end of the chain cannot be read: the store was changed or damaged |
+
+When a check finds something: copy the store and the file of the seals before anything else, compare
+the file with your copy outside the server, and find out who had access to the server since the
+seal the check names. The deletion at the end of the term, an anonymisation and a change of
+`id_attribute` do not break the check.
+
+**After the store is restored from an older copy** the file holds seals of records that copy does
+not have, and the check says `short` or `seal`. Move the file away and keep it together with the date
+of the restore; the core begins a new file. The check says `gone` until the seal of that day is
+written and the log is checked again.
+
+The records made before version 0.90.0 were tied when that version first started: the check covers
+them from then on, and says nothing about what happened to them before.
 
 ## Terms and planned deletion
 

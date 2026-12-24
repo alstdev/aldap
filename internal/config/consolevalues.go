@@ -98,8 +98,9 @@ var startKeys = []string{
 
 // fileKeys are the other keys only the file sets: whom the lists of
 // breached passwords trust and whether they reach the internal network
-// (SPEC §31.8, §31.9).
-var fileKeys = []string{"vault.policy.breached_ca_file", "vault.policy.breached_allow_private"}
+// (SPEC §31.8, §31.9), and where the seals of the log of actions with
+// personal data are kept (SPEC §42.4).
+var fileKeys = []string{"vault.policy.breached_ca_file", "vault.policy.breached_allow_private", "privacy.seal_dir"}
 
 // groupKeys are the keys of the groups of console_edit (SPEC §32.11).
 var groupKeys = []string{

@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 38b, частина 4c: журнал дій з персональними даними, версія 0.90.0 (2026-12-24)
+- Ланцюжок — `internal/chain` (`Writer`, `Read`, `Hold`, файл печаток `Seals`); розділи `privacy_chain` (`vault.db`) і `dir_chain` (`directory.db`). Запис у журнал — лише через `Log.Record`/`RecordAll`/`Collect`, в історію каталогу — через `internal/directory/chain.go`; прямий `Put` у `privacy_log` чи `dir_history` перевірка назве зміненим записом.
+- Правомірне прибирання запису потребує контрольної точки (`Cut`) або примітки (`Note`): нове правило видалення без неї ламає перевірку.
+- `cmd/aldap/logseal.go` — щоденна перевірка й печатка, тривоги (`api.AlertSeal`, лише `admin`: `api.AlertsBelowAdmin`), `VerifyPrivacyLog`.
+- Читання даних людини — `recordRead` **до** показу, з помилкою — відмова; зміна — `recordData` після неї. Нове місце, що показує чи віддає дані людини, має починати з `recordRead`.
+- Людина поза копіями — `cmd/aldap/logperson.go`; ключ `name:…` не є акаунтом (`privacy.IsNameKey`).
+- Далі: 38b-4d — журнал значень для карток людей.
+
 ## Stage 38b, частина 4b: історія входів і події, версія 0.89.0 (2026-12-24)
 - `events.Event.Key` — ключ запису акаунта; ставить відправник (`vdir`, `webapi`), а для подій без ключа — `runtimeState.keyOf` → `daemon.signinKey` за індексами копій. Його зберігає лише історія входів (`signin.stored`, поле `account_key`); приймачі подій і API його не мають.
 - `signin.Query.Keys` переважає імена; `Keyed` відкидає записи без ключа (копія даних). `BucketSigninHistory` переходить із `id_attribute` разом з іншими записами (`keymove.go`), записи в черзі — `History.Move`.

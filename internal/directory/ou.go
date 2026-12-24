@@ -175,7 +175,7 @@ func (d *Directory) deleteOU(id string, version *int64, by string) ([]events.Eve
 		return nil, err
 	}
 	c := change{del: []string{id}}
-	c.evs = append(c.evs, pendingEvent{id: id, kind: KindOU, action: ActionDelete, fields: []string{}, by: by})
+	c.record(e, ActionDelete, nil, by)
 	return d.commit(c)
 }
 

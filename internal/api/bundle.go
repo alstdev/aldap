@@ -97,7 +97,6 @@ func (s *Server) bundleEvents(n int) ([]byte, []string, error) {
 		return len(recs) < n
 	})
 	var b bytes.Buffer
-	data := make([]map[string]any, 0, 2*len(recs))
 	for i := range recs {
 		raw, err := json.Marshal(recs[i])
 		if err != nil {
@@ -109,9 +108,17 @@ func (s *Server) bundleEvents(n int) ([]byte, []string, error) {
 		}
 		b.Write(red)
 		b.WriteByte('\n')
+	}
+	return b.Bytes(), eventNames(recs), nil
+}
+
+// eventNames are the names of accounts the events hold.
+func eventNames(recs []events.Record) []string {
+	data := make([]map[string]any, 0, 2*len(recs))
+	for i := range recs {
 		data = append(data, map[string]any{"account": recs[i].Account}, recs[i].Data)
 	}
-	return b.Bytes(), diag.Names(data), nil
+	return diag.Names(data)
 }
 
 // metricsText is the answer of GET /metrics.

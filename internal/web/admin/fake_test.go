@@ -51,6 +51,11 @@ var testNow = time.Date(2026, 12, 10, 10, 45, 0, 0, time.UTC)
 // with the data of the mockups.
 type fakeCore struct {
 	mu sync.Mutex
+	// seals is the state of the seals of the log of actions with personal
+	// data.
+	seals core.LogSeals
+	// failLogVerify is the answer of a check that was not made.
+	failLogVerify error
 	// storeStays keeps the store locked after AdminStoreUnlock.
 	storeStays bool
 	// rec is the recording of the applications: nil files for an

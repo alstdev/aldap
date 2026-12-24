@@ -2,9 +2,9 @@
 <h1>{{.T "privacy.title"}}</h1>
 <span class="muted">{{.T "privacy.lead"}}</span>
 </div>
-<nav class="tabs" aria-label="{{.T "privacy.sections"}}">
+{{if .Sections}}<nav class="tabs" aria-label="{{.T "privacy.sections"}}">
 {{range .Sections}}<a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a>
-{{end}}</nav>{{end}}
+{{end}}</nav>{{end}}{{end}}
 
 {{define "card-log"}}{{if .Log}}<section class="section" aria-labelledby="log-h">
 <h2 id="log-h">{{.T "log.title"}}</h2>

@@ -66,8 +66,14 @@ func passAfter(clk *webClock, v *vaultState, days int) {
 
 func privacyApp(t *testing.T, uids ...string) (*running, *webClock, []directory.User) {
 	t.Helper()
+	return privacyAppWith(t, "", uids...)
+}
+
+// privacyAppWith is privacyApp with more keys of [privacy].
+func privacyAppWith(t *testing.T, keys string, uids ...string) (*running, *webClock, []directory.User) {
+	t.Helper()
 	clk := privacyClock(t)
-	r := startOwnAppWith(t, []string{"uid", "cn", "mail", "memberOf", "objectClass"}, privacyExtra)
+	r := startOwnAppWith(t, []string{"uid", "cn", "mail", "memberOf", "objectClass"}, privacyExtra+keys)
 	d := r.d.state.vault.dir
 	people, groups := ownUnits(t, d)
 	us := make([]directory.User, 0, len(uids))

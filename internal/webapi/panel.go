@@ -166,13 +166,15 @@ type Panel interface {
 	// RecordingPeople writes the action act (privacy.ActExport,
 	// privacy.ActView) into the log of actions with personal data of
 	// every person whose entry of the profile one of dns names.
-	RecordingPeople(ctx context.Context, profile string, dns []string, act string)
+	// With an error the recording is not handed out.
+	RecordingPeople(ctx context.Context, profile string, dns []string, act string) error
 	// Diagnostics collects the diagnostic bundle with the last n events
 	// (SPEC §33.3, level 3); DiagnosticsPeople writes an export into the
 	// log of actions with personal data of every person one of names
 	// denotes.
 	Diagnostics(ctx context.Context, n int) (api.Bundle, error)
-	DiagnosticsPeople(ctx context.Context, names []string)
+	// With an error the bundle is not handed out.
+	DiagnosticsPeople(ctx context.Context, names []string) error
 	// ConfigView is the configuration in force with the origin of every
 	// key and the result of its check (SPEC §33.3, level 3).
 	ConfigView() (ConfigView, error)
@@ -214,9 +216,11 @@ type Panel interface {
 	// UserLog returns a page of the log of actions with personal data of
 	// an account (SPEC §27.6).
 	UserLog(ctx context.Context, account string, offset, limit int) (api.PrivacyLog, error)
+	// LogVerifier checks that log against its seals (SPEC §42.4).
+	api.LogVerifier
 	// CardViewed records a view of the card of a user of the own
-	// directory in the log.
-	CardViewed(ctx context.Context, dirID string)
+	// directory in the log; with an error the card is not shown.
+	CardViewed(ctx context.Context, dirID string) error
 	// CheckUpstreams checks every directory again at once, also after it
 	// refused the service account (SPEC §32.4, «Check now»).
 	CheckUpstreams() error

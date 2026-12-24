@@ -89,7 +89,10 @@ func bundleEvents(s *session, c *client, seq uint64, n int) ([]byte, error) {
 	if seq > uint64(n) { //nolint:gosec // n is 1..10000
 		since = seq - uint64(n) //nolint:gosec // see above
 	}
-	raw, _, err := c.EventsRaw(s.ctx(), afterQuery(since, n, nil))
+	// The server records whose data leaves in the file.
+	q := afterQuery(since, n, nil)
+	q.Set("bundle", "true")
+	raw, _, err := c.EventsRaw(s.ctx(), q)
 	if err != nil {
 		return nil, err
 	}

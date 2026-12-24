@@ -226,6 +226,14 @@ func alertText(a alertView) string {
 		return fmt.Sprintf("attack: %s, accounts %d, addresses %d", object, a.Accounts, a.Addresses)
 	case alertHeld:
 		return fmt.Sprintf("a snapshot of %s waits for review: aldapctl sync review %s", object, object)
+	case alertSeal:
+		switch a.Reason {
+		case sealNotSet:
+			return "the log of actions with personal data gets no seals: set privacy.seal_dir in the configuration file"
+		case sealUnavailable:
+			return "the seal of the log of actions with personal data is not written: check the volume of privacy.seal_dir"
+		}
+		return "the log of actions with personal data does not match: aldapctl privacy log verify"
 	case alertDisk:
 		if a.FreePercent != nil {
 			return fmt.Sprintf("disk space is running out: volume %s, %d%% free", object, *a.FreePercent)

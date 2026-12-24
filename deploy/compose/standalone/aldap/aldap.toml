@@ -33,6 +33,12 @@ dir = "/var/backups/aldap"
 # every = "24h"
 # keep  = 14
 
+# The log of actions with personal data gets a seal a day in this directory,
+# the volume aldap-seals: with it a check finds a log that was changed
+# (docs/privacy.md, "Seals and the check").
+[privacy]
+seal_dir = "/var/lib/aldap-seals"
+
 # The second half from a Keyholder on another host instead of a file
 # (docs/vault.md, "Second half from a Keyholder"): remove half2_file above,
 # uncomment these lines and the secret keyholder_key in standalone.yml.

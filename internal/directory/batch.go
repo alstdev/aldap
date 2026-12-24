@@ -248,10 +248,17 @@ func (d *Directory) flush(b *batch, nums numbers) (uint64, error) {
 	now := d.o.Now().UTC()
 	st := state{Seeded: true, Seq: d.seq, numbers: nums}
 	err := d.st.DirectoryUpdate(func(tx *store.DirTx) error {
+		h, err := d.openHistory(tx, now)
+		if err != nil {
+			return err
+		}
 		for _, c := range b.changes {
-			if err := writeEntries(tx, c, &st, now); err != nil {
+			if err := writeEntries(h, c, &st, now); err != nil {
 				return err
 			}
+		}
+		if err := h.close(); err != nil {
+			return err
 		}
 		return putJSON(tx, store.BucketDirMeta, metaState, st)
 	})

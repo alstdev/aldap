@@ -406,6 +406,7 @@ var commands = []command{
 	{name: "privacy request copy", args: "<id>", summary: "form the copy of data of a request for a copy in --lang and close the request", mutating: true, flags: []string{"lang", "json"}, min: 1, max: 1, run: cmdPrivacyRequestCopy},
 	{name: "privacy request download", args: "<id>", summary: "the copy of data of a written request as an HTML file; every download is in the log of the person", flags: []string{"out", "force"}, min: 1, max: 1, run: cmdPrivacyRequestDownload},
 	{name: "privacy log", args: "<user>", summary: "actions with the personal data of a person: who, when, what and why", flags: []string{"json"}, min: 1, max: 1, run: cmdPrivacyLog},
+	{name: "privacy log verify", summary: "check that log and its seals; exit code 1 when a record does not match", flags: []string{"json"}, run: cmdPrivacyLogVerify},
 	{name: "privacy planned", summary: "what is deleted or anonymised in the next 7 days, and a held deletion", flags: []string{"json"}, run: cmdPrivacyPlanned},
 	{name: "privacy postpone", args: "<user>", summary: "postpone the next deletion of a user by --days with a --reason", mutating: true, flags: []string{"days", "reason", "json"}, min: 1, max: 1, run: cmdPrivacyPostpone},
 	{name: "privacy confirm", summary: "run a deletion held over privacy.mass_guard accounts after checking its list", mutating: true, flags: []string{"json"}, run: cmdPrivacyConfirm},

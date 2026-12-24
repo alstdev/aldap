@@ -219,33 +219,48 @@ func (v *vaultState) accountHash(name string) (string, bool) {
 }
 
 // PrepareSignins implements api.SigninHistory: a selection by a person
-// takes every name of the account found in the copies of the directory,
-// and their hashes with events.hash_accounts; it is an entry of the log
-// of actions with personal data of the account (SPEC §27.6).
+// takes every name of the account found in the copies of the directory or
+// among those that left them, and their hashes with events.hash_accounts;
+// it is an entry of the log of actions with personal data (SPEC §27.6),
+// and without that entry there is no answer.
 func (c *controller) PrepareSignins(ctx context.Context, q signin.Query) (signin.Query, error) {
-	q, _ = c.prepareSignins(ctx, q, privacy.ActView)
-	return q, nil
+	q, _, err := c.prepareSignins(ctx, q, privacy.ActView)
+	return q, err
 }
 
 // prepareSignins completes a selection by a person like PrepareSignins
-// and records act in the log of the account; key is that account, empty
-// when the name is in no copy.
-func (c *controller) prepareSignins(ctx context.Context, q signin.Query, act string) (signin.Query, string) {
-	if !q.Person() {
-		return q, ""
+// and records act in the log; it returns the keys of that log.
+func (c *controller) prepareSignins(ctx context.Context, q signin.Query, act string) (signin.Query, []string, error) {
+	if len(q.Accounts) == 0 {
+		return q, nil, nil
 	}
 	d := c.daemon()
-	key := ""
+	v := d.state.vault
 	names := slices.Clone(q.Accounts)
 	if ca, err := d.findCopyAccount(q.Accounts[0]); err == nil {
-		names = addNames(names, signinNamesOf(&ca.acct)...)
-		key = ca.acct.Key()
-		q.Keys = []string{key}
-		d.recordData(ctx, key, privacy.LogEntry{Action: act, What: []string{whatSigninHistory}})
+		names, q.Keys = addNames(names, signinNamesOf(&ca.acct)...), []string{ca.acct.Key()}
+	} else if v != nil {
+		a, ok, err := v.lostNamed(q.Accounts[0])
+		if err != nil {
+			return q, nil, vaultAPIError(err)
+		}
+		if ok {
+			names, q.Keys = addNames(names, signinNamesOf(&a)...), []string{a.Key()}
+		}
 	}
 	q.Accounts = names
 	q.Hashes = d.signinHashes(names)
-	return q, key
+	if v == nil || v.plog == nil {
+		return q, nil, nil
+	}
+	keys := q.Keys
+	if len(keys) == 0 {
+		var err error
+		if keys, err = d.signinOwners(v, &q); err != nil {
+			return q, nil, vaultAPIError(err)
+		}
+	}
+	return q, keys, d.recordRead(ctx, privacy.LogEntry{Action: act, What: []string{whatSigninHistory}}, keys...)
 }
 
 // signinNamesOf are the names an account of a copy signs in with.
@@ -281,7 +296,10 @@ func (c *controller) SignIns(ctx context.Context, q signin.Query, export bool) (
 	if export {
 		act = privacy.ActExport
 	}
-	q, key := c.prepareSignins(ctx, q, act)
+	q, done, err := c.prepareSignins(ctx, q, act)
+	if err != nil {
+		return webapi.SigninList{}, err
+	}
 	recs, kept, err := c.FindSignins(q)
 	if err != nil {
 		return webapi.SigninList{}, err
@@ -294,41 +312,27 @@ func (c *controller) SignIns(ctx context.Context, q signin.Query, export bool) (
 		out.Records = []events.Record{}
 	}
 	if export {
-		c.daemon().recordSigninExport(ctx, out.Records, key)
+		if err := c.daemon().recordSigninExport(ctx, out.Records, done); err != nil {
+			return webapi.SigninList{}, err
+		}
 	}
 	return out, nil
 }
 
-// recordSigninExport writes an entry of the export of the sign-in
-// history in the log of every account of recs found in the copies of the
-// directory (SPEC §38.5); done is the account already recorded.
-func (d *daemon) recordSigninExport(ctx context.Context, recs []events.Record, done string) {
-	if v := d.state.vault; v == nil || v.plog == nil {
-		return
+// recordSigninExport writes an entry of the export of the sign-in history
+// in the log of everybody recs has sign-ins of (SPEC §38.5); done are the
+// keys already recorded.
+func (d *daemon) recordSigninExport(ctx context.Context, recs []events.Record, done []string) error {
+	v := d.state.vault
+	if v == nil || v.plog == nil {
+		return nil
 	}
-	seen, names := map[string]bool{done: true}, map[string]bool{}
-	for i := range recs {
-		if k := recs[i].Key; k != "" {
-			if !seen[k] {
-				seen[k] = true
-				d.recordData(ctx, k, privacy.LogEntry{Action: privacy.ActExport, What: []string{whatSigninHistory}})
-			}
-			continue
-		}
-		n := strings.ToLower(recs[i].Account)
-		if n == "" || names[n] {
-			continue
-		}
-		names[n] = true
-		ca, err := d.findCopyAccount(recs[i].Account)
-		if err != nil {
-			continue
-		}
-		if k := ca.acct.Key(); !seen[k] {
-			seen[k] = true
-			d.recordData(ctx, k, privacy.LogEntry{Action: privacy.ActExport, What: []string{whatSigninHistory}})
-		}
+	keys, err := d.signinKeys(v, recs)
+	if err != nil {
+		return vaultAPIError(err)
 	}
+	keys = slices.DeleteFunc(keys, func(k string) bool { return slices.Contains(done, k) })
+	return d.recordRead(ctx, privacy.LogEntry{Action: privacy.ActExport, What: []string{whatSigninHistory}}, keys...)
 }
 
 // cardSignins is how many sign-ins the card of an account shows.

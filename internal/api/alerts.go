@@ -13,10 +13,12 @@ const (
 	AlertAttack      = "attack"
 	AlertHeld        = "sync_held"
 	AlertDisk        = "disk_low"
+	// AlertSeal is for the role admin only (SPEC §42.4).
+	AlertSeal = "log_seal"
 )
 
 // AlertCauses lists every cause in the order the alerts are shown.
-var AlertCauses = []string{AlertDirectory, AlertStoreLocked, AlertBackup, AlertLockdown, AlertAttack, AlertHeld, AlertDisk}
+var AlertCauses = []string{AlertDirectory, AlertStoreLocked, AlertBackup, AlertLockdown, AlertAttack, AlertHeld, AlertDisk, AlertSeal}
 
 // BackupStale is the Reason of AlertBackup when the scheduled copies are
 // late; the other reasons are those of store_backup_failed.
@@ -29,14 +31,27 @@ type Alert struct {
 	Since time.Time `json:"since"`
 	// Object is what the alert is about: the name of the directory
 	// ([upstream]), the profile, the kind of the attack, or the volume
-	// (store, backup, events).
+	// (store, backup, events, seals).
 	Object string `json:"object,omitempty"`
 	// Reason says why: refused for a directory that refuses the service
-	// account, the reason of store_locked or of store_backup_failed.
+	// account, the reason of store_locked or of store_backup_failed,
+	// SealNotSet, SealUnavailable or SealMismatch.
 	Reason string `json:"reason,omitempty"`
 	// Accounts and Addresses count what an attack touches.
 	Accounts  int `json:"accounts,omitempty"`
 	Addresses int `json:"addresses,omitempty"`
 	// FreePercent is the free space of the volume.
 	FreePercent *int `json:"free_percent,omitempty"`
+}
+
+// AlertsBelowAdmin leaves out the alerts only the role admin and the scope
+// admin see.
+func AlertsBelowAdmin(all []Alert) []Alert {
+	out := make([]Alert, 0, len(all))
+	for i := range all {
+		if all[i].Cause != AlertSeal {
+			out = append(out, all[i])
+		}
+	}
+	return out
 }

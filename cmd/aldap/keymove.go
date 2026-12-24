@@ -125,6 +125,20 @@ func splitLogKey(key string) (before, account, after string) {
 	return "", account, after
 }
 
+// movedLogs are the accounts whose entries of the log of actions with
+// personal data moved, from the former key to the new one.
+func movedLogs(done []store.Move) map[string]string {
+	out := map[string]string{}
+	for i := range done {
+		if m := &done[i]; m.Bucket == store.BucketPrivacyLog {
+			from, _ := privacy.SplitLogKey(m.From)
+			to, _ := privacy.SplitLogKey(m.To)
+			out[from] = to
+		}
+	}
+	return out
+}
+
 func splitDraftKey(key string) (before, account, after string) {
 	before, account = cfgstore.SplitKey(key)
 	return before, account, ""
@@ -419,7 +433,8 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 	var done, taken []store.Move
 	err = k.v.alone(func() error {
 		var err error
-		done, taken, err = k.v.st.MoveKeys(p.moves, []store.Record{{Bucket: store.BucketSettings, Key: keySettingPrefix + name, Value: raw}})
+		done, taken, err = k.v.st.MoveKeysThen(p.moves, []store.Record{{Bucket: store.BucketSettings, Key: keySettingPrefix + name, Value: raw}},
+			func(tx *store.Tx, done []store.Move) error { return k.v.plog.Moved(tx, movedLogs(done)) })
 		return err
 	})
 	if err != nil {

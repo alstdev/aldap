@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.90.0]
+- **The log of actions with personal data can be checked.** Every record is tied to the one before by a hash, in `standalone` also the history of the own directory. Once a day the core adds a seal (the date, a number, a hash) to a file in the new `privacy.seal_dir`, outside the store. The check runs every day, at the start, in the console («Personal data», «Log of actions») and with `aldapctl privacy log verify`; it names the first record that does not match (docs/privacy.md «Seals and the check»).
+- **Set `privacy.seal_dir`** to a directory on a volume of its own and copy its file regularly to a place outside the server. Until then `aldap check` warns and the role `admin` has an alert. The Compose examples have the volume `aldap-seals`; an existing deployment adds the volume and the key.
+- **Data of a person is shown only when the record of it is written.** While the log cannot be written, cards, sign-ins, requests, exports and the diagnostic file answer `503 unavailable`. Changes and sign-ins go on.
+- **More in the log**: links for a password, for 2FA and for the console, requests registered, read and closed, a deletion put off, the log itself when it is read, `aldapctl bundle`, and selections of sign-ins of people who left the directory. A view of the card hides no other view.
+- The history of a deleted unit of the own directory stays until the end of its term.
+- New events `privacy_seal_failed` (`medium`) and `privacy_log_mismatch` (`high`); `disk_low` knows the volume `seals`. New calls `GET /v1/privacy/log/seals`, `POST /v1/privacy/log/verify`; `GET /v1/events` takes `bundle=true`.
+- The schema of the store is 20 and the format of `directory.db` is 2: an older version does not open them. Take a copy of the store before the update to be able to go back.
+
 ## [0.89.0]
 - **Sign-in history: a record belongs to the account, not to the login.** When a login changes or is given to somebody else, the card, the selections by a person and the copy of data show the sign-ins of the right person. The copy of data leaves out the records made before this version and those of a name no copy of the directory knew: they carry a name only (docs/limitations.md).
 - **Anonymisation** finds every record of the person in the sign-in history, former logins, locks and the sign-ins of the last second included. Of the data of an event the history keeps a fixed list of fields, none of which names a person.

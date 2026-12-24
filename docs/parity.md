@@ -66,6 +66,7 @@ or adds a row with the reason.
 | List the accounts of the directory copies | 1 | `GET /v1/users`, `GET /v1/web/admin/users` | `GET /users` | `user list` | — |
 | Show one account | 1 | `GET /v1/users/{account}`, `GET /v1/web/admin/users/{account}` | `GET /users/card` | `user show` | — |
 | Log of actions with the personal data of a person | 1 | `GET /v1/privacy/log`, `GET /v1/web/admin/users/{account}/log` | `GET /users/card` | `privacy log` | — |
+| Check of the log of actions with personal data and of its seals | 1 | `GET /v1/privacy/log/seals`, `POST /v1/privacy/log/verify`, `GET /v1/web/admin/log-check`, `POST /v1/web/admin/log-check` | `GET /privacy/log`, `POST /privacy/log/verify` | `privacy log verify` | — |
 | Create the link for setting an Insigno password | 2 | `POST /v1/users/{account}/link`, `POST /v1/web/admin/users/{account}/link` | `POST /users/link` | `user link` | — |
 | Revoke the link | 2 | `DELETE /v1/users/{account}/link`, `DELETE /v1/web/admin/users/{account}/link` | `POST /users/link/revoke` | `user link-revoke` | — |
 | Create the link for connecting 2FA to an account that signs in with the password of the directory | 2 | `POST /v1/users/{account}/totp-link`, `POST /v1/web/admin/users/{account}/totp-link` | `POST /users/app/link` | `user totp-link` | — |

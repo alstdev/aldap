@@ -143,8 +143,17 @@ func (p *fakePanel) UserLog(_ context.Context, account string, offset, limit int
 		p.note("log %s %d %d", account, offset, limit)
 }
 
-func (p *fakePanel) CardViewed(_ context.Context, dirID string) {
+func (p *fakePanel) CardViewed(_ context.Context, dirID string) error {
 	_ = p.note("viewed %s", dirID)
+	return p.logErr
+}
+
+func (p *fakePanel) PrivacyLogState(context.Context) (api.LogSeals, error) {
+	return api.LogSeals{State: api.SealUnavailable, Last: "2026-07-14"}, p.note("log seals")
+}
+
+func (p *fakePanel) VerifyPrivacyLog(context.Context) (api.LogCheck, error) {
+	return api.LogCheck{Entries: 5, Mismatches: []api.LogMismatch{{Log: api.LogOfActions, Reason: "changed", Number: 2, Account: "j.smith"}}}, p.note("log verify")
 }
 
 // TestRequests_Console: the requests of the console are for the role admin;

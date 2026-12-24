@@ -19,6 +19,7 @@ func TestAlertText(t *testing.T) {
 		api.AlertAttack:      "attack: spray, accounts 14, addresses 3",
 		api.AlertHeld:        "a snapshot of app waits for review: aldapctl sync review app",
 		api.AlertDisk:        "disk space is running out: volume store, 7% free",
+		api.AlertSeal:        "the log of actions with personal data does not match: aldapctl privacy log verify",
 	}
 	in := map[string]alertView{
 		api.AlertDirectory:   {Object: "corp"},
@@ -27,6 +28,7 @@ func TestAlertText(t *testing.T) {
 		api.AlertAttack:      {Object: "spray", Accounts: 14, Addresses: 3},
 		api.AlertHeld:        {Object: "app"},
 		api.AlertDisk:        {Object: "store", FreePercent: &free},
+		api.AlertSeal:        {Reason: api.SealMismatch},
 	}
 	for _, cause := range api.AlertCauses {
 		a := in[cause]
@@ -41,6 +43,8 @@ func TestAlertText(t *testing.T) {
 	}{
 		{alertView{Cause: api.AlertDirectory, Object: "corp", Reason: "refused"}, "directory corp: the service account is refused"},
 		{alertView{Cause: api.AlertBackup, Reason: api.BackupStale}, "the scheduled copies of the store are late"},
+		{alertView{Cause: api.AlertSeal, Reason: api.SealNotSet}, "the log of actions with personal data gets no seals: set privacy.seal_dir in the configuration file"},
+		{alertView{Cause: api.AlertSeal, Reason: api.SealUnavailable}, "the seal of the log of actions with personal data is not written: check the volume of privacy.seal_dir"},
 		{alertView{Cause: "newer", Object: "x\x1b[2J"}, "newer "},
 	} {
 		if got := alertText(c.a); !strings.HasPrefix(got, c.want) || strings.Contains(got, "\x1b") {

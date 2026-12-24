@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"aldap/internal/api"
+	"aldap/internal/dirstate"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/privacy"
+	"aldap/internal/store"
 	"aldap/internal/webapi"
 )
 
@@ -23,14 +26,33 @@ func (c *controller) Diagnostics(ctx context.Context, n int) (api.Bundle, error)
 // DiagnosticsPeople writes an export of a diagnostic bundle into the log
 // of actions with personal data for every account the names of its events
 // may denote.
-func (c *controller) DiagnosticsPeople(ctx context.Context, names []string) {
+func (c *controller) DiagnosticsPeople(ctx context.Context, names []string) error {
 	d := c.daemon()
-	for _, key := range d.nameKeys(names) {
-		d.recordData(ctx, key, privacy.LogEntry{Action: privacy.ActExport, What: []string{webapi.WhatDiagnostics}})
-	}
+	return d.recordRead(ctx, privacy.LogEntry{Action: privacy.ActExport, What: []string{webapi.WhatDiagnostics}}, d.nameKeys(names)...)
 }
 
-// nameKeys returns the keys of the accounts of the copies the names
+// namedAccounts are the accounts a name in an event may denote: those of
+// the copies and those that left them (SPEC §32.3).
+func (d *daemon) namedAccounts() []dirstate.Account {
+	var out []dirstate.Account
+	for _, ca := range d.copyAccounts() {
+		if !ca.acct.NoID {
+			out = append(out, ca.acct)
+		}
+	}
+	if v := d.state.vault; v != nil {
+		records, err := v.lostRecords()
+		if err != nil && !errors.Is(err, store.ErrLocked) {
+			v.logger().Error("the records of lost access are not read", "err", err)
+		}
+		for _, r := range records {
+			out = append(out, r.Account)
+		}
+	}
+	return out
+}
+
+// nameKeys returns the keys of the accounts of namedAccounts the names
 // denote, as accountMatcher takes a name (account key, account name,
 // DOMAIN\user, UPN or upstream DN), each once. A name that denotes several
 // accounts gives all of them: the bundle may show any of them.
@@ -39,16 +61,10 @@ func (d *daemon) nameKeys(names []string) []string {
 		return nil
 	}
 	index := map[string][]string{}
-	put := func(k, key string) {
-		if k != "" {
-			index[k] = append(index[k], key)
-		}
-	}
-	for _, ca := range d.copyAccounts() {
-		a := &ca.acct
-		if a.NoID {
-			continue
-		}
+	put := func(k, key string) { index[k] = append(index[k], key) }
+	accts := d.namedAccounts()
+	for i := range accts {
+		a := &accts[i]
 		key := a.Key()
 		put("key:"+key, key)
 		if a.SAM != "" {

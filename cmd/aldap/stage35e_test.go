@@ -259,7 +259,8 @@ func TestStage35e_VaultPerson(t *testing.T) {
 	// A selection without a person is no entry of anybody.
 	ipcEvents(t, r, url.Values{"result": {"ok"}})
 	for _, e := range entriesOf(t, r, "bob.brown") {
-		if e.Action == privacy.ActView {
+		// Reading the log here is a view of its own.
+		if e.Action == privacy.ActView && !slices.Contains(e.What, privacy.ViewLog) {
 			t.Errorf("a view of bob: %+v", e)
 		}
 	}

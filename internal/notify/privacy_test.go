@@ -42,6 +42,10 @@ func pdEvent(kind string) events.Event {
 		reason = "dial tcp 198.51.100.10:636: connection refused"
 	case events.StoreLocked, events.StoreUnlocked:
 		reason = "wrong_key"
+	case events.PrivacySealFailed:
+		reason = "unavailable"
+	case events.PrivacyLogMismatch:
+		reason = "changed"
 	case events.StoreBackupFailed:
 		reason = "write"
 	case events.BreachedListFailed:

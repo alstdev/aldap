@@ -268,6 +268,8 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: adminPrefix + "users", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleUsers},
 	{Route: Route{Method: "GET", Path: adminPrefix + "users/{account}", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleUser},
 	{Route: Route{Method: "GET", Path: adminPrefix + "users/{account}/log", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleUserLog},
+	{Route: Route{Method: "GET", Path: adminPrefix + "log-check", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleLogSeals},
+	{Route: Route{Method: "POST", Path: adminPrefix + "log-check", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleLogVerify},
 	{Route: Route{Method: "POST", Path: adminPrefix + "users/{account}/block", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserBlock},
 	{Route: Route{Method: "DELETE", Path: adminPrefix + "users/{account}/block", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserUnblock},
 	{Route: Route{Method: "POST", Path: adminPrefix + "users/{account}/link", App: AppAdmin, Session: true, MinRole: operator, Sensitive: true}, h: (*Server).handleUserLink},

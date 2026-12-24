@@ -38,6 +38,7 @@ var alertCauses = map[string]alertCause{
 	core.AlertAttack:      {"overview.alert.attack", pathLocks + "#sp-h", "overview.alert.locks"},
 	core.AlertHeld:        {"overview.held.title", pathSync, "overview.held.review"},
 	core.AlertDisk:        {"overview.alert.disk", "", "overview.alert.settings"},
+	core.AlertSeal:        {"overview.alert.seal", pathLogCheck, "overview.alert.seal_open"},
 }
 
 // alertVolumes are the names of the volumes with the key that says how
@@ -46,12 +47,19 @@ var alertVolumes = map[string]struct{ name, key string }{
 	"store":  {"overview.alert.volume.store", "server.disk_free_warn_percent"},
 	"backup": {"overview.alert.volume.backup", "store.backup.keep"},
 	"events": {"overview.alert.volume.events", "events.file.max_files"},
+	"seals":  {"overview.alert.volume.seals", "privacy.seal_dir"},
 }
 
 // alertReasons say why the last scheduled copy is missing.
 var alertReasons = map[string]string{
 	"dir": "overview.alert.backup_dir", "write": "overview.alert.backup_write", "rotate": "overview.alert.backup_rotate",
 	"stale": "overview.backup.stale",
+}
+
+// sealReasons say what is wrong with the log of actions with personal data
+// or its seals.
+var sealReasons = map[string]string{
+	core.SealNotSet: "overview.alert.seal_not_set", core.SealUnavailable: "overview.alert.seal_unavailable", core.SealMismatch: "overview.alert.seal_mismatch",
 }
 
 // alertKinds are the texts of the kinds of an attack.
@@ -100,6 +108,10 @@ func (h *Handler) alertDetail(r *http.Request, p *overviewPage, ov core.Overview
 		v.Text = p.T("overview.store.locked_note")
 	case core.AlertBackup:
 		if key := alertReasons[a.Reason]; key != "" {
+			v.Text = p.T(key)
+		}
+	case core.AlertSeal:
+		if key := sealReasons[a.Reason]; key != "" {
 			v.Text = p.T(key)
 		}
 	case core.AlertLockdown:

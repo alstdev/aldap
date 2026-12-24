@@ -352,7 +352,9 @@ func (c *controller) User(ctx context.Context, account string) (api.User, error)
 	if err != nil {
 		return api.User{}, err
 	}
-	d.recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActView})
+	if err := d.recordRead(ctx, privacy.LogEntry{Action: privacy.ActView}, ca.acct.Key()); err != nil {
+		return api.User{}, err
+	}
 	rec, err := userState(v)
 	if err != nil {
 		return api.User{}, err
@@ -372,7 +374,7 @@ func (c *controller) UserLink(ctx context.Context, account, by string) (api.User
 // the administrator selection — elsewhere an own password would open
 // nothing — and, for an account with a role in the console, only by the
 // role admin (SPEC §18.5, §21.1, §32.5).
-func (c *controller) UserLinkAs(_ context.Context, account, by, role string) (api.UserLink, error) {
+func (c *controller) UserLinkAs(ctx context.Context, account, by, role string) (api.UserLink, error) {
 	v, err := c.ownPasswords()
 	if err != nil {
 		return api.UserLink{}, err
@@ -398,6 +400,7 @@ func (c *controller) UserLinkAs(_ context.Context, account, by, role string) (ap
 	if err != nil {
 		return api.UserLink{}, vaultAPIError(err)
 	}
+	d.recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActLink, What: []string{privacy.LinkPassword}})
 	return api.UserLink{Account: ca.acct.Name(), Code: l.Code, Purpose: l.Purpose, Expires: l.Expires,
 		URL: portalLinkURL(d.cfg.Web.Portal.BaseURL, l.Code)}, nil
 }

@@ -428,12 +428,11 @@ func TestOU_Delete(t *testing.T) {
 	if err := f.d.DeleteOU(gs[0].ID, nil, "alice"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a group deleted as a unit: %v", err)
 	}
-	// The history of a deleted unit goes with it.
-	var left int
-	if err := f.st.DirectoryView(func(tx *store.DirTx) error {
-		return tx.ForEachPrefix(store.BucketDirHistory, sub.ID+"/", func(string, []byte) error { left++; return nil })
-	}); err != nil || left != 0 {
-		t.Fatalf("history of a deleted unit: %d records, %v", left, err)
+	// The history of a deleted unit stays for its term, with the deletion
+	// (SPEC §42.4: the log is only added to).
+	hist, err := f.d.History(sub.ID)
+	if err != nil || len(hist) != 2 || hist[0].Action != ActionDelete || hist[0].By != "alice" || hist[1].Action != ActionCreate {
+		t.Fatalf("history of a deleted unit: %+v, %v", hist, err)
 	}
 }
 

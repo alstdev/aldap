@@ -76,9 +76,12 @@ var notifyData = map[string][]string{
 	events.SystemDisconnected: {"system"},
 	// Where the values now come from and the names of the keys (SPEC
 	// §33.4); never a value or who changed them.
-	events.ConfigChanged:       {"origin"},
-	events.StoreBackupFailed:   {"reason"},
-	events.DiskLow:             {"volume", "free_percent"},
+	events.ConfigChanged:     {"origin"},
+	events.StoreBackupFailed: {"reason"},
+	events.DiskLow:           {"volume", "free_percent"},
+	// Which log and record; neither names anybody.
+	events.PrivacySealFailed:   {"reason"},
+	events.PrivacyLogMismatch:  {"log", "reason", "number", "seal"},
 	events.DiskOK:              {"volume", "free_percent"},
 	events.BreachedListUpdated: {"source_host", "entries"},
 	events.BreachedListFailed:  {"source_host", "reason"},

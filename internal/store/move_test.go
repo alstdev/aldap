@@ -132,3 +132,34 @@ func TestMoveKeys_Refusals(t *testing.T) {
 		t.Fatalf("locked store: %v", err)
 	}
 }
+
+// TestMoveKeysThen: the last step of a move writes in its transaction and
+// sees the moves done; its error leaves every record where it was.
+func TestMoveKeysThen(t *testing.T) {
+	t.Parallel()
+	s, _, _, _ := newStore(t)
+	if err := s.Put(BucketPrivacyLog, "old", []byte("v")); err != nil {
+		t.Fatal(err)
+	}
+	fail := errors.New("fail")
+	moves := []Move{{Bucket: BucketPrivacyLog, From: "old", To: "new"}, {Bucket: BucketPrivacyLog, From: "gone", To: "x"}}
+	for _, end := range []error{fail, nil} {
+		_, _, err := s.MoveKeysThen(moves, nil, func(tx *Tx, done []Move) error {
+			if len(done) != 1 || done[0].To != "new" {
+				t.Errorf("done = %+v", done)
+			}
+			if err := tx.Put(BucketPrivacyChain, "1", []byte("note")); err != nil {
+				return err
+			}
+			return end
+		})
+		if !errors.Is(err, end) {
+			t.Fatalf("move = %v, want %v", err, end)
+		}
+		_, noNote := s.Get(BucketPrivacyChain, "1")
+		_, noMove := s.Get(BucketPrivacyLog, "new")
+		if moved := end == nil; (noNote == nil) != moved || (noMove == nil) != moved {
+			t.Fatalf("after %v: note %v, record %v", end, noNote, noMove)
+		}
+	}
+}

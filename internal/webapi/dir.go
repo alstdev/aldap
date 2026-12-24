@@ -513,7 +513,10 @@ func (s *Server) handleDirUser(w http.ResponseWriter, r *http.Request, c *call) 
 		return
 	}
 	if s.o.Panel != nil {
-		s.o.Panel.CardViewed(r.Context(), u.ID)
+		if err := s.o.Panel.CardViewed(r.Context(), u.ID); err != nil {
+			s.panelError(w, err)
+			return
+		}
 	}
 	card := DirUserCard{User: u, Nested: []directory.Ref{}, GroupInfo: []DirGroupBrief{}}
 	for _, ref := range u.Groups {

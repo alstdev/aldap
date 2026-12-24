@@ -407,8 +407,24 @@ func (f *fakeVault) UserLog(_ context.Context, account string, offset, limit int
 	return PrivacyLog{Account: account, Total: 1, Entries: []privacy.LogEntry{{Action: privacy.ActView, Purpose: privacy.PurposeAccount}}}, f.userErr
 }
 
-func (f *fakeVault) CardViewed(_ context.Context, dirID string) {
+func (f *fakeVault) CardViewed(_ context.Context, dirID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.viewed = append(f.viewed, dirID)
+	return f.userErr
+}
+
+func (f *fakeVault) DiagnosticsPeople(_ context.Context, names []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.viewed = append(f.viewed, "bundle "+strings.Join(names, " "))
+	return f.userErr
+}
+
+func (f *fakeVault) PrivacyLogState(context.Context) (LogSeals, error) {
+	return LogSeals{State: SealNotSet}, f.userErr
+}
+
+func (f *fakeVault) VerifyPrivacyLog(context.Context) (LogCheck, error) {
+	return LogCheck{OK: true, Entries: 3, Mismatches: []LogMismatch{}}, f.userErr
 }

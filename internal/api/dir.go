@@ -319,7 +319,10 @@ func (s *Server) handleDirUser(w http.ResponseWriter, r *http.Request, c *call) 
 		return
 	}
 	if s.o.Vault != nil {
-		s.o.Vault.CardViewed(r.Context(), u.ID)
+		if err := s.o.Vault.CardViewed(r.Context(), u.ID); err != nil {
+			vaultError(w, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, u)
 }

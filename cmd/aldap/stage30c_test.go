@@ -96,8 +96,9 @@ token_file = %q
 	cardPath := "/directory/user?id=" + url.QueryEscape(id)
 	p.r.setOwnPassword(t, "o.koval", kovalOwn)
 
-	// The card shows the log; a second view within ten minutes is not
-	// written again (TESTING 135).
+	// The card shows the log; the card, the sign-in history and the log are
+	// read apart, each an entry of its own, and a second view within ten
+	// minutes is not written again (SPEC §27.6).
 	card := p.must("card", p.do(http.MethodGet, cardPath, nil), http.StatusOK)
 	for _, want := range []string{`id="log-h"`, "Log of actions with personal data", "View of the card"} {
 		if !strings.Contains(card.body, want) {
@@ -106,8 +107,14 @@ token_file = %q
 	}
 	p.must("card", p.do(http.MethodGet, cardPath+"&log=1", nil), http.StatusOK)
 	entries := entriesOf(t, p.r, "o.koval")
-	if n := countEntries(entries, privacy.ActView, tRescueUser); n != 1 {
-		t.Errorf("views of the administrator: %d, want 1", n)
+	views := map[string]int{}
+	for _, e := range entries {
+		if e.Action == privacy.ActView && e.By == tRescueUser {
+			views[strings.Join(e.What, ",")]++
+		}
+	}
+	if len(views) != 3 || views[""] != 1 || views[whatSigninHistory] != 1 || views[privacy.ViewLog] != 1 {
+		t.Errorf("views of the administrator: %v, want one of the card, the sign-in history and the log", views)
 	}
 	if n := countEntries(entries, privacy.ActCollect, tRescueUser); n != 1 {
 		t.Errorf("the creation is not in the log: %+v", entries)
@@ -314,7 +321,18 @@ func TestStage30c_ProxyStore(t *testing.T) {
 	var log api.PrivacyLog
 	status, raw = p.do(t, http.MethodGet, "users/"+account+"/log?page=1", sess, nil, &log)
 	want(t, "log", status, raw, http.StatusOK, "")
-	if len(log.Entries) != 1 || log.Entries[0].Action != privacy.ActView || log.Entries[0].By != sess.Account || log.Entries[0].Role != "admin" {
+	// One entry of the card, opened twice, and one of this reading.
+	if len(log.Entries) != 2 {
+		t.Fatalf("proxy: the log %+v", log.Entries)
+	}
+	parts := map[string]bool{}
+	for _, e := range log.Entries {
+		if e.Action != privacy.ActView || e.By != sess.Account || e.Role != "admin" {
+			t.Errorf("proxy: the entry %+v", e)
+		}
+		parts[e.What[len(e.What)-1]] = true
+	}
+	if !parts[whatSigninHistory] || !parts[privacy.ViewLog] {
 		t.Errorf("proxy: the log %+v", log.Entries)
 	}
 	for _, path := range []string{"privacy/requests", "privacy/requests/x"} {

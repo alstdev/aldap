@@ -350,6 +350,7 @@ link to the page where its cause is removed. The other roles see its name, since
 | Data breach | `/privacy/breaches/breach?id=<id>` | while it is open, the countdown to the notification of the supervisory authority and what to do when it has ended; the facts as a form (what happened, when it was learned, what data, whose, how many people, the effects, the measures, the decisions on notifying the authority and the people, and why) with «Save»; the summary and «Close the breach»; once closed, the date and the summary, the facts still correctable |
 | New data breach | `/privacy/breaches/new` | the same form, with the time of learning set to now |
 | Compliance | `/privacy/compliance` | the fifth tab of «Personal data»: eight items (seven in `proxy`, without the check of passwords against known leaks) with their state and what is missing, each that needs an action linked to the page of its fix; «Mark» for the backup; the export of the register of processing in the language of the page, with a 2FA code. The page blocks nothing |
+| Log of actions | `/privacy/log` | the sixth tab of «Personal data»; where the section does not work, it opens from the alert on «Overview»: the last seal, the last check and what it compared, a warning without a directory for the seals, the first record that does not match with its person, and «Check now». For the role `admin` |
 | Licences | `/licenses` | the licence of the program and of every third-party component built into the container, each with its full text. Any role; no menu item, the bottom line leads here |
 
 An address the pages do not link (an unknown filter, a page number that is not a number, an account
@@ -452,6 +453,7 @@ role again with every call.
 | Download the register of processing, with a 2FA code | compliance | `POST /privacy/compliance/register` | admin |
 | Download the selected sign-ins as a CSV file, with a 2FA code | events, `sign-ins` | `POST /events/export` | admin |
 | Mark the backup of the store as made | compliance | `POST /privacy/compliance/backup` | admin |
+| Check the log of actions with personal data and its seals | log of actions | `POST /privacy/log/verify` | admin |
 | Create a unit inside | directory (`standalone`) | `POST /directory/units` | admin |
 | Rename or move a unit | directory (`standalone`) | `POST /directory/units/change` | admin |
 | Delete an empty unit | directory (`standalone`) | `POST /directory/units/delete` | admin |

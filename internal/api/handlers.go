@@ -107,8 +107,12 @@ type status struct {
 
 func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
 
-func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request, _ *call) {
-	writeJSON(w, http.StatusOK, s.statusView())
+func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request, c *call) {
+	st := s.statusView()
+	if !c.admin {
+		st.Alerts = AlertsBelowAdmin(st.Alerts)
+	}
+	writeJSON(w, http.StatusOK, st)
 }
 
 // statusView is the answer of GET /v1/status.
@@ -328,6 +332,14 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, _ *call) {
 		}
 		return len(out) < q.limit
 	})
+	if q.bundle && s.o.Vault != nil {
+		// As in the bundle of the console: whom the events name is recorded
+		// before they are handed out (SPEC §27.6).
+		if err := s.o.Vault.DiagnosticsPeople(r.Context(), eventNames(out)); err != nil {
+			vaultError(w, err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 

@@ -22,10 +22,12 @@ func TestAlerts_Roles(t *testing.T) {
 		{Cause: api.AlertDirectory, Since: since, Object: "corp-one", Reason: "refused"},
 		{Cause: api.AlertAttack, Since: since, Object: "spray", Accounts: 14, Addresses: 3},
 		{Cause: api.AlertDisk, Since: since, Object: "store", FreePercent: &free},
+		// Of the log of actions with personal data the role admin alone.
+		{Cause: api.AlertSeal, Since: since, Reason: api.SealMismatch},
 	}
 	panel := &fakePanel{alerts: alerts}
 	e, dir := dirEnv(t, withPanel(panel))
-	for role, want := range map[string]int{config.RoleAdmin: 4, config.RoleOperator: 3, config.RoleViewer: 3} {
+	for role, want := range map[string]int{config.RoleAdmin: 5, config.RoleOperator: 3, config.RoleViewer: 3} {
 		dir.mu.Lock()
 		dir.admins["k-alice"].role = role
 		dir.mu.Unlock()
@@ -44,7 +46,7 @@ func TestAlerts_Roles(t *testing.T) {
 			t.Errorf("%s: %+v, want the earliest time", role, a)
 		}
 		shown := string(r.body[strings.Index(string(r.body), `"alerts"`):])
-		for _, no := range []string{"corp", "object", "reason", "accounts", "addresses", "free_percent", "spray"} {
+		for _, no := range []string{"corp", "object", "reason", "accounts", "addresses", "free_percent", "spray", "log_seal"} {
 			if strings.Contains(shown, no) {
 				t.Errorf("%s: the answer has %q: %s", role, no, r.body)
 			}

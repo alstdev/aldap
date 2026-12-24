@@ -29,11 +29,39 @@ const requestTicker = time.Hour
 // recordData writes an entry of the log of the account key, with the
 // actor of ctx when the entry names none. The action took place either
 // way: a failure is logged, and nothing is written while the store is
-// locked.
+// locked. A reading of data is recorded with recordRead.
 func (d *daemon) recordData(ctx context.Context, key string, e privacy.LogEntry) {
-	v := d.state.vault
-	if v == nil || v.plog == nil || key == "" {
+	if key == "" {
 		return
+	}
+	switch err := d.record(ctx, []string{key}, e); {
+	case errors.Is(err, store.ErrLocked):
+		d.state.vault.logger().Debug("log of actions with personal data: store locked, entry not written", "action", e.Action)
+	case err != nil:
+		d.state.vault.logger().Error("log of actions with personal data: entry not written", "action", e.Action, "err", err)
+	}
+}
+
+// recordRead writes an entry of the reading of data for every account key
+// before the data is shown or handed out: with an error it must not be
+// (SPEC §27.6). Without a store there is no log and no error.
+func (d *daemon) recordRead(ctx context.Context, e privacy.LogEntry, keys ...string) error {
+	keys = slices.DeleteFunc(slices.Clone(keys), func(k string) bool { return k == "" })
+	err := d.record(ctx, keys, e)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, store.ErrLocked):
+		return api.ErrStoreLocked
+	}
+	d.state.vault.logger().Error("log of actions with personal data: entry not written, the data is not shown", "action", e.Action, "err", err)
+	return fmt.Errorf("%w: the log of actions with personal data cannot be written, so the data is not shown", api.ErrUnavailable)
+}
+
+func (d *daemon) record(ctx context.Context, keys []string, e privacy.LogEntry) error {
+	v := d.state.vault
+	if v == nil || v.plog == nil || len(keys) == 0 {
+		return nil
 	}
 	if e.By == "" {
 		a := privacy.ActorOf(ctx)
@@ -42,13 +70,7 @@ func (d *daemon) recordData(ctx context.Context, key string, e privacy.LogEntry)
 	if e.Purpose == "" {
 		e.Purpose = privacy.PurposeAccount
 	}
-	if err := v.plog.Record(key, e); err != nil {
-		if errors.Is(err, store.ErrLocked) {
-			v.logger().Debug("log of actions with personal data: store locked, entry not written", "action", e.Action)
-			return
-		}
-		v.logger().Warn("log of actions with personal data: entry not written", "action", e.Action, "err", err)
-	}
+	return v.plog.RecordAll(keys, e)
 }
 
 // collectCopy records the first appearance of the accounts of a copy of
@@ -74,10 +96,11 @@ func (v *vaultState) collectCopy(accts []dirstate.Account) {
 }
 
 // CardViewed implements api.Vault and webapi.Panel.
-func (c *controller) CardViewed(ctx context.Context, dirID string) {
-	if dirID != "" {
-		c.daemon().recordData(ctx, dirstate.IDKey(dirID), privacy.LogEntry{Action: privacy.ActView})
+func (c *controller) CardViewed(ctx context.Context, dirID string) error {
+	if dirID == "" {
+		return nil
 	}
+	return c.daemon().recordRead(ctx, privacy.LogEntry{Action: privacy.ActView}, dirstate.IDKey(dirID))
 }
 
 // person is an account a request or the log names.
@@ -272,8 +295,13 @@ func (c *controller) UserLog(ctx context.Context, account string, offset, limit 
 		return api.PrivacyLog{}, api.ErrStoreLocked
 	}
 	d := c.daemon()
-	p, err := d.personOf(ctx, account)
+	p, err := d.loggedPerson(ctx, account)
 	if err != nil {
+		return api.PrivacyLog{}, err
+	}
+	// Before the entries are read: the pages of one reading keep their
+	// places.
+	if err := d.recordRead(ctx, privacy.LogEntry{Action: privacy.ActView, What: []string{privacy.ViewLog}}, p.key); err != nil {
 		return api.PrivacyLog{}, err
 	}
 	entries, err := d.dataEntries(v, p)
@@ -337,7 +365,7 @@ func (c *controller) DataRequests(_ context.Context, state string) (api.DataRequ
 }
 
 // DataRequest implements api.Privacy and webapi.Privacy.
-func (c *controller) DataRequest(_ context.Context, id string) (api.DataRequest, error) {
+func (c *controller) DataRequest(ctx context.Context, id string) (api.DataRequest, error) {
 	p, err := c.privacyService()
 	if err != nil {
 		return api.DataRequest{}, err
@@ -346,7 +374,16 @@ func (c *controller) DataRequest(_ context.Context, id string) (api.DataRequest,
 	if err != nil {
 		return api.DataRequest{}, privacyAPIError(err)
 	}
-	return c.daemon().requestView(&r), nil
+	d := c.daemon()
+	if err := d.recordRead(ctx, requestEntry(&r, privacy.ActView, privacy.ViewRequest), r.Key); err != nil {
+		return api.DataRequest{}, err
+	}
+	return d.requestView(&r), nil
+}
+
+// requestEntry is an entry of an action with the request r.
+func requestEntry(r *privacy.Request, act, what string) privacy.LogEntry {
+	return privacy.LogEntry{Action: act, What: []string{what}, Purpose: privacy.PurposeRequest, Request: r.Ref()}
 }
 
 // RegisterRequest implements api.Privacy and webapi.Privacy: a written
@@ -369,11 +406,12 @@ func (c *controller) RegisterRequest(ctx context.Context, in api.DataRequestNew,
 	if err != nil {
 		return api.DataRequest{}, privacyAPIError(err)
 	}
+	d.recordData(ctx, r.Key, requestEntry(&r, privacy.ActRequest, privacy.RequestRegistered))
 	return d.requestView(&r), nil
 }
 
 // CloseRequest implements api.Privacy and webapi.Privacy.
-func (c *controller) CloseRequest(_ context.Context, id string, in api.DataRequestClose, by string) (api.DataRequest, error) {
+func (c *controller) CloseRequest(ctx context.Context, id string, in api.DataRequestClose, by string) (api.DataRequest, error) {
 	p, err := c.privacyService()
 	if err != nil {
 		return api.DataRequest{}, err
@@ -382,7 +420,9 @@ func (c *controller) CloseRequest(_ context.Context, id string, in api.DataReque
 	if err != nil {
 		return api.DataRequest{}, privacyAPIError(err)
 	}
-	return c.daemon().requestView(&r), nil
+	d := c.daemon()
+	d.recordData(ctx, r.Key, requestEntry(&r, privacy.ActRequest, privacy.RequestClosed))
+	return d.requestView(&r), nil
 }
 
 // portalRequest is a request as the person sees it: no note, no name of

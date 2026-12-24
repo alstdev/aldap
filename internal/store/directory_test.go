@@ -248,6 +248,117 @@ func TestDirectory_MovedRecordDoesNotOpen(t *testing.T) {
 	}
 }
 
+// TestDirectory_OlderFormat: a file made before the chain of the history
+// gains its bucket and keeps its records; a file of this format without
+// the bucket is damaged.
+func TestDirectory_OlderFormat(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		format uint32
+		want   error
+	}{
+		{"older", 1, nil},
+		{"damaged", directoryFormat, ErrCorrupted},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s, dir, h1, h2 := newDirStore(t)
+			dirPut(t, s, BucketDirHistory, "e1/1", "a record")
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			db, err := bolt.Open(filepath.Join(dir, DirectoryFile), 0o600, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = db.Update(func(tx *bolt.Tx) error {
+				if err := tx.DeleteBucket([]byte(BucketDirChain)); err != nil {
+					return err
+				}
+				return tx.Bucket([]byte(bucketDirHeader)).Put([]byte(dirHeaderFormat), binary.BigEndian.AppendUint32(nil, tt.format))
+			})
+			if cerr := db.Close(); err == nil {
+				err = cerr
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range 2 { // the second opening finds the new format
+				r := mustOpen(t, dir)
+				if err := r.OpenDirectory(); !errors.Is(err, tt.want) {
+					t.Fatalf("open = %v, want %v", err, tt.want)
+				}
+				if tt.want == nil {
+					if err := r.Unlock(h1, h2); err != nil {
+						t.Fatal(err)
+					}
+					dirPut(t, r, BucketDirChain, "1", "a link")
+					if v, err := dirGet(r, BucketDirHistory, "e1/1"); err != nil || v != "a record" {
+						t.Fatalf("record = %q, %v", v, err)
+					}
+				}
+				if err := r.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// TestData_Transaction: a transaction over vault.db writes several
+// buckets or none, lists the keys of a bucket and takes no bucket of
+// another file; a locked store has none.
+func TestData_Transaction(t *testing.T) {
+	t.Parallel()
+	s, dir, _, _ := newStore(t)
+	fail := errors.New("fail")
+	put := func(end error) error {
+		return s.DataUpdate(func(tx *Tx) error {
+			if err := tx.Put(BucketPrivacyLog, "k", []byte("entry")); err != nil {
+				return err
+			}
+			if err := tx.Put(BucketPrivacyChain, "1", []byte("link")); err != nil {
+				return err
+			}
+			return end
+		})
+	}
+	keys := func(bucket string) (out []string, err error) {
+		err = s.DataView(func(tx *Tx) error { out, err = tx.Keys(bucket); return err })
+		return out, err
+	}
+	if err := put(fail); !errors.Is(err, fail) {
+		t.Fatalf("failed transaction = %v", err)
+	}
+	if got, err := keys(BucketPrivacyLog); err != nil || len(got) != 0 {
+		t.Fatalf("after a failed transaction: %v, %v", got, err)
+	}
+	if err := put(nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := keys(BucketPrivacyChain); err != nil || len(got) != 1 || got[0] != "1" {
+		t.Fatalf("keys = %v, %v", got, err)
+	}
+	if v, err := s.Get(BucketPrivacyLog, "k"); err != nil || string(v) != "entry" {
+		t.Fatalf("record = %q, %v", v, err)
+	}
+	for _, b := range []string{BucketDirHistory, BucketReplica, "elsewhere"} {
+		if _, err := keys(b); !errors.Is(err, errDirBucket) {
+			t.Errorf("%s = %v", b, err)
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	locked := mustOpen(t, dir)
+	for name, err := range map[string]error{"view": locked.DataView(func(*Tx) error { return nil }), "update": locked.DataUpdate(func(*Tx) error { return nil })} {
+		if !errors.Is(err, ErrLocked) {
+			t.Errorf("%s of a locked store = %v", name, err)
+		}
+	}
+}
+
 // TestDirectory_Refusals covers a file of another store, of a newer
 // format, a damaged header and a file that is not regular.
 func TestDirectory_Refusals(t *testing.T) {

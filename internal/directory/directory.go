@@ -278,6 +278,9 @@ func (d *Directory) Load() error {
 			return fmt.Errorf("own directory: numbers: %w", err)
 		}
 		evs = append(evs, more...)
+		if err := d.startHistory(); err != nil {
+			return fmt.Errorf("own directory: history: %w", err)
+		}
 		return nil
 	}()
 	d.emit(evs)
@@ -609,7 +612,7 @@ func (d *Directory) commit(c change) ([]events.Event, error) {
 	if c.nums != nil {
 		st.numbers = *c.nums
 	}
-	err := d.st.DirectoryUpdate(func(tx *store.DirTx) error { return writeChange(tx, c, &st, now) })
+	err := d.st.DirectoryUpdate(func(tx *store.DirTx) error { return d.writeChange(tx, c, &st, now) })
 	if err != nil {
 		if errors.Is(err, store.ErrLocked) {
 			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
@@ -649,8 +652,15 @@ func (d *Directory) commit(c change) ([]events.Event, error) {
 
 // writeChange writes c and the state st in tx; it numbers the history
 // records in st.
-func writeChange(tx *store.DirTx, c change, st *state, now time.Time) error {
-	if err := writeEntries(tx, c, st, now); err != nil {
+func (d *Directory) writeChange(tx *store.DirTx, c change, st *state, now time.Time) error {
+	h, err := d.openHistory(tx, now)
+	if err != nil {
+		return err
+	}
+	if err := writeEntries(h, c, st, now); err != nil {
+		return err
+	}
+	if err := h.close(); err != nil {
 		return err
 	}
 	return putJSON(tx, store.BucketDirMeta, metaState, st)
@@ -658,7 +668,8 @@ func writeChange(tx *store.DirTx, c change, st *state, now time.Time) error {
 
 // writeEntries writes c without the state; it numbers the history records
 // in st.
-func writeEntries(tx *store.DirTx, c change, st *state, now time.Time) error {
+func writeEntries(h *history, c change, st *state, now time.Time) error {
+	tx := h.tx
 	if c.defs != nil {
 		defs := make([]*Field, 0, len(c.defs))
 		for _, f := range c.defs {
@@ -675,14 +686,15 @@ func writeEntries(tx *store.DirTx, c change, st *state, now time.Time) error {
 		}
 	}
 	for _, id := range c.del {
-		if err := deleteEntry(tx, id); err != nil {
+		// The history of the entry stays for its own term (SPEC §42.4).
+		if err := tx.Delete(store.BucketDirEntries, id); err != nil {
 			return err
 		}
 	}
 	for i := range c.hist {
 		st.Seq++
 		c.hist[i].c.At = now
-		if err := putJSON(tx, store.BucketDirHistory, historyKey(c.hist[i].id, st.Seq), c.hist[i].c); err != nil {
+		if err := h.put(historyKey(c.hist[i].id, st.Seq), c.hist[i].id, c.hist[i].c); err != nil {
 			return err
 		}
 	}
@@ -695,26 +707,6 @@ func putJSON(tx *store.DirTx, bucket, key string, v any) error {
 		return err
 	}
 	return tx.Put(bucket, key, b)
-}
-
-// deleteEntry deletes the entry id with its history.
-func deleteEntry(tx *store.DirTx, id string) error {
-	if err := tx.Delete(store.BucketDirEntries, id); err != nil {
-		return err
-	}
-	var keys []string
-	if err := tx.ForEachPrefix(store.BucketDirHistory, id+"/", func(k string, _ []byte) error {
-		keys = append(keys, k)
-		return nil
-	}); err != nil {
-		return err
-	}
-	for _, k := range keys {
-		if err := tx.Delete(store.BucketDirHistory, k); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func historyKey(id string, seq uint64) string { return fmt.Sprintf("%s/%016x", id, seq) }

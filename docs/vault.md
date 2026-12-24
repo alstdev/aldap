@@ -43,7 +43,8 @@ checks:
   the bucket `inactivity`, schema 15 the sign-in history in the bucket `signin_history`, schema 16 the
   links for connecting 2FA in the bucket `totp_links`, schema 17 the trusted browsers in the bucket
   `browsers`, schema 18 the systems people connected to their accounts in the bucket `systems`, schema 19 the
-  log of values in the bucket `change_values`); a migration only adds.
+  log of values in the bucket `change_values`, schema 20 the chain of the log of actions with personal
+  data in the bucket `privacy_chain`); a migration only adds.
 
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.
@@ -174,7 +175,8 @@ period as long as its backups.
 Restore: stop aldap, extract `vault.db` and `replica.db` (in `standalone` also `directory.db`) into
 `store.dir` (owner the aldap user, mode `0600`), start aldap with the halves of the backup. Without
 `replica.db` the copies are rebuilt from the directory. `directory.db` is the own directory itself:
-nothing rebuilds it.
+nothing rebuilds it. The seals made after the backup do not match the restored log: move their file
+away first (docs/privacy.md «Seals and the check»).
 
 ### Scheduled copies
 
@@ -487,7 +489,8 @@ SPEC §38.5.
   store. `0` keeps nothing: new records are not written and the next pass deletes the kept ones. In
   `proxy` with `[store]` and no profile that checks a 2FA code `privacy.signin_history_days` and
   `privacy.change_values_days` are the only keys of `[privacy]`, and the pass runs for the history,
-  the log of values and the log of actions with personal data alone.
+  the log of values and the log of actions with personal data alone; `privacy.seal_dir` works there
+  too.
 - While the store is locked the records wait in memory (at most 10 000; the rest are lost) and a
   selection answers from the buffer.
 - **Selection.** `GET /v1/events` with `account`, `address` (an IP address or a network),
@@ -504,7 +507,8 @@ SPEC §38.5.
   fields, none of which names a person.
 - **Personal data.** A selection by a person takes the key of the account, every name of it found in
   the copies of the directory (the login, sAMAccountName, UPN, DN) and their hashes, and is an entry of the
-  log of actions with personal data of the account (`view`, `signin_history`); in `proxy`, without copies,
+  log of actions with personal data of the account (`view`, `signin_history`), also of one that left
+  the copies; without that entry there is no answer (`503`). In `proxy`, without copies,
   it compares the given name only. Anonymisation of an account removes its names, their hashes and
   its key from the history, former logins included; the rest of each record stays. The register of processing names the history,
   its purpose and its term while it is kept. The notice to people does not change: logs outside

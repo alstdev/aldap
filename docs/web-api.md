@@ -264,7 +264,8 @@ list is refused.
   left out of `types`; when none is left, the answer is `403`.
 - `alerts` of `GET session` and of the answers to a sign-in and to `POST step-up` are the alerts that
   hold now (SPEC §42.2). The role `admin` gets what each is about; the roles below it get `cause` and
-  `since` only, one of each cause with the earliest time.
+  `since` only, one of each cause with the earliest time, and nothing of `log_seal`: the log of
+  actions with personal data is for `admin`.
 - A refusal has `error`, `code` and the fields a form needs, no more.
 
 What `admin` sees without the permission of the server (SPEC §33.3): every value of the key of
@@ -323,6 +324,7 @@ the source of `GET dir/import` has `"hidden": true` in place of its address, bas
 | `GET privacy/breaches`, `POST privacy/breaches`, `GET privacy/breaches/{id}`, `PATCH privacy/breaches/{id}`, `POST privacy/breaches/{id}/close` | admin | |
 | `POST privacy/register` | admin | a 2FA code every time |
 | `GET privacy/compliance`, `POST privacy/compliance/backup` | admin | |
+| `GET log-check`, `POST log-check` | admin | |
 | `POST upstreams/check` | admin | |
 | `GET breached` | admin | |
 | `POST breached/update` | admin | |
@@ -416,7 +418,8 @@ the source of `GET dir/import` has `"hidden": true` in place of its address, bas
 - `GET sign-ins` answers a selection of sign-ins (SPEC §38.5) with the parameters of `GET /v1/events`
   (docs/api.md «Events and SSE»), `limit` 1–1000 (200 by default): `{"source": "history"|"buffer",
   "records": [...]}`, the newest records oldest first. A selection by a person is an entry `view`
-  of the log of actions with personal data. `POST sign-ins/export` takes the same selection in the
+  of the log of actions with personal data; `503 unavailable` when it cannot be written, as for
+  every reading of the data of a person (docs/privacy.md). `POST sign-ins/export` takes the same selection in the
   body (`account`, `address`, `app`, `result`, `since`, `until`) with `code`, a fresh 2FA code: at
   most 10000 records, `Cache-Control: no-store`, `403 invalid_code` for a code that is not
   accepted (counted like a failed sign-in). Every person in the answer gets an entry `export` of
@@ -793,6 +796,10 @@ with any `[store]`, `proxy` included, where it holds the views of the card only.
   (counted like a failed sign-in). Emits `admin_action` with `register_export` and the language.
 - `GET privacy/compliance` answers the compliance page as `GET /v1/privacy/compliance`; `POST
   privacy/compliance/backup` marks the backup and emits `admin_action` with `backup_mark`.
+- `GET log-check` and `POST log-check` answer as `GET /v1/privacy/log/seals` and `POST
+  /v1/privacy/log/verify` (docs/api.md «Privacy»), with any `[store]`, `proxy` included. The check
+  emits `admin_action` with `log_verify`. The alert `log_seal` of `GET session` is for the role
+  `admin` only.
 
 ### Own directory
 

@@ -1,0 +1,134 @@
+package admin
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"aldap/internal/web/core"
+	"aldap/internal/web/webtest"
+)
+
+// TestLogCheck_Page covers TESTING.md 453 in the console: the page tells
+// why no seal is written, what the last check found and whom it is about.
+func TestLogCheck_Page(t *testing.T) {
+	t.Parallel()
+	e := breachEnv(t, "en")
+	e.core.set(func(f *fakeCore) { f.seals = core.LogSeals{State: core.SealNotSet} })
+	r := e.get(pathLogCheck)
+	if r.Code != http.StatusOK {
+		t.Fatalf("page: %d", r.Code)
+	}
+	webtest.CheckNoInline(t, "logcheck", r.body)
+	e.has(r, "logcheck.not_set.title", "logcheck.state.none", "logcheck.submit", "privacy.section.log")
+	if !strings.Contains(r.body, "privacy.seal_dir") || strings.Contains(r.body, "<table") {
+		t.Errorf("without a check: %s", r.body)
+	}
+
+	at := testNow.Add(-26 * time.Hour)
+	e.core.set(func(f *fakeCore) {
+		f.seals = core.LogSeals{State: core.SealUnavailable, Last: "2026-07-14", Check: &core.LogCheck{Checked: testNow, Entries: 40, History: 2, Seals: core.SealUnavailable,
+			Mismatches: []core.LogMismatch{
+				{Log: "actions", Reason: "changed", Number: 17, Time: &at, Account: "j.smith", Seal: "2026-07-13"},
+				{Log: "directory", Reason: "missing", Number: 3, To: 9},
+				{Log: "seals", Reason: "a-new-reason"},
+			}}}
+	})
+	r = e.get(pathLogCheck)
+	e.has(r, "logcheck.unavailable.title", "logcheck.state.bad", "logcheck.without_seals", "logcheck.log.actions", "logcheck.log.directory", "logcheck.log.seals",
+		"logcheck.reason.changed", "logcheck.reason.missing", "logcheck.next")
+	for _, want := range []string{"14 Jul 2026", "13 Jul 2026", "No. 17", "j.smith", "one of No. 3–9", "42 records", "a-new-reason"} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+
+	e.core.set(func(f *fakeCore) {
+		f.seals = core.LogSeals{Last: "2026-07-14", Check: &core.LogCheck{Checked: testNow, OK: true, Entries: 1}}
+	})
+	r = e.get(pathLogCheck)
+	e.has(r, "logcheck.state.ok")
+	e.hasNot(r, "logcheck.not_set.title", "logcheck.unavailable.title", "logcheck.next")
+}
+
+// TestLogCheck_Verify: the button checks at once and the page says what
+// came of it.
+func TestLogCheck_Verify(t *testing.T) {
+	t.Parallel()
+	e := breachEnv(t, "en")
+	for _, tt := range []struct {
+		check    *core.LogCheck
+		to, text string
+	}{
+		{&core.LogCheck{OK: true, Checked: testNow}, pathLogCheck + "?notice=log-matches", doneKeys["log-matches"]},
+		{&core.LogCheck{Checked: testNow, Mismatches: []core.LogMismatch{{Log: "seals", Reason: "gone"}}}, pathLogCheck, "logcheck.mismatch"},
+	} {
+		e.core.set(func(f *fakeCore) { f.seals.Check = tt.check })
+		r := e.act(pathLogVerify, nil)
+		if r.Code != http.StatusSeeOther || r.Header().Get("Location") != tt.to {
+			t.Fatalf("%s: %d %q", tt.text, r.Code, r.Header().Get("Location"))
+		}
+		r = e.get(tt.to)
+		e.has(r, tt.text)
+		if ok := strings.Contains(r.body, "alert-ok"); ok != tt.check.OK {
+			t.Errorf("%s: shown as a success: %v", tt.text, ok)
+		}
+	}
+	// A mismatch is never shown beside a success, whatever the address says.
+	e.hasNot(e.get(pathLogCheck+"?notice=log-matches"), doneKeys["log-matches"])
+	if n := e.core.called("log verify"); n != 2 {
+		t.Errorf("%d checks, want 2", n)
+	}
+	// A locked store: no check, and the page says why.
+	e.core.set(func(f *fakeCore) { f.failLogVerify = core.ErrStoreLocked })
+	r := e.act(pathLogVerify, nil)
+	if r.Code != http.StatusServiceUnavailable || strings.Contains(r.body, "alert-ok") {
+		t.Errorf("a locked store: %d", r.Code)
+	}
+	e.has(r, "logcheck.locked", "logcheck.submit")
+	e.core.set(func(f *fakeCore) { f.failLogVerify = nil })
+	// Without the token of the session nothing is checked.
+	if r := e.post(pathLogVerify, url.Values{}); r.Code != http.StatusForbidden {
+		t.Errorf("without a token: %d", r.Code)
+	}
+	if n := e.core.called("log verify"); n != 3 {
+		t.Errorf("%d checks, want 3", n)
+	}
+}
+
+// TestLogCheck_Access: the page is of the role admin, and it opens also
+// without the personal data section, where the menu has no way to it but
+// the alert of the overview leads there.
+func TestLogCheck_Access(t *testing.T) {
+	t.Parallel()
+	for _, role := range []string{core.RoleOperator, core.RoleViewer} {
+		e := actionEnv(t, role)
+		if r := e.get(pathLogCheck); r.Code != http.StatusForbidden {
+			t.Errorf("%s: %d", role, r.Code)
+		}
+		if r := e.act(pathLogVerify, nil); r.Code != http.StatusForbidden || e.core.called("log verify") != 0 {
+			t.Errorf("%s: the check %d", role, r.Code)
+		}
+	}
+	e := actionEnv(t, core.RoleAdmin)
+	e.core.set(func(f *fakeCore) {
+		f.alerts = []core.Alert{{Cause: core.AlertSeal, Since: testNow, Reason: core.SealNotSet}, {Cause: core.AlertSeal, Since: testNow, Reason: core.SealMismatch}}
+	})
+	r := e.get(pathHome)
+	e.has(r, "overview.alert.seal", "overview.alert.seal_not_set", "overview.alert.seal_mismatch", "overview.alert.seal_open")
+	if !strings.Contains(r.body, `href="`+pathLogCheck+`"`) {
+		t.Error("the alert does not lead to the page")
+	}
+	r = e.get(pathLogCheck)
+	if r.Code != http.StatusOK {
+		t.Fatalf("without the section: %d", r.Code)
+	}
+	if strings.Contains(r.body, `href="`+pathRequests+`"`) {
+		t.Error("the page links the section that is off")
+	}
+	// It is a page of its own then, without the words of the section.
+	e.has(r, "log.title", "logcheck.lead")
+	e.hasNot(r, "privacy.title", "privacy.lead")
+}

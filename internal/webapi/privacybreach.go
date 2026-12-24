@@ -19,6 +19,9 @@ const (
 	ActionBreachClose    = "breach_close"
 	ActionRegisterExport = "register_export"
 	ActionBackupMark     = "backup_mark"
+	// ActionLogVerify: the log of actions with personal data was checked
+	// (SPEC §42.4).
+	ActionLogVerify = "log_verify"
 )
 
 // BreachCloseRequest closes a breach with a summary, which is required.

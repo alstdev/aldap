@@ -167,7 +167,10 @@ func (s *Server) handleRecordingFile(w http.ResponseWriter, r *http.Request, c *
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "the file of the recording could not be read")
 		return
 	}
-	p.RecordingPeople(r.Context(), profile, dns, privacy.ActExport)
+	if err := p.RecordingPeople(r.Context(), profile, dns, privacy.ActExport); err != nil {
+		s.panelError(w, err)
+		return
+	}
 	s.action(c, ActionRecordDownload, profile+" "+strconv.Itoa(idx))
 	name := "aldap-record-" + safeFileName(profile)
 	if idx > 0 {
@@ -228,7 +231,10 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request, c *call) {
 			rep.Hidden++
 		}
 	}
-	p.RecordingPeople(r.Context(), profile, shown, privacy.ActView)
+	if err := p.RecordingPeople(r.Context(), profile, shown, privacy.ActView); err != nil {
+		s.panelError(w, err)
+		return
+	}
 	s.action(c, ActionRecordReplay, profile+" "+strconv.Itoa(req.Index))
 	writeJSON(w, rep)
 }

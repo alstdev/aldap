@@ -21,7 +21,7 @@ var fieldsOfData = map[string]bool{
 
 	"action": false, "ad_data": false, "after": false, "at": false, "attack_id": false, "attrs_denied": false, "attrs_requested": false,
 	"date": false, "earliest": false, "ends": false, "expires": false, "fields": false, "file": false, "first_seen": false, "id": false,
-	"ips": false, "keys": false, "last_seen": false, "oid": false, "profile": false, "server": false, "source": false, "source_host": false,
+	"ips": false, "keys": false, "last_seen": false, "oid": false, "profile": false, "seal": false, "server": false, "source": false, "source_host": false,
 	"system": false, "until": false, "upstream": false,
 	// The code of a refusal, or what an administrator wrote about a block.
 	"reason": false,

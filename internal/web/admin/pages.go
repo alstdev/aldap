@@ -153,7 +153,7 @@ var eventGroups = []struct {
 	{value: "administrators", key: "events.show.admins", admin: true, types: []string{"admin_action", "server_request", "config_changed", "settings_changed", "dir_changed", "dir_import", "api_call", "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning"}},
 	{value: "service", key: "events.show.service", admin: true, types: []string{"startup", "shutdown", "config_reload", "insecure_config", "upstream_down", "upstream_up", "upstream_service_bind_suspended",
 		"stale_served", "replica_synced", "replica_sync_failed", "cert_expiring", "cert_renewed", "store_locked", "store_unlocked", "store_keys_migrated",
-		"store_backup_done", "store_backup_failed", "store_backup_downloaded", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed"}},
+		"store_backup_done", "store_backup_failed", "store_backup_downloaded", "privacy_seal_failed", "privacy_log_mismatch", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed"}},
 }
 
 // eventRow is one row of the page of events.

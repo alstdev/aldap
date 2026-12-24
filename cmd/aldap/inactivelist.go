@@ -98,8 +98,8 @@ func (c *controller) Inactivity(ctx context.Context, q api.InactivityQuery) (api
 	}
 	slices.SortStableFunc(out.Entries, compareInactive)
 	if privacy.ActorOf(ctx).Role == privacy.RoleAPI {
-		for k := range sent {
-			d.recordData(ctx, k, privacy.LogEntry{Action: privacy.ActExport, What: []string{whatInactivity}})
+		if err := d.recordRead(ctx, privacy.LogEntry{Action: privacy.ActExport, What: []string{whatInactivity}}, sortedKeys(sent)...); err != nil {
+			return api.InactivityList{}, err
 		}
 	}
 	return out, nil

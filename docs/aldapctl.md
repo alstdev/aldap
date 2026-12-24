@@ -131,6 +131,7 @@ usage error.
 | `privacy request copy <id> --lang en\|uk [--json]` * | `POST /v1/privacy/requests/{id}/copy`: forms the copy of data of an open request for a copy in the language and closes the request; the person downloads a copy of a request sent on the user page there, once |
 | `privacy request download <id> [--out FILE] [--force]` | `GET /v1/privacy/requests/{id}/copy`: the copy of data of a written request as an HTML file, to standard output or `FILE`, until the term of the copy ends; every download is an entry of the log of the person |
 | `privacy log <user> [--json]` | `GET /v1/privacy/log`: every entry of the log of actions with personal data of the person, the newest first: when, who (`system` for the service), the role, the action and the purpose |
+| `privacy log verify [--json]` | `POST /v1/privacy/log/verify`: checks the log of actions with personal data and its seals now (docs/privacy.md «Seals and the check»): what was compared, and the first record that does not match with its person; exit code 1 when something does not match. A person whose login is `verify` is asked for by the UPN or the DN |
 | `privacy planned [--json]` | `GET /v1/privacy/planned`: what is deleted or anonymised in the next 7 days, steps already due included: when, whose, what and why; a held deletion comes first with its number of accounts |
 | `privacy postpone <user> --days N --reason TEXT [--json]` * | `POST /v1/privacy/planned/{id}/postpone`: puts off the next step of a user of the planned deletion, named by user name or by the `id` of `--json`, by 1 to `privacy.postpone_max_days` days from its term; it can be postponed again |
 | `privacy confirm [--json]` * | `POST /v1/privacy/planned/held/confirm`: shows the list of a deletion held over `privacy.mass_guard` accounts and runs exactly that list after a confirmation on a terminal; `--yes` does not answer it, like any mass action |
@@ -155,7 +156,7 @@ usage error.
 | `config changes [key] [--limit N] [--before ID] [--json]` | `GET /v1/config/changes`, IPC socket only: the values of settings before and after the changes made in the console, the newest first, with when, who and from which address; `key` is one key or a section; a secret shows `(secret)`; kept for `privacy.change_values_days` days |
 | `console values [--json]` | `GET /v1/console/values`, IPC socket only: the values the admin console set over keys of the configuration file, when, by whom and whether each applies; a secret shows `(secret)` |
 | `console reset <key>...\|--all` * | `POST /v1/console/values/reset`, IPC socket only: returns the keys, or with `--all` every key the console set, to the value of the configuration file and applies the configuration again |
-| `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below |
+| `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below; everybody its events name gets an `export` entry of the log of actions with personal data |
 | `version` | — |
 | `licenses [--text]` | — (offline): the licence of Insigno, the third-party parts of `aldapctl` and of the admin console with their licences; `--text` prints every text and `NOTICE` in full |
 

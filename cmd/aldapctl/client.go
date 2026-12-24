@@ -340,6 +340,7 @@ const (
 	alertAttack      = "attack"
 	alertHeld        = "sync_held"
 	alertDisk        = "disk_low"
+	alertSeal        = "log_seal"
 
 	backupStale = "stale"
 )

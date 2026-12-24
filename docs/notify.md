@@ -54,6 +54,8 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `store_backup_done` | `bytes`, `keep` |
 | `store_backup_downloaded` | `bytes`, `complete` |
 | `store_backup_failed` | `reason` (`dir`, `write`, `rotate`) |
+| `privacy_seal_failed` | `reason` (`not_set`, `unavailable`) |
+| `privacy_log_mismatch` | `log`, `reason`, `number`, `seal` (the day) |
 | `disk_low`, `disk_ok` | `volume`, `free_percent` |
 | `breached_list_updated` | `source_host`, `entries` |
 | `breached_list_failed` | `source_host`, `reason` |

@@ -335,7 +335,7 @@ func TestFormCopy(t *testing.T) {
 // failingLog refuses every write of the log.
 type failingLog struct{ LogStore }
 
-func (failingLog) Put(string, string, []byte) error { return errors.New("disk full") }
+func (failingLog) DataUpdate(func(*store.Tx) error) error { return errors.New("disk full") }
 
 // TestFormCopy_NoLogNoCopy: a copy is not formed without its entry of the
 // log: the request stays open and nothing is kept.

@@ -442,13 +442,18 @@ func (c *controller) PlannedDeletion(context.Context) (privacy.PlannedView, erro
 }
 
 // PostponeDeletion implements api.Privacy and webapi.Privacy.
-func (c *controller) PostponeDeletion(_ context.Context, id string, in api.PlannedPostpone, by string) (privacy.Planned, error) {
+func (c *controller) PostponeDeletion(ctx context.Context, id string, in api.PlannedPostpone, by string) (privacy.Planned, error) {
 	p, err := c.privacyService()
 	if err != nil {
 		return privacy.Planned{}, err
 	}
 	out, err := p.Postpone(id, in.Days, in.Reason, by)
-	return out, privacyAPIError(err)
+	if err != nil {
+		return out, privacyAPIError(err)
+	}
+	// The plan keeps the accounts by their keys.
+	c.daemon().recordData(ctx, id, privacy.LogEntry{Action: privacy.ActPostpone, What: []string{out.Step}})
+	return out, nil
 }
 
 // ConfirmHeldDeletion implements api.Privacy and webapi.Privacy.

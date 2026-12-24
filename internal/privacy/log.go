@@ -29,6 +29,14 @@ const (
 	ActDelete = "delete"
 	// ActRestrict: the data of the person stopped reaching applications.
 	ActRestrict = "restrict"
+	// ActLink: a link was made for the person to set a password or to
+	// connect 2FA; What is a Link.
+	ActLink = "link"
+	// ActRequest: a request of the person was registered or answered; What
+	// is a Request.
+	ActRequest = "request"
+	// ActPostpone: a planned deletion of data was put off.
+	ActPostpone = "postpone"
 )
 
 // Purposes and grounds of an action: fixed for each action.
@@ -43,7 +51,7 @@ const (
 	PurposeRequest = "request"
 )
 
-// What of an export and of a collection.
+// What of the other actions.
 const (
 	// ExportAcks: the records of acknowledgement of the notice.
 	ExportAcks = "acknowledgements"
@@ -54,6 +62,17 @@ const (
 	// ExportCopyDownload: an administrator downloaded the copy of data of
 	// a written request.
 	ExportCopyDownload = "copy_download"
+	// ViewLog: the log of the person itself was read.
+	ViewLog = "log"
+	// ViewRequest: a request of the person was read.
+	ViewRequest = "request"
+	// LinkPassword, LinkTOTP and LinkConsole: what a link is for.
+	LinkPassword = "password"
+	LinkTOTP     = "totp"
+	LinkConsole  = "console"
+	// RequestRegistered and RequestClosed: what was done to a request.
+	RequestRegistered = "registered"
+	RequestClosed     = "closed"
 )
 
 // changeActions are the actions the person is told about (SPEC §27.11).
@@ -83,16 +102,16 @@ type RequestRef struct {
 
 // LogStore is what the log needs from internal/store.
 type LogStore interface {
-	Put(bucket, key string, value []byte) error
+	DataView(fn func(tx *store.Tx) error) error
+	DataUpdate(fn func(tx *store.Tx) error) error
 	ForEachPrefix(bucket, prefix string, fn func(key string, value []byte) error) error
 	HasPrefix(bucket, prefix string) (bool, error)
-	PutMany(bucket string, records map[string][]byte) error
 	ForEach(bucket string, fn func(key string, value []byte) error) error
-	DeleteMany(bucket string, keys []string) error
 }
 
 // Log keeps the log of actions with personal data. It works with any store:
-// in proxy with [store] it records the views of the user card only.
+// in proxy with [store] it records the views of the user card only. Every
+// entry is a record of a chain (logchain.go).
 type Log struct {
 	st  LogStore
 	now func() time.Time
@@ -124,32 +143,38 @@ func NewLog(st LogStore, now func() time.Time) *Log {
 func logPrefix(key string) string { return key + "\x00" }
 
 // Record writes one entry for the account key; a zero time is now.
-func (l *Log) Record(key string, e LogEntry) error {
-	if l == nil {
+func (l *Log) Record(key string, e LogEntry) error { return l.RecordAll([]string{key}, e) }
+
+// RecordAll writes the entry for every account key, all of them or none.
+func (l *Log) RecordAll(keys []string, e LogEntry) error {
+	if l == nil || len(keys) == 0 {
 		return nil
 	}
-	if key == "" || strings.ContainsRune(key, 0) || e.Action == "" || e.Purpose == "" {
+	if e.Action == "" || e.Purpose == "" || slices.ContainsFunc(keys, func(k string) bool { return k == "" || strings.ContainsRune(k, 0) }) {
 		return fmt.Errorf("%w: log entry", ErrInvalid)
 	}
 	if e.Time.IsZero() {
 		e.Time = l.now()
 	}
 	e.Time = e.Time.UTC()
-	if e.Action == ActView && l.viewedRecently(key, e) {
+	recs := make([]keyed, 0, len(keys))
+	for _, k := range keys {
+		if e.Action != ActView || !l.viewedRecently(k, &e) {
+			recs = append(recs, keyed{k, e})
+		}
+	}
+	if len(recs) == 0 {
 		return nil
 	}
-	raw, err := json.Marshal(e)
-	if err != nil {
+	if err := l.add(recs); err != nil {
 		return err
 	}
-	k, err := entryKey(key, e.Time)
-	if err != nil {
-		return err
+	if e.Action == ActView {
+		for i := range recs {
+			l.noteView(recs[i].key, &e)
+		}
 	}
-	if err := l.st.Put(store.BucketPrivacyLog, k, raw); err != nil {
-		return err
-	}
-	l.markKnown(key)
+	l.markKnown(keys...)
 	return nil
 }
 
@@ -164,38 +189,44 @@ func entryKey(key string, t time.Time) (string, error) {
 }
 
 // Prune deletes the entries older than before (RetentionCut) and returns
-// how many. An account whose entries are all gone is collected again when
-// it appears in a copy.
+// how many; the chain keeps a checkpoint in their place (SPEC §42.4). An
+// account whose entries are all gone is collected again when it appears in
+// a copy.
 func (l *Log) Prune(before time.Time) (int, error) {
 	if l == nil {
 		return 0, nil
 	}
-	var keys []string
-	err := l.st.ForEach(store.BucketPrivacyLog, func(k string, v []byte) error {
-		var e LogEntry
-		if err := json.Unmarshal(v, &e); err != nil {
-			return fmt.Errorf("privacy: log: %w", store.ErrCorrupted)
+	n := 0
+	err := l.st.DataUpdate(func(tx *store.Tx) error {
+		n = 0
+		w, err := l.open(tx)
+		if err != nil {
+			return err
 		}
-		if e.Time.Before(before) {
-			keys = append(keys, k)
+		last, err := w.Cut(before)
+		if err != nil {
+			return err
 		}
-		return nil
+		if last > 0 {
+			if n, err = deleteUpTo(tx, last); err != nil {
+				return err
+			}
+		}
+		return w.Close()
 	})
-	if err != nil || len(keys) == 0 {
-		return 0, err
-	}
-	if err := l.st.DeleteMany(store.BucketPrivacyLog, keys); err != nil {
+	if err != nil || n == 0 {
 		return 0, err
 	}
 	l.mu.Lock()
 	l.known = map[string]bool{}
 	l.mu.Unlock()
-	return len(keys), nil
+	return n, nil
 }
 
 // Accounts returns the account keys the log has entries of; the value is
 // true for an account with an entry other than the automatic collection:
-// an action of a person or of the system with its data (SPEC §32.3).
+// an action of a person or of the system with its data (SPEC §32.3). A
+// name no account is known for (NameKey) is not one of them.
 func (l *Log) Accounts() (map[string]bool, error) {
 	out := map[string]bool{}
 	if l == nil {
@@ -206,11 +237,14 @@ func (l *Log) Accounts() (map[string]bool, error) {
 		if i <= 0 {
 			return fmt.Errorf("privacy: log: %w", store.ErrCorrupted)
 		}
+		key := k[:i]
+		if IsNameKey(key) {
+			return nil
+		}
 		var e LogEntry
 		if err := json.Unmarshal(v, &e); err != nil {
 			return fmt.Errorf("privacy: log: %w", store.ErrCorrupted)
 		}
-		key := k[:i]
 		out[key] = out[key] || e.Action != ActCollect
 		return nil
 	})
@@ -225,35 +259,24 @@ func (l *Log) ForgetCollected(keys []string) (int, error) {
 	if l == nil {
 		return 0, nil
 	}
-	var del []string
-	var gone []string
+	collected := make([]string, 0, len(keys))
 	for _, key := range keys {
 		if key == "" || strings.ContainsRune(key, 0) {
 			continue
 		}
-		var mine []string
-		only := true
-		err := l.st.ForEachPrefix(store.BucketPrivacyLog, logPrefix(key), func(k string, v []byte) error {
-			var e LogEntry
-			if err := json.Unmarshal(v, &e); err != nil {
-				return fmt.Errorf("privacy: log: %w", store.ErrCorrupted)
-			}
-			only = only && e.Action == ActCollect
-			mine = append(mine, k)
-			return nil
-		})
+		has, err := l.st.HasPrefix(store.BucketPrivacyLog, logPrefix(key))
 		if err != nil {
 			return 0, err
 		}
-		if only && len(mine) > 0 {
-			del = append(del, mine...)
-			gone = append(gone, key)
+		if has {
+			collected = append(collected, key)
 		}
 	}
-	if len(del) == 0 {
+	if len(collected) == 0 {
 		return 0, nil
 	}
-	if err := l.st.DeleteMany(store.BucketPrivacyLog, del); err != nil {
+	gone, err := l.forget(collected)
+	if err != nil {
 		return 0, err
 	}
 	l.mu.Lock()
@@ -264,15 +287,29 @@ func (l *Log) ForgetCollected(keys []string) (int, error) {
 	return len(gone), nil
 }
 
-// viewedRecently reports whether the same employee viewed the card of
-// key within ViewWindow before e, and remembers e otherwise.
-func (l *Log) viewedRecently(key string, e LogEntry) bool {
-	id := key + "\x00" + e.By + "\x00" + e.Role
+// viewID names a view of the data of key by an employee: what was looked
+// at is a part of it, so one view never hides another (SPEC §27.6).
+func viewID(key string, e *LogEntry) string {
+	id := append([]string{key, e.By, e.Role, e.Purpose}, e.What...)
+	if e.Request != nil {
+		id = append(id, e.Request.ID)
+	}
+	return strings.Join(id, "\x00")
+}
+
+// viewedRecently reports whether the same employee viewed the same data of
+// key within ViewWindow before e.
+func (l *Log) viewedRecently(key string, e *LogEntry) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if last, ok := l.views[id]; ok && e.Time.Sub(last) >= 0 && e.Time.Sub(last) < ViewWindow {
-		return true
-	}
+	last, ok := l.views[viewID(key, e)]
+	return ok && e.Time.Sub(last) >= 0 && e.Time.Sub(last) < ViewWindow
+}
+
+// noteView remembers a view once its entry is written.
+func (l *Log) noteView(key string, e *LogEntry) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if len(l.views) >= maxViews {
 		for k, t := range l.views {
 			if e.Time.Sub(t) >= ViewWindow {
@@ -283,8 +320,7 @@ func (l *Log) viewedRecently(key string, e LogEntry) bool {
 			clear(l.views)
 		}
 	}
-	l.views[id] = e.Time
-	return false
+	l.views[viewID(key, e)] = e.Time
 }
 
 func (l *Log) isKnown(key string) bool {
@@ -309,11 +345,7 @@ func (l *Log) Collect(keys []string, what string) (int, error) {
 		return 0, nil
 	}
 	e := LogEntry{Time: l.now().UTC(), Action: ActCollect, What: []string{what}, Purpose: PurposeRecords}
-	raw, err := json.Marshal(e)
-	if err != nil {
-		return 0, err
-	}
-	recs := map[string][]byte{}
+	var recs []keyed
 	var added []string
 	seen := map[string]bool{}
 	for _, k := range keys {
@@ -329,14 +361,13 @@ func (l *Log) Collect(keys []string, what string) (int, error) {
 			l.markKnown(k)
 			continue
 		}
-		ek, err := entryKey(k, e.Time)
-		if err != nil {
-			return 0, err
-		}
-		recs[ek] = raw
+		recs = append(recs, keyed{k, e})
 		added = append(added, k)
 	}
-	if err := l.st.PutMany(store.BucketPrivacyLog, recs); err != nil {
+	if len(recs) == 0 {
+		return 0, nil
+	}
+	if err := l.add(recs); err != nil {
 		return 0, err
 	}
 	l.markKnown(added...)

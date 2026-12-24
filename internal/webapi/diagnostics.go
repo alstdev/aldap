@@ -38,7 +38,10 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request, c *ca
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "the diagnostic bundle could not be packed")
 		return
 	}
-	p.DiagnosticsPeople(r.Context(), b.Names)
+	if err := p.DiagnosticsPeople(r.Context(), b.Names); err != nil {
+		s.panelError(w, err)
+		return
+	}
 	s.action(c, ActionDiagnosticsDownload, "")
 	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+diag.FileName+`"`)

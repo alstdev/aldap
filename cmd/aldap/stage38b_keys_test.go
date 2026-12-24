@@ -28,6 +28,8 @@ var notAccountBuckets = map[string]string{
 	store.BucketDirEntries:   "the own directory: its accounts keep their identifiers",
 	store.BucketDirHistory:   "the own directory",
 	store.BucketDirMeta:      "the own directory",
+	store.BucketDirChain:     "links of the history of the own directory; no account",
+	store.BucketPrivacyChain: "links of the log of actions; its notes keep the pairs of a move, or the log could not be checked",
 }
 
 // storeBuckets reads the constants Bucket… of internal/store.

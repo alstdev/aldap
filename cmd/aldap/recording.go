@@ -108,11 +108,9 @@ func (c *controller) RecordingOpen(_ context.Context, name string, index int) (i
 // action in the log of actions with personal data. A DN is a person when
 // it is a user of the copy of the profile or the virtual DN of an account
 // of the copies; other DNs (groups, entries without a copy) name no one.
-func (c *controller) RecordingPeople(ctx context.Context, name string, dns []string, act string) {
+func (c *controller) RecordingPeople(ctx context.Context, name string, dns []string, act string) error {
 	d := c.daemon()
-	for _, key := range d.recordingKeys(name, dns) {
-		d.recordData(ctx, key, privacy.LogEntry{Action: act, What: []string{webapi.WhatRecording}})
-	}
+	return d.recordRead(ctx, privacy.LogEntry{Action: act, What: []string{webapi.WhatRecording}}, d.recordingKeys(name, dns)...)
 }
 
 // recordingKeys returns the account keys the DNs of a recording of a

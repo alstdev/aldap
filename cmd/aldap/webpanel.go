@@ -506,7 +506,9 @@ func (c *controller) UserCard(ctx context.Context, account string) (webapi.UserC
 	out.SignIns, out.SignInsFrom = c.cardSignins(&ca)
 	// The view names the fields of the directory it showed (SPEC §32.10)
 	// and the sign-ins (SPEC §38.5).
-	d.recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActView, What: append(fieldNames(out.Fields), whatSigninHistory)})
+	if err := d.recordRead(ctx, privacy.LogEntry{Action: privacy.ActView, What: append(fieldNames(out.Fields), whatSigninHistory)}, ca.acct.Key()); err != nil {
+		return webapi.UserCard{}, err
+	}
 	if err := d.passwordSet(&out.UserRow); err != nil {
 		return webapi.UserCard{}, err
 	}
@@ -975,7 +977,7 @@ func (c *controller) Admins() ([]webapi.Admin, error) {
 // standalone mode asks for a code from it and keeps it; in proxy mode,
 // where the link has no password to set, it connects a new app in place
 // of the old one.
-func (c *controller) AdminLink(_ context.Context, account, by string) (api.UserLink, error) {
+func (c *controller) AdminLink(ctx context.Context, account, by string) (api.UserLink, error) {
 	d, v, err := c.adminStore()
 	if err != nil {
 		return api.UserLink{}, err
@@ -994,6 +996,7 @@ func (c *controller) AdminLink(_ context.Context, account, by string) (api.UserL
 	if err != nil {
 		return api.UserLink{}, vaultAPIError(err)
 	}
+	d.recordData(ctx, adm.Account.Key(), privacy.LogEntry{Action: privacy.ActLink, What: []string{privacy.LinkConsole}})
 	return api.UserLink{Account: adm.Account.Name(), Code: l.Code, Purpose: l.Purpose, Expires: l.Expires}, nil
 }
 

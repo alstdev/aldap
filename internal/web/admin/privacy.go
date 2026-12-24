@@ -32,6 +32,7 @@ var privacySections = []struct{ href, key string }{
 	{pathBreaches, "privacy.section.breaches"},
 	{pathNotice, "privacy.section.notice"},
 	{pathCompliance, "privacy.section.compliance"},
+	{pathLogCheck, "privacy.section.log"},
 }
 
 // autoSections are the sections of the notice the core writes, with where
@@ -129,6 +130,7 @@ func (h *Handler) privacyRoutes() {
 	h.requestRoutes()
 	h.plannedRoutes()
 	h.breachRoutes()
+	h.logCheckRoutes()
 }
 
 // privacyHome opens the first section.

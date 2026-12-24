@@ -60,6 +60,7 @@ var doneKeys = map[string]string{
 	"copies-stale":    "done.copies_stale",
 	"breach-recorded": "done.breach_recorded", "breach-saved": "done.breach_saved", "breach-closed": "done.breach_closed",
 	"backup-marked": "done.backup_marked", "checked": "done.checked",
+	"log-matches": "done.log_matches",
 	// The actions on the service (SPEC §33.3).
 	"reloaded": "done.reloaded", "reload-invalid": "done.reload_invalid",
 	"backup-made": "done.backup_made", "backup-recent": "done.backup_recent", "backup-off": "done.backup_off", "backup-failed": "done.backup_failed",

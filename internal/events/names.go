@@ -27,7 +27,7 @@ var plainTargets = []string{"transition_set", "transition_reset", "settings_chan
 	"deletion_confirm", "breach_create", "breach_update", "breach_close", "register_export", "backup_mark", "upstream_check", "lockdown_on",
 	"lockdown_off", "sync_start", "baseline_learn", "app_test", "app_create", "app_update", "app_edit", "app_delete", "app_password",
 	"notice_close", "breached_update", "config_view", "draft_review", "config_reload", "store_backup", "store_unlock", "record_start",
-	"record_stop", "record_download", "record_replay", "diagnostics_download"}
+	"record_stop", "record_download", "record_replay", "diagnostics_download", "log_verify"}
 
 // hideNames replaces the names of people in r.
 func hideNames(r *Record, salt []byte) {

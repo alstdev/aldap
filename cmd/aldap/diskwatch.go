@@ -1,7 +1,8 @@
 package main
 
 // This file: the free space of the volumes the server writes to (SPEC
-// §42.2): the store, its scheduled copies and the event file. A volume
+// §42.2): the store, its scheduled copies, the event file and the seals of
+// the log of actions with personal data. A volume
 // that cannot be checked gives no alert and stops nothing: every check
 // runs on its own, away from the sign-ins.
 
@@ -32,6 +33,7 @@ const (
 	volumeStore  = "store"
 	volumeBackup = "backup"
 	volumeEvents = "events"
+	volumeSeals  = "seals"
 )
 
 // errDiskUnknown: the volume does not tell its size.
@@ -55,6 +57,9 @@ func watchedDirs(cfg *config.Config) []watchedDir {
 		out = append(out, watchedDir{volumeStore, cfg.Store.Dir})
 		if cfg.Store.Backup.Enabled() {
 			out = append(out, watchedDir{volumeBackup, cfg.Store.Backup.Dir})
+		}
+		if cfg.Privacy.SealDir != "" {
+			out = append(out, watchedDir{volumeSeals, cfg.Privacy.SealDir})
 		}
 	}
 	if cfg.Events.File.Enabled {
@@ -237,7 +242,7 @@ func (w *diskWatch) alerts() []api.Alert {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	var out []api.Alert
-	for _, name := range []string{volumeStore, volumeBackup, volumeEvents} {
+	for _, name := range []string{volumeStore, volumeBackup, volumeSeals, volumeEvents} {
 		for _, v := range w.volumes {
 			if v.name == name && v.low && !v.unknown {
 				free := percentOf(v.free)

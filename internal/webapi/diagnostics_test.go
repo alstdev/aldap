@@ -118,4 +118,14 @@ func TestDiagnostics_Download(t *testing.T) {
 	if r := e.as(ls[0], http.MethodGet, "diagnostics", nil); r.status != http.StatusServiceUnavailable || len(p.people) != 0 {
 		t.Fatalf("an unavailable core: %d %s %q", r.status, r.body, p.people)
 	}
+	// Without the entries in the log the file is not handed out.
+	p.mu.Lock()
+	p.err, p.logErr = nil, api.ErrUnavailable
+	p.mu.Unlock()
+	if r := e.as(ls[0], http.MethodGet, "diagnostics", nil); r.status != http.StatusServiceUnavailable || strings.Contains(string(r.body), "dan") {
+		t.Fatalf("without the log: %d %s", r.status, r.body)
+	}
+	if got := e.actionsOf(ActionDiagnosticsDownload); len(got) != 1 {
+		t.Errorf("admin_action of a refused file: %+v", got)
+	}
 }

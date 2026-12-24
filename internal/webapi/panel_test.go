@@ -82,6 +82,9 @@ var spec211 = map[string]roleRule{
 	"DELETE admins/{account}/link": {admin, true},
 	"POST reload":                  {admin, true},
 	"POST store/backup":            {admin, true},
+	// The check of the log of actions with personal data reads it and
+	// changes nothing (SPEC §42.4).
+	"POST log-check": {admin, false},
 }
 
 // concrete fills the {name} segments of a route.
@@ -236,7 +239,7 @@ func TestRouteTable_UserLog(t *testing.T) {
 // makes them (SPEC §42.1). Every role makes the others.
 var serverViews = map[string]bool{"GET guard": true, "GET indicators": true, "GET apps": true, "GET apps/{profile}": true, "GET apps/{profile}/toml": true,
 	"GET logins": true, "GET console/app-form": true, "GET admins": true, "GET admins/lost": true, "GET settings": true, "GET breached": true,
-	"GET sync/{profile}/held": true}
+	"GET sync/{profile}/held": true, "GET log-check": true}
 
 // TestRouteTable_SPEC211 pins the roles and the sensitive actions of the
 // route table to the table of SPEC §21.1.

@@ -363,6 +363,37 @@ func (f *fakeCore) AdminCopyFile(_ context.Context, who core.Caller, id, code st
 	return nil, coreError(http.StatusNotFound, "no_copy")
 }
 
+// AdminLogSeals returns the seals a test set; without any the log matches.
+func (f *fakeCore) AdminLogSeals(_ context.Context, who core.Caller) (core.LogSeals, error) {
+	if err := f.read(who, "log seals"); err != nil {
+		return core.LogSeals{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.role != core.RoleAdmin {
+		return core.LogSeals{}, coreError(http.StatusForbidden, "forbidden")
+	}
+	return f.seals, nil
+}
+
+func (f *fakeCore) AdminVerifyLog(_ context.Context, who core.Caller) (core.LogCheck, error) {
+	if err := f.read(who, "log verify"); err != nil {
+		return core.LogCheck{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.role != core.RoleAdmin {
+		return core.LogCheck{}, coreError(http.StatusForbidden, "forbidden")
+	}
+	if f.failLogVerify != nil {
+		return core.LogCheck{}, f.failLogVerify
+	}
+	if f.seals.Check == nil {
+		return core.LogCheck{OK: true}, nil
+	}
+	return *f.seals.Check, nil
+}
+
 func (f *fakeCore) AdminUserLog(_ context.Context, who core.Caller, account string, page int) (core.PrivacyLog, error) {
 	if err := f.read(who, "log "+account+" "+strconv.Itoa(page)); err != nil {
 		return core.PrivacyLog{}, err

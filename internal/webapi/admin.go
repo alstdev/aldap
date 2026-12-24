@@ -175,6 +175,9 @@ func (s *Server) info(c *call, sess *session, now time.Time) SessionInfo {
 		out.Console, out.DirectoryPassword = &ci, s.o.Panel.DirectoryPassword()
 		if sess.step == "" {
 			out.Alerts = s.o.Panel.Alerts()
+			if sess.role != admin {
+				out.Alerts = api.AlertsBelowAdmin(out.Alerts)
+			}
 		}
 	}
 	out.Permit = s.permitOf(sess, c.sid, now)

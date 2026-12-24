@@ -205,6 +205,8 @@ type Core interface {
 	// AdminUserLog reads the log of actions with personal data; it exists
 	// with any storage.
 	AdminUserLog(ctx context.Context, who core.Caller, account string, page int) (core.PrivacyLog, error)
+	AdminLogSeals(ctx context.Context, who core.Caller) (core.LogSeals, error)
+	AdminVerifyLog(ctx context.Context, who core.Caller) (core.LogCheck, error)
 }
 
 // Paths of the panel.

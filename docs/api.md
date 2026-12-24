@@ -115,6 +115,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET /v1/privacy/planned`, `POST /v1/privacy/planned/{id}/postpone`, `POST /v1/privacy/planned/held/confirm` (`admin`) | the planned deletion: the steps of the next seven days, postponements and the held pass ([below](#privacy)); `404 not_vault` where the section does not work |
 | `GET/POST /v1/privacy/breaches`, `GET/PATCH /v1/privacy/breaches/{id}`, `GET /v1/privacy/register?lang=en\|uk`, `GET /v1/privacy/compliance`, `POST /v1/privacy/compliance/backup` (`admin`) | the journal of data breaches, the register of processing and the compliance page ([below](#privacy)); `404 not_vault` where the section does not work |
 | `GET /v1/privacy/log?account=NAME` (`admin`) | the log of actions with personal data of one person ([below](#privacy)); with any `[store]`, `proxy` included |
+| `GET /v1/privacy/log/seals`, `POST /v1/privacy/log/verify` (`admin`) | the seals of that log and its check ([below](#privacy)); with any `[store]`, `proxy` included |
 | `GET /v1/admin/totp` (IPC socket only) | name, 2FA secret and `otpauth` URI of the emergency administrator of the panel for `aldapctl admin totp-show` (`Cache-Control: no-store`); `404` when none is configured (docs/web-api.md) |
 | `GET /v1/requests`, `GET /v1/requests/{code}`, `POST /v1/requests/{code}/approve`, `.../reject`, `.../revoke`, `POST /v1/requests/revoke-all` (IPC socket only) | the requests of the admin console for the permission of the server (SPEC §33.4) for `aldapctl request`: the list gives the first two characters of each code, the other calls take the full code; `approve {"for": "30m"}` up to `[web.admin] permit_max` (`400` beyond it), `409 answered` for a request with an answer; `revoke-all` answers how many ended. `404` without the web API. The events `server_request` name `ipc` (docs/web-api.md «Permission of the server») |
 | `GET /v1/drafts`, `GET /v1/drafts/{account}`, `DELETE /v1/drafts/{account}`, `GET /v1/console/values`, `POST /v1/console/values/reset` (IPC socket only) | the drafts of the admin console and the values of the console over keys of the configuration file (SPEC §33.6, §33.9) for `aldapctl draft` and `aldapctl console`: the list gives the account, the number of changes and the times; a draft and the values never carry the value of a secret (`secret: true`); `reset {"keys": [...]}` or `{"all": true}` returns keys to the value of the file, also with `console_read_only`, and answers `{"keys"}`; `404 no_store` without `[store]`, `409 ambiguous` for a name several drafts share |
@@ -290,8 +291,9 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
   `expired`; an expired copy is deleted within an hour (`data_deleted`).
 - `GET /v1/privacy/log?account=NAME&offset=0&limit=50` (`limit` 1–500) answers `account`,
   `total` and `entries`, the newest first: `t` (the time), `a` (the action: `collect`, `change`,
-  `view`, `export`, `delete`, `restrict`), `w` (the changed fields or the kind of an export, a
-  collection or a deletion: `secrets`, `anonymise`), `by` (the employee or the token; empty for the service), `role`, `p` (the purpose:
+  `view`, `export`, `delete`, `restrict`, `link`, `request`, `postpone`), `w` (the changed fields, what
+  was viewed: `signin_history`, `log`, `request`, or the kind of an export, a collection, a link or a
+  deletion: `secrets`, `anonymise`), `by` (the employee or the token; empty for the service), `role`, `p` (the purpose:
   `records`, `account` or `request`) and `r` (the request an action answers: `id`, `type`,
   `created`). The log is kept in `vault.db` (bucket `privacy_log`); in `standalone` the history of
   the own directory is read into it, without the actions of the person. An action answers a
@@ -299,6 +301,14 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
   a request to correct data, a deletion or a restriction a request to delete data. `404 not_found`
   for an unknown account, `503 store_locked` while the store is locked. A view of the card by the
   same employee is written once in ten minutes.
+- `GET /v1/privacy/log/seals` answers the seals of that log: `state` (absent while the seal of the day
+  is written, `not_set` or `unavailable`), `last` (the day of the last seal) and `check`, the last
+  check. `POST /v1/privacy/log/verify` checks the log now and answers the check: `checked`, `ok`,
+  `entries` (records), `removed` (those of accounts that left without traces), `history` (changes of the
+  own directory), `seals` (`not_set` or `unavailable` when they were not compared), `seal_days`,
+  `last_seal` and `mismatches`: `log` (`actions`, `directory`, `seals`), `reason`
+  (docs/privacy.md «Seals and the check»), `number` (with `to`, one of them), `time`, `action`,
+  `account` and `seal` (the day of the seal that does not match).
 - `GET /v1/privacy/planned` answers the planned deletion (SPEC §27.5): `items`, the steps due
   within seven days or overdue, each with `id` (the account key), `account`, `name`, `dir_id`,
   `cause` (`access`: the access was lost; `marked`: the user is marked for deletion), `since`,
@@ -373,7 +383,9 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
 ### Events and SSE
 
 `GET /v1/events?after=<seq>&limit=1000&types=a,b` returns the records with `seq > after` from the ring
-buffer (`[events].buffer_size`).
+buffer (`[events].buffer_size`). With `bundle=true` the records are for a diagnostic file: everybody
+they name gets an entry `export` of the log of actions with personal data first, and without those
+entries the answer is `503 unavailable`; not with a selection of sign-ins.
 
 A selection of sign-ins (SPEC §38.5) takes any of `account`, `address` (an IP address or a network,
 `192.0.2.0/24`), `app` (the profile), `result` (`ok`, `fail`, `blocked`, `lock`, `unlock`), `since`

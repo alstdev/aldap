@@ -34,6 +34,10 @@ const (
 	// BucketDirMeta holds the state of the directory itself (counters,
 	// the first-start mark), keyed by name.
 	BucketDirMeta = "dir_meta"
+	// BucketDirChain holds the chain of the history (SPEC §42.4): the
+	// links that hold the hash of every record and of the link before,
+	// keyed by number (format 2).
+	BucketDirChain = "dir_chain"
 	// bucketDirHeader is the open header of the file: the store it
 	// belongs to and its format. Nothing in it is a value of a person.
 	bucketDirHeader = "dir_header"
@@ -41,7 +45,7 @@ const (
 
 // directoryFormat is the format of directory.db this binary reads and
 // writes; a newer one is refused, migrations only add.
-const directoryFormat = 1
+const directoryFormat = 2
 
 // Keys of the open header of directory.db.
 const (
@@ -50,7 +54,7 @@ const (
 )
 
 // dirBuckets are the sealed buckets of directory.db.
-var dirBuckets = []string{BucketDirEntries, BucketDirHistory, BucketDirMeta}
+var dirBuckets = []string{BucketDirEntries, BucketDirHistory, BucketDirMeta, BucketDirChain}
 
 // Errors of the own directory.
 var (
@@ -64,8 +68,8 @@ var (
 	// accounts of another directory, when the own directory would be
 	// created in it (SPEC §25.1: one instance, one mode).
 	ErrOtherMode = errors.New("the store holds the records of accounts of another directory (server.mode proxy or vault): the own directory needs a store of its own")
-	// errDirBucket reports a bucket outside directory.db.
-	errDirBucket = errors.New("not a bucket of directory.db")
+	// errDirBucket reports a bucket outside the file of a transaction.
+	errDirBucket = errors.New("not a bucket of this file")
 )
 
 // DirectoryExists reports whether the store directory dir holds a
@@ -116,6 +120,10 @@ func (s *Store) OpenDirectory() error {
 	}
 	if err := s.checkDirectoryHeader(db); err != nil {
 		_ = db.Close() //nolint:errcheck // the header error is the one to report
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if err := migrateDirectory(db); err != nil {
+		_ = db.Close() //nolint:errcheck // the migration error is the one to report
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	s.ddb = db
@@ -211,11 +219,27 @@ func (s *Store) checkDirectoryHeader(db *bolt.DB) (err error) {
 			return ErrForeignDirectory
 		}
 		for _, b := range dirBuckets {
-			if tx.Bucket([]byte(b)) == nil {
+			if tx.Bucket([]byte(b)) == nil && (b != BucketDirChain || binary.BigEndian.Uint32(format) >= directoryFormat) {
 				return ErrCorrupted
 			}
 		}
 		return nil
+	})
+}
+
+// migrateDirectory brings a file of an older format up to
+// directoryFormat; it only adds.
+func migrateDirectory(db *bolt.DB) (err error) {
+	defer recoverCorrupted(&err)
+	return db.Update(func(tx *bolt.Tx) error {
+		h := tx.Bucket([]byte(bucketDirHeader))
+		if binary.BigEndian.Uint32(h.Get([]byte(dirHeaderFormat))) == directoryFormat {
+			return nil
+		}
+		if _, err := tx.CreateBucketIfNotExists([]byte(BucketDirChain)); err != nil {
+			return err
+		}
+		return h.Put([]byte(dirHeaderFormat), binary.BigEndian.AppendUint32(nil, directoryFormat))
 	})
 }
 
@@ -226,11 +250,35 @@ func (s *Store) HasDirectory() bool {
 	return s.ddb != nil
 }
 
-// DirTx is one transaction over the records of directory.db: every value
-// it reads or writes is sealed like the records of vault.db.
-type DirTx struct {
-	tx   *bolt.Tx
-	aead cipher.AEAD
+// Tx is one transaction over the records of a file of the store: every
+// value it reads or writes is sealed.
+type Tx struct {
+	tx      *bolt.Tx
+	aead    cipher.AEAD
+	buckets []string
+}
+
+// DirTx is a transaction over the records of directory.db.
+type DirTx = Tx
+
+// DataView runs fn in a read transaction of vault.db.
+func (s *Store) DataView(fn func(*Tx) error) error {
+	aead, err := s.key()
+	if err != nil {
+		return err
+	}
+	return s.view(func(tx *bolt.Tx) error { return fn(&Tx{tx: tx, aead: aead, buckets: dataBuckets}) })
+}
+
+// DataUpdate runs fn in a write transaction of vault.db, over any of its
+// buckets: every change of fn is written, or none when it returns an
+// error.
+func (s *Store) DataUpdate(fn func(*Tx) error) error {
+	aead, err := s.key()
+	if err != nil {
+		return err
+	}
+	return s.update(func(tx *bolt.Tx) error { return fn(&Tx{tx: tx, aead: aead, buckets: dataBuckets}) })
 }
 
 // DirectoryView runs fn in a read transaction of directory.db.
@@ -255,7 +303,7 @@ func (s *Store) directoryTx(write bool, fn func(*DirTx) error) (err error) {
 	if s.ddb == nil {
 		return ErrNoDirectory
 	}
-	run := func(tx *bolt.Tx) error { return fn(&DirTx{tx: tx, aead: aead}) }
+	run := func(tx *bolt.Tx) error { return fn(&Tx{tx: tx, aead: aead, buckets: dirBuckets}) }
 	if !write {
 		return s.ddb.View(run)
 	}
@@ -264,8 +312,8 @@ func (s *Store) directoryTx(write bool, fn func(*DirTx) error) (err error) {
 	return s.ddb.Update(run)
 }
 
-func (t *DirTx) bucket(name string) (*bolt.Bucket, error) {
-	for _, b := range dirBuckets {
+func (t *Tx) bucket(name string) (*bolt.Bucket, error) {
+	for _, b := range t.buckets {
 		if b == name {
 			if bk := t.tx.Bucket([]byte(name)); bk != nil {
 				return bk, nil
@@ -277,7 +325,7 @@ func (t *DirTx) bucket(name string) (*bolt.Bucket, error) {
 }
 
 // Get returns the value of key in bucket (ErrNotFound when there is none).
-func (t *DirTx) Get(bucket, key string) ([]byte, error) {
+func (t *Tx) Get(bucket, key string) ([]byte, error) {
 	b, err := t.bucket(bucket)
 	if err != nil {
 		return nil, err
@@ -290,7 +338,7 @@ func (t *DirTx) Get(bucket, key string) ([]byte, error) {
 }
 
 // Put seals value and stores it under key in bucket.
-func (t *DirTx) Put(bucket, key string, value []byte) error {
+func (t *Tx) Put(bucket, key string, value []byte) error {
 	b, err := t.bucket(bucket)
 	if err != nil {
 		return err
@@ -306,7 +354,7 @@ func (t *DirTx) Put(bucket, key string, value []byte) error {
 }
 
 // Delete removes key from bucket; a missing key is ErrNotFound.
-func (t *DirTx) Delete(bucket, key string) error {
+func (t *Tx) Delete(bucket, key string) error {
 	b, err := t.bucket(bucket)
 	if err != nil {
 		return err
@@ -317,14 +365,30 @@ func (t *DirTx) Delete(bucket, key string) error {
 	return b.Delete([]byte(key))
 }
 
+// Keys lists the keys of bucket in order; it opens no value.
+func (t *Tx) Keys(bucket string) ([]string, error) {
+	b, err := t.bucket(bucket)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	err = b.ForEach(func(k, v []byte) error {
+		if v != nil {
+			out = append(out, string(k))
+		}
+		return nil
+	})
+	return out, err
+}
+
 // ForEach calls fn with every record of bucket in key order. A record that
 // does not open stops the walk with ErrCorrupted.
-func (t *DirTx) ForEach(bucket string, fn func(key string, value []byte) error) error {
+func (t *Tx) ForEach(bucket string, fn func(key string, value []byte) error) error {
 	return t.ForEachPrefix(bucket, "", fn)
 }
 
 // ForEachPrefix is ForEach for the keys that start with prefix.
-func (t *DirTx) ForEachPrefix(bucket, prefix string, fn func(key string, value []byte) error) error {
+func (t *Tx) ForEachPrefix(bucket, prefix string, fn func(key string, value []byte) error) error {
 	b, err := t.bucket(bucket)
 	if err != nil {
 		return err

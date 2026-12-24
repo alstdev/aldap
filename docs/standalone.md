@@ -913,6 +913,9 @@ once and keep it as safe as the key halves: `ca.key` signs the certificates the 
 docker compose -f standalone.yml cp aldap:/var/lib/aldap/ca ./ca-copy
 ```
 
+After a restore from an older copy the check of the log of actions with personal data speaks of
+missing records: move the file of the seals away first (docs/privacy.md «Seals and the check»).
+
 Restore, on the same host or a new one: the folder of the example with its configuration and
 secrets, the key halves in force when the backup was taken in `standalone/secrets/store_half1` and
 `store_half2`.

@@ -1,0 +1,45 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "pinned" .}}
+{{if .Sections}}{{template "privacy-head" .}}
+{{else}}<div class="head head-start">
+<h1>{{.T "log.title"}}</h1>
+<span class="muted">{{.T "logcheck.lead"}}</span>
+</div>
+{{end}}{{if .Failed}}{{template "alert" .Failed}}
+{{else if .Notice}}{{template "notice" .Notice}}{{end}}
+{{if .WarnTitle}}<section class="box box-warn box-full" aria-labelledby="sl-h">
+{{template "icon-warning"}}<div class="box-body">
+<h2 id="sl-h">{{.WarnTitle}}</h2>
+<span>{{template "parts" .WarnText}}</span>
+</div>
+</section>
+{{end}}{{if .Sections}}<h2>{{.T "log.title"}}</h2>
+<span class="muted">{{.T "logcheck.lead"}}</span>
+{{end}}<dl class="values">
+<div><dt>{{.T "logcheck.result"}}</dt><dd>{{template "chip" .State}}</dd></div>
+<div><dt>{{.T "logcheck.checked"}}</dt><dd>{{.Checked}}</dd></div>
+{{if .Count}}<div><dt>{{.T "logcheck.compared"}}</dt><dd>{{.Count}}</dd></div>
+{{end}}<div><dt>{{.T "logcheck.last"}}</dt><dd>{{.Last}}</dd></div>
+</dl>
+{{if .Compared}}<span class="small muted">{{.Compared}}</span>
+{{end}}{{if .Rows}}<div class="table-box">
+<table>
+<thead><tr><th scope="col">{{.T "logcheck.col.log"}}</th><th scope="col">{{.T "logcheck.col.what"}}</th><th scope="col">{{.T "logcheck.col.record"}}</th><th scope="col">{{.T "logcheck.col.seal"}}</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td>{{.Log}}</td><td>{{.Reason}}</td><td>{{.Record}}</td><td>{{.Seal}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+<span class="small muted">{{.T "logcheck.next"}}</span>
+{{end}}<form class="form-fill" method="post" action="/privacy/log/verify" data-once>
+{{template "csrf" .}}
+<div class="actions">
+<button class="btn" type="submit">{{.T "logcheck.submit"}}</button>
+</div>
+</form>
+</main>
+</div>
+{{template "foot" .}}{{end}}

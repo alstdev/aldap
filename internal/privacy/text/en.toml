@@ -281,6 +281,16 @@ export_password_age = "Export: the age of the password to the external notificat
 export_recording = "Export to a file: the recorded requests of an application"
 view_recording = "View: a replay of the recorded requests of an application"
 export_diagnostics = "Export to a file: the diagnostic file of the service"
+view_log = "View: the log of actions with your data"
+view_request = "View: your request"
+link_password = "Link created: to set a password"
+link_totp = "Link created: to connect an authenticator app"
+link_console = "Link created: to sign in to the administrator console"
+request_registered = "Request registered"
+request_closed = "Request closed"
+link = "Link created"
+request = "Request"
+postpone = "Planned deletion postponed"
 
 [copy.purpose]
 records = "Record of employees"

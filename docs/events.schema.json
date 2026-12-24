@@ -22,7 +22,7 @@
         "api_call", "startup", "shutdown",
         "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
         "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
-        "store_backup_done", "store_backup_failed", "store_backup_downloaded", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed",
+        "store_backup_done", "store_backup_failed", "store_backup_downloaded", "privacy_seal_failed", "privacy_log_mismatch", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed",
         "password_set", "password_changed", "password_removed", "password_captured",
         "password_link_created", "password_link_used", "password_link_revoked",
         "totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
@@ -368,6 +368,39 @@
       }
     },
     {
+      "if": { "properties": { "event": { "const": "privacy_seal_failed" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["reason"],
+            "additionalProperties": false,
+            "properties": {
+              "reason": { "enum": ["not_set", "unavailable"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "privacy_log_mismatch" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["log", "reason"],
+            "additionalProperties": false,
+            "properties": {
+              "log": { "enum": ["actions", "directory", "seals"] },
+              "reason": { "enum": ["changed", "missing", "extra", "seal", "short", "early", "damaged", "gone", "unreadable"] },
+              "number": { "type": "integer", "minimum": 1 },
+              "seal": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+            }
+          }
+        }
+      }
+    },
+    {
       "if": { "properties": { "event": { "const": "store_backup_done" } } },
       "then": {
         "properties": {
@@ -425,7 +458,7 @@
             "required": ["volume", "free_percent"],
             "additionalProperties": false,
             "properties": {
-              "volume": { "enum": ["store", "backup", "events"] },
+              "volume": { "enum": ["store", "backup", "seals", "events"] },
               "free_percent": { "type": "integer", "minimum": 0, "maximum": 100 }
             }
           }
@@ -1070,7 +1103,7 @@
             "required": ["action", "target", "by", "role"],
             "additionalProperties": false,
             "properties": {
-              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "password_remove", "totp_link_create", "totp_link_revoke", "unlock", "approval_cancel", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset", "notice_draft", "acks_export", "request_register", "request_close", "copy_form", "copy_download", "deletion_postpone", "deletion_confirm", "breach_create", "breach_update", "breach_close", "register_export", "signin_export", "backup_mark", "upstream_check", "lock", "lockdown_on", "lockdown_off", "sync_start", "baseline_learn", "app_test", "app_create", "app_update", "app_edit", "app_delete", "app_password", "app_password_revoke", "notice_close", "breached_update", "require_change", "config_view", "draft_delete", "draft_review", "admin_link_revoke", "config_reload", "store_backup", "store_unlock", "record_start", "record_stop", "record_download", "record_replay", "diagnostics_download", "restore_access"] },
+              "action": { "enum": ["block", "unblock", "link_create", "link_revoke", "totp_reset", "password_remove", "totp_link_create", "totp_link_revoke", "unlock", "approval_cancel", "transition_set", "transition_reset", "admin_link_create", "settings_change", "sync_approve", "sync_reject", "dir_create", "dir_update", "dir_delete", "dir_restore", "dir_bulk", "dir_import", "dir_capture_set", "dir_capture_reset", "notice_draft", "acks_export", "request_register", "request_close", "copy_form", "copy_download", "deletion_postpone", "deletion_confirm", "breach_create", "breach_update", "breach_close", "register_export", "signin_export", "backup_mark", "log_verify", "upstream_check", "lock", "lockdown_on", "lockdown_off", "sync_start", "baseline_learn", "app_test", "app_create", "app_update", "app_edit", "app_delete", "app_password", "app_password_revoke", "notice_close", "breached_update", "require_change", "config_view", "draft_delete", "draft_review", "admin_link_revoke", "config_reload", "store_backup", "store_unlock", "record_start", "record_stop", "record_download", "record_replay", "diagnostics_download", "restore_access"] },
               "target": { "type": "string" },
               "by": { "type": "string" },
               "role": { "enum": ["viewer", "operator", "admin"] }

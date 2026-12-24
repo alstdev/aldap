@@ -12,6 +12,7 @@ import (
 	"fmt"
 
 	"aldap/internal/api"
+	"aldap/internal/privacy"
 	"aldap/internal/ratelimit"
 	"aldap/internal/upstream"
 	"aldap/internal/vault"
@@ -96,7 +97,7 @@ func (v *vaultState) ownSignIn(ca *copyAccount) (bool, error) {
 }
 
 // UserTOTPLink implements api.Vault and webapi.Panel.
-func (c *controller) UserTOTPLink(_ context.Context, account, by string) (api.UserLink, error) {
+func (c *controller) UserTOTPLink(ctx context.Context, account, by string) (api.UserLink, error) {
 	v, err := c.accountStore()
 	if err != nil {
 		return api.UserLink{}, err
@@ -120,6 +121,7 @@ func (c *controller) UserTOTPLink(_ context.Context, account, by string) (api.Us
 	if err != nil {
 		return api.UserLink{}, vaultAPIError(err)
 	}
+	d.recordData(ctx, ca.acct.Key(), privacy.LogEntry{Action: privacy.ActLink, What: []string{privacy.LinkTOTP}})
 	return api.UserLink{Account: ca.acct.Name(), Code: l.Code, Purpose: l.Purpose, Expires: l.Expires,
 		URL: totpLinkURL(d.cfg.Web.Portal.BaseURL, l.Code)}, nil
 }

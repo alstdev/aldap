@@ -97,7 +97,9 @@ var copyWhatKeys = map[string]string{
 	"export/acknowledgements": "export_acks", "export/copy": "export_copy", "export/copy_download": "download_copy",
 	"restrict/password": "must_change", "export/password_age": "export_password_age",
 	"export/recording": "export_recording", "view/recording": "view_recording",
-	"export/diagnostics": "export_diagnostics",
+	"export/diagnostics": "export_diagnostics", "view/log": "view_log", "view/request": "view_request",
+	"link/password": "link_password", "link/totp": "link_totp", "link/console": "link_console",
+	"request/registered": "request_registered", "request/closed": "request_closed",
 }
 
 // copyKeyTypes are the texts of the types of SSH keys, by the type

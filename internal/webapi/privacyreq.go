@@ -196,6 +196,36 @@ func (s *Server) handleUserLog(w http.ResponseWriter, r *http.Request, c *call) 
 	writeJSON(w, out)
 }
 
+// handleLogSeals returns the state of the seals of the log of actions with
+// personal data and its last check (SPEC §42.4).
+func (s *Server) handleLogSeals(w http.ResponseWriter, r *http.Request, _ *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out, err := p.PrivacyLogState(r.Context())
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
+// handleLogVerify checks that log now.
+func (s *Server) handleLogVerify(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out, err := p.VerifyPrivacyLog(r.Context())
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	s.action(c, ActionLogVerify, "")
+	writeJSON(w, out)
+}
+
 // handlePortalRequest returns a request of the person; an answer it opens
 // is marked as seen. The request of another account is not found.
 func (s *Server) handlePortalRequest(w http.ResponseWriter, r *http.Request, c *call) {
