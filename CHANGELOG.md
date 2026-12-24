@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.98.0]
+- **The user page and the console tell browsers to use only HTTPS for every name below theirs too** (`includeSubDomains` of `Strict-Transport-Security`). **Before the update**: when a system without HTTPS stands below the name of the page (a printer at `http://printer.intranet.example.org` for a page at `https://intranet.example.org`), set `hsts_include_subdomains = false` in the configuration of that web container, or browsers stop opening that system for up to a year. Names beside the page, such as `mail.example.org`, are not affected (`docs/web.md`).
+- `hsts_include_subdomains` of `aldap-web`, `ALDAP_WEB_HSTS_INCLUDE_SUBDOMAINS`, on by default, separate for the user page and the console; the start warns in the log while it is off. After it is turned off a browser takes the new rule from the next answer of the page.
+
 ## [0.97.0]
 - **«Where you are signed in»** on the account page of the user page and of the console: every open session of the person in that application with the browser and its system, the address and the time of the last action and the time of the sign-in. «End» ends one, «End all others» every other one with the sign-ins not finished. The user page asks for the password and, when 2FA is connected, a code; the console asks for a fresh 2FA code.
 - The emergency administrator has the page «Your sign-in to the console» too, with the sessions only.

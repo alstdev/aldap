@@ -97,6 +97,12 @@ Podman with Quadlet: `docs/podman.md`.
    diff /opt/aldap/src/<new>/*/deploy/compose/vault.yml /opt/aldap/run/vault.yml
    ```
 
+   **An update from a version before 0.98.0:** does a system without HTTPS stand below the name of the
+   user page or of the console, such as a printer at `http://printer.intranet.example.org` for a page at
+   `https://intranet.example.org`? Then set `hsts_include_subdomains = false` in the `web.toml` of that
+   page before step 4. Otherwise the browsers of the people stop opening that system for up to a year
+   (`docs/web.md` «HTTPS for the names below the page»).
+
 4. Check the configuration with the new image, then restart:
 
    ```sh

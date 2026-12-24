@@ -40,6 +40,7 @@ does not start.
 | `allowed_hosts` | `ALDAP_WEB_ALLOWED_HOSTS` | []string | — | Accepted values of the Host header, host or host:port. A request with another Host is answered 400. |
 | `base_url` | `ALDAP_WEB_BASE_URL` | string | — | Address people open in the browser: https://host or https://host:port. Requests to another allowed host are redirected here. |
 | `proxy_protocol` | `ALDAP_WEB_PROXY_PROTOCOL` | bool | `false` | Expect a PROXY protocol header on connections from trusted_proxies. |
+| `hsts_include_subdomains` | `ALDAP_WEB_HSTS_INCLUDE_SUBDOMAINS` | bool | `true` | Tell browsers to use only HTTPS for every name below that of the page too (includeSubDomains of Strict-Transport-Security). Turn it off only when systems without HTTPS stand below that name: for a page at intranet.example.org, a printer at http://printer.intranet.example.org. Names beside the page, such as mail.example.org, are not affected. |
 <!-- keys:end -->
 
 `core_url`, `core_ca_file`, a token, `allowed_hosts` and `base_url` are required.
@@ -80,6 +81,36 @@ required. A request is served only when its connection comes from an address of 
 and carries `X-Forwarded-Proto: https`. A connection from another address is answered 403; a page
 request without `X-Forwarded-Proto: https` is redirected to `base_url`, a form is refused.
 
+### HTTPS for the names below the page
+
+A browser that opened the page once keeps the rule of `Strict-Transport-Security` for a year: it uses
+only HTTPS for the name of the page and for every name below it (`includeSubDomains`). A name below ends
+with the whole name of the page. Names beside it are not affected:
+
+| Page | HTTPS only | Not affected |
+|---|---|---|
+| `https://insigno.example.org` | `insigno.example.org`, `test.insigno.example.org` | `mail.example.org`, `example.org` |
+| `https://intranet.example.org` | `intranet.example.org`, `printer.intranet.example.org` | `mail.example.org`, `example.org` |
+
+The same holds for each name of `allowed_hosts` that leads to the page: with `example.org` in the list
+every name of the organization is below it.
+
+**Turn it off only when a system without HTTPS stands below the name of the page**: in the second row, a
+printer at `http://printer.intranet.example.org`. Its page would no longer open in the browsers that
+opened the page of Insigno, and a certificate those browsers do not trust could not be accepted by hand.
+Then set, for the user page and for the console each in its own file:
+
+```toml
+hsts_include_subdomains = false
+```
+
+or the variable `ALDAP_WEB_HSTS_INCLUDE_SUBDOMAINS=false`, and restart the container. The rule for the page
+itself stays. The start warns in the log while the key is off. A browser that has the rule already takes
+the new one from the next answer of the page, so the person has to open the page once more. A name with
+nothing below it, as in the first row, needs no such setting.
+
+The word `preload` is never sent: the lists built into browsers are for whole domains.
+
 ## Address of the browser
 
 The core limits sign-ins per address of the browser, so the web container must know it.
@@ -118,7 +149,7 @@ The core limits sign-ins per address of the browser, so the web container must k
 
 | Header | Value |
 |---|---|
-| `Strict-Transport-Security` | `max-age=31536000` |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains`; with `hsts_include_subdomains = false` `max-age=31536000` («HTTPS for the names below the page») |
 | `Content-Security-Policy` | user page: `default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`; administrator panel: the same with `connect-src 'self'` (the script keeps the session, see «Session of the console»). With `[web.portal] install = true` the pages of the user page also have `manifest-src 'self'` |
 | `Referrer-Policy` | `same-origin` |
 | `X-Content-Type-Options` | `nosniff` |

@@ -113,10 +113,17 @@ func (ts *testServer) do(q request) *httptest.ResponseRecorder {
 	return w
 }
 
-func checkHeaders(t *testing.T, h http.Header) {
+// The rule about HTTPS for the name of the request alone, and with every
+// name below it (TESTING.md 469).
+const (
+	ruleHost  = "max-age=31536000"
+	ruleBelow = "max-age=31536000; includeSubDomains"
+)
+
+func checkHeaders(t *testing.T, h http.Header, hsts string) {
 	t.Helper()
 	want := map[string]string{
-		"Strict-Transport-Security":  "max-age=31536000",
+		"Strict-Transport-Security":  hsts,
 		"Content-Security-Policy":    "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 		"Referrer-Policy":            "same-origin",
 		"X-Content-Type-Options":     "nosniff",
@@ -132,29 +139,43 @@ func checkHeaders(t *testing.T, h http.Header) {
 
 // TestHandler_HeadersOnEveryAnswer checks the headers of SPEC §20.3 on
 // served pages and on every kind of refusal.
+//
+// It is TESTING.md 469 too: the rule about HTTPS covers the names below
+// that of the page, unless the setting is off; a name outside
+// allowed_hosts gets a rule for itself alone, and preload is never sent.
 func TestHandler_HeadersOnEveryAnswer(t *testing.T) {
 	t.Parallel()
-	ts := newTestServer(t, nil)
 	cases := []struct {
 		name string
 		q    request
 		want int
+		hsts string
 	}{
-		{"page", request{}, http.StatusOK},
-		{"wrong host", request{host: "evil.example.org"}, http.StatusBadRequest},
-		{"method", request{method: http.MethodPut}, http.StatusMethodNotAllowed},
-		{"foreign form", request{method: http.MethodPost, header: map[string]string{"Origin": "https://evil.example.org"}}, http.StatusForbidden},
-		{"health from outside", request{target: HealthPath}, http.StatusNotFound},
-		{"panic", request{target: "/panic"}, http.StatusInternalServerError},
+		{"page", request{}, http.StatusOK, ruleBelow},
+		{"another name of the page", request{host: "www.example.org"}, http.StatusPermanentRedirect, ruleBelow},
+		{"wrong host", request{host: "evil.example.org"}, http.StatusBadRequest, ruleHost},
+		{"the name above the page", request{host: "example.org"}, http.StatusBadRequest, ruleHost},
+		{"method", request{method: http.MethodPut}, http.StatusMethodNotAllowed, ruleBelow},
+		{"foreign form", request{method: http.MethodPost, header: map[string]string{"Origin": "https://evil.example.org"}}, http.StatusForbidden, ruleBelow},
+		{"health from outside", request{target: HealthPath}, http.StatusNotFound, ruleBelow},
+		{"panic", request{target: "/panic"}, http.StatusInternalServerError, ruleBelow},
 	}
-	for _, tc := range cases {
-		w := ts.do(tc.q)
-		if w.Code != tc.want {
-			t.Errorf("%s: status %d, want %d", tc.name, w.Code, tc.want)
-		}
-		checkHeaders(t, w.Header())
-		if w.Body.Len() != 0 {
-			t.Errorf("%s: the server wrote a text of its own: %q", tc.name, w.Body.String())
+	for _, on := range []bool{true, false} {
+		ts := newTestServer(t, func(c *Config) {
+			c.AllowedHosts, c.HSTSSubdomains = append(c.AllowedHosts, "www.example.org"), on
+		})
+		for _, tc := range cases {
+			w := ts.do(tc.q)
+			if w.Code != tc.want {
+				t.Errorf("%s: status %d, want %d", tc.name, w.Code, tc.want)
+			}
+			if !on {
+				tc.hsts = ruleHost
+			}
+			checkHeaders(t, w.Header(), tc.hsts)
+			if w.Body.Len() != 0 {
+				t.Errorf("%s: the server wrote a text of its own: %q", tc.name, w.Body.String())
+			}
 		}
 	}
 }
@@ -433,7 +454,7 @@ func TestHandler_WithoutOwnTLS(t *testing.T) {
 		if (ts.app.hits == 1) != (tc.want == http.StatusOK) {
 			t.Errorf("%s: hits %d", tc.name, ts.app.hits)
 		}
-		checkHeaders(t, w.Header())
+		checkHeaders(t, w.Header(), ruleBelow)
 	}
 }
 
@@ -611,7 +632,7 @@ func TestServe_TLS(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("status %d", status)
 	}
-	checkHeaders(t, header)
+	checkHeaders(t, header, ruleBelow)
 	if l.app.client.String() != "127.0.0.1" {
 		t.Fatalf("client %s", l.app.client)
 	}

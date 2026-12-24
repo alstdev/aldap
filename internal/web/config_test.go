@@ -49,7 +49,7 @@ func TestLoad_File(t *testing.T) {
 		Listen: "0.0.0.0:9443", TLS: TLS{Cert: "/run/secrets/tls.crt", Key: "/run/secrets/tls.key"},
 		TrustedProxies: []string{"192.0.2.10", "198.51.100.0/24"},
 		AllowedHosts:   []string{"admin.example.org", "admin.example.org:9443"},
-		BaseURL:        "https://admin.example.org", ProxyProtocol: true,
+		BaseURL:        "https://admin.example.org", ProxyProtocol: true, HSTSSubdomains: true,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("got %+v\nwant %+v", cfg, want)
@@ -75,7 +75,7 @@ func TestLoad_EnvironmentOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Listen != DefaultListen || cfg.OwnTLS() || !cfg.ProxyProtocol {
+	if cfg.Listen != DefaultListen || cfg.OwnTLS() || !cfg.ProxyProtocol || !cfg.HSTSSubdomains {
 		t.Fatalf("got %+v", cfg)
 	}
 	if !reflect.DeepEqual(cfg.TrustedProxies, []string{"192.0.2.10", "198.51.100.0/24"}) {
@@ -91,6 +91,28 @@ func TestLoad_EnvironmentWins(t *testing.T) {
 	}
 	if cfg.Listen != ":7443" || cfg.ProxyProtocol || cfg.TLS.Cert != "/other.crt" {
 		t.Fatalf("got %+v", cfg)
+	}
+}
+
+// TestLoad_Subdomains: the strict rule is the default; the file and the
+// variable turn it off, and the variable wins.
+func TestLoad_Subdomains(t *testing.T) {
+	t.Parallel()
+	off := "hsts_include_subdomains = false\n" + fullConfig
+	for name, tc := range map[string]struct {
+		file    string
+		environ []string
+		want    bool
+	}{
+		"default":           {fullConfig, nil, true},
+		"file":              {off, nil, false},
+		"variable":          {fullConfig, []string{"ALDAP_WEB_HSTS_INCLUDE_SUBDOMAINS=false"}, false},
+		"variable and file": {off, []string{"ALDAP_WEB_HSTS_INCLUDE_SUBDOMAINS=true"}, true},
+	} {
+		cfg, err := Load(writeConfig(t, tc.file), tc.environ)
+		if err != nil || cfg.HSTSSubdomains != tc.want {
+			t.Errorf("%s: %v, %v", name, cfg.HSTSSubdomains, err)
+		}
 	}
 }
 
@@ -137,7 +159,7 @@ func validConfig() Config {
 	return Config{
 		CoreURL: "https://core.example.org:8444", CoreCAFile: "/run/secrets/core-ca.pem", TokenFile: "/run/secrets/web-token",
 		Listen: DefaultListen, TLS: TLS{Cert: "/run/secrets/tls.crt", Key: "/run/secrets/tls.key"},
-		AllowedHosts: []string{"admin.example.org"}, BaseURL: "https://admin.example.org",
+		AllowedHosts: []string{"admin.example.org"}, BaseURL: "https://admin.example.org", HSTSSubdomains: true,
 	}
 }
 

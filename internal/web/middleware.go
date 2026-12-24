@@ -27,15 +27,23 @@ func AllowManifest(h http.Header) {
 	h.Set("Content-Security-Policy", ContentSecurityPolicy+"; manifest-src 'self'")
 }
 
+// The rule a browser keeps for a year (SPEC §42.15): only HTTPS for the name
+// of the page and, as a rule, for every name below it. It is never offered
+// for the lists built into browsers (preload): leaving those takes months.
+const (
+	hstsHost       = "max-age=31536000"
+	hstsSubdomains = hstsHost + "; includeSubDomains"
+)
+
 // SecurityHeaders sets the headers of every answer with the policy of
 // the user page. Pages are never stored; the handler of the static files
 // replaces Cache-Control.
 func SecurityHeaders(h http.Header) {
-	securityHeaders(h, ContentSecurityPolicy)
+	securityHeaders(h, ContentSecurityPolicy, hstsSubdomains)
 }
 
-func securityHeaders(h http.Header, csp string) {
-	h.Set("Strict-Transport-Security", "max-age=31536000")
+func securityHeaders(h http.Header, csp, hsts string) {
+	h.Set("Strict-Transport-Security", hsts)
 	h.Set("Content-Security-Policy", csp)
 	h.Set("Referrer-Policy", "same-origin")
 	h.Set("X-Content-Type-Options", "nosniff")
@@ -75,9 +83,20 @@ func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tw := &trackWriter{ResponseWriter: w}
 		defer s.recover(tw, r)
-		securityHeaders(tw.Header(), s.csp)
+		securityHeaders(tw.Header(), s.csp, s.hsts(r))
 		s.serve(tw, r)
 	})
+}
+
+// hsts is the Strict-Transport-Security of the answer. A name that is none
+// of allowed_hosts gets no rule for the names below it: it is a name of
+// another system that leads here by a mistake of a proxy or of the DNS, and
+// the systems below it are not ours to change.
+func (s *Server) hsts(r *http.Request) string {
+	if s.cfg.HSTSSubdomains && s.cfg.hostAllowed(normalizeHost(r.Host)) {
+		return hstsSubdomains
+	}
+	return hstsHost
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {

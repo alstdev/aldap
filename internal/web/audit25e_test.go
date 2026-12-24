@@ -261,7 +261,7 @@ func TestAudit25e_Redirect_Location(t *testing.T) {
 		if w.Code != tc.want || w.Header().Get("Location") != tc.location {
 			t.Errorf("%s (Host %s): %d %q, want %d %q", tc.target, tc.host, w.Code, w.Header().Get("Location"), tc.want, tc.location)
 		}
-		checkHeaders(t, w.Header())
+		checkHeaders(t, w.Header(), ruleBelow)
 	}
 	if ts.app.hits != 0 {
 		t.Fatalf("%d requests reached the pages", ts.app.hits)
@@ -279,9 +279,10 @@ func TestAudit25e_OptionsAsterisk_GoesThroughChecks(t *testing.T) {
 	for _, tc := range []struct {
 		host string
 		want int
+		hsts string
 	}{
-		{"evil.example.org", http.StatusBadRequest},
-		{"admin.example.org", http.StatusMethodNotAllowed},
+		{"evil.example.org", http.StatusBadRequest, ruleHost},
+		{"admin.example.org", http.StatusMethodNotAllowed, ruleBelow},
 	} {
 		raw, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", l.addr)
 		if err != nil {
@@ -300,7 +301,7 @@ func TestAudit25e_OptionsAsterisk_GoesThroughChecks(t *testing.T) {
 		if resp.StatusCode != tc.want {
 			t.Errorf("OPTIONS * with Host %s: %d, want %d", tc.host, resp.StatusCode, tc.want)
 		}
-		checkHeaders(t, resp.Header)
+		checkHeaders(t, resp.Header, tc.hsts)
 	}
 	if l.app.hits != 0 {
 		t.Fatalf("%d requests reached the pages", l.app.hits)

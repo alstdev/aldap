@@ -216,7 +216,7 @@ func TestAdmin_ServesAndStops(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `name="password"`) || !strings.Contains(string(body), "Admin console password") || strings.Contains(string(body), "vault") {
 		t.Fatalf("sign-in page: %d\n%.300s", resp.StatusCode, body)
 	}
-	if resp.Header.Get("Content-Security-Policy") != web.ConsoleContentSecurityPolicy || resp.Header.Get("Strict-Transport-Security") == "" {
+	if resp.Header.Get("Content-Security-Policy") != web.ConsoleContentSecurityPolicy || resp.Header.Get("Strict-Transport-Security") != "max-age=31536000; includeSubDomains" {
 		t.Fatalf("headers: %v", resp.Header)
 	}
 	// The health check is not for the outside: another Host gets nothing.
@@ -246,8 +246,44 @@ func TestAdmin_ServesAndStops(t *testing.T) {
 			t.Errorf("the log lacks %q:\n%s", want, logs)
 		}
 	}
+	if strings.Contains(logs, "hsts_include_subdomains") {
+		t.Errorf("a warning about the default:\n%s", logs)
+	}
 	if strings.Contains(logs, testToken) {
 		t.Fatalf("the log holds the token:\n%s", logs)
+	}
+}
+
+// TestSubdomainsOff: with hsts_include_subdomains = false both roles leave
+// the names below that of the page alone and say so in the log at the start
+// (TESTING.md 469).
+func TestSubdomainsOff(t *testing.T) {
+	t.Parallel()
+	for _, role := range []string{"admin", "portal"} {
+		in := startRole(t, role, "hsts_include_subdomains = false", true)
+		cert, err := os.ReadFile(strings.Trim(configValue(t, in.config, "cert"), `"`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pool := x509.NewCertPool()
+		pool.AppendCertsFromPEM(cert)
+		client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "admin.example.org", MinVersion: tls.VersionTLS12}}}
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://127.0.0.1:"+in.port+"/sign-in", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = "admin.example.org"
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if got := resp.Header.Get("Strict-Transport-Security"); resp.StatusCode != http.StatusOK || got != "max-age=31536000" {
+			t.Errorf("%s: %d, %q", role, resp.StatusCode, got)
+		}
+		if logs := in.stderr.String(); strings.Count(logs, `"level":"WARN","msg":"hsts_include_subdomains is off`) != 1 {
+			t.Errorf("%s: no warning at the start:\n%s", role, logs)
+		}
 	}
 }
 
@@ -277,7 +313,7 @@ func TestPortal_ServesAndStops(t *testing.T) {
 		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), want) || !strings.Contains(string(body), "Example Org") {
 			t.Fatalf("%s: %d\n%.300s", target, resp.StatusCode, body)
 		}
-		if resp.Header.Get("Content-Security-Policy") != web.ContentSecurityPolicy || resp.Header.Get("Strict-Transport-Security") == "" {
+		if resp.Header.Get("Content-Security-Policy") != web.ContentSecurityPolicy || resp.Header.Get("Strict-Transport-Security") != "max-age=31536000; includeSubDomains" {
 			t.Fatalf("headers: %v", resp.Header)
 		}
 		for _, ck := range resp.Cookies() {

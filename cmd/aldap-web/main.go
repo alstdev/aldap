@@ -203,6 +203,9 @@ func serve(ctx context.Context, role role, args, environ []string, stderr io.Wri
 		log.Error(role.title+" not built", "err", err)
 		return 1
 	}
+	if !cfg.HSTSSubdomains {
+		log.Warn("hsts_include_subdomains is off: browsers accept plain HTTP for the names below that of the page", "base_url", cfg.BaseURL)
+	}
 	srv, err := web.NewServer(web.Options{Config: cfg, App: app, Fail: fail, Logger: log, BodyLimits: role.bodyLimits, CSP: role.csp})
 	if err != nil {
 		log.Error("server not built", "err", err)

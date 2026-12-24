@@ -44,6 +44,7 @@ type Config struct {
 	AllowedHosts   []string      `toml:"allowed_hosts" env:"ALLOWED_HOSTS" doc:"Accepted values of the Host header, host or host:port. A request with another Host is answered 400."`
 	BaseURL        string        `toml:"base_url" env:"BASE_URL" doc:"Address people open in the browser: https://host or https://host:port. Requests to another allowed host are redirected here."`
 	ProxyProtocol  bool          `toml:"proxy_protocol" env:"PROXY_PROTOCOL" doc:"Expect a PROXY protocol header on connections from trusted_proxies."`
+	HSTSSubdomains bool          `toml:"hsts_include_subdomains" env:"HSTS_INCLUDE_SUBDOMAINS" doc:"Tell browsers to use only HTTPS for every name below that of the page too (includeSubDomains of Strict-Transport-Security). Turn it off only when systems without HTTPS stand below that name: for a page at intranet.example.org, a printer at http://printer.intranet.example.org. Names beside the page, such as mail.example.org, are not affected."`
 }
 
 // TLS is the certificate of the listener.
@@ -97,7 +98,7 @@ func Keys() []Key {
 }
 
 // Default returns the configuration with the default values.
-func Default() Config { return Config{Listen: DefaultListen} }
+func Default() Config { return Config{Listen: DefaultListen, HSTSSubdomains: true} }
 
 // maxConfigFile bounds the configuration file.
 const maxConfigFile = 1 << 20
