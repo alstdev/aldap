@@ -65,6 +65,22 @@ default `shutdown_timeout` of 30s. Hardening as SPEC §10.4 (`DynamicUser`, `Loa
 `LoadCredential=` lines name files that must exist (`/etc/aldap/secrets/...`), otherwise systemd
 refuses to start the unit: remove the lines you do not use (`systemctl edit --full aldap`).
 
+The unit limits what the service takes from the server: `MemoryMax=1G` with `GOMEMLIMIT=768MiB` (the Go
+runtime keeps the process below it), `TasksMax=256` and `LimitCORE=0`, because a core dump would hold
+passwords and keys. A password check takes `vault.hash.memory` (64 MiB), up to
+`vault.hash.max_parallel` of them run at once, and the copies of a large directory come on top. To give
+the service more, change both values together:
+
+```sh
+sudo systemctl edit aldap
+# [Service]
+# MemoryMax=2G
+# Environment=GOMEMLIMIT=1536MiB
+sudo systemctl daemon-reload && sudo systemctl restart aldap
+```
+
+A unit file of an earlier version has no limits: replace it with that of this version.
+
 ## `aldap service` (`kardianos/service`)
 
 ```

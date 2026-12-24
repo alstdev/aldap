@@ -61,7 +61,7 @@ func LoadMock(path, defaultBase string) (*Mock, error) {
 		}
 		rows = doc.Users
 	case ".csv":
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(path) //nolint:gosec // G304: the file of invented users of the configuration
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrMockFile, err)
 		}

@@ -39,7 +39,7 @@ func CheckFile(path string) error {
 	case fi.Size() == 0:
 		return nil
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // G304: the recording of the configuration; its kind is checked above
 	if err != nil {
 		return fmt.Errorf("record: open %s: %w", path, err)
 	}

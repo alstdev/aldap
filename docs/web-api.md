@@ -48,6 +48,12 @@ allow_cidrs = ["192.0.2.10/32"]
 Bodies are one JSON object (`Content-Type: application/json`, at most 64 KiB, unknown fields
 refused). Answers are JSON with `Cache-Control: no-store`; errors are `{"error", "code"}`.
 
+A call without a valid token, from a source outside `allow_cidrs` or with the token of the other role is
+the event `api_call` (level `medium`): `method`, the prefix of the application as `path` (a path can
+hold the name of a person), `token_name` (empty without a valid token), `client_ip` and `status`. One
+source, an IPv6 source as its `/64` network, makes at most one such event a minute for a client and an
+answer; the log has every call.
+
 A request is decided in this order; the first rule that fails answers:
 
 | Check | Answer |
@@ -79,7 +85,12 @@ A token of one role opens no call of the other: the role is checked before the c
   that exist.
 - `step_up_after` (10 m; 1 m–1 h): a sensitive action later than this after the last 2FA check
   needs `POST /v1/web/admin/step-up` with a fresh code. A wrong code counts as a failed sign-in.
-- Sessions live in memory: a restart of aldap ends all of them. At most 8 sessions per account
+- The terms keep to NIST SP 800-63B-4 for AAL2 (a session of at most 24 hours, at most one hour
+  without activity): `session_max` and `session_idle` do not go above these values, and the defaults
+  are shorter. After either term the person signs in anew with all factors; the shorter way NIST
+  allows after inactivity (one factor) is not used.
+- Sessions live in memory: a restart of aldap ends all of them. Replacing the token of a web
+  container does not end them. At most 8 sessions per account
   (the oldest is replaced) and 10000 in total.
 - The CSRF token belongs to one session. The web container checks its own token for the sign-in
   form, where no session exists yet.

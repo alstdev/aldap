@@ -23,12 +23,16 @@ COVER_PKGS  ?= internal/ldapfilter=90 internal/vdir=85 internal/config=85 intern
 	internal/directory=85 internal/migrate=85 internal/privacy=85 internal/appstore=85 \
 	internal/breached=85 internal/netguard=85 internal/inactivity=85 internal/signin=85 internal/chain=85
 
-GOLANGCI    := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+# golangci-lint is pinned; the job lint of ci.yml names the same version
+# (TestStage38b_ToolsPinned).
+GOLANGCI_VERSION ?= v2.16.0
+GOLANGCI    := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
 # govulncheck is pinned (docs/DECISIONS.md); v1.8.0+ requires Go >= 1.26.
 GOVULN_VERSION ?= v1.9.0
 GOVULN      := go run golang.org/x/vuln/cmd/govulncheck@$(GOVULN_VERSION)
 # go-licenses is built for the host and run with GOOS=linux and GOOS=windows
 # (scripts/licenses.sh); `go run` would build it for the target GOOS.
+GOLICENSES_VERSION ?= v1.6.0
 GOLICENSES_BIN := artifacts/bin/go-licenses
 # gotestsum is pinned (docs/DECISIONS.md). On GitHub Actions the output is
 # grouped per test and failed tests are annotated (scripts/ci-annotate.sh).
@@ -158,7 +162,7 @@ vuln: ## govulncheck
 .PHONY: licenses
 licenses: ## Check dependency licenses and regenerate THIRD_PARTY_LICENSES.md
 	@mkdir -p artifacts/bin
-	GOBIN=$(abspath artifacts/bin) go install github.com/google/go-licenses@latest
+	GOBIN=$(abspath artifacts/bin) go install github.com/google/go-licenses@$(GOLICENSES_VERSION)
 	scripts/licenses.sh $(GOLICENSES_BIN) scripts/licenses.tpl $(ALLOWED_LICENSES) > THIRD_PARTY_LICENSES.md.tmp
 	mv THIRD_PARTY_LICENSES.md.tmp THIRD_PARTY_LICENSES.md
 

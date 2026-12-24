@@ -136,7 +136,7 @@ No release and no image is published. Download the source of `main` (Code → Do
 - `docs/config.md` — every configuration key; `aldap.toml.example` — a full example
 - `docs/api.md` (+ `openapi.yaml`), `docs/web-api.md`, `docs/web.md`, `docs/vault.md`, `docs/standalone.md`, `docs/events.md` (+ `events.schema.json`), `docs/aldapctl.md`, `docs/trusted-system.md`
 - `docs/security.md`, `docs/app-stack.md`, `docs/podman.md`, `docs/service.md`, `docs/windows.md`, `docs/proxy-protocol.md`
-- `docs/install.md` — installation from a source archive; `docs/samba.md` — Samba AD test bench; `docs/release.md` — version and manual build; `docs/limitations.md` — known limitations; `docs/DECISIONS.md` — decisions log
+- `docs/install.md` — installation from a source archive; `docs/samba.md` — Samba AD test bench; `docs/release.md` — version and manual build; `docs/limitations.md` — known limitations; `docs/operations.md` — connections, keys, classes of data, logs, updates; `docs/DECISIONS.md` — decisions log
 - `THIRD_PARTY_LICENSES.md`
 
 License: MIT.

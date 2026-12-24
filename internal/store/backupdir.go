@@ -118,7 +118,7 @@ func (s *Store) WriteBackup(ctx context.Context, dir string, now time.Time) (Bac
 		return BackupFile{}, fmt.Errorf("backup: %s exists", name)
 	}
 	tmp := final + partialExt
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: a new file in the directory of the copies, named by the core
 	if err != nil {
 		return BackupFile{}, fmt.Errorf("backup: %w", err)
 	}
@@ -150,7 +150,7 @@ func (s *Store) WriteBackup(ctx context.Context, dir string, now time.Time) (Bac
 // syncDir makes a rename in dir durable; a failure is not fatal (the copy
 // is complete, only its name may be lost in a crash).
 func syncDir(dir string) {
-	d, err := os.Open(dir)
+	d, err := os.Open(dir) //nolint:gosec // G304: the directory of the copies, opened to sync it
 	if err != nil {
 		return
 	}
@@ -213,7 +213,7 @@ func CheckBackup(path string, need ...string) error {
 	if len(need) == 0 {
 		need = []string{VaultFile}
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // G304: a copy the core or the administrator names
 	if err != nil {
 		return err
 	}

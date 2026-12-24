@@ -20,7 +20,6 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -71,7 +70,7 @@ func httpClient(timeout time.Duration, caFile string, insecure bool, roots *x509
 	tr := base.Clone()
 	tc := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
 	if caFile != "" {
-		pem, err := os.ReadFile(caFile)
+		pem, err := secret.ReadRegular(caFile, secret.MaxPEMBytes)
 		if err != nil {
 			return nil, fmt.Errorf("tls_ca_file: %w", err)
 		}

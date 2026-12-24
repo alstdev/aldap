@@ -299,7 +299,7 @@ func (c *controller) backup(prev []byte, mode fs.FileMode) (string, error) {
 	base := c.path + ".bak." + c.now().UTC().Format(backupLayout)
 	name := base
 	for i := 1; ; i++ {
-		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) //nolint:gosec // G304: a new file next to the configuration, named by the core
 		if errors.Is(err, fs.ErrExist) && i < 100 {
 			name = fmt.Sprintf("%s.%d", base, i)
 			continue
@@ -348,7 +348,7 @@ func writeFileAtomic(path string, data []byte, mode fs.FileMode) error {
 		_ = os.Remove(tmp) //nolint:errcheck // our own temporary file
 		return fmt.Errorf("write %s: %w", path, err)
 	}
-	if d, err := os.Open(dir); err == nil {
+	if d, err := os.Open(dir); err == nil { //nolint:gosec // G304: the directory of the configuration, opened to sync it
 		_ = d.Sync()  //nolint:errcheck // not supported everywhere
 		_ = d.Close() //nolint:errcheck // read-only handle
 	}

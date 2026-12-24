@@ -24,7 +24,8 @@ import (
 //   - inputs of one row of a form at different heights;
 //   - an address or a value of a table broken in its middle;
 //   - a time of a table in several lines;
-//   - a button that left the end of a row with a text for its beginning.
+//   - a button that left the end of a row with a text for its beginning;
+//   - a text past the edge of its card.
 const lookFaults = `(function(){var out=[],T=function(e){return '"'+e.textContent.trim().replace(/\s+/g,' ').slice(0,40)+'"'},R=function(e){return e.getBoundingClientRect()},
 all=function(s,root){return [].filter.call((root||document).querySelectorAll(s),function(e){return e.getClientRects().length})},
 lines=function(e){var r=document.createRange();r.selectNodeContents(e);return [].filter.call(r.getClientRects(),function(q){return q.width>1})};
@@ -41,6 +42,7 @@ all('td>.code-cell').forEach(function(e){if(!/\s/.test(e.textContent)&&lines(e).
 all('.cell-name~span').forEach(function(e){if(!/\s/.test(e.textContent.trim())&&lines(e).length>1&&R(e).width<239)out.push(T(e)+' broken in its middle')});
 all('td time').forEach(function(e){if(lines(e).length>1)out.push('the time '+T(e)+' in '+lines(e).length+' lines')});
 all('.head-row').forEach(function(e){var k=all(':scope>*',e);if(k.length===2&&k[0].matches('.muted')&&innerWidth>1000&&R(k[1]).top>=R(k[0]).bottom)out.push(T(k[1])+' under its text')});
+all('.card').forEach(function(c){all('li,p,dd,dt,code,h2,h3',c).forEach(function(e){var o=Math.max.apply(null,[0].concat(lines(e).map(function(q){return q.right-R(c).right})));if(o>0.5&&!e.closest('.table-box,.code-block'))out.push(T(e)+' '+o.toFixed(1)+' px past the edge of its card')})});
 return out.join('; ')})()`
 
 // TestBrowser_ConsoleLook is TESTING.md 442.
@@ -63,6 +65,7 @@ func TestBrowser_ConsoleLook(t *testing.T) {
 			e.core.set(func(f *fakeCore) {
 				f.role, f.apps[0].Cache = tc.role, "replica"
 				f.guard.Lockdown, f.alerts = true, everyAlert
+				f.overview.Warnings = []core.SettingWarning{{Key: "events.syslog.allow_plaintext"}, {Key: "notify.channel[0].allow_plaintext"}}
 				f.drafts.keys = sampleDraftKeys()
 			})
 			b := webtest.StartBrowser(t, testHost, spki)

@@ -347,6 +347,30 @@ func TestSessionKey_CookieReplaced(t *testing.T) {
 	}
 }
 
+// TestStage38b_FirstCookieKnown: the first cookie of a console session ends
+// it however many times the cookie was replaced since.
+func TestStage38b_FirstCookieKnown(t *testing.T) {
+	e := newEnv(t)
+	first := e.keyLogin(testKey, "")
+	last := first
+	for range 40 {
+		last = e.extend(last, testKey)
+		if r := e.sessionFrom(last, ""); r.status != http.StatusOK {
+			t.Fatalf("new cookie: %d %s", r.status, r.body)
+		}
+		e.clk.add(time.Minute)
+	}
+	if r := e.sessionFrom(first, ""); r.status != http.StatusUnauthorized {
+		t.Fatalf("the first cookie: %d %s", r.status, r.body)
+	}
+	if got := e.ended(EndOldCookie); len(got) != 1 || got[0].Level != events.LevelHigh {
+		t.Fatalf("events: %+v", got)
+	}
+	if r := e.sessionFrom(last, ""); r.status != http.StatusUnauthorized {
+		t.Errorf("the session lives on after the first cookie: %d", r.status)
+	}
+}
+
 // TestSessionKey_WrongSignature: a signature of another key, of another
 // message or no signature at all ends the session with an event of level
 // high (SPEC §33.7).

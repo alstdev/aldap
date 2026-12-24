@@ -142,13 +142,13 @@ func (s *FileSink) rotate() error {
 
 // gzipFile compresses src into dst (0600).
 func gzipFile(src, dst string) error {
-	in, err := os.Open(src)
+	in, err := os.Open(src) //nolint:gosec // G304: a rotated file of events, named by the sink
 	if err != nil {
 		return fmt.Errorf("events: compress: %w", err)
 	}
 	defer closeQuietly(in)
 	tmp := dst + ".tmp"
-	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) //nolint:gosec // G304: a rotated file of events, named by the sink
 	if err != nil {
 		return fmt.Errorf("events: compress: %w", err)
 	}

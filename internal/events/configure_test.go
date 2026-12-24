@@ -96,7 +96,7 @@ func TestBus_Configure_SaltFile(t *testing.T) {
 	cfg := config.Default().Events
 	cfg.Stdout.Enabled = false
 	cfg.HashAccounts = true
-	for file, want := range map[string]string{dir: "not a regular file", large: "larger than", filepath.Join(dir, "missing"): "no such file"} {
+	for file, want := range map[string]string{dir: "not a regular file", large: "too large", filepath.Join(dir, "missing"): "no such file"} {
 		cfg.SaltFile = file
 		if err := b.Configure(cfg, ConfigureOptions{}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", file, err, want)

@@ -21,6 +21,14 @@ LoadCredential=app_bind:/etc/aldap/secrets/app_bind
 LoadCredential=api_admin:/etc/aldap/secrets/api_admin
 Environment=ALDAP_CONFIG=/etc/aldap/aldap.toml
 
+# Limits: raise MemoryMax and GOMEMLIMIT together (GOMEMLIMIT below MemoryMax)
+# for a large directory copy or more parallel password checks. No core dumps:
+# a dump would hold passwords and keys.
+MemoryMax=1G
+Environment=GOMEMLIMIT=768MiB
+TasksMax=256
+LimitCORE=0
+
 # Filesystem
 RuntimeDirectory=aldap
 RuntimeDirectoryMode=0700

@@ -108,6 +108,11 @@ The core limits sign-ins per address of the browser, so the web container must k
   host is refused.
 - Links, redirects and the accepted `Origin` of a form are built from `base_url`, never from the
   headers of a request.
+- **The console and the user page have different host names** (for example `console.example.org` and
+  `account.example.org`), and no other application lives at either of them. A browser separates cookies
+  by the host name but not by the port: two pages at one name with two ports send their cookies to each
+  other, and a weakness in one page reaches the other. The console is best at a name only the internal
+  network knows.
 
 ## What every answer carries
 
@@ -139,6 +144,11 @@ theme do not change them (`docs/brand.md`).
 
 The user page has the same three cookies under its own names: `__Host-aldap-portal-session`,
 `__Host-aldap-portal-csrf` and `__Host-aldap-portal-form`.
+
+**Signing out** ends the session in the core and removes the cookies. The header `Clear-Site-Data` is not
+sent: its value `"storage"` would also delete the key of a trusted browser, and the next sign-in would be
+a new browser. The pages leave nothing else to delete: every answer with data is `no-store`, and no data
+is kept in `localStorage` or `sessionStorage`.
 
 The web container keeps nothing between requests: the session lives in the core and ends there by
 its own clock (`session_idle` and `session_max` of `[web.admin]` or `[web.portal]`), whatever the

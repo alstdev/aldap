@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
-	"os"
 	"reflect"
 	"sort"
 	"strconv"
@@ -100,12 +99,15 @@ func Keys() []Key {
 // Default returns the configuration with the default values.
 func Default() Config { return Config{Listen: DefaultListen} }
 
+// maxConfigFile bounds the configuration file.
+const maxConfigFile = 1 << 20
+
 // Load reads the configuration: the file at path (none when path is
 // empty), then the ALDAP_WEB_* variables of environ ("NAME=value").
 func Load(path string, environ []string) (Config, error) {
 	cfg := Default()
 	if path != "" {
-		data, err := os.ReadFile(path)
+		data, err := secret.ReadRegular(path, maxConfigFile)
 		if err != nil {
 			return cfg, fmt.Errorf("read the configuration: %w", err)
 		}

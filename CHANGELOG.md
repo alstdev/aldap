@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.95.0]
+- **`build.sh` scans the finished images for known vulnerabilities** and stops when an image has one of level high or above that has a fix: always for `--dhi`, with `SCAN=1` for `--plain`. The scanner runs from an image pinned by digest and needs `grype.anchore.io` for its database.
+- **The systemd unit and the Quadlet units limit memory (1 GiB), processes (256) and core dumps (none)**, as the Compose examples do. A server with more than four password checks at once needs higher values (`docs/service.md`, `docs/podman.md`). An installed unit file keeps its text until it is replaced.
+- `docker-compose.yml` never pulls `aldap/aldap` from a registry: build the image first.
+- **A call to the API for the web containers without a valid token, from another address or with the token of the other application is an event**: `api_call`, level `medium`, at most one a minute for a source.
+- `api.rate_limit_rps` counts an IPv6 client by its `/64` network.
+- The use of any replaced cookie of a console session ends the session with an alert, however old the cookie is.
+- Files named by a setting (certificates of CAs, the salt of names, the configuration of the web container) are read only when they are regular files of a bounded size.
+- «Weaker settings» of the overview stay inside their frame on a phone.
+- New document `docs/operations.md`: connections, keys and certificates, classes of data, logs, clocks, heavy operations and terms of updates. `docs/AUDIT.md` and `docs/vault.md` name every way a password of the directory reaches the user page, and what to close before the page faces the internet; the console and the user page need different host names (`docs/web.md`).
+
 ## [0.94.0]
 - **Events and notifications leave the server encrypted.** An `http://` address of `[[events.webhook]]` or of a notification channel, `tls = "none"` of an email channel, and `[events.syslog]` over `udp` or `tcp` are refused when they lead to another host. **Before the update run `aldap check` of the new version**: it names the key and the line to add. Use `https://`, `starttls`/`tls` or `network = "tls"`, or accept the plain connection with `allow_plaintext = true` in the table of that sink or channel: it is warned about at every start, in the event `insecure_config` and in «Weaker settings» of the overview. A loopback address and a unix socket need no permission.
 - **`[events.syslog] network = "tls"`** (RFC 5425) with `tls_ca_file` for the CA of the server; without it the system roots are used.

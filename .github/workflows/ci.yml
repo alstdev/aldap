@@ -91,7 +91,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod, cache: true }
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with: { version: latest }
+        with: { version: v2.16.0 }
       - run: go vet ./...
       # aldapctl for windows/amd64: build, vet and test compilation (named pipe client).
       - run: make windows-ctl
@@ -113,7 +113,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod, cache: true }
       - run: sudo apt-get update && sudo apt-get install -y ldap-utils
-      - run: python3 -m pip install --user ldap3   # TESTING.md 48 (TestDaemon_Ldap3 skips without it)
+      # TESTING.md 48 (TestDaemon_Ldap3 skips without it).
+      - run: python3 -m pip install --user --only-binary=:all: --require-hashes -r tools/ldap3/requirements.txt
       - run: make test
       - run: make integration
       - run: go test -run TestNoSecretsInOutput -tags integration ./...
@@ -161,10 +162,12 @@ jobs:
           mkdir "$RUNNER_TEMP/src"
           git archive --format=tar HEAD | tar -x -C "$RUNNER_TEMP/src"
           test ! -e "$RUNNER_TEMP/src/.git"
+      # SCAN=1: the vulnerability scan of the release images (build.sh) runs
+      # here on the same programs over a public base image.
       - name: build.sh --plain from the archive
         working-directory: ${{ runner.temp }}/src
         run: |
-          NO_SIGN=1 ./build.sh --plain
+          NO_SIGN=1 SCAN=1 ./build.sh --plain
           v="v$(tr -d '[:space:]' < VERSION)"
           docker run --rm "aldap/aldap:${v}-plain" version | tee -a "$GITHUB_STEP_SUMMARY" | grep -qF "aldap ${v} (commit none,"
       # The Compose examples parse; their secret files are not needed for that.
@@ -234,6 +237,20 @@ jobs:
           go test -run=^$ -fuzz=FuzzParseCSV -fuzztime=$t ./internal/migrate/
           go test -run=^$ -fuzz=FuzzParsePasswordModify -fuzztime=$t ./internal/listener/
           go test -run=^$ -fuzz=FuzzParsePasswordReplace -fuzztime=$t ./internal/listener/
+
+  # The dependency vulnerability audit of the branch develop, every night
+  # without new commits too: schedules run the workflow of the default branch,
+  # and the job lint above audits that branch only.
+  vuln-develop:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (SHA-256 repositories)
+        with: { ref: develop, persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod, cache: true }
+      - run: make vuln
 
   # Release images are built by release.yml (same build.sh --dhi).
   docker-dhi:

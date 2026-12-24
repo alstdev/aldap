@@ -188,7 +188,7 @@ func serve(ctx context.Context, role role, args, environ []string, stderr io.Wri
 		log.Error("token of the web client is too short", "min_bytes", web.MinTokenBytes)
 		return 1
 	}
-	ca, err := os.ReadFile(cfg.CoreCAFile)
+	ca, err := secret.ReadRegular(cfg.CoreCAFile, secret.MaxPEMBytes)
 	if err != nil {
 		log.Error("core_ca_file not read", "err", err)
 		return 1
@@ -250,7 +250,7 @@ func runHealthcheck(ctx context.Context, args, environ []string, stderr io.Write
 // first IP address), so base_url and the name a reverse proxy uses play no
 // part (SPEC §24.1).
 func ownCertificate(file string) (*tls.Config, error) {
-	raw, err := os.ReadFile(file)
+	raw, err := secret.ReadRegular(file, secret.MaxPEMBytes)
 	if err != nil {
 		return nil, err
 	}

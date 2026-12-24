@@ -285,7 +285,7 @@ func TestDaemon_Ldap3(t *testing.T) {
 	case dockerAvailable():
 		// The container shares the host network to reach the loopback listener.
 		dir := t.TempDir()
-		for _, f := range []string{script, caFile} {
+		for _, f := range []string{script, caFile, repoPath(t, "tools", "ldap3", "requirements.txt")} {
 			b, err := os.ReadFile(f)
 			if err != nil {
 				t.Fatal(err)
@@ -295,8 +295,8 @@ func TestDaemon_Ldap3(t *testing.T) {
 			}
 		}
 		args[1] = "/t/ca.crt"
-		cmd = exec.CommandContext(ctx, "docker", append([]string{"run", "--rm", "--network", "host", "-v", dir + ":/t:ro", "python:3-slim",
-			"sh", "-c", "pip install -q ldap3 >/dev/null 2>&1 && python /t/ldap3_test.py \"$@\"", "sh"}, args...)...)
+		cmd = exec.CommandContext(ctx, "docker", append([]string{"run", "--rm", "--network", "host", "-v", dir + ":/t:ro", "python:3-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a",
+			"sh", "-c", "pip install -q --only-binary=:all: --require-hashes -r /t/requirements.txt >/dev/null 2>&1 && python /t/ldap3_test.py \"$@\"", "sh"}, args...)...)
 	default:
 		t.Skip("neither python3 with ldap3 nor Docker is available")
 	}

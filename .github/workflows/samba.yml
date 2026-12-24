@@ -1,6 +1,7 @@
 name: samba
 
-# Samba AD integration (make integration-samba, docs/samba.md): nightly, on
+# Samba AD integration (make integration-samba, docs/samba.md): nightly for
+# the default branch and for develop, on
 # pull requests that touch the bench or its tests, before a release (called
 # by release.yml) and by hand. Capped at 15 minutes of Actions time.
 on:
@@ -24,21 +25,27 @@ jobs:
   samba:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # A schedule runs the workflow of the default branch: develop is checked
+    # out by name. Every other event tests its own commit.
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ${{ fromJSON(github.event_name == 'schedule' && '["", "develop"]' || '[""]') }}
     # Job level: in a reusable workflow called by release.yml the group differs
     # from the caller's, so the two never wait for or cancel each other.
     concurrency:
-      group: samba-${{ github.event.pull_request.number || github.ref }}
+      group: samba-${{ matrix.ref || github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (SHA-256 repositories)
-        with: { persist-credentials: false }
+        with: { ref: "${{ matrix.ref }}", persist-credentials: false }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod, cache: true }
       - run: make integration-samba
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: samba-logs
+          name: samba-logs${{ matrix.ref && '-develop' }}
           # Passwords stay in deploy/samba-dc/secrets/, which is not uploaded.
           path: |
             artifacts/samba.log

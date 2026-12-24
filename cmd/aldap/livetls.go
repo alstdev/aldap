@@ -8,11 +8,11 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"sync/atomic"
 	"time"
 
+	"aldap/internal/secret"
 	"aldap/internal/tlsutil"
 )
 
@@ -93,10 +93,10 @@ func tlsSum(o tlsutil.Options) (sum [sha256.Size]byte, err error) {
 }
 
 func hashFile(h io.Writer, path string) (int64, error) {
-	f, err := os.Open(path)
+	b, err := secret.ReadRegular(path, secret.MaxPEMBytes)
 	if err != nil {
 		return 0, err
 	}
-	defer f.Close() //nolint:errcheck // read-only
-	return io.Copy(h, f)
+	n, err := h.Write(b)
+	return int64(n), err
 }

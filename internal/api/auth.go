@@ -138,7 +138,8 @@ func (t *token) allowedFrom(ip string) bool {
 	return false
 }
 
-// buckets is a token bucket per client address (rate_limit_rps).
+// buckets is a token bucket per client address, or per /64 of IPv6
+// (rate_limit_rps).
 type buckets struct {
 	rps int
 	mu  sync.Mutex
@@ -152,11 +153,27 @@ type bucket struct {
 
 func newBuckets(rps int) *buckets { return &buckets{rps: rps, m: map[string]*bucket{}} }
 
+// bucketKey is the counted form of a client address: an IPv6 address counts
+// for its /64, the smallest network an end site is given (RFC 6177), so a
+// client that changes the rest of its address stays one client.
+func bucketKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || !addr.Is6() || addr.Is4In6() {
+		return ip
+	}
+	p, err := addr.WithZone("").Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return p.String()
+}
+
 // take spends one request of ip; rps <= 0 disables the limit.
 func (b *buckets) take(ip string, now time.Time) bool {
 	if b.rps <= 0 {
 		return true
 	}
+	ip = bucketKey(ip)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	k, ok := b.m[ip]

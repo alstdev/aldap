@@ -235,7 +235,7 @@ func cmdStoreBackup(s *session, _ []string) error {
 		need = append(need, store.DirectoryFile)
 	}
 	tmp := s.o.out + ".partial"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: the file the administrator names on the command line; never an existing one
 	if err != nil {
 		return fmt.Errorf("backup: %w", err)
 	}
@@ -394,7 +394,7 @@ func (s *session) secretsDir(cmd string) (string, error) {
 // createSecret writes a new secret file (0600); an existing file is never
 // replaced.
 func createSecret(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: the file the administrator names on the command line; never an existing one
 	if errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("%s exists; it is never overwritten", path)
 	}

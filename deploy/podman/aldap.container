@@ -70,6 +70,12 @@ Environment=ALDAP_CONFIG=/etc/aldap/aldap.toml
 # PodmanArgs, not StopTimeout=: Quadlet of Podman 4.x rejects that key
 # ("unsupported key"); --stop-timeout works on Podman 4 and 5.
 PodmanArgs=--stop-timeout=40
+# Limits (PodmanArgs for the same reason): raise --memory and GOMEMLIMIT
+# together (GOMEMLIMIT below --memory). They need the cgroup controllers of the
+# user (docs/podman.md, "Resource limits"). No core dumps: a dump would hold
+# passwords and keys.
+PodmanArgs=--memory=1g --pids-limit=256 --ulimit=core=0
+Environment=GOMEMLIMIT=768MiB
 # Optional: Notify=true lets Insigno report READY=1 itself (sd_notify).
 
 [Service]

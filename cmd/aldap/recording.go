@@ -79,7 +79,7 @@ func (c *controller) RecordingOpen(_ context.Context, name string, index int) (i
 	if err != nil || !fi.Mode().IsRegular() {
 		return nil, missing
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // G304: a file of the recording named by its number; checked as a regular file before and after
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, missing

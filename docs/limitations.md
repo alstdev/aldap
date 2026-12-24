@@ -182,11 +182,13 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   A host firewall rule for the subnets of these networks closes it.
 - **All containers run as user 65532:** after an escape from a container, its process has the host
   user (or the mapped user of rootless Podman) that owns the secret files and the store of the core.
-- **In the transition period anybody who reaches the user page or an application can use up the
-  directory budget of a person:** the pages and the applications share the counter of the directory
-  (`account_directory`), so the directory does not lock the account, but Insigno closes the sign-ins
-  of that person with the password of the directory until the lock ends. Keep the period short, and
-  closed while the user page faces the internet.
+- **Where a password of the directory is checked, anybody who knows a name can use up the directory
+  budget of that person:** the pages and the applications share one counter (`account_directory`), so
+  the directory does not lock the account, but Insigno closes the sign-ins of that person with the
+  password of the directory everywhere until the lock ends. This holds for applications with
+  `auth = "upstream"` and for the transition period. Where a code is checked first, a wrong code never
+  reaches the directory and does not use up this counter. Keep the transition period short, and
+  every way of `docs/AUDIT.md`, «Висновок», 1 closed while the user page faces the internet.
 - **A directory with an unusual lockout policy needs its own limits:** the defaults of
   `account_directory` fit a threshold of 5 or more and a counter that resets after at most 35
   minutes. With a lower threshold or a longer reset, lower `max_failures` or raise `window` and

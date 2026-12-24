@@ -287,7 +287,7 @@ func (v *vaultState) composeBreachedLocked(file *vault.Breached) *vault.Breached
 }
 
 func readCopy(path string, maxEntries int) (*vault.Breached, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // G304: a copy in the directory of the store, named by the core
 	if err != nil {
 		return nil, err
 	}

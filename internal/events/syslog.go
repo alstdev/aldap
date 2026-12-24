@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"aldap/internal/config"
+	"aldap/internal/secret"
 )
 
 // facilities maps [events.syslog].facility names to RFC 5424 codes.
@@ -86,7 +87,7 @@ func newSyslog(cfg config.SyslogSink) (*SyslogSink, error) {
 
 // trustCA replaces the system roots by the certificates of a file.
 func (s *SyslogSink) trustCA(file string) error {
-	pem, err := os.ReadFile(file)
+	pem, err := secret.ReadRegular(file, secret.MaxPEMBytes)
 	if err != nil {
 		return fmt.Errorf("events: syslog tls_ca_file: %w", err)
 	}

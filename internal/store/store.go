@@ -432,11 +432,11 @@ func safeOpen(path string) (db *bolt.DB, err error) {
 }
 
 func openNoCreate(name string, flag int, perm os.FileMode) (*os.File, error) {
-	return os.OpenFile(name, flag&^os.O_CREATE, perm)
+	return os.OpenFile(name, flag&^os.O_CREATE, perm) //nolint:gosec // G304: a file of the store, named by its constants
 }
 
 func openExclusive(name string, flag int, perm os.FileMode) (*os.File, error) {
-	return os.OpenFile(name, flag|os.O_CREATE|os.O_EXCL, perm)
+	return os.OpenFile(name, flag|os.O_CREATE|os.O_EXCL, perm) //nolint:gosec // G304: a file of the store, named by its constants
 }
 
 // migrate brings an older schema up to SchemaVersion; steps only add.

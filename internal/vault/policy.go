@@ -278,7 +278,7 @@ var errBreachedSize = errors.New("the list is larger than 256 MiB")
 // check is refused: no entries, a zero byte (not plain text), a digest
 // with a count in another form, or mostly digests of another kind.
 func LoadBreached(path string) (*Breached, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // G304: the list of the configuration; only its lines are compared, never shown
 	if err != nil {
 		return nil, err
 	}

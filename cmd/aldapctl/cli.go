@@ -747,7 +747,7 @@ func readConfigFile(path string) (string, error) {
 	if fi.Size() > 4<<20 {
 		return "", fmt.Errorf("%s: larger than 4 MiB", path)
 	}
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) //nolint:gosec // G304: the file the administrator names on the command line
 	return string(b), err
 }
 

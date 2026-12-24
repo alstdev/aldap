@@ -586,7 +586,10 @@ func runBuildScript(t *testing.T, inspectOut string, args []string, env ...strin
 		t.Skip("bash not available")
 	}
 	dir := t.TempDir()
-	for _, f := range []string{"build.sh", "Dockerfile", "go.mod", "VERSION"} {
+	if err := os.MkdirAll(filepath.Join(dir, "tools", "grype"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"build.sh", "Dockerfile", "go.mod", "VERSION", "tools/grype/Dockerfile"} {
 		b, err := os.ReadFile(repoPath(t, f))
 		if err != nil {
 			t.Fatal(err)
@@ -601,7 +604,9 @@ func runBuildScript(t *testing.T, inspectOut string, args []string, env ...strin
 	}
 	fake := "#!/usr/bin/env bash\n" +
 		"printf '%s\\n' \"$*\" >> \"$FAKE_LOG\"\n" +
-		"if [ \"$1 $2\" = \"image inspect\" ]; then cat \"$FAKE_INSPECT\"; fi\n"
+		"if [ \"$1 $2\" = \"image inspect\" ]; then cat \"$FAKE_INSPECT\"; fi\n" +
+		"if [ \"$1\" = save ]; then : > \"$3\"; fi\n" +
+		"if [ \"$1\" = run ]; then exit \"${FAKE_SCAN:-0}\"; fi\n"
 	for name, body := range map[string]string{"docker": fake, "inspect": inspectOut} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
 			t.Fatal(err)

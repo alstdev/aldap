@@ -49,7 +49,7 @@ func (b *Bus) rulesOf(cfg config.Events) (*rules, error) {
 	switch cur := b.rules.Load(); {
 	case !cfg.HashAccounts:
 	case cfg.SaltFile != "":
-		salt, err := readSalt(cfg.SaltFile)
+		salt, err := secret.ReadRegular(cfg.SaltFile, maxSaltFile)
 		if err != nil {
 			return nil, fmt.Errorf("events.salt_file: %w", err)
 		}
@@ -64,21 +64,6 @@ func (b *Bus) rulesOf(cfg config.Events) (*rules, error) {
 		b.log.Warn("events.hash_accounts without salt_file: account hashes change at every restart")
 	}
 	return ru, nil
-}
-
-// readSalt reads the file of the salt: a regular file of at most
-// maxSaltFile bytes.
-func readSalt(file string) ([]byte, error) {
-	fi, err := os.Stat(file)
-	switch {
-	case err != nil:
-		return nil, err
-	case !fi.Mode().IsRegular():
-		return nil, fmt.Errorf("%s: not a regular file", file)
-	case fi.Size() > maxSaltFile:
-		return nil, fmt.Errorf("%s: larger than %d bytes", file, maxSaltFile)
-	}
-	return os.ReadFile(file)
 }
 
 // Configure applies cfg to the bus: the filters, the hashing of accounts,
@@ -114,7 +99,7 @@ func CheckFile(path string) error {
 	case fi.Size() == 0:
 		return nil
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // G304: the file of events of the configuration; its kind is checked above
 	if err != nil {
 		return fmt.Errorf("events: open %s: %w", path, err)
 	}

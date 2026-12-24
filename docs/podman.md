@@ -249,6 +249,7 @@ Keys as listed in podman-container.unit(5) ([podman-systemd.unit][quadlet]); the
 | `Volume=%h/.config/aldap:/etc/aldap:ro,Z` | Configuration **directory**, read-only (below). |
 | `Volume=aldap-state:/var/lib/aldap:U,Z` | Built-in CA, certificates, event files; `U` gives the volume to the container user. |
 | `Secret=<name>,type=mount,uid=65532,gid=65532,mode=0400` | Podman secrets at `/run/secrets/<name>`, readable by Insigno only. |
+| `PodmanArgs=--memory=1g --pids-limit=256 --ulimit=core=0`, `Environment=GOMEMLIMIT=768MiB` | Memory, processes and no core dumps («Resource limits»). |
 | `PodmanArgs=--stop-timeout=40`, `TimeoutStopSec=45` | `SIGTERM` starts the graceful drain (`server.shutdown_timeout`, default 30s); podman must not kill earlier. |
 | `ExecReload=podman kill --signal HUP aldap` | `systemctl --user reload aldap` = hot reload. |
 
@@ -326,7 +327,18 @@ The Quadlet units do not need this: `UserNS=keep-id:uid=65532,gid=65532` maps th
 ## Resource limits: cgroup delegation
 
 The Compose files limit memory, CPU and the number of processes (`mem_limit`, `cpus`,
-`pids_limit`). Rootless Podman can apply them only with cgroup v2 and the controllers delegated
+`pids_limit`), and the Quadlet units memory and processes:
+
+```ini
+PodmanArgs=--memory=1g --pids-limit=256 --ulimit=core=0
+Environment=GOMEMLIMIT=768MiB
+```
+
+Give the same options to a `podman run` of your own. Raise `--memory` and `GOMEMLIMIT` together, with
+`GOMEMLIMIT` at about three quarters of the memory: a password check takes `vault.hash.memory` (64 MiB),
+up to `vault.hash.max_parallel` of them run at once, and the copies of a large directory come on top.
+
+Rootless Podman can apply the limits only with cgroup v2 and the controllers delegated
 to the user's systemd manager; otherwise it ignores the limits with a warning. Check:
 
 ```sh

@@ -160,6 +160,10 @@ func (r Resolver) readFile() func(string) ([]byte, error) {
 // a longer file.
 func readLimited(path string) ([]byte, error) { return readRegular(path, MaxSecretFileBytes) }
 
+// MaxPEMBytes bounds a file of certificates; a bundle of every public CA is
+// about a quarter of a megabyte.
+const MaxPEMBytes = 4 << 20
+
 // ReadRegular reads the regular file at path; a longer one than limit is
 // ErrTooLarge, and any other kind of file is ErrNotRegular.
 func ReadRegular(path string, limit int64) ([]byte, error) {
@@ -173,7 +177,7 @@ func ReadRegular(path string, limit int64) ([]byte, error) {
 // readRegular reads at most limit+1 bytes of a regular file so that a
 // device, a pipe or an oversized file can neither block nor fill memory.
 func readRegular(path string, limit int64) ([]byte, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: the one reader of files named by the configuration; kind and size are checked below
 	if err != nil {
 		return nil, err
 	}

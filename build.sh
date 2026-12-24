@@ -11,9 +11,13 @@
 # web container (WEB_IMAGE: aldap-web).
 # Every base image is pulled by tag and built by digest: the digest of the pulled
 # tag is passed as a build argument and written to dist/base-images.txt.
+# The --dhi images are scanned for known vulnerabilities (Grype, pinned in
+# tools/grype/Dockerfile) before they are tagged latest, pushed or signed: a
+# critical or high finding with an available fix stops the build.
 # Env overrides: DHI_GOLANG_TAG, DHI_STATIC_TAG, DHI_GOLANG_DIGEST, DHI_STATIC_DIGEST,
 #   GOLANG_DIGEST (sha256:<64 hex>, used instead of the resolved digest), IMAGE, WEB_IMAGE, VERSION, NO_SIGN=1, PUSH=1,
 #   COSIGN_KEY (key-based signature) or COSIGN_KEYLESS=1 (Sigstore OIDC, CI), both after PUSH=1,
+#   SCAN=1 (scan the --plain images too; the --dhi images are always scanned),
 #   ATTEST=1 (BuildKit provenance/SBOM attestations; needs a docker-container
 #   builder or the containerd image store, so it is off by default; docker only)
 set -euo pipefail
@@ -32,7 +36,7 @@ GO_MINOR="$(sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p' go.mod 2>/dev/null || echo 
 DHI_GOLANG_TAG="${DHI_GOLANG_TAG:-1.26.12-debian13-dev}"
 DHI_STATIC_TAG="${DHI_STATIC_TAG:-20250419-debian13}"
 
-usage() { sed -n '2,19p' "$0"; exit 1; }
+usage() { sed -n '2,/^set -/{/^#/p}' "$0"; exit 1; }
 
 log() { printf '\033[1;34m[build]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[build] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -67,6 +71,39 @@ sbom() {
   else
     log "syft not found, SBOM skipped"
   fi
+}
+
+# scanner_ref prints the scanner image, by digest; build.sh runs no other.
+scanner_ref() {
+  sed -n 's/^FROM \(ghcr\.io\/anchore\/grype:[^ ]*@sha256:[0-9a-f]\{64\}\)$/\1/p' tools/grype/Dockerfile 2>/dev/null
+}
+
+# scan stops the build on a critical or high vulnerability of the image that
+# has a fix, and when the scan itself fails (no scanner, no database). The
+# image is passed as an archive, so the scanner needs no engine socket. The
+# database of vulnerabilities is kept in a volume; Grype refuses an old one.
+scan() {
+  local target="$1" ref dir rc=0
+  ref="$(scanner_ref)"
+  [ -n "$ref" ] || die "no scanner pinned by digest in tools/grype/Dockerfile"
+  dir="$(mktemp -d)"
+  log "scan ${target} (${ref})"
+  "$ENGINE" save -o "${dir}/image.tar" "$target" || rc=$?
+  if [ "$rc" = "0" ]; then
+    # Readable for root of the container, which has no capabilities; the image
+    # holds no secrets.
+    chmod 0755 "$dir" && chmod 0644 "${dir}/image.tar"
+    "$ENGINE" run --rm --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+      -v "${dir}/image.tar:/image.tar:ro,Z" -v aldap-grype-db:/cache -e GRYPE_DB_CACHE_DIR=/cache \
+      -e GRYPE_CHECK_FOR_APP_UPDATE=false \
+      "$ref" docker-archive:/image.tar --only-fixed --fail-on high || rc=$?
+  fi
+  rm -rf "$dir"
+  case "$rc" in
+    0) ;;
+    2) die "${target}: a critical or high vulnerability with an available fix. The image is not tagged latest, pushed or signed: update the base image or the dependency and build again" ;;
+    *) die "${target}: the scan did not finish (exit ${rc}). The image is not tagged latest, pushed or signed" ;;
+  esac
 }
 
 # sign signs the pushed image by digest (a tag can move; a local image has no
@@ -167,6 +204,16 @@ docker_build() {
       --build-arg "DATE=${DATE}" \
       "${extra[@]}" \
       -t "$tag" .
+    if [ "$target" = "dhi" ] || [ "${SCAN:-0}" = "1" ]; then
+      scan "$tag"
+    else
+      log "not scanned (test images; SCAN=1 scans them)"
+    fi
+  done
+  # Only after both images passed the scan.
+  for name in "$IMAGE" "$WEB_IMAGE"; do
+    tag="${name}:${VERSION}"
+    [ "$target" = "plain" ] && tag="${tag}-plain"
     if [ "$target" = "dhi" ]; then
       "$ENGINE" tag "$tag" "${name}:latest"
     fi

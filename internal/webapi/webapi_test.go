@@ -315,8 +315,16 @@ func TestClientAuth_EveryRoute(t *testing.T) {
 	if n := e.s.sessions.len(); n != 0 {
 		t.Errorf("%d sessions after refused calls", n)
 	}
-	if n := len(e.ev.all()); n != 0 {
-		t.Errorf("refused web clients must not reach the sign-in: %d events", n)
+	refusals := 0
+	for _, ev := range e.ev.all() {
+		if ev.Event != events.APICall {
+			t.Errorf("refused web clients must not reach the sign-in: event %+v", ev)
+			continue
+		}
+		refusals++
+	}
+	if refusals == 0 {
+		t.Error("no event of a refused web client")
 	}
 	// Outside both prefixes there is nothing, with a valid token too.
 	for _, p := range []string{"/", "/v1/status", "/v1/web", "/v1/users", "/healthz"} {

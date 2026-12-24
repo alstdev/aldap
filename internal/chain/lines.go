@@ -52,7 +52,7 @@ func OpenLines(dir, name string, limit int64, create bool, each func(line string
 	case !before.Mode().IsRegular():
 		return nil, fmt.Errorf("%s is not a regular file", path)
 	}
-	f, err := os.OpenFile(path, flag, 0o600)
+	f, err := os.OpenFile(path, flag, 0o600) //nolint:gosec // G304: the caller names the file; its kind is checked before and after
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func OpenLines(dir, name string, limit int64, create bool, each func(line string
 		return nil, err
 	}
 	if before == nil {
-		if d, err := os.Open(dir); err == nil {
+		if d, err := os.Open(dir); err == nil { //nolint:gosec // G304: the directory of the file, opened to sync it
 			_ = d.Sync()  //nolint:errcheck // not supported everywhere
 			_ = d.Close() //nolint:errcheck // read only
 		}

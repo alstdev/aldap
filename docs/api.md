@@ -40,7 +40,7 @@ wiring in `cmd/aldap/control.go`.
   configured token hash with `crypto/subtle`, without an early exit. Token values are not kept in memory.
 - Answers: no or unknown token → `401` + `WWW-Authenticate: Bearer`; source outside `allow_cidrs` →
   `403 forbidden_source`; missing scope → `403 insufficient_scope`.
-- `rate_limit_rps` is a token bucket per client address (`429` + `Retry-After: 1`); `0` disables it.
+- `rate_limit_rps` is a token bucket per client address, for IPv6 per `/64` network (`429` + `Retry-After: 1`); `0` disables it.
   The IPC socket is not limited.
 - Every call to a `locks:write`, `admin`, `dir:read` or `dir:write` endpoint, refused ones included, emits
   `api_call{method, path, token_name, client_ip, status}` (level `medium` for status ≥ 400). IPC calls

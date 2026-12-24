@@ -10,6 +10,8 @@ import (
 	"net/netip"
 	"sync"
 	"time"
+
+	"aldap/internal/config"
 )
 
 // tokenBytes is the size of every session secret: the identifier, the
@@ -159,8 +161,10 @@ const (
 	// after the browser first used the new one; it never extends the
 	// session.
 	oldCookieGrace = 30 * time.Second
-	// maxOldCookies bounds the replaced cookies kept per session.
-	maxOldCookies = 16
+	// maxOldCookies bounds the replaced cookies kept per session: all those
+	// of the longest session whose page signs as often as it can, at half
+	// of the shortest session_proof.
+	maxOldCookies = int(config.WebMaxSessionMax / (config.WebMinSessionProof / 2))
 )
 
 // oldCookie is a replaced cookie of a session.

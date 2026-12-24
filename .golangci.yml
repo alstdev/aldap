@@ -44,8 +44,6 @@ linters:
     gocyclo:
       min-complexity: 20
     gosec:
-      excludes:
-        - G304 # file inclusion via variable: config paths are validated
       config:
         G306: "0600"
     revive:

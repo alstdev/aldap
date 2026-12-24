@@ -116,7 +116,7 @@ func createLog(path, goos string) error {
 	if goos != "windows" || path == "" {
 		return nil
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // G304: the log file the administrator names on the command line
 	if err != nil {
 		return err
 	}

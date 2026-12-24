@@ -509,6 +509,23 @@ func TestBuckets_Bounded(t *testing.T) {
 	}
 }
 
+// TestStage38b_BucketsNetwork: the addresses of one /64 share the limit of
+// requests; another network and every IPv4 address have their own.
+func TestStage38b_BucketsNetwork(t *testing.T) {
+	b, now := newBuckets(1), time.Now()
+	for _, c := range []struct {
+		ip string
+		ok bool
+	}{
+		{"2001:db8::1", true}, {"2001:db8::2", false}, {"2001:db8::ffff:1", false}, {"2001:db8:0:1::1", true},
+		{"192.0.2.1", true}, {"192.0.2.2", true}, {"192.0.2.1", false}, {"::ffff:192.0.2.3", true}, {"local", true},
+	} {
+		if got := b.take(c.ip, now); got != c.ok {
+			t.Errorf("take(%s) = %v, want %v", c.ip, got, c.ok)
+		}
+	}
+}
+
 func TestEndpoints_StatusProfilesUpstreamsHealth(t *testing.T) {
 	e := newEnv(t, nil)
 	e.lim.LockIP("192.0.2.5", e.clk.now().Add(time.Minute), "ids")

@@ -2,7 +2,10 @@
 # Ports are published per profile (see aldap.toml). Container runs non-root, read-only.
 services:
   aldap:
+    # Built locally by build.sh; never pulled, so a same-named image from a
+    # registry cannot take its place.
     image: aldap/aldap:latest
+    pull_policy: never
     # build:
     #   context: .
     #   target: dhi

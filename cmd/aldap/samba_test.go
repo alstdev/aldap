@@ -1120,12 +1120,13 @@ func TestSamba_AccessState(t *testing.T) {
 	k := newStoreKeys(t)
 	r := startSambaWith(t, sb, func(body string) string {
 		body = strings.Replace(body, "[profile.app.cache]\nmode = \"none\"", "[profile.app.cache]\nmode = \"replica\"\nsync_interval = \"1h\"", 1)
-		// The selection keeps disabled accounts, so the copy knows them as
-		// disabled; the default AD filter would drop them.
+		// The copy keeps disabled accounts and those whose end has passed, so
+		// it knows why they are refused; by default it drops them.
 		body = strings.Replace(body, `filter = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 rdn_attr = "sAMAccountName"
 nested_groups = true
 honeytokens`, `filter = "(&(objectCategory=person)(objectClass=user))"
+include_disabled = true
 rdn_attr = "sAMAccountName"
 nested_groups = true
 honeytokens`, 1)

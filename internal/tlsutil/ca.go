@@ -22,6 +22,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"aldap/internal/secret"
 )
 
 // File names inside tls.ca_dir.
@@ -152,14 +154,14 @@ func GenerateCA(dir string, kt KeyType, now time.Time) (*CA, error) {
 
 // LoadCA reads ca.crt and ca.key from dir.
 func LoadCA(dir string) (*CA, error) {
-	certPEM, err := os.ReadFile(filepath.Join(dir, CACertFile))
+	certPEM, err := secret.ReadRegular(filepath.Join(dir, CACertFile), secret.MaxPEMBytes)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("%w in %s", ErrNoCA, dir)
 		}
 		return nil, fmt.Errorf("read %s: %w", CACertFile, err)
 	}
-	keyPEM, err := os.ReadFile(filepath.Join(dir, CAKeyFile))
+	keyPEM, err := secret.ReadRegular(filepath.Join(dir, CAKeyFile), secret.MaxPEMBytes)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("%w in %s", ErrNoCA, dir)
@@ -322,7 +324,7 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 		}
 		tmp = filepath.Join(dir, "."+filepath.Base(path)+"."+hex.EncodeToString(buf[:])+".tmp")
 		var err error
-		f, err = os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+		f, err = os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) //nolint:gosec // G304: a new file with a random name next to the one it replaces
 		if err == nil {
 			break
 		}
@@ -446,7 +448,7 @@ func LoadServerCert(certPath, keyPath string) (tls.Certificate, error) {
 
 // LoadCertPool reads a PEM bundle into a pool (client_ca).
 func LoadCertPool(path string) (*x509.CertPool, error) {
-	b, err := os.ReadFile(path)
+	b, err := secret.ReadRegular(path, secret.MaxPEMBytes)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}

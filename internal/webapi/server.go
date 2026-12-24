@@ -487,6 +487,8 @@ type Server struct {
 
 	sessions *sessions
 	counters *counters
+	// refused limits the events of calls without the right client token.
+	refused refusals
 	// networks are the addresses people signed in to the user page from.
 	networks *networks
 	// imports keeps the checks of the Import page.
@@ -724,12 +726,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	cl := matchClient(st.clients, bearer(r))
 	if cl == nil {
 		s.log.Warn("web api call without a valid client token", "source", source, "path", r.URL.Path)
+		s.refusedClient(r, "", source, http.StatusUnauthorized)
 		w.Header().Set("WWW-Authenticate", `Bearer realm="aldap-web"`)
 		writeError(w, http.StatusUnauthorized, "unauthorized", "a valid web client token is required")
 		return
 	}
 	if !cl.allowedFrom(source) {
 		s.log.Warn("web api call from an address outside allow_cidrs", "client", cl.name, "source", source)
+		s.refusedClient(r, cl.name, source, http.StatusForbidden)
 		writeError(w, http.StatusForbidden, "forbidden_source", "the token is not allowed from this address")
 		return
 	}
@@ -740,6 +744,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if cl.role != app {
 		s.log.Warn("web api call with the token of another role", "client", cl.name, "role", cl.role, "path", r.URL.Path)
+		s.refusedClient(r, cl.name, source, http.StatusForbidden)
 		writeError(w, http.StatusForbidden, "wrong_role", "the token does not open the calls of this application")
 		return
 	}

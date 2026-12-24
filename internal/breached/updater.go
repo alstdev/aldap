@@ -400,7 +400,7 @@ func (u *Updater) fetch(ctx context.Context, link, id string, m meta, maxEntries
 		m.ETag, m.Modified = "", "" // no copy that can be read: an unconditional request
 	}
 	partial := u.path(id, ".txt.partial")
-	f, err := os.OpenFile(partial, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(partial, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) //nolint:gosec // G304: a file of the updater, named by the digest of the link
 	if err != nil {
 		return fetched{}, 0, fail(ReasonStore, "%v", err)
 	}
@@ -434,7 +434,7 @@ func (u *Updater) fetch(ctx context.Context, link, id string, m meta, maxEntries
 }
 
 func checkFile(path string, maxEntries int) (int, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // G304: a file of the updater, named by the digest of the link
 	if err != nil {
 		return 0, err
 	}

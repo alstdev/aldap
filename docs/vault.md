@@ -1451,7 +1451,10 @@ passwords stay `404 not_vault`. `aldapctl user list|show|link|totp-link|totp-res
 ### User page
 
 The user page faces the internet only under the conditions of `docs/AUDIT.md`, «Stage 25e»,
-«Висновок»: no transition period while it is exposed; the real address of each browser (the page
+«Висновок»: no way for a password of the directory to the page while it is exposed — no transition
+period, `[web.portal] password = "aldap"`, no window of `self_enroll_until`, and no people of a profile
+that checks a code before the password of the directory — or the terms given there for each of these
+ways; the real address of each browser (the page
 with its own certificate, or behind a reverse proxy of `trusted_proxies`); the container of the
 page apart from the network of LDAP clients, with outbound connections closed by the host firewall;
 the breached list connected, the password policy and the hash costs not below the defaults; the

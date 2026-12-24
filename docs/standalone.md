@@ -411,6 +411,12 @@ whole import (`422 too_many`). Units go down to 20 levels: a deeper one is skipp
   the file. Without `--update` such an entry stays as it is: it gets neither the identifier of the
   other directory nor the password hash. With `--update` it gets both. The report names these
   accounts either way; make sure that each is the same person before `--update`.
+- **A file is read as data only.** It is parsed in memory and never run, unpacked or stored; the name of
+  the file is not used. Values given by address (`attribute:< file:///…`), controls, changes of
+  other kinds than an addition, text that is not UTF-8, a value of more than 1 MiB, an entry of more than
+  1,000 attributes and an attribute of more than 100,000 values refuse the whole file. The error names the
+  line and never a value. No scan for malware is made: nobody downloads the file from Insigno. Values that
+  look like formulas are stored as text, and the exports of Insigno mark them for spreadsheets as text.
 - The report names what the import grants: the members each group gets, the state of every account
   it makes or changes (active, disabled, expired), and the people who get or lose a role of the
   console through the groups of `[web.admin]`.
@@ -604,9 +610,9 @@ of the server: in the bind of an application (profiles without 2FA) and on the u
 ## Import page
 
 SPEC §26.1, §26.2, §25.8. The panel page «Import» does what `aldapctl dir import` does, for a file
-or for the server of `[migration]`. Every role sees the page and the server (address, kind, base
-DN, filters, where units go, until when passwords are kept; never the password of the reader);
-only `admin` checks and imports.
+or for the server of `[migration]`. Only the role `admin` has the page; it shows the server (address,
+kind, base DN, filters, where units go, until when passwords are kept) and never the password of the
+reader.
 
 1. «Check the file» takes an LDIF (`.ldif`, `.ldi`) or CSV (`.csv`) file of up to 10 MB, with the
    units of the file or all entries in one unit, and with or without updating the entries that

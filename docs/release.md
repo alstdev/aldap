@@ -34,6 +34,25 @@ Nothing is signed, pushed or released, and every job runs with `contents: read`.
 `TestReleaseWorkflowManual` keeps the workflow without automatic triggers and without a
 publishing step. To check downloaded artifacts: `sha256sum -c SHA256SUMS --ignore-missing`.
 
+## Scan of the images
+
+`build.sh` scans both finished images for known vulnerabilities before it tags them `latest`, pushes or
+signs them: always with `--dhi`, with `SCAN=1` for `--plain` (CI does so on every pull request that
+builds the images).
+
+```sh
+SCAN=1 ./build.sh --plain
+```
+
+- The scanner is Grype, run from an image pinned by digest (`tools/grype/Dockerfile`, updated by
+  Dependabot). It reads the image from a file and runs without rights, with a read-only root file system
+  and without the socket of the engine.
+- A vulnerability of level high or critical that has a fixed version stops the build, and so does a scan
+  that could not be done. Build again after the update of the module or of the base image.
+- The database of vulnerabilities comes from `grype.anchore.io` and is kept in the volume
+  `aldap-grype-db`; the server that builds needs that host. Without it `--plain` builds without
+  `SCAN=1`, and then the images are not scanned.
+
 ## DHI base images
 
 `Dockerfile` and `build.sh` pin `dhi.io/golang:1.26.12-debian13-dev` (the patch release equals
