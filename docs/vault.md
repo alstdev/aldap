@@ -876,6 +876,8 @@ every broken one.
 | `require_upper`, `require_lower`, `require_digit`, `require_symbol` | `true` | same as the key |
 | `ascii_only` | `true`: printable ASCII only. `false`: any valid UTF-8 (`encoding` for invalid bytes) | `ascii_only` |
 | `deny_username` | `true`: the password must not contain the account name or the part of the UPN (mail) before `@`, ignoring case; names shorter than three characters are not looked for | `deny_username` |
+| `deny_org_words` | `true`: the password must not contain a word of the organization (below), ignoring case. `false` is warned by the console and by `aldap check` | `org_words` |
+| `deny_words` | `[]`: more words the password must not contain, at most 200 | `org_words` |
 | — | always: the password does not end with `@`, the separator of the 2FA code | `separator` |
 | `history` | 5 (0–24): the new password differs from the last `history` passwords, the one in force included | `history` |
 | `breached_file` | — : a file with one password or one SHA-1 (40 hex digits, optionally `:count`) per line, at most 256 MiB, kept in memory as sorted digests | `breached` |
@@ -886,6 +888,36 @@ Lengths count characters. Symbols are the ASCII punctuation characters; a space 
 and standalone mode `breached_file`, `breached_urls` (one of them or both) or
 `breached_check = "off"` is set; the file must exist at start (the offline check warns), and it
 is read again by a reload only when its size or time changed.
+
+#### Words of the organization
+
+A password with the name of the organization or of an application is among the first that are
+guessed. The core collects the words from the settings in force; nothing is typed for it:
+
+| Taken from | Example | Words |
+|---|---|---|
+| the product | | `insigno`, `aldap` |
+| `[web.portal] org_name`, `[privacy] controller_name` | Example Trading | `example`, `trading` |
+| the host of `[web.portal] base_url` | `login.example.org` | `login`, `example` |
+| the root of the directory: `dc=` parts of `base_dn` | `dc=example,dc=org` | `example` |
+| the name and the `title` of every profile | `wiki`, «Team chat» | `wiki`, `team`, `chat` |
+| the domains of the UPN and the mail of the person whose password is checked | `ann@staff.example.org` | `staff`, `example` |
+
+- A word is a run of letters and digits, 4 to 64 characters; a shorter one is not taken. The last
+  part of a host, of a domain and of the root (`org`, `com`, `local`) is not taken; a name of one
+  part is taken as it is. A word is looked for anywhere in the password.
+- The mail of the person is known to the core in `standalone`, in a directory of `type =
+  "generic"` and where the copy of an application keeps the attribute `mail`; elsewhere only the
+  UPN counts. A mail domain that differs from the UPN is added to `deny_words`.
+- `deny_words` is for what no setting names: a city, products, projects, abbreviations. With
+  `ascii_only` passwords have Latin letters only, so the words are written in them.
+- The refusal names the words found to the person who typed the password, on the user page and in
+  the console. Events, logs and the answer over LDAP name the rule `org_words` only.
+- Passwords in use are not checked again. A password moved from another server that contains a word
+  signs in to the applications, and the user page asks to change it.
+- The settings page and `aldapctl settings` show the words collected and the setting each comes
+  from. The generator of the user page gives no password with a word.
+- A password for an application that the core generates is random characters and is not checked.
 
 #### List of breached passwords
 

@@ -547,6 +547,8 @@ func (f *fakeCore) AdminLinkPassword(_ context.Context, who core.Caller, usernam
 	switch {
 	case len(password) < testConsoleMin:
 		return false, &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "policy", Rules: []string{"min_length"}}
+	case strings.Contains(password, "example"):
+		return false, &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "policy", Rules: []string{"org_words"}, Words: []string{"example"}}
 	case password == testPassword+" work":
 		return false, &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "policy", Rules: []string{"other_password"}}
 	case f.enrolled && code != testCode:
@@ -616,6 +618,8 @@ func (f *fakeCore) AdminConsolePassword(_ context.Context, who core.Caller, curr
 	switch {
 	case current != testPassword || code != testCode:
 		return &core.Error{Status: http.StatusForbidden, Code: "invalid_credentials", Message: "sign-in failed"}
+	case strings.Contains(password, "example"):
+		return &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "policy", Rules: []string{"org_words"}, Words: []string{"example"}}
 	case len(password) < testConsoleMin:
 		return &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "policy", Rules: []string{"min_length"}}
 	}

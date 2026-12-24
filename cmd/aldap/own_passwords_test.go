@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -822,15 +823,16 @@ func TestVaultSettings_AgreeWithVault(t *testing.T) {
 				return
 			}
 			p := v.Policy
-			if vc.Policy != (vault.Policy{MinLength: p.MinLength, MaxLength: p.MaxLength, RequireUpper: p.RequireUpper, RequireLower: p.RequireLower,
-				RequireDigit: p.RequireDigit, RequireSymbol: p.RequireSymbol, ASCIIOnly: p.ASCIIOnly, DenyUsername: p.DenyUsername, History: p.History}) ||
+			if !reflect.DeepEqual(vc.Policy, vault.Policy{MinLength: p.MinLength, MaxLength: p.MaxLength, RequireUpper: p.RequireUpper, RequireLower: p.RequireLower,
+				RequireDigit: p.RequireDigit, RequireSymbol: p.RequireSymbol, ASCIIOnly: p.ASCIIOnly, DenyUsername: p.DenyUsername, History: p.History,
+				DenyOrgWords: p.DenyOrgWords, DenyWords: p.DenyWords}) ||
 				vc.LinkTTL != v.Link.TTL.D() || vc.LinkMaxAttempts != v.Link.MaxAttempts || vc.MaxParallel != v.Hash.MaxParallel ||
 				int64(vc.Hash.Memory)*1024 != int64(v.Hash.Memory) || int(vc.Hash.Time) != v.Hash.Time || int(vc.Hash.Threads) != v.Hash.Threads {
 				t.Fatalf("mapped settings %+v from %+v", vc, v)
 			}
 		})
 	}
-	if vaultSettings(config.Default().Vault).Policy != vault.DefaultPolicy() {
+	if !reflect.DeepEqual(vaultSettings(config.Default().Vault).Policy, vault.DefaultPolicy()) {
 		t.Fatal("the default policy of the configuration differs from internal/vault")
 	}
 	if config.VaultMaxBreached != vault.MaxBreachedFile {

@@ -324,17 +324,21 @@ type VaultHash struct {
 
 // VaultPolicy holds [vault.policy] (SPEC §18.4).
 type VaultPolicy struct {
-	MinLength     int    `toml:"min_length" doc:"Least number of characters (8-128); below 15 the configuration check warns."`
-	MaxLength     int    `toml:"max_length" doc:"Largest number of characters (min_length-1024)."`
-	RequireUpper  bool   `toml:"require_upper" doc:"At least one upper-case letter."`
-	RequireLower  bool   `toml:"require_lower" doc:"At least one lower-case letter."`
-	RequireDigit  bool   `toml:"require_digit" doc:"At least one digit."`
-	RequireSymbol bool   `toml:"require_symbol" doc:"At least one of the 32 ASCII punctuation characters."`
-	ASCIIOnly     bool   `toml:"ascii_only" doc:"Only printable ASCII characters (0x20-0x7E). Off: any UTF-8 text, compared byte for byte as the client sends it."`
-	DenyUsername  bool   `toml:"deny_username" doc:"The password must not contain the user's name (account name, the part of the UPN or mail before @; names shorter than 3 characters are not looked for), ignoring case."`
-	History       int    `toml:"history" doc:"A new password must differ from this many last ones (0-24; 0 = no check)."`
-	BreachedFile  string `toml:"breached_file" doc:"List of breached passwords a new password must not be in: one password or one SHA-1 (40 hex digits, optionally followed by :count) per line, at most 256MiB; held in memory. In vault and standalone mode this, breached_urls or breached_check = \"off\" is required."`
-	BreachedCheck string `toml:"breached_check" doc:"\"off\" states that new passwords are not compared with a list of breached ones; empty with breached_file or breached_urls."`
+	MinLength     int  `toml:"min_length" doc:"Least number of characters (8-128); below 15 the configuration check warns."`
+	MaxLength     int  `toml:"max_length" doc:"Largest number of characters (min_length-1024)."`
+	RequireUpper  bool `toml:"require_upper" doc:"At least one upper-case letter."`
+	RequireLower  bool `toml:"require_lower" doc:"At least one lower-case letter."`
+	RequireDigit  bool `toml:"require_digit" doc:"At least one digit."`
+	RequireSymbol bool `toml:"require_symbol" doc:"At least one of the 32 ASCII punctuation characters."`
+	ASCIIOnly     bool `toml:"ascii_only" doc:"Only printable ASCII characters (0x20-0x7E). Off: any UTF-8 text, compared byte for byte as the client sends it."`
+	DenyUsername  bool `toml:"deny_username" doc:"The password must not contain the user's name (account name, the part of the UPN or mail before @; names shorter than 3 characters are not looked for), ignoring case."`
+	// DenyOrgWords and DenyWords are the words of the organization a
+	// password must not contain (SPEC §42.13).
+	DenyOrgWords  bool     `toml:"deny_org_words" doc:"The password must not contain a word of the organization, ignoring case. The core collects the words itself: insigno and aldap; the words of [web.portal] org_name and [privacy] controller_name; the parts of the host of [web.portal] base_url and of the domain of the person's UPN and mail; the dc= parts of the root of the directory; the names of the profiles and their title. A word is 4-64 letters and digits; the last part of a host, of a domain and of the root (org, com, local) is not taken. Off: the console and the configuration check warn."`
+	DenyWords     []string `toml:"deny_words" doc:"More words a password must not contain, ignoring case: a city, the names of products and projects, abbreviations (at most 200). A word is 4-64 letters and digits. With ascii_only a word in Cyrillic letters matches nothing: add it in Latin letters."`
+	History       int      `toml:"history" doc:"A new password must differ from this many last ones (0-24; 0 = no check)."`
+	BreachedFile  string   `toml:"breached_file" doc:"List of breached passwords a new password must not be in: one password or one SHA-1 (40 hex digits, optionally followed by :count) per line, at most 256MiB; held in memory. In vault and standalone mode this, breached_urls or breached_check = \"off\" is required."`
+	BreachedCheck string   `toml:"breached_check" doc:"\"off\" states that new passwords are not compared with a list of breached ones; empty with breached_file or breached_urls."`
 	// BreachedURLs are links to lists of breached passwords the core
 	// downloads itself (SPEC §31.8).
 	BreachedURLs []string `toml:"breached_urls" doc:"Links (https://, at most 16) to lists of breached passwords in the format of breached_file; the core downloads them, refreshes them every breached_refresh and keeps the last good copy of each in the store directory. With breached_file or instead of it. A link never appears in the log, the events or the errors: only its host."`

@@ -152,7 +152,7 @@ func (h *Handler) linkNoticeAck(w http.ResponseWriter, r *http.Request) {
 	err = h.core.PortalLinkNotice(r.Context(), h.anonymous(r), core.LinkPassword, p.Username, p.Code, version)
 	switch {
 	case err == nil:
-		h.render.Render(w, http.StatusOK, "new", h.buildNew(p.page, pathLinkNew, p.Username, p.Code))
+		h.openNew(w, r, p)
 	case errors.Is(err, core.ErrNoticeChanged):
 		h.linkNotice(w, r, p)
 	default:

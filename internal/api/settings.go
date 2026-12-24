@@ -84,6 +84,21 @@ type PolicySettings struct {
 	Age AgeSettings `json:"age"`
 	// Inactivity is the lock for inactivity (SPEC §34).
 	Inactivity InactivitySettings `json:"inactivity"`
+	// Words are the words of the organization a password must not contain
+	// (SPEC §42.13).
+	Words OrgWordsSettings `json:"words"`
+}
+
+// OrgWordsSettings are the words the core collected from the settings,
+// each with where it comes from (none with deny_org_words = false), and
+// the bounds of deny_words. The domains of the UPN and the mail of the
+// person come on top when a password is set.
+type OrgWordsSettings struct {
+	Words    []vault.OrgWord `json:"words"`
+	MaxWords int             `json:"max_words"`
+	// MinLength and MaxLength bound the characters of a word.
+	MinLength int `json:"min_length"`
+	MaxLength int `json:"max_length"`
 }
 
 // AgeSettings is the age of passwords in seconds (0 = no limit): the

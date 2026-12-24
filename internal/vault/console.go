@@ -140,12 +140,8 @@ func (v *Vault) ConsoleHash(ctx context.Context, a Account, password []byte) (st
 	if err != nil {
 		return "", err
 	}
-	rules := pol.Check(password, append([]string{a.Name}, a.Names...))
-	if v.config().Breached.Contains(password) {
-		rules = append(rules, RuleBreached)
-	}
-	if len(rules) > 0 {
-		return "", &PolicyError{Rules: rules}
+	if err := v.checkNew(pol, pol.Check(password, append([]string{a.Name}, a.Names...)), a, password); err != nil {
+		return "", err
 	}
 	cur, err := v.consolePassword(a.Key)
 	if err != nil && !errors.Is(err, ErrNotFound) {

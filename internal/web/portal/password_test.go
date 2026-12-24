@@ -260,7 +260,7 @@ func TestNewPage_Rules(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.core.info.Policy = core.Policy{MinLength: 1, MaxLength: 64, DenyUsername: true, History: 5}
-	e.core.info.BreachedCheck = false
+	e.core.info.BreachedCheck, e.core.info.Words = false, nil
 	e.core.info.Generator = core.Generator{Kind: core.GeneratorChars, Words: 5, Length: 24}
 	r := e.post(pathLink, linkForm(testUser, testLink))
 	if r.Code != http.StatusOK {

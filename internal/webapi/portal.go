@@ -82,8 +82,12 @@ type PortalInfo struct {
 	TermsURL string `json:"terms_url"`
 	// Policy is the password policy in force; Symbols lists the
 	// characters require_symbol accepts.
-	Policy  vault.Policy `json:"policy"`
-	Symbols string       `json:"symbols"`
+	Policy vault.Policy `json:"policy"`
+	// Words are the words of the organization a new password must not
+	// contain, in lower case (SPEC §42.13); PortalWords are those of the
+	// person.
+	Words   []string `json:"words,omitempty"`
+	Symbols string   `json:"symbols"`
 	// BreachedCheck reports that new passwords are compared with a list
 	// of breached ones.
 	BreachedCheck bool `json:"breached_check"`
@@ -190,6 +194,9 @@ type PortalAccount struct {
 	Account string `json:"account"`
 	// Access is the access state in the directory (api.User.Access).
 	Access string `json:"access"`
+	// Words are the words of the person a new password must not contain
+	// (Portal.PortalWords).
+	Words []string `json:"words,omitempty"`
 	// Expires is when the account expires in the directory, if it does.
 	Expires *time.Time `json:"expires,omitempty"`
 	// PasswordSet is when the own password was set.
@@ -299,6 +306,10 @@ type Portal interface {
 	// is connected and no own password was set.
 	PortalAccess(key string, directoryPassword bool) bool
 	PortalAccount(key string) (PortalAccount, error)
+	// PortalWords are the words of the domains of the UPN and the mail of
+	// the person a new password must not contain, besides PortalInfo.Words
+	// (SPEC §42.13): only the person is told them.
+	PortalWords(key string) []string
 	// PortalLinkCheck checks the name and the code of a password link
 	// without using it up and tells whether the new password needs a 2FA
 	// code (an account with a role in the console and 2FA, SPEC §32.1);
@@ -411,6 +422,9 @@ type PortalSession struct {
 	// PersonalData: the session makes the calls of the personal data
 	// section (requests and copies of data).
 	PersonalData bool `json:"personal_data,omitempty"`
+	// Words are the words of the person a new password must not contain
+	// (Portal.PortalWords), in the step set_password.
+	Words []string `json:"words,omitempty"`
 	// Expires is when the session ends if no further call is made.
 	Expires time.Time `json:"expires"`
 	// Trusted: the key of the session is that of a trusted browser (SPEC
@@ -498,6 +512,8 @@ type PolicyRefusal struct {
 	Error string       `json:"error"`
 	Code  string       `json:"code"`
 	Rules []vault.Rule `json:"rules"`
+	// Words are the words of the organization found in the password.
+	Words []string `json:"words,omitempty"`
 }
 
 // portal returns the Portal or writes the refusal.
@@ -510,9 +526,10 @@ func (s *Server) portal(w http.ResponseWriter) (Portal, bool) {
 }
 
 // writePolicy answers a new password the policy refuses. The rules are
-// names of the policy; the password is never repeated.
+// names of the policy, and the words of the organization go to the person
+// who typed them; nothing else of the password is repeated.
 func writePolicy(w http.ResponseWriter, pe *vault.PolicyError) {
-	writeJSONStatus(w, http.StatusBadRequest, PolicyRefusal{Error: "the password does not meet the policy", Code: "policy", Rules: pe.Rules})
+	writeJSONStatus(w, http.StatusBadRequest, PolicyRefusal{Error: "the password does not meet the policy", Code: "policy", Rules: pe.Rules, Words: pe.Words})
 }
 
 // bounded returns a password of an accepted size; a longer one becomes
@@ -546,6 +563,9 @@ func (s *Server) portalSession(sess *session) PortalSession {
 	if required {
 		out.Cause = sess.cause
 		out.Expired = sess.cause == CauseExpired
+	}
+	if sess.step == StepSetPassword && s.o.Portal != nil {
+		out.Words = s.o.Portal.PortalWords(sess.key)
 	}
 	return out
 }
@@ -850,7 +870,7 @@ func (s *Server) handlePortalAccount(w http.ResponseWriter, r *http.Request, c *
 		s.panelError(w, err)
 		return
 	}
-	out.DirectoryPassword = c.sess.dirPassword
+	out.DirectoryPassword, out.Words = c.sess.dirPassword, p.PortalWords(c.sess.key)
 	if err := homeApprovals(p, c.sess, &out); err != nil {
 		s.panelError(w, err)
 		return
@@ -880,6 +900,7 @@ func (s *Server) handlePortalLinkCheck(w http.ResponseWriter, r *http.Request, c
 			return err
 		}
 		_, key := s.o.Portal.PortalName(name)
+		out.Words = s.o.Portal.PortalWords(key)
 		out.Notice, err = s.noticePending(key)
 		return err
 	})

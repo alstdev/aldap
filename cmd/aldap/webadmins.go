@@ -411,7 +411,7 @@ func (c *controller) enrolAccount(name string) (*vaultState, *vault.Account, err
 	if !ok || !d.adminAllowed(v, &adm.Account) {
 		return v, nil, nil
 	}
-	a := vaultAccount(adm.Account)
+	a := d.passwordAccount(adm.Account)
 	return v, &a, nil
 }
 
@@ -639,14 +639,14 @@ func (c *controller) ConsoleAccount(key string) (webapi.ConsoleAccount, error) {
 // connected with a link (SPEC §32.2). The code is checked last, so a
 // refused password never uses it up.
 func (c *controller) ConsolePasswordChange(ctx context.Context, key, current, code, password string) error {
-	_, v, err := c.adminStore()
+	d, v, err := c.adminStore()
 	if err != nil {
 		return err
 	}
 	if v.pw == nil {
 		return fmt.Errorf("%w: server.mode = proxy signs in to the console with the password of the directory", api.ErrBadRequest)
 	}
-	a, err := v.adminAccount(key)
+	a, err := d.adminAccount(v, key)
 	if err != nil {
 		return err
 	}
@@ -684,14 +684,14 @@ func (c *controller) ConsolePasswordChange(ctx context.Context, key, current, co
 }
 
 // adminAccount returns the administrator of the selection with key.
-func (v *vaultState) adminAccount(key string) (vault.Account, error) {
+func (d *daemon) adminAccount(v *vaultState, key string) (vault.Account, error) {
 	admins, err := v.selection()
 	if err != nil {
 		return vault.Account{}, vaultAPIError(err)
 	}
 	for i := range admins {
 		if admins[i].Account.Key() == key {
-			return vaultAccount(admins[i].Account), nil
+			return d.passwordAccount(admins[i].Account), nil
 		}
 	}
 	return vault.Account{}, fmt.Errorf("administrator: %w", api.ErrNotFound)

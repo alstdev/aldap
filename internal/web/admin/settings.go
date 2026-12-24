@@ -196,6 +196,10 @@ type settingsForm struct {
 	// was typed, the hours between downloads and the entries taken of
 	// each list.
 	breachedLinks, breachedHours, breachedMax string
+	// The words of the organization: the rule and the words of the
+	// administrator as they were typed, one per line.
+	denyOrgWords bool
+	denyWords    string
 	// The age of passwords in days: the main password, the console
 	// password and the warning before the end.
 	maxAge, consoleMaxAge, expireWarning string
@@ -215,6 +219,9 @@ func formOf(s core.Settings) settingsForm {
 		f.upper, f.lower, f.digit, f.symbol, f.ascii, f.denyUsername = e.RequireUpper, e.RequireLower, e.RequireDigit, e.RequireSymbol, e.ASCIIOnly, e.DenyUsername
 		if b := pol.Breached; breachedOn(pol) {
 			f.breachedLinks, f.breachedHours, f.breachedMax = strings.Join(b.URLs, "\n"), hoursOf(b.RefreshS), strconv.Itoa(b.MaxEntries)
+		}
+		if wordsOn(pol) {
+			f.denyOrgWords, f.denyWords = e.DenyOrgWords, strings.Join(e.DenyWords, "\n")
 		}
 		if a := pol.Age; ageOn(pol) {
 			f.maxAge, f.consoleMaxAge, f.expireWarning = daysOf(a.MaxS), daysOf(a.ConsoleMaxS), daysOf(a.WarningS)
@@ -266,6 +273,7 @@ func formFrom(r *http.Request) settingsForm {
 		usernameHintUK: get(fieldUsernameHintUK), usernameHintEN: get(fieldUsernameHintEN), pageInstall: on(fieldPageInstall),
 		controller: get(fieldController), contact: get(fieldContact), days: days,
 		breachedLinks: strings.ReplaceAll(r.PostForm.Get(fieldBreachedURLs), "\r\n", "\n"),
+		denyOrgWords:  on(fieldDenyOrgWords), denyWords: strings.ReplaceAll(r.PostForm.Get(fieldDenyWords), "\r\n", "\n"),
 		breachedHours: get(fieldBreachedRefresh), breachedMax: get(fieldBreachedMax),
 		maxAge: get(fieldMaxAge), consoleMaxAge: get(fieldConsoleMaxAge), expireWarning: get(fieldExpireWarning),
 		inactiveAccount: get(fieldInactiveAccount), inactiveApp: get(fieldInactiveApp), inactiveWarning: get(fieldInactiveWarning),
@@ -315,6 +323,7 @@ var fieldKeys = map[string]string{ //nolint:gosec // G101: keys of the configura
 	"require_upper": "vault.policy.require_upper", "require_lower": "vault.policy.require_lower",
 	"require_digit": "vault.policy.require_digit", "require_symbol": "vault.policy.require_symbol",
 	"ascii_only": "vault.policy.ascii_only", "deny_username": "vault.policy.deny_username", "history": "vault.policy.history",
+	fieldDenyOrgWords: "vault.policy.deny_org_words", fieldDenyWords: "vault.policy.deny_words",
 	fieldBreachedURLs: "vault.policy.breached_urls", fieldBreachedRefresh: "vault.policy.breached_refresh",
 	fieldBreachedMax: "vault.policy.breached_max_entries", fieldOnSignIn: "vault.policy.breached_on_sign_in",
 	fieldMaxAge: "vault.policy.max_age", fieldConsoleMaxAge: "vault.policy.console_max_age", fieldExpireWarning: "vault.policy.expire_warning",
@@ -394,6 +403,9 @@ func (p *settingsPage) fill(s core.Settings, form settingsForm, refused map[stri
 			f.check("settings.ascii_only.", "ascii_only", e.ASCIIOnly, form.ascii),
 			f.check("settings.deny_username.", "deny_username", e.DenyUsername, form.denyUsername),
 			f.number("settings.history.", "history", history, form.history, 0, core.PolicyMaxHistory, ""),
+		}
+		if wordsOn(pol) {
+			p.Policy = append(p.Policy, f.orgWords(pol, form)...)
 		}
 		if breachedOn(pol) {
 			p.Policy = append(p.Policy, f.breached(pol.Breached, form)...)
@@ -509,6 +521,10 @@ func policyWith(c core.Policy, o core.PolicyOverride) core.Policy {
 	setBool(&c.RequireSymbol, o.RequireSymbol)
 	setBool(&c.ASCIIOnly, o.ASCIIOnly)
 	setBool(&c.DenyUsername, o.DenyUsername)
+	setBool(&c.DenyOrgWords, o.DenyOrgWords)
+	if o.DenyWords != nil {
+		c.DenyWords = *o.DenyWords
+	}
 	return c
 }
 
@@ -832,8 +848,9 @@ func (f settingsForm) policy(pol *core.PolicySettings, num func(name, value stri
 		RequireDigit: pick(f.digit, e.RequireDigit, c.RequireDigit, st.RequireDigit), RequireSymbol: pick(f.symbol, e.RequireSymbol, c.RequireSymbol, st.RequireSymbol),
 		ASCIIOnly: pick(f.ascii, e.ASCIIOnly, c.ASCIIOnly, st.ASCIIOnly), DenyUsername: pick(f.denyUsername, e.DenyUsername, c.DenyUsername, st.DenyUsername),
 		History: pick(history, e.History, c.History, st.History),
-		// The lists by link keep what is stored unless the page has their
-		// fields.
+		// The words of the organization and the lists by link keep what is
+		// stored unless the page has their fields.
+		DenyOrgWords: st.DenyOrgWords, DenyWords: st.DenyWords,
 		BreachedURLs: st.BreachedURLs, BreachedRefresh: st.BreachedRefresh, BreachedMaxEntries: st.BreachedMaxEntries,
 		// So does the age of passwords and what a sign-in with a breached
 		// password does.
@@ -841,6 +858,9 @@ func (f settingsForm) policy(pol *core.PolicySettings, num func(name, value stri
 		BreachedOnSignIn: st.BreachedOnSignIn,
 		// And the lock for inactivity.
 		InactiveLockAfter: st.InactiveLockAfter, AppInactiveAfter: st.AppInactiveAfter, InactiveWarning: st.InactiveWarning,
+	}
+	if wordsOn(pol) {
+		f.orgWords(pol, out, bad)
 	}
 	if breachedOn(pol) {
 		f.breached(pol, out, num, bad)
@@ -1003,8 +1023,8 @@ func (h *Handler) settingsSave(w http.ResponseWriter, r *http.Request) {
 }
 
 // refusedFields names the fields of the lists by link, of a sign-in with
-// a breached password and of the age of passwords a refusal of the core
-// is about; only the core tells an
+// a breached password, of the age of passwords and of the words of the
+// organization a refusal of the core is about; only the core tells an
 // address of the internal network or a link that repeats another one
 // after the shortened lines are put back. The text of the core is never
 // shown.
@@ -1016,7 +1036,7 @@ func refusedFields(err error) map[string]bool {
 	out := map[string]bool{}
 	for key, field := range map[string]string{"breached_urls": fieldBreachedURLs, "breached_refresh": fieldBreachedRefresh, "breached_max_entries": fieldBreachedMax,
 		fieldMaxAge: fieldMaxAge, fieldConsoleMaxAge: fieldConsoleMaxAge, fieldExpireWarning: fieldExpireWarning, fieldOnSignIn: fieldOnSignIn,
-		fieldInactiveAccount: fieldInactiveAccount, fieldInactiveApp: fieldInactiveApp, fieldInactiveWarning: fieldInactiveWarning} {
+		fieldInactiveAccount: fieldInactiveAccount, fieldInactiveApp: fieldInactiveApp, fieldInactiveWarning: fieldInactiveWarning, fieldDenyWords: fieldDenyWords} {
 		if strings.Contains(refusal.Message, "vault.policy."+key) {
 			out[field] = true
 		}

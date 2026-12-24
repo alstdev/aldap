@@ -106,6 +106,7 @@ var fileKeys = []string{"vault.policy.breached_ca_file", "vault.policy.breached_
 var groupKeys = []string{
 	"vault.policy.min_length", "vault.policy.max_length", "vault.policy.require_upper", "vault.policy.require_lower",
 	"vault.policy.require_digit", "vault.policy.require_symbol", "vault.policy.ascii_only", "vault.policy.deny_username",
+	"vault.policy.deny_org_words", "vault.policy.deny_words",
 	"vault.policy.history", "vault.policy.breached_urls", "vault.policy.breached_refresh", "vault.policy.breached_max_entries",
 	"vault.policy.max_age", "vault.policy.console_max_age", "vault.policy.expire_warning", "vault.policy.breached_on_sign_in",
 	"vault.policy.inactive_lock_after", "vault.policy.app_inactive_after", "vault.policy.inactive_warning",

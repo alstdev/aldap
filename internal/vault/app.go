@@ -368,12 +368,8 @@ func (v *Vault) SetAppPassword(ctx context.Context, a Account, profile string, p
 	if err != nil {
 		return err
 	}
-	rules := pol.CheckOwn(password, append([]string{a.Name}, a.Names...))
-	if v.config().Breached.Contains(password) {
-		rules = append(rules, RuleBreached)
-	}
-	if len(rules) > 0 {
-		return &PolicyError{Rules: rules}
+	if err := v.checkNew(pol, pol.CheckOwn(password, append([]string{a.Name}, a.Names...)), a, password); err != nil {
+		return err
 	}
 	defer v.passwords.lock(a.Key)()
 	past, err := v.appPast(ctx, a.Key, profile, password, pol.History)

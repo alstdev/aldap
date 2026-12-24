@@ -910,6 +910,7 @@ func (v *vaultState) vaultConfig(cfg *config.Config) (vault.Config, error) {
 	vc := vaultSettings(cfg.Vault)
 	vc.Page = pageSettings(cfg)
 	vc.Applies = vaultApplies(cfg)
+	vc.OrgWords = func() []vault.OrgWord { return v.orgWords(cfg) }
 	if cfg.Server.Mode == "vault" || cfg.Server.Mode == "standalone" {
 		list, err := v.loadBreached(cfg.Vault.Policy.BreachedFile)
 		if err != nil {
@@ -953,7 +954,8 @@ func vaultSettings(c config.Vault) vault.Config {
 		Hash:        vault.Params{Memory: u32(int64(c.Hash.Memory) / 1024), Time: u32(int64(c.Hash.Time)), Threads: threads},
 		MaxParallel: c.Hash.MaxParallel,
 		Policy: vault.Policy{MinLength: p.MinLength, MaxLength: p.MaxLength, RequireUpper: p.RequireUpper, RequireLower: p.RequireLower,
-			RequireDigit: p.RequireDigit, RequireSymbol: p.RequireSymbol, ASCIIOnly: p.ASCIIOnly, DenyUsername: p.DenyUsername, History: p.History},
+			RequireDigit: p.RequireDigit, RequireSymbol: p.RequireSymbol, ASCIIOnly: p.ASCIIOnly, DenyUsername: p.DenyUsername, History: p.History,
+			DenyOrgWords: p.DenyOrgWords, DenyWords: p.DenyWords},
 		LinkTTL:         c.Link.TTL.D(),
 		LinkMaxAttempts: c.Link.MaxAttempts,
 	}

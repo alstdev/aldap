@@ -16,7 +16,7 @@ func TestPolicy_StoreOverride(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	p, err := f.v.Policy()
-	if err != nil || p != DefaultPolicy() {
+	if err != nil || !reflect.DeepEqual(p, DefaultPolicy()) {
 		t.Fatalf("policy of the configuration: %+v %v", p, err)
 	}
 	if o, err := f.v.PolicyOverride(); err != nil || !o.Empty() {
@@ -28,7 +28,7 @@ func TestPolicy_StoreOverride(t *testing.T) {
 	}
 	want := DefaultPolicy()
 	want.MinLength, want.RequireSymbol = 20, false
-	if p, _ := f.v.Policy(); p != want {
+	if p, _ := f.v.Policy(); !reflect.DeepEqual(p, want) {
 		t.Fatalf("policy with the override: %+v", p)
 	}
 	// The override is what applies to a new password.
@@ -73,7 +73,7 @@ func TestPolicy_StoreOverride(t *testing.T) {
 	if err := f.v.ResetPolicy(); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := f.v.Policy(); p != c.Policy {
+	if p, _ := f.v.Policy(); !reflect.DeepEqual(p, c.Policy) {
 		t.Fatalf("after the reset: %+v", p)
 	}
 	if _, err := f.st.Get(store.BucketSettings, settingPolicy); !errors.Is(err, store.ErrNotFound) {

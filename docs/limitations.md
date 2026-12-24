@@ -49,6 +49,11 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 - **Change `id_attribute` with the store open.** A restart that changes it from one attribute to
   another while the store stays locked leaves the blocks known by the former keys only: they hold
   again when the store opens. Open the store first, then change the setting.
+- **The mail domain of a person counts in a password only where the core has the address:** in
+  `standalone`, in a directory of `type = "generic"` and where the copy of an application keeps
+  `mail`. Elsewhere only the domain of the UPN is looked for: the core reads no further personal
+  data for this check. A mail domain that differs is added to `vault.policy.deny_words`
+  (docs/vault.md «Words of the organization»).
 - **A Keyholder slot has a daily release limit.** Every start, `aldapctl store unlock` and every
   reload that moves the second key half to the Keyholder uses one release.
 - **Store checks on Windows:** the `0700`/`0600` modes and the network file system check apply on

@@ -470,7 +470,7 @@ back to the configuration. Everything is checked before anything is written.
 
 | Value | Request field | Mode |
 |---|---|---|
-| password policy (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`, `require_symbol`, `ascii_only`, `deny_username`, `history`) | `policy` | `vault` |
+| password policy (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`, `require_symbol`, `ascii_only`, `deny_username`, `deny_org_words`, `deny_words`, `history`) | `policy` | `vault` |
 | lifetime of new links, seconds (5 minutes to 72 hours) | `link_ttl_s` | both, with `[store]` |
 | end of the transition period of a profile | `PUT`/`DELETE apps/{profile}/transition` | `vault` |
 | user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), the line under it by language (`subtitle_uk`, `subtitle_en`), support contacts (`support_contacts`), address of the terms of use (`terms_url`), the password that opens the page (`password`: `aldap` or `directory`, absent outside `vault`; SPEC §35.7), its look (`style`, `color`, `background`; SPEC §40.3), what the texts call the password of the directory (`directory_password_name`, absent in `standalone`; SPEC §40.4), the hint under the user name (`username_hint` with the own text `username_hint_uk`, `username_hint_en`; SPEC §40.5), the offer to install it as an application (`install`; SPEC §41.5) | `page` | `vault`, `standalone`, `proxy` with a user page; in `proxy` without the generator |
@@ -1168,9 +1168,12 @@ First Insigno password:
   one.
 - A password the policy refuses is `400 policy` with `rules`: the names of the broken rules
   (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`,
-  `require_symbol`, `ascii_only`, `encoding`, `deny_username`, `separator`, `breached`, `history`).
-  The link
-  and the step stay open.
+  `require_symbol`, `ascii_only`, `encoding`, `deny_username`, `org_words`, `separator`,
+  `breached`, `history`). With `org_words`, `words` names the words of the organization found in
+  the password (docs/vault.md «Words of the organization»). The link and the step stay open.
+- The page checks those words while the password is typed: `GET info` has `words` of the
+  organization; those of the person come with a right pair of `link/check`, with the session in the
+  step `set_password` and with `GET account`.
 
 Signed-in user:
 

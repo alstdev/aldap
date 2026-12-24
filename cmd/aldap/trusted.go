@@ -216,15 +216,7 @@ func (d *daemon) mailOf(u *portalUser) string {
 // copied is the first value of an attribute of the person in the directory
 // copies of their applications.
 func (d *daemon) copied(u *portalUser, name string) string {
-	for _, sp := range u.profiles {
-		data, _ := d.copyOf(sp.name)
-		for _, a := range vdir.ReplicaUserFields(data, u.acct.Key(), []string{name}) {
-			if a.Values[0] != "" {
-				return a.Values[0]
-			}
-		}
-	}
-	return ""
+	return d.copiedFrom(u.profiles, u.acct.Key(), name)
 }
 
 // nameOf is the name of the person for people.

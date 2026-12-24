@@ -138,7 +138,7 @@ func TestValidate_VaultValid(t *testing.T) {
 	c := mustLoad(t, minimalTOML)
 	want := Vault{
 		Hash: VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},
-		Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true, ASCIIOnly: true, DenyUsername: true, History: 5,
+		Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true, ASCIIOnly: true, DenyUsername: true, DenyOrgWords: true, History: 5,
 			BreachedRefresh: Duration(168 * time.Hour), ExpireWarning: Duration(336 * time.Hour), BreachedOnSignIn: "warn"}, // SPEC §31.8, §31.9
 		Link: VaultLink{TTL: Duration(30 * time.Minute), MaxAttempts: 5},
 		// SPEC §18.6.

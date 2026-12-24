@@ -227,9 +227,17 @@
         }
       }
       return true;
-    }
+    },
+    'org_words': function (chars, limit, text) { return deniedIn(text).length === 0; }
   };
   var rules = document.querySelector('[data-rules]');
+  // The words of the organization a password must not contain (SPEC
+  // 42.13), in lower case; deniedIn lists those a text has.
+  var denied = ((rules && rules.getAttribute('data-denied')) || '').split(' ').filter(Boolean);
+  function deniedIn(text) {
+    var low = text.toLowerCase();
+    return denied.filter(function (word) { return low.indexOf(word) >= 0; });
+  }
   var ruleField = rules ? document.getElementById(rules.getAttribute('data-rules')) : null;
   function checkRules() {
     var text = ruleField.value;
@@ -255,6 +263,12 @@
       if (count) {
         count.hidden = text === '';
         count.textContent = ' ' + rules.getAttribute('data-count').replace('{n}', String(chars.length));
+      }
+      var found = items[i].querySelector('.rule-found');
+      if (found) {
+        var words = deniedIn(text);
+        found.hidden = words.length === 0;
+        found.textContent = words.length === 0 ? '' : rules.getAttribute('data-found').replace('{words}', words.join(', '));
       }
     }
   }
@@ -350,6 +364,9 @@
   function setUpGenerator() {
     var listHolder = document.getElementById(gen.getAttribute('data-list'));
     var list = listHolder ? listHolder.getAttribute('data-words').split(' ') : [];
+    // A word that has a denied one makes no password. Enough words stay
+    // whatever is denied (TestWordList_Denied).
+    list = list.filter(function (word) { return deniedIn(word).length === 0; });
     var field = document.getElementById(gen.getAttribute('data-field'));
     var repeat = document.getElementById(gen.getAttribute('data-repeat'));
     var kinds = gen.querySelectorAll('[data-kind]');
@@ -383,7 +400,7 @@
     function draw() {
       for (var attempt = 0; attempt < 200; attempt++) {
         var password = kind === 'words' ? generateWords(list, count, min, max) : generateChars(length);
-        if (password !== '' && !hasName(password, name)) {
+        if (password !== '' && !hasName(password, name) && deniedIn(password).length === 0) {
           return password;
         }
       }

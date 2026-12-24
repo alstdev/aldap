@@ -89,6 +89,9 @@ type fakeCore struct {
 	appLinkUsed, appSecret bool
 	// broken names the rules the next new password breaks.
 	broken []string
+	// found are the words of the organization in the refused password;
+	// words those of the person.
+	found, words []string
 	// session is the identifier of the open session: the one of the
 	// sign-in, or the one a right 2FA code replaced it with.
 	session string
@@ -160,7 +163,8 @@ func newFakeCore() *fakeCore {
 		info: core.PortalInfo{
 			OrgName: "Example Org", SupportContacts: "[contacts from settings]", TermsURL: testTerms,
 			Policy: core.Policy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true,
-				RequireDigit: true, RequireSymbol: true, ASCIIOnly: true},
+				RequireDigit: true, RequireSymbol: true, ASCIIOnly: true, DenyOrgWords: true},
+			Words:   []string{"insigno", "aldap", "example"},
 			Symbols: testSymbols, BreachedCheck: true,
 			Generator:         core.Generator{Kind: core.GeneratorWords, Words: 4, Length: 20},
 			DirectoryPassword: "work", UsernameHint: core.HintComputer,
@@ -250,7 +254,7 @@ func (f *fakeCore) signedInStep(who core.Caller) error {
 // accept applies the password policy of the fake.
 func (f *fakeCore) accept(password string) error {
 	if len(f.broken) != 0 {
-		return &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "text of the core, never shown", Rules: f.broken}
+		return &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "text of the core, never shown", Rules: f.broken, Words: f.found}
 	}
 	f.password, f.signedIn, f.step = password, false, ""
 	return nil
@@ -335,7 +339,7 @@ func (f *fakeCore) PortalSession(_ context.Context, who core.Caller) (core.Porta
 	f.given++
 	base, _, _ := strings.Cut(f.session, "--")
 	f.newer = base + "--" + strconv.Itoa(f.given)
-	return core.PortalSession{NewSession: f.newer, Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword, DirectoryPassword: f.directorySession(),
+	return core.PortalSession{NewSession: f.newer, Account: testUser, Step: f.step, Words: f.stepWords(), Required: f.required && f.step == core.StepSetPassword, DirectoryPassword: f.directorySession(),
 		WholePage: !f.directorySession() || f.account.CreatePassword, PersonalData: f.privacy != nil,
 		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute), Cause: f.causeOf(), Trusted: f.trusted}, nil
 }
@@ -400,6 +404,7 @@ func (f *fakeCore) PortalAccount(_ context.Context, who core.Caller) (core.Porta
 		return core.PortalAccount{}, err
 	}
 	acc := f.account
+	acc.Words = f.words
 	if f.privacy != nil {
 		priv := *f.privacy
 		priv.Requests = append([]core.PortalRequest(nil), f.privacy.Requests...)
@@ -407,6 +412,14 @@ func (f *fakeCore) PortalAccount(_ context.Context, who core.Caller) (core.Porta
 		acc.Privacy = &priv
 	}
 	return acc, nil
+}
+
+// stepWords are the words of the person in the step of a new password.
+func (f *fakeCore) stepWords() []string {
+	if f.step != core.StepSetPassword {
+		return nil
+	}
+	return f.words
 }
 
 // link checks a pair of a name and a code of a password link.
@@ -426,7 +439,7 @@ func (f *fakeCore) PortalLinkCheck(_ context.Context, who core.Caller, username,
 	if err := f.link(username, link); err != nil {
 		return core.PortalLink{}, err
 	}
-	out := core.PortalLink{Code: f.linkCode}
+	out := core.PortalLink{Code: f.linkCode, Words: f.words}
 	if f.pendingNotice() {
 		out.Notice = f.notice.Version
 	}
@@ -481,7 +494,7 @@ func (f *fakeCore) PortalNoticeAck(_ context.Context, who core.Caller, version i
 		return core.PortalSession{}, coreError(http.StatusConflict, "notice_changed")
 	}
 	f.read, f.step, f.next = version, f.next, ""
-	return core.PortalSession{Account: testUser, Step: f.step, Required: f.required && f.step == core.StepSetPassword,
+	return core.PortalSession{Account: testUser, Step: f.step, Words: f.stepWords(), Required: f.required && f.step == core.StepSetPassword,
 		Expired: f.expired && f.required && f.step == core.StepSetPassword, Expires: testNow.Add(15 * time.Minute), Cause: f.causeOf(), Trusted: f.trusted}, nil
 }
 
@@ -1129,7 +1142,7 @@ func (f *fakeCore) PortalAppSet(_ context.Context, who core.Caller, profile, cur
 		return coreError(http.StatusBadRequest, "invalid")
 	}
 	if len(f.broken) != 0 {
-		return &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "text of the core, never shown", Rules: f.broken}
+		return &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "text of the core, never shown", Rules: f.broken, Words: f.found}
 	}
 	a.Set, a.Last = ptr(testNow), nil
 	return nil

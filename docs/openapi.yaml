@@ -1425,6 +1425,12 @@ components:
         require_symbol: { type: boolean }
         ascii_only: { type: boolean }
         deny_username: { type: boolean }
+        deny_org_words: { type: boolean, description: "a password must not contain a word of the organization (words.words) or of the domain of the person (SPEC §42.13)" }
+        deny_words:
+          type: array
+          maxItems: 200
+          items: { type: string, minLength: 4, maxLength: 64 }
+          description: "more words a password must not contain, letters and digits only; an empty list in stored and in a request means no word; absent in effective when empty and always in PortalInfo, whose words has them"
         history: { type: integer }
         breached_urls:
           type: array
@@ -1457,13 +1463,30 @@ components:
           description: the groups of settings the console and aldapctl may change now
         policy:
           type: object
-          required: [configured, stored, effective, warnings]
+          required: [configured, stored, effective, warnings, words]
           description: vault and standalone modes only
           properties:
             configured: { $ref: "#/components/schemas/WebPolicy" }
             stored: { $ref: "#/components/schemas/WebPolicy" }
             effective: { $ref: "#/components/schemas/WebPolicy" }
-            warnings: { type: array, items: { type: string }, description: "values in force outside the recommended bounds; max_age and console_max_age while that limit is on (SPEC §31.9)" }
+            warnings: { type: array, items: { type: string }, description: "values in force outside the recommended bounds; max_age and console_max_age while that limit is on (SPEC §31.9); deny_org_words while it is off" }
+            words:
+              type: object
+              description: the words of the organization a password must not contain (SPEC §42.13)
+              required: [words, max_words, min_length, max_length]
+              properties:
+                words:
+                  type: array
+                  description: collected from the settings in force; empty while deny_org_words is off
+                  items:
+                    type: object
+                    required: [word, sources]
+                    properties:
+                      word: { type: string, description: in lower case }
+                      sources: { type: array, items: { type: string, enum: [product, org_name, controller_name, page_host, base_dn, profile] }, description: the settings the word comes from }
+                max_words: { type: integer, description: the most words of deny_words }
+                min_length: { type: integer, description: the least characters of a word }
+                max_length: { type: integer, description: the most characters of a word }
             age:
               type: object
               description: the age of passwords in seconds, 0 = no limit (SPEC §31.9); the stored values are in stored
@@ -1743,6 +1766,7 @@ components:
         self_enroll: { type: boolean, description: "the window of web.portal.self_enroll_until is open: a person of its networks without 2FA signs in without a code and connects 2FA" }
         policy: { $ref: "#/components/schemas/WebPolicy" }
         symbols: { type: string, description: the characters require_symbol accepts }
+        words: { type: array, items: { type: string }, description: "the words of the organization a new password must not contain, in lower case; absent without one. Those of the person come with the session, the account or the link (SPEC §42.13)" }
         breached_check: { type: boolean, description: new passwords are compared with a list of breached ones }
         generator: { $ref: "#/components/schemas/WebGenerator" }
         transition: { type: boolean, description: an account without an Insigno password signs in with the password of the directory }
@@ -1804,6 +1828,7 @@ components:
         required: { type: boolean, description: "a set_password step of a password that must be changed, not of a first Insigno password" }
         expired: { type: boolean, description: "a required password whose age ended (SPEC §31.9): applications no longer accept it" }
         cause: { type: string, enum: [expired, admin, breached, separator], description: "with required: the age ended, an administrator asked for a change, the password was found in the list of breached passwords, or it ends with the separator of the 2FA code; applications no longer accept it in each case; absent for a password that must be changed after it was moved (SPEC §26.3)" }
+        words: { type: array, items: { type: string }, description: "the words of the person (of the domains of the UPN and the mail) a new password must not contain, in the step set_password only" }
         expires: { type: string, format: date-time, description: when the session ends if no further call is made }
         trusted: { $ref: "#/components/schemas/TrustedBrowser" }
     PortalLogin:
@@ -1859,6 +1884,7 @@ components:
       properties:
         account: { type: string }
         access: { type: string, enum: [ok] }
+        words: { type: array, items: { type: string }, description: "the words of the person (of the domains of the UPN and the mail) a new password must not contain; absent without one" }
         expires: { type: string, format: date-time, description: when the account expires in the directory }
         password_set: { type: string, format: date-time, description: when the Insigno password was set }
         password_expires: { type: string, format: date-time, description: "when the age of the Insigno password ends; absent without a limit (SPEC §31.9)" }
@@ -2360,7 +2386,8 @@ components:
         code: { type: string, enum: [policy] }
         rules:
           type: array
-          items: { type: string, enum: [min_length, max_length, require_upper, require_lower, require_digit, require_symbol, ascii_only, encoding, deny_username, separator, breached, history, main_password, directory_password, app_password] }
+          items: { type: string, enum: [min_length, max_length, require_upper, require_lower, require_digit, require_symbol, ascii_only, encoding, deny_username, org_words, separator, breached, history, main_password, directory_password, app_password] }
+        words: { type: array, items: { type: string }, description: "with org_words: the words of the organization found in the password. Only this answer names them; events, logs and LDAP do not" }
     WebOverview:
       type: object
       required: [mode, version, upstreams, replicas, store, blocks, locks, lock_accounts, lock_addresses, users, guard_percent, apps, events, warnings]
@@ -7186,8 +7213,8 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalLinkCheckRequest" } } } }
       responses:
         "200":
-          description: "the pair is valid; notice is the version of the data processing notice the person reads before the new password, 0 when none; code: link/password asks for a code of the authenticator app connected with a link"
-          content: { application/json: { schema: { type: object, required: [notice, code], properties: { notice: { type: integer }, code: { type: boolean } } } } }
+          description: "the pair is valid; notice is the version of the data processing notice the person reads before the new password, 0 when none; code: link/password asks for a code of the authenticator app connected with a link; words: the words of the person a new password must not contain, absent without one"
+          content: { application/json: { schema: { type: object, required: [notice, code], properties: { notice: { type: integer }, code: { type: boolean }, words: { type: array, items: { type: string } } } } } }
         "400": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
   /v1/web/portal/link/password:

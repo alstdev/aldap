@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.96.0]
+- **A new password must not contain a word of the organization**: its name, the name of the data controller, a part of the host of the user page, of the root of the directory or of the person's UPN or mail domain, the name of an application, `insigno`, `aldap`. The core takes the words from the settings; words shorter than 4 characters do not count. `[vault.policy] deny_org_words = false` turns the rule off and is a warning. Passwords in use are not checked again.
+- **`[vault.policy] deny_words`**: up to 200 more words, in «Settings» of the console, in `aldapctl settings set` and in the configuration file. «Settings» and `aldapctl settings` show the words collected and the setting each comes from.
+- «New password» checks the rule while the password is typed and names the word found; the password generator gives no password with such a word. The API names the rule `org_words`.
+- A password moved from another server that contains such a word signs in to the applications, and the user page asks to change it.
+- A password link opened by a person who first has to read the data processing notice asks for the 2FA code together with the new password, as without the notice.
+
 ## [0.95.0]
 - **`build.sh` scans the finished images for known vulnerabilities** and stops when an image has one of level high or above that has a fix: always for `--dhi`, with `SCAN=1` for `--plain`. The scanner runs from an image pinned by digest and needs `grype.anchore.io` for its database.
 - **The systemd unit and the Quadlet units limit memory (1 GiB), processes (256) and core dumps (none)**, as the Compose examples do. A server with more than four password checks at once needs higher values (`docs/service.md`, `docs/podman.md`). An installed unit file keeps its text until it is replaced.

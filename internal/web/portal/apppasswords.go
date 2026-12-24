@@ -217,7 +217,7 @@ func (h *Handler) appOwnOf(w http.ResponseWriter, r *http.Request, who core.Call
 		return appOwnPage{}, false
 	}
 	base.CSRF = who.CSRF
-	p := h.buildNew(base, pathAppPasswordNew, acc.Account, "")
+	p := h.buildNew(base, pathAppPasswordNew, acc.Account, "", acc.Words)
 	p.setTitle(p.T("portal.apps.own.title", "name", a.Title))
 	p.Back, p.TOTP, p.view = pathAppPasswordNew+"?"+url.Values{"profile": {a.Profile}}.Encode(), acc.TOTP, "app_own"
 	differs := "portal.apps.own.differs"

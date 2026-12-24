@@ -1145,12 +1145,18 @@ func (c *controller) settings() (webapi.Settings, error) {
 	ps.Breached = v.breachedView(d.cfg, ps.Stored)
 	ps.Age = ageView(d.cfg, ps.Stored)
 	ps.Inactivity = inactivityView(d.cfg, ps.Stored)
+	if ps.Words, err = wordsView(v); err != nil {
+		return webapi.Settings{}, err
+	}
 	ps.Stored = shownOverride(ps.Stored)
 	if ps.Effective, err = v.pw.Policy(); err != nil {
 		return webapi.Settings{}, vaultAPIError(err)
 	}
 	if ps.Effective.MinLength < vault.RecommendedMinLength {
 		ps.Warnings = append(ps.Warnings, "min_length")
+	}
+	if !ps.Effective.DenyOrgWords {
+		ps.Warnings = append(ps.Warnings, "deny_org_words")
 	}
 	if d.cfg.Vault.Policy.BreachedCheck == "off" {
 		ps.Warnings = append(ps.Warnings, "breached_check")
@@ -1293,10 +1299,15 @@ func policyDiff(a, b vault.PolicyOverride) []string {
 	flag("require_symbol", a.RequireSymbol, b.RequireSymbol)
 	flag("ascii_only", a.ASCIIOnly, b.ASCIIOnly)
 	flag("deny_username", a.DenyUsername, b.DenyUsername)
-	num("history", a.History, b.History)
-	if (a.BreachedURLs == nil) != (b.BreachedURLs == nil) || (a.BreachedURLs != nil && !slices.Equal(*a.BreachedURLs, *b.BreachedURLs)) {
-		out = append(out, keyPolicyPrefix+"breached_urls")
+	flag("deny_org_words", a.DenyOrgWords, b.DenyOrgWords)
+	list := func(key string, x, y *[]string) {
+		if (x == nil) != (y == nil) || (x != nil && !slices.Equal(*x, *y)) {
+			out = append(out, keyPolicyPrefix+key)
+		}
 	}
+	list("deny_words", a.DenyWords, b.DenyWords)
+	num("history", a.History, b.History)
+	list("breached_urls", a.BreachedURLs, b.BreachedURLs)
 	if (a.BreachedRefresh == nil) != (b.BreachedRefresh == nil) || (a.BreachedRefresh != nil && *a.BreachedRefresh != *b.BreachedRefresh) {
 		out = append(out, keyPolicyPrefix+"breached_refresh")
 	}

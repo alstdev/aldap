@@ -160,7 +160,7 @@ func (h *Handler) connectPassword(w http.ResponseWriter, r *http.Request) {
 		p.Step = 2
 		h.connectApp(w, r, p)
 	case errors.Is(err, core.ErrPolicy) && errors.As(err, &ce):
-		again(policyText(p.Page, p.MinLength, ce.Rules), http.StatusBadRequest)
+		again(policyText(p.Page, p.MinLength, ce), http.StatusBadRequest)
 	case errors.Is(err, core.ErrCode):
 		again(p.T("connect.password.error.code"), http.StatusForbidden)
 	default:
@@ -170,9 +170,11 @@ func (h *Handler) connectPassword(w http.ResponseWriter, r *http.Request) {
 
 // policyText is the text of a console password the policy refused, by
 // the first rule it names.
-func policyText(p *ui.Page, minLength int, rules []string) string {
-	for _, r := range rules {
+func policyText(p *ui.Page, minLength int, refusal *core.Error) string {
+	for _, r := range refusal.Rules {
 		switch r {
+		case core.RuleOrgWords:
+			return p.T("connect.password.error.org_words", "words", strings.Join(refusal.Words, ", "))
 		case "other_password", "history", "breached":
 			return p.T("connect.password.error." + r)
 		case "min_length":

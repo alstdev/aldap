@@ -3,6 +3,8 @@ package portal
 import (
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 
 	"aldap/internal/web"
 	"aldap/internal/web/core"
@@ -26,6 +28,9 @@ type ruleView struct {
 	Detail string
 	// Limit is the number of the rule (the least length).
 	Limit int
+	// Found are the words of the organization found in the refused
+	// password.
+	Found string
 	// State is "" before a password was sent, "ok" or "bad" after the
 	// core refused one; StateText says the same in words.
 	State     string
@@ -44,6 +49,8 @@ type newPage struct {
 	Link     bool
 	Username string
 	Code     string
+	// OwnWords are the words of the person a link form carries on.
+	OwnWords string
 	Rules    []ruleView
 	// Notes are the rules the browser cannot check, as plain lines.
 	Notes []string
@@ -54,10 +61,12 @@ type newPage struct {
 	Length int
 	Min    int
 	Max    int
-	// Symbols are the characters that count as a symbol and WordList the
-	// words of the generator, for the script.
+	// Symbols are the characters that count as a symbol, WordList the
+	// words of the generator and Denied the words of the organization a
+	// password must not contain, for the script.
 	Symbols  string
 	WordList string
+	Denied   string
 	// TOTP is true on the page of a change of the password when the
 	// account has an authenticator application: the form asks for a code.
 	TOTP bool
@@ -147,17 +156,22 @@ func (h *Handler) linkCheck(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	h.openNew(w, r, p)
+}
+
+// openNew checks the pair of a link and opens the «New password» page,
+// or the notice the person reads before it.
+func (h *Handler) openNew(w http.ResponseWriter, r *http.Request, p linkPage) {
 	link, err := h.core.PortalLinkCheck(r.Context(), h.anonymous(r), p.Username, p.Code)
 	if err != nil {
 		h.linkRefused(w, p, err, "portal.link.invalid")
 		return
 	}
 	if link.Notice > 0 {
-		// The person reads the notice before the new password.
 		h.linkNotice(w, r, p)
 		return
 	}
-	np := h.buildNew(p.page, pathLinkNew, p.Username, p.Code)
+	np := h.buildNew(p.page, pathLinkNew, p.Username, p.Code, link.Words)
 	np.TOTP = link.Code
 	h.render.Render(w, http.StatusOK, "new", np)
 }
@@ -169,9 +183,10 @@ func (h *Handler) linkPassword(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	np := h.buildNew(p.page, pathLinkNew, p.Username, p.Code)
-	// Whether a code is asked only shapes the page again after a
-	// refusal; the core asks for it itself (SPEC §32.1).
+	// Whether a code is asked and which words the script looks for only
+	// shape the page again after a refusal; the core checks both itself
+	// (SPEC §32.1, §42.13).
+	np := h.buildNew(p.page, pathLinkNew, p.Username, p.Code, strings.Fields(field(r, "own_words", maxOwnWords)))
 	np.TOTP = r.PostForm.Get("with_code") == "1"
 	password, ok := h.typedPassword(w, r, &np)
 	if !ok {
@@ -200,8 +215,12 @@ func (h *Handler) linkPassword(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// buildNew builds the «New password» page from the policy in force.
-func (h *Handler) buildNew(base *page, action, username, code string) newPage {
+// maxOwnWords bounds the words of the person a link form carries on.
+const maxOwnWords = 1024
+
+// buildNew builds the «New password» page from the policy in force; own
+// are the words of the person the password must not contain.
+func (h *Handler) buildNew(base *page, action, username, code string, own []string) newPage {
 	p := newPage{page: base, Action: action, Link: action == pathLinkNew, Username: username, Code: code, view: "new"}
 	p.Back = pathSignIn
 	if p.Link {
@@ -221,6 +240,12 @@ func (h *Handler) buildNew(base *page, action, username, code string) newPage {
 	add(pol.RequireDigit, core.RuleDigit, p.T("portal.new.rule.digit"), "", 0)
 	add(pol.RequireSymbol, core.RuleSymbol, p.T("portal.new.rule.symbol"), spaced(p.info.Symbols), 0)
 	add(pol.ASCIIOnly, core.RuleASCII, p.T("portal.new.rule.ascii"), "", 0)
+	p.OwnWords, p.Denied = strings.Join(own, " "), strings.Join(slices.Concat(p.info.Words, own), " ")
+	orgWords := "portal.new.rule.org_words"
+	if !pol.DenyOrgWords {
+		orgWords = "portal.new.rule.deny_words"
+	}
+	add(p.Denied != "", core.RuleOrgWords, p.T(orgWords), "", 0)
 	if p.info.BreachedCheck {
 		p.Notes = append(p.Notes, p.T("portal.new.note.breached"))
 	}
@@ -302,21 +327,30 @@ func (h *Handler) policyRefused(w http.ResponseWriter, p *newPage, err error) {
 func (p *newPage) refusedBy(err error) {
 	var ce *core.Error
 	broken := map[string]bool{}
+	words := ""
 	if errors.As(err, &ce) {
 		for _, name := range ce.Rules {
 			broken[name] = true
 		}
+		words = strings.Join(ce.Words, ", ")
 	}
-	listed := false
+	listed, others := false, false
 	for i := range p.Rules {
 		rule := &p.Rules[i]
 		if broken[rule.Name] {
 			rule.State, rule.StateText, listed = "bad", p.T("portal.new.state.bad"), true
+			if rule.Name == core.RuleOrgWords {
+				rule.Found = words
+			} else {
+				others = true
+			}
 		} else {
 			rule.State, rule.StateText = "ok", p.T("portal.new.state.ok")
 		}
 	}
 	switch {
+	case broken[core.RuleOrgWords] && !others:
+		p.Error = p.T("portal.new.error.org_words", "words", words)
 	case listed:
 		p.Error = p.T("portal.new.error.rules")
 	case broken[core.RuleMaxLength]:
@@ -358,7 +392,7 @@ func (h *Handler) firstPassword(w http.ResponseWriter, r *http.Request, who core
 		return newPage{}, false
 	}
 	base.CSRF, base.Trusted = who.CSRF, sess.Trusted
-	p := h.buildNew(base, pathNew, sess.Account, "")
+	p := h.buildNew(base, pathNew, sess.Account, "", sess.Words)
 	if sess.Required {
 		p.Why = p.T(requiredKey(sess))
 	} else {
@@ -453,7 +487,7 @@ func (h *Handler) changeOf(w http.ResponseWriter, r *http.Request, who core.Call
 		return newPage{}, false
 	}
 	base.CSRF = who.CSRF
-	p := h.buildNew(base, pathChange, acc.Account, "")
+	p := h.buildNew(base, pathChange, acc.Account, "", acc.Words)
 	p.setTitle(p.T(title))
 	p.Back, p.TOTP, p.view = pathChange, acc.TOTP, "change"
 	if p.Create = acc.DirectoryPassword; p.Create {

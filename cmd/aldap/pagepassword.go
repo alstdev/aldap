@@ -101,7 +101,7 @@ func (c *controller) createPassword(ctx context.Context, v *vaultState, u *porta
 	if err := v.notDirectoryPassword(key, current, password); err != nil {
 		return err
 	}
-	if err := v.pw.SetPasswordAfter(ctx, vaultAccount(u.acct), []byte(password), vault.ViaSelfEnroll, confirm); err != nil {
+	if err := v.pw.SetPasswordAfter(ctx, c.daemon().passwordAccount(u.acct), []byte(password), vault.ViaSelfEnroll, confirm); err != nil {
 		if errors.Is(err, vault.ErrHasPassword) {
 			return webapi.ErrRefused // set meanwhile: the person signs in with it
 		}

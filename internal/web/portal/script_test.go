@@ -139,7 +139,7 @@ func TestScript_LiveRules(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	page := e.newPasswordPage()
-	names := []any{core.RuleMinLength, core.RuleUpper, core.RuleLower, core.RuleDigit, core.RuleSymbol, core.RuleASCII}
+	names := []any{core.RuleMinLength, core.RuleUpper, core.RuleLower, core.RuleDigit, core.RuleSymbol, core.RuleASCII, core.RuleOrgWords}
 	todo, ok := e.text("portal.new.state.todo"), e.text("portal.new.state.ok")
 	count := func(n int) string { return " " + e.text("portal.new.count", "n", n) }
 	cases := []struct {
@@ -149,15 +149,16 @@ func TestScript_LiveRules(t *testing.T) {
 		states []bool
 		count  string
 	}{
-		{"nothing typed", "", []bool{false, false, false, false, false, false}, ""},
-		{"small letters", "abc", []bool{false, false, true, false, false, true}, count(3)},
-		{"every class, too short", "Ab1!", []bool{false, true, true, true, true, true}, count(4)},
-		{"every rule", "Maple-Tiger-Cloud-River-47", []bool{true, true, true, true, true, true}, count(26)},
-		{"long without classes", "aaaaaaaaaaaaaaa", []bool{true, false, true, false, false, true}, count(15)},
-		{"a space is not a symbol", "A a 1          ", []bool{true, true, true, true, false, true}, count(15)},
-		{"letters of another alphabet", "Жук1!", []bool{false, true, true, true, true, false}, count(5)},
-		{"characters, not bytes", "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂", []bool{true, false, false, false, false, false}, count(15)},
-		{"every symbol counts", "~", []bool{false, false, false, false, true, true}, count(1)},
+		{"nothing typed", "", []bool{false, false, false, false, false, false, false}, ""},
+		{"small letters", "abc", []bool{false, false, true, false, false, true, true}, count(3)},
+		{"every class, too short", "Ab1!", []bool{false, true, true, true, true, true, true}, count(4)},
+		{"every rule", "Maple-Tiger-Cloud-River-47", []bool{true, true, true, true, true, true, true}, count(26)},
+		{"long without classes", "aaaaaaaaaaaaaaa", []bool{true, false, true, false, false, true, true}, count(15)},
+		{"a space is not a symbol", "A a 1          ", []bool{true, true, true, true, false, true, true}, count(15)},
+		{"letters of another alphabet", "Жук1!", []bool{false, true, true, true, true, false, true}, count(5)},
+		{"characters, not bytes", "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂", []bool{true, false, false, false, false, false, true}, count(15)},
+		{"a word of the organization", "My-ALDAP-Password-7", []bool{true, true, true, true, true, true, false}, count(19)},
+		{"every symbol counts", "~", []bool{false, false, false, false, true, true, true}, count(1)},
 	}
 	pages := make([]webtest.ScriptCase, 0, len(cases))
 	for _, c := range cases {
@@ -193,7 +194,7 @@ func TestScript_LiveRules(t *testing.T) {
 		t.Fatal("the refused rules are not marked")
 	}
 	got := e.run(webtest.ScriptCase{HTML: refused, Steps: append([]webtest.Step{{"all", "[data-rule]", "@data-state"}, {"type", "#n", "A"}}, ruleStates[1])})
-	same(t, got, []any{[]any{"bad", "bad", "ok", "ok", "ok", "ok"}, []any{nil, "ok", nil, nil, nil, "ok"}})
+	same(t, got, []any{[]any{"bad", "bad", "ok", "ok", "ok", "ok", "ok"}, []any{nil, "ok", nil, nil, nil, "ok", "ok"}})
 }
 
 var (
@@ -245,7 +246,7 @@ func TestScript_Generator(t *testing.T) {
 	want := []any{true, false, e.text("portal.new.generator.generate"), "true", false,
 		first, first, first, true, e.text("portal.new.generator.again"),
 		"text", "password", "true", true,
-		[]any{"ok", "ok", "ok", "ok", "ok", "ok"}, " " + e.text("portal.new.count", "n", len(first)),
+		[]any{"ok", "ok", "ok", "ok", "ok", "ok", "ok"}, " " + e.text("portal.new.count", "n", len(first)),
 		second, second, "true", "false",
 		[]any{second}, second,
 		true, "password"}

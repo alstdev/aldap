@@ -30,6 +30,7 @@ type settingsView struct {
 		Breached   breachedSettingsView   `json:"breached"`
 		Age        ageSettingsView        `json:"age"`
 		Inactivity inactivitySettingsView `json:"inactivity"`
+		Words      orgWordsView           `json:"words"`
 	} `json:"policy,omitempty"`
 	Link struct {
 		StoredS    *int64 `json:"stored_s"`
@@ -236,6 +237,7 @@ func (v settingsView) rows() []settingRow {
 			ptr, eff := policyBool(&p.Stored, &p.Effective, k)
 			out = append(out, settingRow{key: setPolicy + k, value: strconv.FormatBool(eff), stored: *ptr != nil})
 		}
+		out = append(out, v.wordRows()...)
 		out = append(out, v.breachedRows()...)
 		out = append(out, v.onSignInRows()...)
 		out = append(out, v.ageRows()...)
@@ -289,7 +291,9 @@ func writeSettings(w io.Writer, v settingsView) {
 	if v.Policy == nil {
 		return
 	}
-	if rest := writeAgeWarnings(w, v.Policy.Warnings); len(rest) > 0 {
+	writeOrgWords(w, v)
+	rest := slices.DeleteFunc(writeAgeWarnings(w, v.Policy.Warnings), func(x string) bool { return x == "deny_org_words" })
+	if len(rest) > 0 {
 		putf(w, "outside the recommended bounds: %s\n", strings.Join(rest, ", "))
 	}
 }
@@ -385,6 +389,24 @@ func (v settingsView) apply(r *settingsRequest, key, value string) error {
 		return usagef("--set %s: not a key of aldapctl settings", key)
 	}
 	return nil
+}
+
+// applyKey sets one key of any group; links and words collect the values
+// of the keys that take several.
+func (v settingsView) applyKey(r *settingsRequest, links *breachedLinks, words *denyWords, key, value string) error {
+	switch {
+	case key == setOnSignIn:
+		return v.applyOnSignIn(r, key, value)
+	case strings.HasPrefix(key, setBreached):
+		return v.applyBreached(r, links, key, value)
+	case key == setDenyOrgWords || key == setDenyWords:
+		return v.applyWords(r, words, key, value)
+	case slices.Contains(ageKeys, key):
+		return v.applyAge(r, key, value)
+	case slices.Contains(inactiveKeys, key):
+		return v.applyInactive(r, key, value)
+	}
+	return v.apply(r, key, value)
 }
 
 // applyPage sets one key of the user page.
@@ -501,25 +523,14 @@ func cmdSettingsSet(s *session, _ []string) error {
 	want := cur.request()
 	var keys []string
 	var links breachedLinks
+	var words denyWords
 	for _, kv := range s.o.setList {
 		key, value, ok := strings.Cut(kv, "=")
 		key = strings.TrimSpace(key)
 		if !ok || key == "" {
 			return usagef("--set %q: expected KEY=VALUE", kv)
 		}
-		switch {
-		case key == setOnSignIn:
-			err = cur.applyOnSignIn(&want, key, value)
-		case strings.HasPrefix(key, setBreached):
-			err = cur.applyBreached(&want, &links, key, value)
-		case slices.Contains(ageKeys, key):
-			err = cur.applyAge(&want, key, value)
-		case slices.Contains(inactiveKeys, key):
-			err = cur.applyInactive(&want, key, value)
-		default:
-			err = cur.apply(&want, key, value)
-		}
-		if err != nil {
+		if err := cur.applyKey(&want, &links, &words, key, value); err != nil {
 			return err
 		}
 		if !slices.Contains(keys, key) {
@@ -527,6 +538,9 @@ func cmdSettingsSet(s *session, _ []string) error {
 		}
 	}
 	if err := links.into(&want, cur); err != nil {
+		return err
+	}
+	if err := words.into(&want); err != nil {
 		return err
 	}
 	want.dropHintText(keys)

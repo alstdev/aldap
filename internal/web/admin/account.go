@@ -42,7 +42,7 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 
 // accountPage writes the page with an error about one field; rules are
 // the rules of the policy a new password broke.
-func (h *Handler) accountPage(w http.ResponseWriter, r *http.Request, base *panelPage, field string, status int, rules []string) {
+func (h *Handler) accountPage(w http.ResponseWriter, r *http.Request, base *panelPage, field string, status int, refusal *core.Error) {
 	if base.sess.Kind != core.KindDirectory {
 		h.Fail(w, r, http.StatusNotFound)
 		return
@@ -53,8 +53,8 @@ func (h *Handler) accountPage(w http.ResponseWriter, r *http.Request, base *pane
 		return
 	}
 	p := accountPage{panelPage: base, Password: acct.PasswordApplies, MinLength: acct.MinLength, Linked: acct.TOTPOrigin == originLink, Field: field}
-	if rules != nil {
-		p.Error = policyText(p.Page, p.MinLength, rules)
+	if refusal != nil {
+		p.Error = policyText(p.Page, p.MinLength, refusal)
 	}
 	if acct.PasswordSet != nil {
 		p.Changed = p.T("account.password.changed", "ago", p.Catalog().Ago(p.Now.Sub(*acct.PasswordSet)))
@@ -98,7 +98,7 @@ func (h *Handler) accountPassword(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, core.ErrCredentials):
 		again(base.T("account.error.wrong"), "current", http.StatusForbidden)
 	case errors.Is(err, core.ErrPolicy) && errors.As(err, &ce):
-		h.accountPage(w, r, base, "password", http.StatusBadRequest, ce.Rules)
+		h.accountPage(w, r, base, "password", http.StatusBadRequest, ce)
 	default:
 		h.refused(w, r, err)
 	}

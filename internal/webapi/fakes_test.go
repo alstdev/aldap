@@ -803,6 +803,8 @@ const fakeMinLength = 12
 type fakePortal struct {
 	mu  sync.Mutex
 	now func() time.Time
+	// words are the words of every person (PortalWords).
+	words []string
 	// down makes every check fail like a locked store.
 	down  bool
 	users map[string]*fakeUser
@@ -968,6 +970,15 @@ func (p *fakePortal) byName(name string) *fakeUser {
 		}
 	}
 	return nil
+}
+
+// PortalWords is the domain of the mail of the person, as the core takes
+// it (SPEC §42.13).
+func (p *fakePortal) PortalWords(key string) []string {
+	if key == "" {
+		return nil
+	}
+	return p.words
 }
 
 func (p *fakePortal) PortalName(name string) (string, string) {
@@ -1230,7 +1241,13 @@ func (p *fakePortal) PortalTOTPLinkConfirm(_ context.Context, name, link, code s
 	return u.key, nil
 }
 
+// fakeOrgWord is a word a new password must not contain.
+const fakeOrgWord = "harbor"
+
 func fakePolicy(password string) error {
+	if strings.Contains(strings.ToLower(password), fakeOrgWord) {
+		return &vault.PolicyError{Rules: []vault.Rule{vault.RuleOrgWords}, Words: []string{fakeOrgWord}}
+	}
 	if len(password) < fakeMinLength {
 		return &vault.PolicyError{Rules: []vault.Rule{vault.RuleMinLength}}
 	}

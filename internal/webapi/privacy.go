@@ -146,6 +146,9 @@ type LinkCheck struct {
 	Notice int `json:"notice"`
 	// Code tells that the new password needs a 2FA code (SPEC §32.1).
 	Code bool `json:"code"`
+	// Words are the words of the person a new password must not contain
+	// (Portal.PortalWords), for a password link.
+	Words []string `json:"words,omitempty"`
 }
 
 // PublishRequest publishes the draft; Version is the number the console

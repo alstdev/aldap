@@ -17,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"aldap/internal/config"
 	"aldap/internal/totp"
 )
 
@@ -31,6 +32,10 @@ type Policy struct {
 	ASCIIOnly     bool `json:"ascii_only"`
 	DenyUsername  bool `json:"deny_username"`
 	History       int  `json:"history"`
+	// DenyOrgWords refuses the words the core collects from the settings
+	// and DenyWords those of the administrator (SPEC §42.13; orgwords.go).
+	DenyOrgWords bool     `json:"deny_org_words"`
+	DenyWords    []string `json:"deny_words,omitempty"`
 }
 
 // Bounds of the policy values.
@@ -55,7 +60,7 @@ const (
 // DefaultPolicy returns the defaults of SPEC §18.4.
 func DefaultPolicy() Policy {
 	return Policy{MinLength: RecommendedMinLength, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true,
-		RequireSymbol: true, ASCIIOnly: true, DenyUsername: true, History: 5}
+		RequireSymbol: true, ASCIIOnly: true, DenyUsername: true, DenyOrgWords: true, History: 5}
 }
 
 // Validate checks the bounds.
@@ -67,6 +72,11 @@ func (p Policy) Validate() error {
 		return fmt.Errorf("max_length must be min_length-%d", MaxPasswordLength)
 	case p.History < 0 || p.History > MaxHistory:
 		return fmt.Errorf("history must be 0-%d", MaxHistory)
+	}
+	var rep config.Report
+	config.ValidateDenyWords("vault.policy", p.DenyWords, &rep)
+	if len(rep.Errors) > 0 {
+		return fmt.Errorf("%s: %s", rep.Errors[0].Path, rep.Errors[0].Msg)
 	}
 	return nil
 }
@@ -89,6 +99,7 @@ const (
 	RuleASCII     Rule = "ascii_only"
 	RuleEncoding  Rule = "encoding"
 	RuleUsername  Rule = "deny_username"
+	RuleOrgWords  Rule = "org_words"
 	RuleSeparator Rule = "separator"
 	RuleBreached  Rule = "breached"
 	RuleHistory   Rule = "history"
@@ -98,6 +109,11 @@ const (
 // password.
 type PolicyError struct {
 	Rules []Rule
+	// Words are the words of the organization found in the password
+	// (RuleOrgWords). They are parts of it: only the person who typed the
+	// password is told them, and the text of the error, which logs may
+	// keep, has none.
+	Words []string
 }
 
 func (e *PolicyError) Error() string {
@@ -110,7 +126,8 @@ func (e *PolicyError) Error() string {
 
 // Check returns the rules password breaks, each rule on its own, in the
 // order of the constants. names are the user's names for deny_username.
-// The history and the breached list are checked by the vault.
+// The history, the breached list and the words of the organization are
+// checked by the vault.
 func (p Policy) Check(password []byte, names []string) []Rule {
 	var out []Rule
 	valid := utf8.Valid(password)
@@ -210,6 +227,9 @@ type PolicyOverride struct {
 	ASCIIOnly     *bool `json:"ascii_only,omitempty"`
 	DenyUsername  *bool `json:"deny_username,omitempty"`
 	History       *int  `json:"history,omitempty"`
+	// The words of the organization (SPEC §42.13).
+	DenyOrgWords *bool     `json:"deny_org_words,omitempty"`
+	DenyWords    *[]string `json:"deny_words,omitempty"`
 	// The lists of breached passwords by link (SPEC §31.8); the core
 	// applies them, not Apply.
 	BreachedURLs       *[]string `json:"breached_urls,omitempty"`
@@ -251,6 +271,10 @@ func (o PolicyOverride) Apply(base Policy) Policy {
 	flag(&base.ASCIIOnly, o.ASCIIOnly)
 	flag(&base.DenyUsername, o.DenyUsername)
 	set(&base.History, o.History)
+	flag(&base.DenyOrgWords, o.DenyOrgWords)
+	if o.DenyWords != nil {
+		base.DenyWords = *o.DenyWords
+	}
 	return base
 }
 

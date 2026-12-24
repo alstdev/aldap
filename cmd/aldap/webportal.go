@@ -320,8 +320,12 @@ func (c *controller) PortalInfo() (webapi.PortalInfo, error) {
 	// A password of random characters is never shorter or longer than
 	// the policy allows, whatever the generator is set to.
 	page.Generator.Length = min(max(page.Generator.Length, pol.MinLength), pol.MaxLength)
+	if texts.Words, err = v.pw.DeniedWords(); err != nil {
+		return webapi.PortalInfo{}, vaultAPIError(err)
+	}
 	info := texts
 	info.OwnPasswords, info.Policy, info.Symbols, info.Generator = true, pol, vault.Symbols, page.Generator
+	info.Policy.DenyWords = nil // Words has them
 	info.BreachedCheck = d.cfg.Vault.Policy.BreachedCheck != "off"
 	info.Standalone = d.cfg.Server.Mode == "standalone"
 	now := v.now()
@@ -720,7 +724,7 @@ func (c *controller) portalLinkAccount(name string) (*vaultState, *vault.Account
 	if u == nil || !d.portalAllowed(v, &u.acct) {
 		return v, nil, nil
 	}
-	a := vaultAccount(u.acct)
+	a := d.passwordAccount(u.acct)
 	return v, &a, nil
 }
 
@@ -833,7 +837,7 @@ func (c *controller) PortalSetPassword(ctx context.Context, key, current, passwo
 			}
 			return nil
 		}
-		return portalError(v.pw.SetPasswordAfter(ctx, vaultAccount(u.acct), []byte(password), vault.ViaChange, still))
+		return portalError(v.pw.SetPasswordAfter(ctx, c.daemon().passwordAccount(u.acct), []byte(password), vault.ViaChange, still))
 	}
 	has, err := v.pw.Has(key)
 	if err != nil {
@@ -852,7 +856,7 @@ func (c *controller) PortalSetPassword(ctx context.Context, key, current, passwo
 	if subtle.ConstantTimeCompare([]byte(current), []byte(password)) == 1 {
 		return &vault.PolicyError{Rules: []vault.Rule{vault.RuleDirectoryPassword}}
 	}
-	if err := v.pw.SetPassword(ctx, vaultAccount(u.acct), []byte(password), vault.ViaSelfEnroll); err != nil {
+	if err := v.pw.SetPassword(ctx, c.daemon().passwordAccount(u.acct), []byte(password), vault.ViaSelfEnroll); err != nil {
 		if errors.Is(err, vault.ErrHasPassword) {
 			return webapi.ErrRefused
 		}
@@ -882,7 +886,7 @@ func (c *controller) PortalChangePassword(ctx context.Context, key, current, cod
 	if err != nil {
 		return err
 	}
-	return portalError(v.pw.SetPasswordAfter(ctx, vaultAccount(u.acct), []byte(password), vault.ViaChange, confirm))
+	return portalError(v.pw.SetPasswordAfter(ctx, c.daemon().passwordAccount(u.acct), []byte(password), vault.ViaChange, confirm))
 }
 
 // portalConfirm checks the current password and, when 2FA is connected,

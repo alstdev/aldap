@@ -29,10 +29,10 @@
 
 {{define "password-rules"}}<div class="rules-box">
 <span class="strong" id="rules-title">{{.T "portal.new.rules"}}</span>
-<ul class="rules" aria-labelledby="rules-title" data-rules="n" data-symbols="{{.Symbols}}" data-todo="{{.T "portal.new.state.todo"}}" data-ok="{{.T "portal.new.state.ok"}}" data-count="{{.T "portal.new.count"}}">
+<ul class="rules" aria-labelledby="rules-title" data-rules="n" data-symbols="{{.Symbols}}" data-todo="{{.T "portal.new.state.todo"}}" data-ok="{{.T "portal.new.state.ok"}}" data-count="{{.T "portal.new.count"}}"{{if .Denied}} data-denied="{{.Denied}}" data-found="{{.T "portal.new.found"}}"{{end}}>
 {{range .Rules}}<li class="rule" data-rule="{{.Name}}"{{if .Limit}} data-limit="{{.Limit}}"{{end}}{{if .State}} data-state="{{.State}}"{{end}}>
 {{template "icon-rule" .StateText}}
-<span>{{.Text}}{{if .Limit}}<span class="rule-count" hidden></span>{{end}}{{if .Detail}}<span class="rule-detail mono">{{.Detail}}</span>{{end}}</span>
+<span>{{.Text}}{{if .Limit}}<span class="rule-count" hidden></span>{{end}}{{if eq .Name "org_words"}}<span class="rule-found"{{if not .Found}} hidden{{end}}>{{if .Found}}{{$.T "portal.new.found" "words" .Found}}{{end}}</span>{{end}}{{if .Detail}}<span class="rule-detail mono">{{.Detail}}</span>{{end}}</span>
 </li>
 {{end}}</ul>
 {{range .Notes}}<span class="hint">{{.}}</span>

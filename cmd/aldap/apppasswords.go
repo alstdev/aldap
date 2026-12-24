@@ -209,7 +209,7 @@ func (c *controller) portalAppStep(ctx context.Context, key, profile, mode, curr
 	if confirm == nil {
 		confirm = func() error { return nil }
 	}
-	return v, vaultAccount(u.acct), confirm, nil
+	return v, c.daemon().passwordAccount(u.acct), confirm, nil
 }
 
 // PortalAppPasswordGenerate implements webapi.Portal.

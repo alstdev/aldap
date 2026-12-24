@@ -2906,6 +2906,10 @@ func (v Validator) validateVaultPolicy(path string, p *VaultPolicy, vault bool, 
 	if p.History < 0 || p.History > 24 {
 		rep.errorf(path+".history", "must be between 0 and 24")
 	}
+	if !p.DenyOrgWords && vault {
+		rep.warnf(path+".deny_org_words", "false: a new password may contain the name of the organization, its domain or the name of an application")
+	}
+	ValidateDenyWords(path, p.DenyWords, rep)
 	oneOf(rep, path+".breached_check", p.BreachedCheck, "", "off")
 	oneOf(rep, path+".breached_on_sign_in", p.BreachedOnSignIn, BreachedOnSignInWarn, BreachedOnSignInMustChange, BreachedOnSignInOff)
 	lists := p.BreachedFile != "" || len(p.BreachedURLs) > 0

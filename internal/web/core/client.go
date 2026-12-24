@@ -135,6 +135,9 @@ type Error struct {
 	// Rules names the rules of the password policy a new password breaks
 	// (ErrPolicy).
 	Rules []string
+	// Words are the words of the organization found in the password: only
+	// the person who typed it is told them, never a log.
+	Words []string
 	// Field names the refused value of a change of the own directory.
 	Field string
 	// Profiles names the applications that search in a unit the core
@@ -394,6 +397,7 @@ func (c *Client) open(ctx context.Context, hc *http.Client, who Caller, method, 
 		Error    string        `json:"error"`
 		Code     string        `json:"code"`
 		Rules    []string      `json:"rules"`
+		Words    []string      `json:"words"`
 		Field    string        `json:"field"`
 		Profiles []string      `json:"profiles"`
 		Check    *DirBulkCheck `json:"check"`
@@ -405,7 +409,7 @@ func (c *Client) open(ctx context.Context, hc *http.Client, who Caller, method, 
 	if json.Unmarshal(data, &e) != nil || e.Code == "" {
 		return nil, fmt.Errorf("%w: %s %s: status %d", ErrUnavailable, method, path, resp.StatusCode)
 	}
-	return nil, &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Rules: e.Rules, Field: e.Field, Profiles: e.Profiles, Check: e.Check, Count: e.Count, Names: e.Names,
+	return nil, &Error{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Rules: e.Rules, Words: e.Words, Field: e.Field, Profiles: e.Profiles, Check: e.Check, Count: e.Count, Names: e.Names,
 		Import: e.Import, Line: e.Line}
 }
 

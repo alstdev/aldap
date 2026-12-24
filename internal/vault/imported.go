@@ -414,14 +414,9 @@ func (v *Vault) replaceImported(ctx context.Context, key string, r *passwordReco
 		v.log.Warn("imported password hash not replaced", "err", err)
 		return
 	}
-	must := false
+	must := true
 	if pol, err := v.Policy(); err == nil {
-		must = len(pol.CheckOwn(password, r.Names)) > 0
-	} else {
-		must = true
-	}
-	if c := v.config(); c.Breached.Contains(password) {
-		must = true
+		must = v.checkNew(pol, pol.CheckOwn(password, r.Names), Account{Names: r.Names}, password) != nil
 	}
 	defer v.passwords.lock(key)()
 	cur, err := v.password(key)

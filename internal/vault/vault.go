@@ -44,6 +44,9 @@ type Account struct {
 	// Names are the user's names a password must not contain
 	// (deny_username): the account name and the UPN or mail.
 	Names []string
+	// Mail is the mail address where Names do not have it: the password
+	// must not contain the words of its domain (deny_org_words).
+	Mail string
 }
 
 // Config is the configuration of the vault ([vault.*]).
@@ -56,6 +59,9 @@ type Config struct {
 	// Breached is the list of breached passwords (nil = breached_check =
 	// "off").
 	Breached *Breached
+	// OrgWords collects the words of the organization from the settings
+	// in force (deny_org_words, SPEC §42.13); nil = none.
+	OrgWords func() []OrgWord
 	// LinkTTL and LinkMaxAttempts are [vault.link].
 	LinkTTL         time.Duration
 	LinkMaxAttempts int

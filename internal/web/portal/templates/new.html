@@ -13,6 +13,7 @@
 <input type="hidden" name="username" value="{{.Username}}">
 <input type="hidden" name="code" value="{{.Code}}">
 {{if .TOTP}}<input type="hidden" name="with_code" value="1">
+{{end}}{{if .OwnWords}}<input type="hidden" name="own_words" value="{{.OwnWords}}">
 {{end}}{{else}}<input type="hidden" name="csrf" value="{{.CSRF}}">
 {{end}}{{if .Confirm}}{{template "current-password" .}}
 {{template "password-rules" .}}

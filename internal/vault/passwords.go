@@ -339,13 +339,8 @@ func (v *Vault) SetPasswordAfter(ctx context.Context, a Account, password []byte
 	if err != nil {
 		return err
 	}
-	c := v.config()
-	rules := pol.CheckOwn(password, append([]string{a.Name}, a.Names...))
-	if c.Breached.Contains(password) {
-		rules = append(rules, RuleBreached)
-	}
-	if len(rules) > 0 {
-		return &PolicyError{Rules: rules}
+	if err := v.checkNew(pol, pol.CheckOwn(password, append([]string{a.Name}, a.Names...)), a, password); err != nil {
+		return err
 	}
 	defer v.passwords.lock(a.Key)()
 	past, err := v.pastHashes(a.Key, via, pol.History)

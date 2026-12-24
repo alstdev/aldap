@@ -86,13 +86,13 @@ func TestPolicyOverride(t *testing.T) {
 	got := o.Apply(DefaultPolicy())
 	want := DefaultPolicy()
 	want.MinLength, want.RequireSymbol = 20, false
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Apply = %+v", got)
 	}
 	h, m, on := 0, 200, true
 	all := PolicyOverride{MinLength: &n, MaxLength: &m, RequireUpper: &off, RequireLower: &off, RequireDigit: &off,
-		RequireSymbol: &on, ASCIIOnly: &off, DenyUsername: &off, History: &h}
-	if got := all.Apply(DefaultPolicy()); got != (Policy{MinLength: 20, MaxLength: 200, RequireSymbol: true}) {
+		RequireSymbol: &on, ASCIIOnly: &off, DenyUsername: &off, DenyOrgWords: &off, DenyWords: &[]string{"Kyiv"}, History: &h}
+	if got := all.Apply(DefaultPolicy()); !reflect.DeepEqual(got, Policy{MinLength: 20, MaxLength: 200, RequireSymbol: true, DenyWords: []string{"Kyiv"}}) {
 		t.Fatalf("Apply of every value = %+v", got)
 	}
 }

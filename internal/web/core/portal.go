@@ -31,6 +31,9 @@ const (
 	RuleASCII     = "ascii_only"
 	RuleEncoding  = "encoding"
 	RuleUsername  = "deny_username"
+	// RuleOrgWords refuses the words of the organization; Error.Words are
+	// those found in the password.
+	RuleOrgWords  = "org_words"
 	RuleSeparator = "separator"
 	RuleBreached  = "breached"
 	RuleHistory   = "history"
@@ -53,6 +56,10 @@ type PortalInfo struct {
 	// characters that count as a symbol.
 	Policy  Policy `json:"policy"`
 	Symbols string `json:"symbols"`
+	// Words are the words of the organization a new password must not
+	// contain, in lower case; those of the person come with their session,
+	// account or link (SPEC §42.13).
+	Words []string `json:"words,omitempty"`
 	// BreachedCheck reports that new passwords are compared with a list
 	// of breached ones.
 	BreachedCheck bool `json:"breached_check"`
@@ -110,7 +117,10 @@ type PortalSession struct {
 	// Cause says why a Required password must be changed: CauseExpired,
 	// CauseAdmin, CauseBreached or CauseSeparator; "" for a password moved from another
 	// directory.
-	Cause   string    `json:"cause,omitempty"`
+	Cause string `json:"cause,omitempty"`
+	// Words are the words of the person a new password must not contain,
+	// in StepSetPassword.
+	Words   []string  `json:"words,omitempty"`
 	Expires time.Time `json:"expires"`
 	// DirectoryPassword marks a session the password of the directory
 	// opened: without WholePage it has no pages of own passwords.
@@ -158,6 +168,8 @@ type PortalAccount struct {
 	// Access is the access state: active, disabled, expired, locked or
 	// blocked.
 	Access string `json:"access"`
+	// Words are the words of the person a new password must not contain.
+	Words []string `json:"words,omitempty"`
 	// Expires is when the account expires, if it does.
 	Expires *time.Time `json:"expires,omitempty"`
 	// PasswordSet is when the own password was set.
@@ -382,6 +394,8 @@ type PortalLink struct {
 	Notice int `json:"notice"`
 	// Code tells that the new password needs a 2FA code.
 	Code bool `json:"code"`
+	// Words are the words of the person a new password must not contain.
+	Words []string `json:"words,omitempty"`
 }
 
 // PortalLinkCheck checks the name and the code of a password link

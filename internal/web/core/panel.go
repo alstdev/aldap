@@ -314,6 +314,10 @@ type Policy struct {
 	ASCIIOnly     bool `json:"ascii_only"`
 	DenyUsername  bool `json:"deny_username"`
 	History       int  `json:"history"`
+	// DenyOrgWords refuses the words of the organization the core
+	// collects and DenyWords those of the administrator.
+	DenyOrgWords bool     `json:"deny_org_words"`
+	DenyWords    []string `json:"deny_words,omitempty"`
 }
 
 // PolicyOverride holds the policy values kept in the storage.
@@ -327,6 +331,9 @@ type PolicyOverride struct {
 	ASCIIOnly     *bool `json:"ascii_only,omitempty"`
 	DenyUsername  *bool `json:"deny_username,omitempty"`
 	History       *int  `json:"history,omitempty"`
+	// The words of the organization.
+	DenyOrgWords *bool     `json:"deny_org_words,omitempty"`
+	DenyWords    *[]string `json:"deny_words,omitempty"`
 	// The lists of breached passwords by link; a link is given as
 	// https://<host>/… (BreachedSettings).
 	BreachedURLs       *[]string `json:"breached_urls,omitempty"`
@@ -359,6 +366,24 @@ type PolicySettings struct {
 	Age AgeSettings `json:"age"`
 	// Inactivity is the lock for inactivity.
 	Inactivity InactivitySettings `json:"inactivity"`
+	// Words are the words of the organization the core collected.
+	Words OrgWordsSettings `json:"words"`
+}
+
+// OrgWordsSettings are the words the core collected from the settings,
+// with where each comes from, and the bounds of deny_words.
+type OrgWordsSettings struct {
+	Words     []OrgWord `json:"words"`
+	MaxWords  int       `json:"max_words"`
+	MinLength int       `json:"min_length"`
+	MaxLength int       `json:"max_length"`
+}
+
+// OrgWord is a word the core collected; Sources are the settings it comes
+// from: product, org_name, controller_name, page_host, base_dn, profile.
+type OrgWord struct {
+	Word    string   `json:"word"`
+	Sources []string `json:"sources"`
 }
 
 // LinkSettings is the lifetime of new links, in seconds.
