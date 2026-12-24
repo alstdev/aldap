@@ -694,6 +694,7 @@ title: ALDAP read-only service account
 sAMAccountType: 805306368
 userPassword: svc-aldap-pass
 objectGUID:: mxIGukEnWdO7oR7zG/dRxw==
+objectSid:: AQUAAAAAAAUVAAAAMFMPAJb2EQATaAoATQQAAA==
 memberOf: CN=Domain Users,CN=Users,DC=test,DC=aldap
 
 dn: CN=svc-admin,CN=Users,DC=test,DC=aldap
@@ -720,6 +721,7 @@ title: Service account that is (wrongly) a Domain Admin
 sAMAccountType: 805306368
 userPassword: svc-admin-pass
 objectGUID:: gyjsEOZBVQSFQI2AK2MVcw==
+objectSid:: AQUAAAAAAAUVAAAAMFMPAJb2EQATaAoATgQAAA==
 memberOf: CN=Domain Users,CN=Users,DC=test,DC=aldap
 memberOf: CN=Domain Admins,CN=Users,DC=test,DC=aldap
 
@@ -905,6 +907,7 @@ objectCategory: CN=Group,CN=Schema,CN=Configuration,DC=test,DC=aldap
 groupType: -2147483646
 sAMAccountType: 268435456
 objectGUID:: usd5kGqHVIypZ2jKDYAdDQ==
+objectSid:: AQUAAAAAAAUVAAAAMFMPAJb2EQATaAoAAQIAAA==
 member: CN=Alice Adams,OU=Office,DC=test,DC=aldap
 member: CN=Bob Brown,OU=Office,DC=test,DC=aldap
 member: CN=Carol Clark,OU=Office,DC=test,DC=aldap
@@ -941,6 +944,7 @@ objectCategory: CN=Group,CN=Schema,CN=Configuration,DC=test,DC=aldap
 groupType: -2147483646
 sAMAccountType: 268435456
 objectGUID:: +HAgbRwxXeqLfOwBv86qoQ==
+objectSid:: AQUAAAAAAAUVAAAAMFMPAJb2EQATaAoAAAIAAA==
 member: CN=Administrator,CN=Users,DC=test,DC=aldap
 member: CN=svc-admin,CN=Users,DC=test,DC=aldap
 memberOf: CN=Administrators,CN=Builtin,DC=test,DC=aldap
@@ -955,6 +959,7 @@ objectCategory: CN=Group,CN=Schema,CN=Configuration,DC=test,DC=aldap
 groupType: -2147483646
 sAMAccountType: 268435456
 objectGUID:: ZkKuZmxmVsaUXbhuNpjnzg==
+objectSid:: AQUAAAAAAAUVAAAAMFMPAJb2EQATaAoABwIAAA==
 member: CN=Administrator,CN=Users,DC=test,DC=aldap
 
 dn: CN=Administrators,CN=Builtin,DC=test,DC=aldap
@@ -967,6 +972,7 @@ objectCategory: CN=Group,CN=Schema,CN=Configuration,DC=test,DC=aldap
 groupType: -2147483643
 sAMAccountType: 268435456
 objectGUID:: uPNwG5dbUWiYb4es+vzYBQ==
+objectSid:: AQIAAAAAAAUgAAAAIAIAAA==
 member: CN=Administrator,CN=Users,DC=test,DC=aldap
 member: CN=Domain Admins,CN=Users,DC=test,DC=aldap
 
@@ -980,3 +986,4 @@ objectCategory: CN=Group,CN=Schema,CN=Configuration,DC=test,DC=aldap
 groupType: -2147483643
 sAMAccountType: 268435456
 objectGUID:: xzeO7qRtUBiQ5eXSXe/OjQ==
+objectSid:: AQIAAAAAAAUgAAAAJAIAAA==

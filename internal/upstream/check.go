@@ -2,6 +2,7 @@ package upstream
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -52,6 +53,10 @@ func (u *Upstream) Check(ctx context.Context, bases []string) []Finding {
 	if u.cfg.AuditServiceAccount && u.cfg.BindDN != "" {
 		groups, err := u.AuditServiceAccount(ctx)
 		switch {
+		case errors.Is(err, errGenericGroups):
+			out = append(out, Finding{Check: "audit", OK: true, Msg: err.Error()})
+		case errors.Is(err, ErrNotAudited):
+			out = append(out, Finding{Check: "audit", Warn: true, Msg: err.Error() + "; check its groups by hand"})
 		case err != nil:
 			out = append(out, Finding{Check: "audit", Warn: true, Msg: fmt.Sprintf("service account audit failed: %v", err)})
 		case len(groups) > 0:

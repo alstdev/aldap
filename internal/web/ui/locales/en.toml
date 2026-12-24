@@ -3973,7 +3973,7 @@ read_only = "The configuration file does not allow the console to change the con
 "upstream.<name>.health_interval" = "Interval between health checks of the directory servers."
 "upstream.<name>.health_check" = "How the health of a directory server is checked: rootdse, bind or search."
 "upstream.<name>.page_size" = "Page size for paged search results from the directory."
-"upstream.<name>.audit_service_account" = "On start, warn and emit insecure_config when the service account is a member of an administrative group."
+"upstream.<name>.audit_service_account" = "kind = ad: on start, warn and emit insecure_config when the service account is a member of an administrative group. kind = generic: not checked."
 "upstream.<name>.id_attribute" = "kind = generic only: attribute with a stable unique value per account, such as entryUUID, that keys its records in the store in vault mode. Empty: keyed by DN."
 "upstream.<name>.disabled_filter" = "kind = generic only: LDAP filter that marks a disabled account, which is then refused at sign-in (in vault mode after the next copy sync). Empty: not checked."
 "upstream.<name>.failover.fail_threshold" = "Number of consecutive failures that mark a directory server down."

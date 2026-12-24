@@ -301,15 +301,16 @@ func (d *daemon) tracked(sp *servedProfile) bool {
 }
 
 // copiesFresh reports whether every tracked profile has a copy of the
-// directory read from it within copyFresh: only then can the copies tell
-// an account that lost its access.
+// directory read from it within copyFresh, and the records of its accounts
+// are not moving to new keys: only then can the copies tell an account
+// that lost its access.
 func (d *daemon) copiesFresh(now time.Time) bool {
 	n := 0
 	for _, sp := range d.profiles {
 		if !d.tracked(sp) {
 			continue
 		}
-		if sp.cache == nil || sp.cache.replica == nil {
+		if sp.cache == nil || sp.cache.replica == nil || d.state.vault.keys.moving(sp.cfg.Upstream) {
 			return false
 		}
 		s := sp.cache.replica.Snapshot()

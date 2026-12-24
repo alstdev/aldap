@@ -280,6 +280,9 @@ func TestEscapeValue_RoundTrip(t *testing.T) {
 		{"\x00", "\\00"},
 		{"\n\t\x7f", "\\0a\\09\\7f"},
 		{"Іван ✓", "Іван ✓"},
+		{"\x01\x96\xf6\x11", "\\01\\96\\f6\\11"}, // a binary value (objectSid, objectGUID)
+		{"a\xffІ\xd0", "a\\ffІ\\d0"},
+		{"\uFFFD", "\uFFFD"},
 		{"", ""},
 	}
 	for _, tt := range tests {

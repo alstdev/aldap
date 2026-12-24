@@ -218,6 +218,9 @@ func (c *controller) InactivityRestoreAs(ctx context.Context, account, profile, 
 			return fmt.Errorf("%w: account %q has a role in the console; only an administrator with the role admin gives it back", api.ErrForbidden, ca.acct.Name())
 		}
 	}
+	if v.keys.moving(ca.upstream) {
+		return errKeysMoving
+	}
 	return d.restoreInactive(ctx, v, ca.acct.Key(), ca.acct.Name(), profile, by, source)
 }
 

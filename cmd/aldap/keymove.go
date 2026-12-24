@@ -2,26 +2,32 @@ package main
 
 // This file: the key scheme of the records of the accounts of kind =
 // "generic" upstreams in vault mode (SPEC §3 id_attribute, §16.1). When
-// id_attribute is set, changed or removed, the records (own password and
-// its history, user and panel 2FA, links, ALDAP blocks) move to the keys
-// of the new scheme after the first complete sync of every copy of the
-// upstream, in one transaction with the scheme itself. Until then the
-// accounts of that upstream cannot use their records: local binds, the
-// user page and the sign-in of its administrators answer unavailable.
+// id_attribute is set, changed or removed, every record of an account
+// (accountBuckets) moves to the keys of the new scheme after the first
+// complete sync of every copy of the upstream, in one transaction with the
+// scheme itself. Until then the accounts of that upstream cannot use their
+// records: local binds, the user page and the sign-in of its
+// administrators answer unavailable. An ALDAP block and a lock for
+// inactivity hold all the time: they are looked for under both keys.
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/cfgstore"
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/inactivity"
+	"aldap/internal/privacy"
 	"aldap/internal/store"
 	"aldap/internal/vault"
 	"aldap/internal/vdir"
@@ -49,11 +55,125 @@ type keyRecord struct {
 // keyLen is the length of a DN or id_attribute record key (hex SHA-256).
 const keyLen = 64
 
-// keyBuckets are the buckets keyed by account key; a console 2FA and its
-// link not yet moved to one 2FA per account carry adminKeyPrefix before
-// it.
-var keyBuckets = []string{store.BucketPasswords, store.BucketTOTP, store.BucketLinks, store.BucketBlocks, store.BucketNoticeAcks,
-	store.BucketConsolePasswords, store.BucketConsoleLinks, store.BucketActivity, store.BucketAccessLost, store.BucketAppPasswords, store.BucketTOTPLinks, store.BucketBrowsers, store.BucketSystems}
+// accountBucket is a bucket whose records belong to accounts.
+type accountBucket struct {
+	name string
+	// split cuts a record key at the account key: what stands before it,
+	// the account key ("" for a record of no account) and what follows.
+	// Nil: the whole key.
+	split func(key string) (before, account, after string)
+	// owner reads the account key out of the value: the record keeps its
+	// own key. Nil: the record key names the account.
+	owner func(value []byte) (string, error)
+	// edit changes the value of the record key on the way to the account
+	// key to; nil, or a nil result: the value names no account key.
+	edit func(key, to string) func([]byte) ([]byte, error)
+	// quiet reports a record that the numbers of a move (moved, left) do
+	// not count: it gives and refuses nothing and ends by its own term.
+	// Nil: counted.
+	quiet func(before string) bool
+}
+
+// counted reports whether the numbers of a move count the record.
+func (b *accountBucket) counted(r accountRecord) bool { return b.quiet == nil || !b.quiet(r.before) }
+
+// accountBuckets are the buckets with the records of accounts, each moved
+// by keyMover. A new bucket belongs here or, with the reason, on the list
+// of TestAccountBuckets_Complete.
+var accountBuckets = []accountBucket{
+	{name: store.BucketPasswords},
+	// A console 2FA and its link not yet moved to one 2FA per account
+	// carry adminKeyPrefix.
+	{name: store.BucketTOTP, split: splitAdminKey},
+	{name: store.BucketLinks, split: splitAdminKey, edit: editLink},
+	{name: store.BucketConsoleLinks, edit: editLink},
+	{name: store.BucketTOTPLinks, edit: editLink},
+	{name: store.BucketConsolePasswords},
+	{name: store.BucketAppPasswords},
+	{name: store.BucketBlocks},
+	{name: store.BucketInactivity, split: splitInactivity, quiet: func(before string) bool { return !inactivity.IsLock(before) }},
+	{name: store.BucketBrowsers},
+	{name: store.BucketSystems},
+	{name: store.BucketNoticeAcks},
+	{name: store.BucketActivity},
+	{name: store.BucketAccessLost},
+	{name: store.BucketPlannedDeletion, quiet: always},
+	{name: store.BucketPrivacyLog, split: splitLogKey, quiet: always},
+	{name: store.BucketDataRequests, owner: privacy.RecordAccount, edit: editPrivacy, quiet: always},
+	{name: store.BucketDataCopies, owner: privacy.RecordAccount, edit: editPrivacy, quiet: always},
+	{name: store.BucketConsoleConfig, split: splitDraftKey, edit: cfgstore.MovedDraft, quiet: always},
+}
+
+func always(string) bool { return true }
+
+func splitAdminKey(key string) (before, account, after string) {
+	if rest, ok := strings.CutPrefix(key, adminKeyPrefix); ok {
+		return adminKeyPrefix, rest, ""
+	}
+	return "", key, ""
+}
+
+func splitInactivity(key string) (before, account, after string) {
+	before, account = inactivity.SplitKey(key)
+	return before, account, ""
+}
+
+func splitLogKey(key string) (before, account, after string) {
+	account, after = privacy.SplitLogKey(key)
+	return "", account, after
+}
+
+func splitDraftKey(key string) (before, account, after string) {
+	before, account = cfgstore.SplitKey(key)
+	return before, account, ""
+}
+
+func editLink(key, _ string) func([]byte) ([]byte, error) { return vault.MovedLink(key) }
+
+func editPrivacy(_, to string) func([]byte) ([]byte, error) { return privacy.MovedRecord(to) }
+
+// accountRecord is a record with the account it belongs to.
+type accountRecord struct {
+	key, before, account, after string
+}
+
+// records lists the records of the bucket with their accounts.
+func (b *accountBucket) records(st *store.Store) ([]accountRecord, error) {
+	if b.owner != nil {
+		var out []accountRecord
+		err := st.ForEach(b.name, func(key string, value []byte) error {
+			account, err := b.owner(value)
+			out = append(out, accountRecord{key: key, account: account})
+			return err
+		})
+		return out, err
+	}
+	keys, err := st.Keys(b.name)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]accountRecord, 0, len(keys))
+	for _, key := range keys {
+		r := accountRecord{key: key, account: key}
+		if b.split != nil {
+			r.before, r.account, r.after = b.split(key)
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// move is the move of the record r to the account key to.
+func (b *accountBucket) move(r accountRecord, to string) store.Move {
+	m := store.Move{Bucket: b.name, From: r.key, To: r.before + to + r.after}
+	if b.owner != nil {
+		m.To = r.key
+	}
+	if b.edit != nil {
+		m.Edit = b.edit(r.key, to)
+	}
+	return m
+}
 
 // keySource is what the running generation knows about the accounts of an
 // upstream: the accounts of every copy and of the administrator
@@ -156,12 +276,25 @@ func (k *keyMover) load() {
 	}
 	src := k.src
 	k.mu.Unlock()
+	k.leftBlocks()
 	if src != nil && src.resync != nil {
 		for _, name := range resync {
 			src.resync(name)
 		}
 	}
 	k.kick()
+}
+
+// leftBlocks tells the blocks which records stayed under former keys: they
+// hold by the DN.
+func (k *keyMover) leftBlocks() {
+	k.mu.Lock()
+	var left []string
+	for _, ku := range k.ups {
+		left = append(left, ku.left...)
+	}
+	k.mu.Unlock()
+	k.v.blocks.SetLeft(left)
 }
 
 // record reads the stored scheme of an upstream; none is the DN.
@@ -181,7 +314,8 @@ func (k *keyMover) record(name string) (keyRecord, error) {
 }
 
 // scheme is the key scheme of an upstream now. Until the stored scheme is
-// read it is taken as moving: the accounts wait (fail closed).
+// read it is taken as moving from the DN: the accounts wait, and a block is
+// looked for under both keys (fail closed).
 func (k *keyMover) scheme(upstream string) dirstate.KeyScheme {
 	if k == nil {
 		return dirstate.KeyScheme{}
@@ -193,7 +327,7 @@ func (k *keyMover) scheme(upstream string) dirstate.KeyScheme {
 		return dirstate.KeyScheme{}
 	}
 	if !ku.known {
-		return dirstate.KeyScheme{Attr: ku.attr, Moving: true, From: ku.attr}
+		return dirstate.KeyScheme{Attr: ku.attr, Moving: true}
 	}
 	return dirstate.KeyScheme{Attr: ku.attr, Moving: ku.attr != ku.from, From: ku.from}
 }
@@ -260,45 +394,77 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 		return
 	}
 	pairs := keyPairs(accts)
-	moves, leftBases, err := k.plan(name, pairs, everyone)
+	p, err := k.plan(name, pairs, everyone)
 	if err != nil {
 		log.Error("account records not moved to new keys", "upstream", name, "err", err)
 		return
 	}
-	rec := keyRecord{Attr: scheme.Attr, At: k.v.now().UTC(), Left: leftBases}
+	rec := keyRecord{Attr: scheme.Attr, At: k.v.now().UTC(), Left: p.left}
 	raw, err := json.Marshal(rec)
 	if err != nil {
 		log.Error("account records not moved to new keys", "upstream", name, "err", err)
 		return
 	}
-	done, taken, err := k.v.st.MoveKeys(moves, []store.Record{{Bucket: store.BucketSettings, Key: keySettingPrefix + name, Value: raw}})
+	var done, taken []store.Move
+	err = k.v.alone(func() error {
+		var err error
+		done, taken, err = k.v.st.MoveKeys(p.moves, []store.Record{{Bucket: store.BucketSettings, Key: keySettingPrefix + name, Value: raw}})
+		return err
+	})
 	if err != nil {
 		log.Error("account records not moved to new keys", "upstream", name, "err", err)
 		return
 	}
 	if len(taken) > 0 {
-		rec.Left = mergeLeft(rec.Left, taken)
+		rec.Left = p.mergeLeft(taken)
 		if raw, err := json.Marshal(rec); err == nil {
 			if err := k.v.st.Put(store.BucketSettings, keySettingPrefix+name, raw); err != nil {
 				log.Warn("records left under their former keys not noted", "upstream", name, "err", err)
 			}
 		}
 	}
-	movedBases := map[string]bool{}
+	moved := map[string]bool{}
 	for _, m := range done {
-		movedBases[baseKey(m.From)] = true
+		if a := p.account(m); a != "" {
+			moved[a] = true
+		}
 	}
+	// The blocks and the locks are read under their new keys before the
+	// move ends: an account is refused by either key until then.
+	if err := k.v.blocks.Load(); err != nil {
+		log.Error("Insigno blocks unreadable after the move: their accounts stay blocked", "err", err)
+	}
+	k.v.loadInactive()
+	k.v.seenMoved(pairs)
 	k.mu.Lock()
 	if ku := k.ups[name]; ku != nil {
 		ku.from, ku.left, ku.held = scheme.Attr, rec.Left, nil
 	}
 	k.mu.Unlock()
-	if err := k.v.blocks.Load(); err != nil {
-		log.Error("Insigno blocks unreadable after the move: their accounts stay blocked", "err", err)
-	}
+	k.leftBlocks()
 	k.v.ev.Emit(events.Event{Event: events.StoreKeysMigrated, Level: events.LevelMedium, Upstream: name,
-		Data: map[string]any{"upstream": name, "moved": len(movedBases), "left": len(rec.Left)}})
-	log.Info("account records moved to new keys", "upstream", name, "moved", len(movedBases), "left", len(rec.Left))
+		Data: map[string]any{"upstream": name, "moved": len(moved), "left": len(rec.Left)}})
+	log.Info("account records moved to new keys", "upstream", name, "moved", len(moved), "left", len(rec.Left))
+}
+
+// alone runs fn while no pass over the records of the accounts reads them
+// to write them back: those of the lock for inactivity and of the personal
+// data section.
+func (v *vaultState) alone(fn func() error) error {
+	return v.inactive.Alone(func() error { return v.priv.Alone(fn) })
+}
+
+// seenMoved gives the accounts the last pass over the copies saw their new
+// keys: an account with a new key has not left the copies (SPEC §32.3).
+func (v *vaultState) seenMoved(pairs map[string]string) {
+	v.lostMu.Lock()
+	defer v.lostMu.Unlock()
+	for from, to := range pairs {
+		if s, ok := v.seen[from]; ok && from != to {
+			delete(v.seen, from)
+			v.seen[to] = s
+		}
+	}
 }
 
 // keyGuardHolds is the typo guard of a move: more than guard_percent of
@@ -331,12 +497,37 @@ func keyPairs(accts []dirstate.Account) map[string]string {
 	return pairs
 }
 
-// plan lists the moves of the records whose key is a former key of pairs
-// and the keys of the records of upstream no known account matches: keys
-// of the form of a DN or an id_attribute key (the objectGUID keys of
+// movePlan is what a move does.
+type movePlan struct {
+	moves []store.Move
+	// accounts are the former account keys of the counted moves, by
+	// record.
+	accounts map[[2]string]string
+	// left are the account keys whose records stay.
+	left []string
+}
+
+// account is the former account key of a counted move; "" for another one.
+func (p *movePlan) account(m store.Move) string { return p.accounts[[2]string{m.Bucket, m.From}] }
+
+// mergeLeft adds to left the accounts of the moves a taken key stopped.
+func (p *movePlan) mergeLeft(taken []store.Move) []string {
+	left := slices.Clone(p.left)
+	for _, m := range taken {
+		if a := p.account(m); a != "" && !slices.Contains(left, a) {
+			left = append(left, a)
+		}
+	}
+	sort.Strings(left)
+	return left
+}
+
+// plan lists the moves of the records whose account key is a former key of
+// pairs and the keys of the records of upstream no known account matches:
+// keys of the form of a DN or an id_attribute key (the objectGUID keys of
 // Active Directory are shorter) and blocks of no other upstream.
-func (k *keyMover) plan(upstream string, pairs map[string]string, everyone map[string]bool) ([]store.Move, []string, error) {
-	var moves []store.Move
+func (k *keyMover) plan(upstream string, pairs map[string]string, everyone map[string]bool) (movePlan, error) {
+	p := movePlan{accounts: map[[2]string]string{}}
 	left := map[string]bool{}
 	targets := map[string]bool{}
 	for _, to := range pairs {
@@ -350,67 +541,32 @@ func (k *keyMover) plan(upstream string, pairs map[string]string, everyone map[s
 			}
 		}
 	}
-	for _, bucket := range keyBuckets {
-		keys, err := k.v.st.Keys(bucket)
+	for i := range accountBuckets {
+		bucket := &accountBuckets[i]
+		recs, err := bucket.records(k.v.st)
 		if err != nil {
-			return nil, nil, err
+			return movePlan{}, err
 		}
-		for _, key := range keys {
-			prefix, base := splitKey(bucket, key)
-			to, ok := pairs[base]
+		for _, r := range recs {
+			to, ok := pairs[r.account]
 			switch {
-			case ok && to != base:
-				m := store.Move{Bucket: bucket, From: key, To: prefix + to}
-				if linkBucket(bucket) {
-					m.Edit = vault.MovedLink(key)
+			case ok && to != r.account:
+				m := bucket.move(r, to)
+				p.moves = append(p.moves, m)
+				if bucket.counted(r) {
+					p.accounts[[2]string{m.Bucket, m.From}] = r.account
 				}
-				moves = append(moves, m)
-			case !ok && len(base) == keyLen && !everyone[base] && !targets[base] && (bucket != store.BucketBlocks || !other[base]):
-				left[base] = true
+			case ok || len(r.account) != keyLen || everyone[r.account] || targets[r.account]:
+			case bucket.name == store.BucketBlocks && other[r.account], !bucket.counted(r):
+			default:
+				left[r.account] = true
 			}
 		}
 	}
-	out := make([]string, 0, len(left))
-	for b := range left {
-		out = append(out, b)
-	}
-	sort.Strings(out)
-	return moves, out, nil
-}
-
-// linkBucket reports a bucket of links: their records name their key.
-func linkBucket(bucket string) bool {
-	return bucket == store.BucketLinks || bucket == store.BucketConsoleLinks || bucket == store.BucketTOTPLinks
-}
-
-// splitKey splits the prefix of a console 2FA or link not yet moved to
-// one 2FA per account off a record key.
-func splitKey(bucket, key string) (prefix, base string) {
-	if (bucket == store.BucketTOTP || bucket == store.BucketLinks) && strings.HasPrefix(key, adminKeyPrefix) {
-		return adminKeyPrefix, strings.TrimPrefix(key, adminKeyPrefix)
-	}
-	return "", key
-}
-
-// baseKey is the account key of a record key.
-func baseKey(key string) string {
-	return strings.TrimPrefix(key, adminKeyPrefix)
-}
-
-// mergeLeft adds the former keys of the moves a taken key stopped.
-func mergeLeft(left []string, taken []store.Move) []string {
-	seen := map[string]bool{}
-	for _, b := range left {
-		seen[b] = true
-	}
-	for _, m := range taken {
-		if b := baseKey(m.From); !seen[b] {
-			seen[b] = true
-			left = append(left, b)
-		}
-	}
-	sort.Strings(left)
-	return left
+	// The list of a held pass of deletion names its accounts by key.
+	p.moves = append(p.moves, privacy.MovedHeld(pairs))
+	p.left = slices.Sorted(maps.Keys(left))
+	return p, nil
 }
 
 // keyStatus is the state of the record keys of a generic upstream.
@@ -511,14 +667,18 @@ func (k *keyMover) stillThere(left []string) int {
 		want[b] = true
 	}
 	found := map[string]bool{}
-	for _, bucket := range keyBuckets {
-		keys, err := k.v.st.Keys(bucket)
+	for i := range accountBuckets {
+		bucket := &accountBuckets[i]
+		if bucket.owner != nil {
+			continue // reads the values; the records keep their own keys
+		}
+		recs, err := bucket.records(k.v.st)
 		if err != nil {
 			continue
 		}
-		for _, key := range keys {
-			if _, b := splitKey(bucket, key); want[b] {
-				found[b] = true
+		for _, r := range recs {
+			if want[r.account] && bucket.counted(r) {
+				found[r.account] = true
 			}
 		}
 	}

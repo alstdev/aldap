@@ -538,3 +538,75 @@ func TestTracker_Forget(t *testing.T) {
 		t.Errorf("bb: %q", r)
 	}
 }
+
+// TestSplitKey_Cases: the account key is the end of every record of an
+// account, whatever the name of the application holds.
+func TestSplitKey_Cases(t *testing.T) {
+	for _, tt := range []struct {
+		key, before, account string
+		lock                 bool
+	}{
+		{lockKey("k1", ""), prefixLockAccount, "k1", true},
+		{lockKey("k1", "a/b"), prefixLockApp + "a/b/", "k1", true},
+		{prefixBind + "app/k1", prefixBind + "app/", "k1", false},
+		{prefixStartAccount + "k1", prefixStartAccount, "k1", false},
+		{prefixStartApp + "app/k1", prefixStartApp + "app/", "k1", false},
+		{"other", "other", "", false},
+	} {
+		before, account := SplitKey(tt.key)
+		if before != tt.before || account != tt.account || IsLock(before) != tt.lock || IsLock(tt.key) != tt.lock {
+			t.Errorf("%q: %q, %q, lock %v", tt.key, before, account, IsLock(tt.key))
+		}
+	}
+}
+
+// TestTracker_Active: a bind needs its account while a limit is in force
+// there or somebody is locked, whole or there.
+func TestTracker_Active(t *testing.T) {
+	f := newFixture(t)
+	check := func(when string, app, other bool) {
+		t.Helper()
+		if f.tr.Active("app") != app || f.tr.Active("other") != other {
+			t.Errorf("%s: app %v, other %v", when, f.tr.Active("app"), f.tr.Active("other"))
+		}
+	}
+	check("without limits", false, false)
+	f.note(t, appRule("app"))
+	check("a limit of one application", true, false)
+	f.note(t, Limits{})
+	put := func(key string) {
+		t.Helper()
+		if err := f.st.Put(store.BucketInactivity, key, []byte(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.tr.Load(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(lockKey("k1", "app"))
+	check("a lock in one application", true, false)
+	put(lockKey("k2", ""))
+	check("a lock of an account", true, true)
+	var none *Tracker
+	if none.Active("app") {
+		t.Error("no tracker, yet active")
+	}
+}
+
+// TestTracker_Alone: nothing else changes the records meanwhile, and the
+// error of the work is returned.
+func TestTracker_Alone(t *testing.T) {
+	f := newFixture(t)
+	want := errors.New("work")
+	for _, tr := range []*Tracker{f.tr, nil} {
+		err := tr.Alone(func() error {
+			if tr != nil && tr.op.TryLock() {
+				t.Error("the records can be changed meanwhile")
+			}
+			return want
+		})
+		if !errors.Is(err, want) {
+			t.Errorf("error %v", err)
+		}
+	}
+}

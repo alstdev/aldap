@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 
+	"aldap/internal/dirstate"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/profile"
 	"aldap/internal/upstream"
@@ -34,6 +35,8 @@ type member struct {
 	ids  []string
 	guid string
 	up   string // upstream DN
+	// acct holds the record keys, for the ALDAP blocks.
+	acct dirstate.Account
 }
 
 // groupData is one virtual group with its computed members.
@@ -295,8 +298,7 @@ func (d *Directory) searchScoped(ctx context.Context, target string, scope upstr
 
 // memberAttrs are fetched for membership entries.
 func (d *Directory) memberAttrs() []string {
-	attrs := append([]string{d.rules.RDNAttr, attrObjectGUID}, identityAttrs...)
-	return attrs
+	return d.withKeyAttrs(append([]string{d.rules.RDNAttr, attrObjectGUID}, identityAttrs...))
 }
 
 // searchAll runs one upstream search and returns its entries; a base that
@@ -435,7 +437,7 @@ func (d *Directory) identityFilter(acct string) *ldapfilter.Filter {
 // newMember describes a group member; an entry without an rdn_attr value
 // gets the same opaque RDN transform gives it.
 func (d *Directory) newMember(e upstream.Entry) *member {
-	mb := &member{key: d.dedupeKey(e), rdn: d.virtualRDN(e), guid: e.First(attrObjectGUID), up: e.DN}
+	mb := &member{key: d.dedupeKey(e), rdn: d.virtualRDN(e), guid: e.First(attrObjectGUID), up: e.DN, acct: d.entryAccount(e)}
 	for _, a := range identityAttrs {
 		for _, v := range e.Get(a) {
 			mb.ids = append(mb.ids, strings.ToLower(v))
@@ -498,7 +500,7 @@ func (d *Directory) groupEntry(gd *groupData) *entry {
 	if d.blocksActive() {
 		members = make([]member, 0, len(gd.members))
 		for _, mb := range gd.members {
-			if !d.blockedAccount(mb.guid, mb.up) {
+			if !d.o.Blocks.BlockedAccount(&mb.acct) {
 				members = append(members, mb)
 			}
 		}

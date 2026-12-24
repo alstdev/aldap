@@ -165,6 +165,35 @@ func isLock(key string) bool {
 	return strings.HasPrefix(key, prefixLockAccount) || strings.HasPrefix(key, prefixLockApp)
 }
 
+// SplitKey cuts a record key before the account key at its end; account is
+// "" for the record of a limit, which is of no account.
+func SplitKey(key string) (before, account string) {
+	for _, p := range []string{prefixLockAccount, prefixLockApp, prefixBind, prefixStartAccount, prefixStartApp} {
+		if strings.HasPrefix(key, p) {
+			// A profile name may hold a slash, an account key does not.
+			i := strings.LastIndexByte(key, '/') + 1
+			return key[:i], key[i:]
+		}
+	}
+	return key, ""
+}
+
+// IsLock reports that the record key, or its part before the account key,
+// is of a lock.
+func IsLock(key string) bool { return isLock(key) }
+
+// Alone runs fn while no pass and no change of the records runs: the
+// records move to new account keys (SPEC §16.1). Load reads the locks after
+// it.
+func (t *Tracker) Alone(fn func() error) error {
+	if t == nil {
+		return fn()
+	}
+	t.op.Lock()
+	defer t.op.Unlock()
+	return fn()
+}
+
 // Load reads the locks into memory: called once the store is open and
 // again after it was unlocked. While the store is locked, or its records
 // cannot be read, the keys alone still lock (with no date), as the ALDAP
@@ -240,6 +269,26 @@ func (t *Tracker) LockedKeys() map[string]bool {
 		out[k[strings.LastIndexByte(k, '/')+1:]] = true
 	}
 	return out
+}
+
+// Active reports whether a bind in profile needs the account it is of: a
+// limit is in force for it, or somebody is locked, whole or there.
+func (t *Tracker) Active(profile string) bool {
+	if t == nil {
+		return false
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	if t.on(profile) {
+		return true
+	}
+	app := lockKey("", profile)
+	for k := range t.locks {
+		if strings.HasPrefix(k, prefixLockAccount) || strings.HasPrefix(k, app) {
+			return true
+		}
+	}
+	return false
 }
 
 // AccountLocked reports the lock of the whole account key.

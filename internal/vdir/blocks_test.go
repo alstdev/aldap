@@ -42,15 +42,15 @@ func (b *fakeBlocks) Blocked(guid, dn string) bool {
 	return b.dns[strings.ToLower(dn)]
 }
 
-// BlockedAccount matches an account keyed by id_attribute by its key
-// (keys) and any other as Blocked.
+// BlockedAccount matches an account keyed by id_attribute by its keys, the
+// present and the former one (keys), and any other as Blocked.
 func (b *fakeBlocks) BlockedAccount(a *dirstate.Account) bool {
 	if a.ID == "" {
 		return b.Blocked(a.GUID, a.DN)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.keys[a.Key()]
+	return b.keys[a.Key()] || a.PrevKey != "" && b.keys[a.PrevKey]
 }
 
 func (b *fakeBlocks) Any() bool { return b.any }

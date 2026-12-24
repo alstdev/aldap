@@ -238,7 +238,7 @@ func TestBlocks_LockedStore(t *testing.T) {
 	if !b.Blocked(aliceGUID, aliceDN) || !b.Blocked("", bobDN) || !b.Any() {
 		t.Fatal("locked store does not block")
 	}
-	if b.Blocked("", "uid=carol,ou=people,dc=example,dc=org") {
+	if carol := (Account{DN: "uid=carol,ou=people,dc=example,dc=org"}); b.BlockedAccount(&carol) {
 		t.Fatal("carol blocked")
 	}
 	if n := b.Sweep(); n != 0 {

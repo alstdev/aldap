@@ -1,8 +1,10 @@
 package cfgstore
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -182,5 +184,43 @@ func TestSeen(t *testing.T) {
 	}
 	if _, ok, err := c.Draft("key-a"); err != nil || !ok {
 		t.Errorf("the draft: %v, %v", ok, err)
+	}
+}
+
+// TestMovedDraft: a draft goes to another account key with all it holds;
+// the other records of an account do not name it.
+func TestMovedDraft(t *testing.T) {
+	for _, tt := range []struct{ key, before, account string }{
+		{prefixDraft + "k1", prefixDraft, "k1"},
+		{prefixSeen + "k1", prefixSeen, "k1"},
+		{"value/x", "value/x", ""},
+	} {
+		if before, account := SplitKey(tt.key); before != tt.before || account != tt.account {
+			t.Errorf("%q: %q, %q", tt.key, before, account)
+		}
+	}
+	if MovedDraft(prefixSeen+"k1", "k2") != nil {
+		t.Error("a record that names no account is edited")
+	}
+	d := Draft{Account: "k1", Name: "alice", Version: "v", Salt: "s", Values: map[string]string{"a": `"1"`}, Base: map[string]string{"a": "b"}}
+	raw, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := MovedDraft(prefixDraft+"k1", "k2")
+	out, err := edit(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Draft
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	d.Account = "k2"
+	if !reflect.DeepEqual(got, d) {
+		t.Errorf("draft %+v, want %+v", got, d)
+	}
+	if _, err := edit([]byte("{")); !errors.Is(err, store.ErrCorrupted) {
+		t.Errorf("a broken draft: %v", err)
 	}
 }

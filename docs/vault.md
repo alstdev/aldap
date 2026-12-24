@@ -409,6 +409,10 @@ inactive_restore = "self"       # self (default) or admin
 - The locks stay when a rule is turned off; the records of the last binds and of the start of the
   counting are deleted with the rule that needed them. The last bind of an account in an
   application is written at most once an hour, only while a rule is in force.
+- A lock refuses the account in every application, with a copy or without one, by every form of its
+  name: the directory is asked first which account a name is of (a UPN too) and for its
+  `id_attribute`. While a rule is in force or somebody is locked, an account that cannot be told
+  apart this way, or has no value of `id_attribute`, is refused (`unknown_account`).
 - A lock is a trace of activity: an account that left the copies with a lock gets a record of lost
   access, and the planned deletion removes its records when it anonymises the account.
 
@@ -562,7 +566,8 @@ moved later are not counted.
 ## Record keys
 
 The records of an account in the store (Insigno password with its history, 2FA, password link, Insigno
-block) are kept under a key of the account, never under its name:
+block, lock for inactivity, browsers and systems, personal data actions and requests, console draft)
+are kept under a key of the account, never under its name:
 
 | Directory | Key |
 |---|---|
@@ -582,7 +587,7 @@ Setting, changing or removing `id_attribute` moves the records:
    (`bind_fail` reason `keys_moving`) until the move is done. The emergency administrator signs in
    as usual.
 2. The move waits for the first complete sync of every copy of that upstream with the new
-   attribute. Then the records of every account of the copy move to the new key in one
+   attribute. Then all the records of every account of the copy move to the new key in one
    transaction, and `store_keys_migrated` (`upstream`, `moved`, `left`) is emitted. A restart in
    the middle loses nothing: the move starts again from the stored state.
 3. When more than `directory.guard_percent` of at least `directory.guard_min_users` accounts have no
@@ -590,7 +595,11 @@ Setting, changing or removing `id_attribute` moves the records:
    they are, the binds keep answering `unavailable`, and the overview names the attribute and the
    count. Correct `id_attribute` and reload.
 4. Records whose account the copy no longer has keep the old key and are not used; the overview
-   counts them per upstream.
+   counts them per upstream. The exception is an Insigno block: it still refuses the account with
+   that DN, and is lifted as any other.
+
+An Insigno block and a lock for inactivity hold all the time: until the move is done an account is
+looked for under both keys, in applications of `auth = "upstream"` too.
 
 Changing `id_attribute` back moves the records back the same way.
 

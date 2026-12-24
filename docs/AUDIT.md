@@ -143,7 +143,7 @@
 5. **`locks:write` і `admin`** можуть заблокувати будь-який IP/акаунт або ввімкнути lockdown — за дизайном; усі виклики аудитуються (`api_call`).
 6. **Admin-токен читає файли** через `include`/`*_file` та існування шляхів через `dry_run` — admin = оператор; обмеження `include` текою конфігу — див. А.10.
 7. **A7-I1..I3** (оракул 403, дублі токенів, `/metrics` через IPC) — прийнято як Low/Info.
-8. **Аудит сервісного акаунта** не покриває `adminCount=1`, `primaryGroupID` 512/519/544/548, well-known SID і перейменовані/локалізовані групи — рекомендація: порівнювати `objectSid` з well-known RID.
+8. **Аудит сервісного акаунта** не покриває `adminCount=1` і прав, наданих не через чотири адміністративні групи. Основна група, сталі SID, перейменовані й локалізовані групи — закрито в 38b-3 (0.87.0).
 9. **Постачання:** digest-піни DHI (A9-3), ruleset/захист тегів GitHub (A9-4), `image`-job на PR (A9-5), відтворюваність збірки (A9-7) — відкриті/прийняті, див. таблицю.
 10. **Читачі файлів без ліміту** (A10-11 частково): CA/cert/mock/template читаються `os.ReadFile` без обмеження розміру — довіряється оператору, який пише конфіг.
 
@@ -151,7 +151,7 @@
 
 - [ ] **AD / Windows Server 2025**: `aldap check --online` проти DC з «Require signing» по `ldap://` → очікувано помилка з кодом 8 і підказкою; по `ldaps://` і `starttls` — ок; анонімне читання RootDSE по 389 — перевірити, чи дозволене (клітинка ⁉️ вище).
 - [ ] **AD**: перевірити, що після 3 невірних паролів `badPwdCount` = 3 і `lockoutTime` = 0; повторити через `lock_duration` — одна невдача має заблокувати знову на 30 хв (ескалація).
-- [ ] **AD**: `audit_service_account` на акаунті з primaryGroupID = 512 (Domain Admins як primary group) — очікувано *не* спрацює (залишковий ризик 8).
+- [ ] **AD**: `audit_service_account` на акаунті з primaryGroupID = 512 (Domain Admins як primary group) — попередження й `insecure_config` (з 0.87.0).
 - [ ] **Застосунок**: власний CA / перевірка сертифіката (SPEC §14); формат paged cookie; поведінка при `sizeLimitExceeded` для `(memberOf=…)` у каталогах > `max_result_size`.
 - [ ] **Podman/systemd**: socket activation, `User=`, Quadlet під systemd — `docs/podman.md`.
 - [ ] **Windows**: named pipe ACL, Event Log, `kardianos/service` на Server 2012 R2 — `docs/windows.md`.

@@ -11,41 +11,52 @@ func inactiveReason(r upstream.Reason) bool {
 	return r == upstream.ReasonAccountInactive || r == upstream.ReasonAppInactive
 }
 
-// inactiveKey is the key the lock for inactivity knows the account a bind
-// resolved by: the key of the account in the copy, or, without a copy,
-// the key of its objectGUID or DN. A copy keyed by the value of
-// id_attribute knows an entry it does not hold by no key.
-func (d *Directory) inactiveKey(b *bindCtx) string {
-	if !b.resolved {
-		return ""
+// inactiveActive reports whether the lock for inactivity needs to know the
+// account of a bind.
+func (d *Directory) inactiveActive() bool {
+	return d.o.Inactive != nil && d.o.Inactive.Active(d.rules.Name)
+}
+
+// storedKey is the key the store has the records of the account under now:
+// the former one until they moved to new keys (SPEC §16.1).
+func (d *Directory) storedKey(a *dirstate.Account) string {
+	if d.keyScheme().Moving && a.PrevKey != "" {
+		return a.PrevKey
 	}
-	if d.o.Replica != nil {
-		if rd, err := d.replicaData(); err == nil {
-			if u := rd.lookupEntry(b.guid, b.target, d.rules.Kind == "ad"); u != nil {
-				return u.acct.Key()
-			}
+	return a.Key()
+}
+
+// inactiveRefusal is the reason the lock for inactivity refuses the
+// account by: its key or, while the records move, the former one.
+func (d *Directory) inactiveRefusal(a *dirstate.Account) upstream.Reason {
+	for _, key := range []string{a.Key(), a.PrevKey} {
+		if key == "" {
+			continue
+		}
+		if r := d.o.Inactive.Refusal(key, d.rules.Name); r != "" {
+			return upstream.Reason(r)
 		}
 	}
-	if d.keyScheme().Attr != "" {
-		return ""
-	}
-	guid := b.guid
-	if d.rules.Kind != "ad" {
-		guid = ""
-	}
-	return dirstate.AccountKey(guid, b.target)
+	return ""
 }
 
 // inactiveCheck refuses a user bind of an account locked for inactivity,
 // or whose access to this application was taken away for it, before the
-// password goes to the directory (SPEC §34).
+// password goes to the directory (SPEC §34). While the lock is in use an
+// account it cannot look up, not resolved or without a value of
+// id_attribute, is refused as unknown.
 func (d *Directory) inactiveCheck(b *bindCtx) *listener.Result {
-	if d.o.Inactive == nil {
+	if !d.inactiveActive() {
 		return nil
 	}
-	b.inactiveKey = d.inactiveKey(b)
-	if r := d.o.Inactive.Refusal(b.inactiveKey, d.rules.Name); r != "" {
-		b.reason = upstream.Reason(r)
+	a := d.boundAccount(b)
+	if !b.resolved || a.Key() == "" && a.PrevKey == "" {
+		b.reason = upstream.ReasonUnknownAccount
+		return refusal()
+	}
+	b.inactiveKey = d.storedKey(&a)
+	if r := d.inactiveRefusal(&a); r != "" {
+		b.reason = r
 		return refusal()
 	}
 	return nil
@@ -59,8 +70,8 @@ func (d *Directory) localInactive(b *bindCtx, u *replicaUser) upstream.Reason {
 	if d.o.Inactive == nil {
 		return ""
 	}
-	b.inactiveKey = u.acct.Key()
-	return upstream.Reason(d.o.Inactive.Refusal(b.inactiveKey, d.rules.Name))
+	b.inactiveKey = d.storedKey(&u.acct)
+	return d.inactiveRefusal(&u.acct)
 }
 
 // markBound tells the lock for inactivity about a successful bind of a

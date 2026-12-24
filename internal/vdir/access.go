@@ -52,7 +52,11 @@ func (d *Directory) serviceAttrList(keys dirstate.KeyScheme) []string {
 // withServiceAttrs adds the service attributes to an attribute list
 // (case-insensitively, without duplicates).
 func (d *Directory) withServiceAttrs(attrs []string, keys dirstate.KeyScheme) []string {
-	extra := d.serviceAttrList(keys)
+	return withAttrs(attrs, d.serviceAttrList(keys))
+}
+
+// withAttrs adds extra to attrs (case-insensitively, without duplicates).
+func withAttrs(attrs, extra []string) []string {
 	if len(extra) == 0 {
 		return attrs
 	}
@@ -104,6 +108,23 @@ func (d *Directory) keyScheme() dirstate.KeyScheme {
 		return dirstate.KeyScheme{}
 	}
 	return d.o.Access.Keys()
+}
+
+// withKeyAttrs adds to the attributes of a lookup those that tell the
+// record keys of a generic account (SPEC §16.1); nothing for Active
+// Directory, whose lookups read objectGUID themselves, and without
+// id_attribute.
+func (d *Directory) withKeyAttrs(attrs []string) []string {
+	return withAttrs(attrs, d.keyScheme().Attrs())
+}
+
+// entryAccount is the account of an upstream entry with its record keys:
+// objectGUID, the value of id_attribute (NoID without one value of it), or
+// the DN. The entry was read with withKeyAttrs.
+func (d *Directory) entryAccount(e upstream.Entry) dirstate.Account {
+	a := dirstate.Account{GUID: d.entryGUID(e), DN: e.DN}
+	d.keyScheme().Apply(&a, e.Get)
+	return a
 }
 
 // accessReasons maps the access state to bind_fail reasons.
@@ -371,6 +392,9 @@ type fileMember struct {
 	Key, RDN, DN string
 	IDs          []string
 	GUID, Up     string
+	// Acct holds the record keys of the member; a copy written before it
+	// existed decodes without a DN.
+	Acct dirstate.Account
 }
 
 // EncodeReplica encodes a copy of the profile for replica.db.
@@ -388,7 +412,7 @@ func (d *Directory) EncodeReplica(data any) ([]byte, error) {
 		for _, g := range rd.mem.groups {
 			fg := fileGroup{Name: g.g.Name, Members: make([]fileMember, len(g.members)), GID: g.gid}
 			for i, m := range g.members {
-				fg.Members[i] = fileMember{Key: m.key, RDN: m.rdn, DN: m.dn, IDs: m.ids, GUID: m.guid, Up: m.up}
+				fg.Members[i] = fileMember{Key: m.key, RDN: m.rdn, DN: m.dn, IDs: m.ids, GUID: m.guid, Up: m.up, Acct: m.acct}
 			}
 			f.Groups = append(f.Groups, fg)
 		}
@@ -428,7 +452,13 @@ func (d *Directory) DecodeReplica(b []byte) (any, int, error) {
 		}
 		gd := &groupData{g: g, members: make([]member, len(fg.Members)), gid: fg.GID}
 		for j, m := range fg.Members {
-			gd.members[j] = member{key: m.Key, rdn: m.RDN, dn: m.DN, ids: m.IDs, guid: m.GUID, up: m.Up}
+			gd.members[j] = member{key: m.Key, rdn: m.RDN, dn: m.DN, ids: m.IDs, guid: m.GUID, up: m.Up, acct: m.Acct}
+			if m.Acct.DN == "" {
+				gd.members[j].acct = dirstate.Account{DN: m.Up}
+				if d.rules.Kind == "ad" {
+					gd.members[j].acct.GUID = m.GUID
+				}
+			}
 		}
 		mem.groups = append(mem.groups, gd)
 		mem.byName[strings.ToLower(g.Name)] = gd

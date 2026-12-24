@@ -43,7 +43,12 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   bind until it binds again or closes; applications that keep user connections open should be
   restarted or wait for their connections to end (docs/vault.md).
 - **A locked store keeps every block,** also one whose end has passed: it is removed once the store
-  opens. Blocks cannot be listed, set or removed while the store is locked.
+  opens. Blocks cannot be listed, set or removed while the store is locked. For a directory with
+  `id_attribute` an account without a value of it is then refused while any block of such a
+  directory exists: the block cannot be told to be somebody else's.
+- **Change `id_attribute` with the store open.** A restart that changes it from one attribute to
+  another while the store stays locked leaves the blocks known by the former keys only: they hold
+  again when the store opens. Open the store first, then change the setting.
 - **A Keyholder slot has a daily release limit.** Every start, `aldapctl store unlock` and every
   reload that moves the second key half to the Keyholder uses one release.
 - **Store checks on Windows:** the `0700`/`0600` modes and the network file system check apply on
@@ -186,7 +191,7 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   limits of the `proxy` mode (SPEC §9); a firewall or a proxy that limits by prefix closes it.
 - **Without `id_attribute`, accounts of a directory without objectGUID are known by their DN:** for
   an LDAP directory other than AD, with `[[upstream]] id_attribute` empty, the Insigno password, the
-  2FA, the password link and the Insigno block of an account are kept under the SHA-256 of its
+  2FA, the password link, the Insigno block and every other record of an account are kept under the SHA-256 of its
   canonical DN, and an account created again with the same DN inherits them. `aldap check` and the
   overview warn; set `id_attribute` (`docs/vault.md`).
 - **A wrong password for a cheaper hash waits instead of computing** (E-7): after the hash costs

@@ -521,7 +521,7 @@ func (c *controller) UserCard(ctx context.Context, account string) (webapi.UserC
 		out.PanelRole = role
 	}
 	if v := d.state.vault; v != nil {
-		d.cardStore(v, &out, ca.acct.Key())
+		d.cardStore(v, &out, &ca.acct)
 	}
 	names := map[string]bool{}
 	for _, n := range accountNames(&ca.acct) {
@@ -546,13 +546,13 @@ func (c *controller) UserCard(ctx context.Context, account string) (webapi.UserC
 }
 
 // cardStore fills what the store knows about the account of a card.
-func (d *daemon) cardStore(v *vaultState, out *webapi.UserCard, key string) {
+func (d *daemon) cardStore(v *vaultState, out *webapi.UserCard, a *dirstate.Account) {
 	out.PasswordRemovable = out.OwnPassword && out.Left == nil && out.PanelRole == "" && v.directoryPage()
-	if b, ok := v.blocks.Find(key); ok {
+	if b, ok := v.blocks.Of(a); ok {
 		view := blockView(b)
 		out.Block = &view
 	}
-	out.Inactivity = d.accountInactivity(v, key)
+	out.Inactivity = d.accountInactivity(v, a.Key())
 }
 
 // UserBlock implements webapi.Panel. An account of the copies is blocked
@@ -573,6 +573,9 @@ func (c *controller) UserBlock(ctx context.Context, account string, req webapi.B
 	if err != nil {
 		return api.Block{}, err
 	}
+	if _, ok := v.blocks.Of(&ca.acct); ok {
+		return api.Block{}, blockError(dirstate.ErrBlocked)
+	}
 	b := dirstate.Block{Key: ca.acct.Key(), Account: ca.acct.Name(), DN: ca.acct.DN, Upstream: ca.upstream, Reason: req.Reason, By: by, Source: dirstate.SourcePanel}
 	if req.Until != nil {
 		b.Until = *req.Until
@@ -589,6 +592,11 @@ func (c *controller) UserBlock(ctx context.Context, account string, req webapi.B
 func (c *controller) UserUnblock(ctx context.Context, account, by string) error {
 	if ca, err := c.daemon().findCopyAccount(account); err == nil {
 		account = ca.acct.Key()
+		if v := c.daemon().state.vault; v != nil {
+			if b, ok := v.blocks.Of(&ca.acct); ok {
+				account = b.Key
+			}
+		}
 	}
 	return c.BlockRemove(ctx, account, by, dirstate.SourcePanel)
 }

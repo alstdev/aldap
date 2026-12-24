@@ -139,7 +139,7 @@ func New(version, commit, date string) *Metrics {
 	m.BuildInfo = gauge("build_info", "Build information.", "version", "commit", "date")
 	m.BuildInfo.WithLabelValues(version, commit, date).Set(1)
 	for _, c := range []prometheus.Collector{m.ConnectionsActive, m.BindsTotal, m.BindDuration, m.SearchesTotal, m.SearchResults, m.ProfileCost,
-		m.UpstreamQueriesTotal, m.UpstreamLatency, m.UpstreamUp, m.LocksActive, m.AttackActive, m.EventsTotal, m.EventsDroppedTotal, m.NotifyTotal,
+		m.UpstreamQueriesTotal, m.UpstreamLatency, m.UpstreamUp, m.UpstreamRefused, m.LocksActive, m.AttackActive, m.EventsTotal, m.EventsDroppedTotal, m.NotifyTotal,
 		m.CacheEntries, m.ReplicaAge, m.CertExpiry, m.KeyExchange, m.UpstreamKeyExchange, m.BuildInfo,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{})} {
 		reg.MustRegister(c)

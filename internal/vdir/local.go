@@ -191,7 +191,7 @@ func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindNa
 		}
 		return *refusal()
 	}
-	b.guid, b.target, b.resolved = u.acct.GUID, u.up, true
+	b.guid, b.target, b.resolved, b.acct = u.acct.GUID, u.up, true, u.acct
 	if state != "" {
 		// Counted and cached as a refusal of an unknown name, under the
 		// key of the state; the event keeps the reason (SPEC §18.1).
@@ -443,10 +443,14 @@ func (d *Directory) readings(password []byte) []reading {
 
 // directoryFallback checks the password of an account without an own
 // password in the directory: in the transition period, or to capture it.
-// The directory lock keeps the password from the directory; the refusal
-// looks like that of an unknown name (SPEC §18.1, §38.1).
-func (d *Directory) directoryFallback(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) listener.Result {
+// typed is the string of the bind password stands in. The directory lock
+// keeps the password from the directory; the refusal looks like that of an
+// unknown name and costs the same (SPEC §18.1, §38.1).
+func (d *Directory) directoryFallback(ctx context.Context, b *bindCtx, u *replicaUser, typed, password []byte) listener.Result {
 	if d.o.Guard.DirectoryLocked(b.key) {
+		if res := d.localRefuse(ctx, b, typed, ""); res.Code != ldap.LDAPResultInvalidCredentials {
+			return res
+		}
 		b.blocked = &ratelimit.Verdict{Reason: ratelimit.ReasonAccountLocked, Code: ldap.LDAPResultInvalidCredentials, Stay: true, Scope: ratelimit.ScopeDirectory}
 		return invalidCredentials
 	}
@@ -473,7 +477,7 @@ func (d *Directory) localPassword(ctx context.Context, b *bindCtx, u *replicaUse
 	case done:
 		return res
 	case m.out == vault.NoPassword && !second && d.mainFromDirectory(u, false):
-		return d.directoryFallback(ctx, b, u, password)
+		return d.directoryFallback(ctx, b, u, password, password)
 	case m.out == vault.NoPassword:
 		return d.localRefuse(ctx, b, password, upstream.ReasonNoLocalPassword)
 	case m.out != vault.OK:
@@ -744,7 +748,7 @@ func (d *Directory) secondFallback(ctx context.Context, b *bindCtx, u *replicaUs
 	case res != nil:
 		return *res
 	}
-	if got := d.directoryFallback(ctx, b, u, pw); got.Code != ldap.LDAPResultSuccess {
+	if got := d.directoryFallback(ctx, b, u, password, pw); got.Code != ldap.LDAPResultSuccess {
 		return got
 	}
 	if next.ask {

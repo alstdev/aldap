@@ -118,6 +118,9 @@ type Options struct {
 // (account_inactive, app_inactive; "" for none), Bound marks a successful
 // bind of it.
 type Inactivity interface {
+	// Active reports whether a bind in the profile needs its account: a
+	// limit is in force or somebody is locked.
+	Active(profile string) bool
 	Refusal(key, profile string) string
 	Bound(key, profile string) error
 }
@@ -160,12 +163,10 @@ type AccessOptions struct {
 	Lost func(key, name string) string
 }
 
-// Blocks reports ALDAP blocks (internal/dirstate). guid is the raw
-// objectGUID ("" when the directory has none), dn the upstream DN.
+// Blocks reports ALDAP blocks (internal/dirstate).
 type Blocks interface {
-	Blocked(guid, dn string) bool
-	// BlockedAccount is Blocked for an account of the copy: one keyed by
-	// id_attribute is matched by its key alone.
+	// BlockedAccount matches the account by the keys its entry tells
+	// (entryAccount).
 	BlockedAccount(a *dirstate.Account) bool
 	Any() bool
 }
@@ -894,7 +895,7 @@ func (d *Directory) renderUsers(sc *searchCtx, merged []upstream.Entry, traps in
 // fetchUsers runs the upstream searches of the profile sources (sc.reqs)
 // in parallel and merges them with de-duplication.
 func (d *Directory) fetchUsers(ctx context.Context, sc *searchCtx) ([]upstream.Entry, listener.Result) {
-	attrs := d.upstreamAttrs(sc)
+	attrs := d.withKeyAttrs(d.upstreamAttrs(sc))
 	limit := d.rules.Limits.MaxResultSize
 	if sc.req.SizeLimit > 0 && (limit <= 0 || sc.req.SizeLimit < limit) {
 		limit = sc.req.SizeLimit

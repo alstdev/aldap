@@ -98,10 +98,10 @@ func moveOne(tx *bolt.Tx, aead cipher.AEAD, m Move) (int, error) {
 		return 0, err
 	}
 	sealed := b.Get([]byte(m.From))
-	if sealed == nil || m.From == m.To {
+	if sealed == nil || m.From == m.To && m.Edit == nil {
 		return moveSkipped, nil
 	}
-	if b.Get([]byte(m.To)) != nil {
+	if m.From != m.To && b.Get([]byte(m.To)) != nil {
 		return moveTaken, nil
 	}
 	pt, err := unseal(aead, m.Bucket, m.From, sealed)
@@ -119,6 +119,9 @@ func moveOne(tx *bolt.Tx, aead cipher.AEAD, m Move) (int, error) {
 	}
 	if err := b.Put([]byte(m.To), out); err != nil {
 		return 0, err
+	}
+	if m.From == m.To {
+		return moveDone, nil
 	}
 	return moveDone, b.Delete([]byte(m.From))
 }

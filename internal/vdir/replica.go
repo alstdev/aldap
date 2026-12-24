@@ -293,6 +293,9 @@ func (m *membership) collides(rdn, _ string) bool {
 }
 
 func (d *Directory) replicaData() (*replicaData, error) {
+	if d.o.Replica == nil {
+		return nil, errNoReplica
+	}
 	data, _, ok := d.o.Replica.Current()
 	if !ok {
 		return nil, errNoReplica

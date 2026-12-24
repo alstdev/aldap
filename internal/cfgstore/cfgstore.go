@@ -75,6 +75,33 @@ type Draft struct {
 	Salt string `json:"salt,omitempty"`
 }
 
+// SplitKey cuts the record key of a draft, or of the explanations an
+// account closed, before the account; account is "" for a value.
+func SplitKey(key string) (before, account string) {
+	for _, p := range []string{prefixDraft, prefixSeen} {
+		if rest, ok := strings.CutPrefix(key, p); ok {
+			return p, rest
+		}
+	}
+	return key, ""
+}
+
+// MovedDraft returns the edit of the record key that moves to another
+// account (SPEC §16.1): a draft names its account. Nil: nothing to change.
+func MovedDraft(key, to string) func([]byte) ([]byte, error) {
+	if !strings.HasPrefix(key, prefixDraft) {
+		return nil
+	}
+	return func(raw []byte) ([]byte, error) {
+		var d Draft
+		if err := json.Unmarshal(raw, &d); err != nil {
+			return nil, fmt.Errorf("cfgstore: draft: %w", store.ErrCorrupted)
+		}
+		d.Account = to
+		return json.Marshal(d)
+	}
+}
+
 // EnsureSalt gives a draft without a salt a new one; it reports whether
 // it did.
 func (d *Draft) EnsureSalt() (bool, error) {

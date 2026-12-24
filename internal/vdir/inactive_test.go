@@ -20,6 +20,8 @@ type fakeInactive struct {
 	locks map[string]string // key + "/" + profile → reason
 	asked []string
 	bound []string // key + "/" + profile
+	// off: no limit is in force and nobody is locked.
+	off bool
 }
 
 func newFakeInactive() *fakeInactive { return &fakeInactive{locks: map[string]string{}} }
@@ -33,6 +35,8 @@ func (f *fakeInactive) lock(key, profile string) {
 	}
 	f.locks[key+"/"+profile] = string(upstream.ReasonAppInactive)
 }
+
+func (f *fakeInactive) Active(string) bool { return !f.off }
 
 func (f *fakeInactive) Refusal(key, profile string) string {
 	f.mu.Lock()

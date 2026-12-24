@@ -89,6 +89,10 @@ func AccountKey(guid, dn string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// hashKeyLen is the length of a key made of a DN or of a value of
+// id_attribute (hex SHA-256).
+const hashKeyLen = 2 * sha256.Size
+
 // IDKey is the record key of a kind = "generic" account keyed by the
 // value of id_attribute: hex SHA-256 of the value (SPEC §16.1).
 func IDKey(value string) string {
@@ -163,6 +167,7 @@ type Blocks struct {
 	mu    sync.RWMutex
 	byKey map[string]Block
 	byDN  map[string]string // canonical DN → key
+	left  map[string]bool   // keys the last move left behind
 }
 
 // New returns the blocks of st; call Load before use.
@@ -223,47 +228,129 @@ func (b *Blocks) Load() error {
 	return loadErr
 }
 
-// Blocked reports whether the account with this objectGUID ("" when the
-// directory has none) or upstream DN is blocked now.
+// Blocked reports whether the account with this objectGUID or, without
+// one (""), this upstream DN is blocked now, for a caller that knows
+// nothing more about it. A block kept under the value of id_attribute is
+// found by the DN of its record; while the records cannot be read, an
+// account known by its DN alone may be the one of any such block and is
+// taken as blocked. Of knows the key and is exact.
 func (b *Blocks) Blocked(guid, dn string) bool {
 	now := b.now()
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	if len(b.byKey) == 0 {
-		return false
-	}
-	if blk, ok := b.byKey[AccountKey(guid, dn)]; ok && blk.Active(now) {
+	if _, ok := b.ofDN(guid, dn, now); ok {
 		return true
 	}
-	if guid != "" {
-		if blk, ok := b.byKey[AccountKey("", dn)]; ok && blk.Active(now) {
-			return true
-		}
-	}
-	if dn == "" {
-		return false
-	}
-	if k, ok := b.byDN[canonicalDN(dn)]; ok {
-		blk := b.byKey[k]
-		return blk.Active(now)
-	}
-	return false
+	_, ok := b.pendingUnknown()
+	return ok && guid == ""
 }
 
-// BlockedAccount reports whether an account of a directory copy is
-// blocked now. An account keyed by the value of id_attribute is matched by
-// its key alone: a DN given again to another account does not take the
-// block of its former holder (SPEC §16.1). Any other account is matched
-// as Blocked does.
+// BlockedAccount reports whether an account is blocked now (Of).
 func (b *Blocks) BlockedAccount(a *Account) bool {
-	if a.ID == "" {
-		return b.Blocked(a.GUID, a.DN)
-	}
+	_, ok := b.Of(a)
+	return ok
+}
+
+// Of returns the block of an account in force now, looked for with all that
+// its directory entry tells of its keys (KeyScheme.Apply). An account
+// keyed by the value of id_attribute is matched by its key: a DN given
+// again to another account does not take the block of its former holder
+// (SPEC §16.1). While the records move to new keys the block may still be
+// under the former one (PrevKey): both are looked at. A block that stayed
+// under its former key, because the account was in no copy when the records
+// moved, still holds by the DN (SetLeft). An account without the value
+// (NoID) is known by its DN alone; any other one is keyed by objectGUID or
+// DN.
+func (b *Blocks) Of(a *Account) (Block, bool) {
 	now := b.now()
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	blk, ok := b.byKey[a.Key()]
-	return ok && blk.Active(now)
+	if len(b.byKey) == 0 {
+		return Block{}, false
+	}
+	if a.PrevKey != "" {
+		if blk, ok := b.ofKey(a.PrevKey, now); ok {
+			return blk, true
+		}
+	}
+	if a.ID == "" {
+		blk, ok := b.ofDN(a.GUID, a.DN, now)
+		if !ok && a.NoID {
+			return b.pendingUnknown()
+		}
+		return blk, ok
+	}
+	if blk, ok := b.ofKey(a.Key(), now); ok {
+		return blk, true
+	}
+	if blk, ok := b.ofKey(AccountKey("", a.DN), now); ok {
+		return blk, true
+	}
+	if len(b.left) > 0 {
+		if k := b.byDN[canonicalDN(a.DN)]; b.left[k] {
+			return b.ofKey(k, now)
+		}
+	}
+	return Block{}, false
+}
+
+// SetLeft names the keys of the records that stayed under their former keys
+// when the records of the accounts last moved (SPEC §16.1).
+func (b *Blocks) SetLeft(keys []string) {
+	left := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		left[k] = true
+	}
+	b.mu.Lock()
+	b.left = left
+	b.mu.Unlock()
+}
+
+// ofKey is the active block under key; the caller holds mu.
+func (b *Blocks) ofKey(key string, now time.Time) (Block, bool) {
+	blk, ok := b.byKey[key]
+	if !ok || !blk.Active(now) {
+		return Block{}, false
+	}
+	return blk, true
+}
+
+// ofDN is the active block of the objectGUID or the DN, or the one whose
+// record names the DN; the caller holds mu.
+func (b *Blocks) ofDN(guid, dn string, now time.Time) (Block, bool) {
+	if len(b.byKey) == 0 {
+		return Block{}, false
+	}
+	if blk, ok := b.ofKey(AccountKey(guid, dn), now); ok {
+		return blk, true
+	}
+	if guid != "" {
+		if blk, ok := b.ofKey(AccountKey("", dn), now); ok {
+			return blk, true
+		}
+	}
+	if dn == "" {
+		return Block{}, false
+	}
+	k, ok := b.byDN[canonicalDN(dn)]
+	if !ok {
+		return Block{}, false
+	}
+	return b.ofKey(k, now)
+}
+
+// pendingUnknown is a block known by its key alone that may be the value of
+// id_attribute: a hash, unlike the shorter objectGUID. The caller holds mu.
+func (b *Blocks) pendingUnknown() (Block, bool) {
+	for k := range b.byKey {
+		if len(k) != hashKeyLen {
+			continue
+		}
+		if blk := b.byKey[k]; blk.Pending {
+			return blk, true
+		}
+	}
+	return Block{}, false
 }
 
 // Any reports whether at least one block exists.

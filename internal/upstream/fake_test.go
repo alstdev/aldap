@@ -28,6 +28,8 @@ type fakeServer struct {
 	searches int
 	open     int
 	entries  []*ldap.Entry
+	// answer, when set, replaces entries.
+	answer func(req *ldap.SearchRequest) []*ldap.Entry
 	// passwords maps bind DN → password; a missing DN yields data 525.
 	passwords map[string]string
 	bindErr   error
@@ -119,6 +121,9 @@ func (c *fakeConn) Search(req *ldap.SearchRequest) (*ldap.SearchResult, error) {
 		})}}, nil
 	}
 	entries := c.srv.entries
+	if c.srv.answer != nil {
+		entries = c.srv.answer(req)
+	}
 	res := &ldap.SearchResult{Referrals: c.srv.referrals}
 	ctl, _ := ldap.FindControl(req.Controls, ldap.ControlTypePaging).(*ldap.ControlPaging)
 	if ctl == nil || c.srv.noPaging {

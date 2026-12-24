@@ -82,8 +82,12 @@ func (p *replicaDisk) write(s *cache.Snapshot) {
 }
 
 // follow records the accounts that appear in the copy and those that left
-// every copy (SPEC §27.6, §32.3).
+// every copy (SPEC §27.6, §32.3). While the records move to new keys every
+// account would look new: the next sync tells the new ones.
 func (p *replicaDisk) follow(data any) {
+	if p.v.keys.moving(p.upstream) {
+		return
+	}
 	p.v.collectCopy(vdir.ReplicaAccounts(data))
 	p.v.departures()
 }

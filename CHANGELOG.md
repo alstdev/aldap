@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.87.0]
+- **A change of `id_attribute`** takes every record of a person to the new key: the lock for inactivity, the log of actions with personal data, requests and copies of data, drafts of the console and the planned deletion too. Insigno blocks and locks for inactivity refuse all the while, in applications with and without a copy of the directory. A block of an account that was in no copy at that moment holds by the DN.
+- **Lock for inactivity**: an application without a copy of the directory refuses a locked account by every form of its name, also in a `kind = "generic"` directory. While a limit is in force, an account such an application cannot tell apart, or without a value of `id_attribute`, is refused (`unknown_account`).
+- **Insigno blocks with the store locked** hold for accounts known by `id_attribute`.
+- **Check of the service account** (`audit_service_account`): the administrative groups are found by their well-known SIDs, in any language, in the whole domain and as the primary group too. What cannot be checked is said to be not checked, in the log and in `aldap check --online`; for `kind = "generic"` always. An account that passed before may get a warning now.
+- The metric `aldap_upstream_service_refused` is served.
+- In the transition period a refusal by the counter of the directory takes as long as the one of an unknown name.
+- A filter with a binary value (`objectSid`, `objectGUID`) reaches the directory; it was answered with an error.
+
 ## [0.86.0]
 - **Limits of the directory**: `ratelimit.account_directory.window` is 35 minutes by default (it was 10), and wrong passwords less than that apart count in a row until the directory accepts a right one. `aldap check` warns about a window or a lock shorter than 30 minutes. A file that sets the window keeps its value.
 - **One sign-in, one server**: the password of a sign-in goes to one server of the directory; another server is tried only before the password was sent. A password the directory did not answer counts towards `account_directory`.

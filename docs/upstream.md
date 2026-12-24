@@ -36,6 +36,26 @@ success/failure counters (SPEC §5.2, §32.4):
 `error`. `GET /v1/upstreams` shows it as `cause` (`class`, `reason_code`,
 `ad_data`) for a server that is not `up`.
 
+## Check of the service account
+
+With `audit_service_account` a `kind = "ad"` directory is asked on start whether the service account
+is in Domain Admins, Enterprise Admins, Administrators or Account Operators: directly, through other
+groups, or as its primary group (`primaryGroupID`), which the directory does not list in `member`.
+The groups are found by their well-known SIDs in the whole domain, so their names, their language and
+`base_dn` do not matter. The result is one of:
+
+- «service account audit passed» (INFO);
+- a WARN and `insecure_config{what = service_account_admin}` with the groups;
+- «service account not checked» (WARN) with the reason: the account cannot read its own `objectSid`
+  and `primaryGroupID` or its primary group, or the directory did not answer 30 times. Check the
+  groups by hand;
+- «service account not checked» (INFO) for `kind = "generic"`: which groups are administrative there
+  is not known.
+
+`aldap check --online` shows the same in the row `audit`. Membership of Enterprise Admins in another
+domain of the forest shows through Administrators of the own domain, where that group is a member by
+default.
+
 ## Refusal of the service account (SPEC §32.4)
 
 A refusal by any server refuses the whole upstream: searches, user binds,

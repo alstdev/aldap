@@ -699,19 +699,52 @@ func TestHealth_KindsAndEvents(t *testing.T) {
 	})
 }
 
+// adDirectory makes the server answer as Active Directory does: the
+// service account cn=svc,dc=x with its primary group, and admin as the
+// administrative groups it is in.
+func adDirectory(fs *fakeServer, admin ...string) {
+	const domain = "\x01\x04\x00\x00\x00\x00\x00\x05\x15\x00\x00\x00\x01\x00\x00\x00\x02\x00\x00\x00\x03\x00\x00\x00"
+	fs.answer = func(req *ldap.SearchRequest) []*ldap.Entry {
+		switch {
+		case req.BaseDN == "cn=svc,dc=x":
+			return []*ldap.Entry{ldap.NewEntry(req.BaseDN, map[string][]string{"objectSid": {sidIn(domain, 1105)}, "primaryGroupID": {"513"}})}
+		case strings.HasPrefix(req.Filter, "(objectSid="):
+			return []*ldap.Entry{ldap.NewEntry("CN=Користувачі домену,CN=Users,dc=x", nil)}
+		case strings.Contains(req.Filter, RuleInChain):
+			out := make([]*ldap.Entry, 0, len(admin))
+			for _, dn := range admin {
+				out = append(out, ldap.NewEntry(dn, nil))
+			}
+			return out
+		}
+		return nil
+	}
+}
+
 func TestAudit_Cases(t *testing.T) {
 	ctx := context.Background()
 	cfg := testConfig("ldap://a")
 	cfg.AuditServiceAccount = true
+	cfg.BaseDN = "ou=users,dc=x" // the groups are looked for in the whole domain
 	u, fss, ev := newFake(t, cfg, 0)
-	fss[0].entries = []*ldap.Entry{ldap.NewEntry("CN=Domain Admins,CN=Users,dc=x", map[string][]string{"cn": {"Domain Admins"}})}
+	adDirectory(fss[0], "CN=Адміністратори домену,CN=Users,dc=x")
 	groups, err := u.AuditServiceAccount(ctx)
-	if err != nil || len(groups) != 1 || groups[0] != "CN=Domain Admins,CN=Users,dc=x" {
+	if err != nil || len(groups) != 1 || groups[0] != "CN=Адміністратори домену,CN=Users,dc=x" {
 		t.Fatalf("audit: %v %v", groups, err)
 	}
 	f := fss[0].lastReq.Filter
-	if !strings.Contains(f, "(member:1.2.840.113556.1.4.1941:=cn=svc,dc=x)") || !strings.Contains(f, "(cn=Domain Admins)") || !strings.Contains(f, "(cn=Account Operators)") {
-		t.Fatalf("filter %q", f)
+	for _, want := range []string{
+		`(member:1.2.840.113556.1.4.1941:=cn=svc,dc=x)`, `(member:1.2.840.113556.1.4.1941:=CN=`,
+		`\03\00\00\00\00\02\00\00)`, `\03\00\00\00\07\02\00\00)`, // Domain Admins, Enterprise Admins
+		`\05 \00\00\00 \02\00\00)`, `\05 \00\00\00$\02\00\00)`, // Administrators, Account Operators
+		`\03\00\00\00\01\02\00\00)`, // the primary group itself
+	} {
+		if !strings.Contains(f, want) {
+			t.Errorf("filter %q does not ask for %q", f, want)
+		}
+	}
+	if strings.Contains(f, "Admins") || fss[0].lastReq.BaseDN != "dc=x" {
+		t.Errorf("asked by name or in a part of the domain: %q in %q", f, fss[0].lastReq.BaseDN)
 	}
 	u.Start(ctx)
 	waitFor(t, "insecure_config", func() bool { return countWhat(ev, "service_account_admin") == 1 })
@@ -720,17 +753,11 @@ func TestAudit_Cases(t *testing.T) {
 		t.Fatalf("event %+v", e)
 	}
 	u.Close()
-	// Generic kind uses direct membership; base from RootDSE when base_dn is empty.
+	// An account in no such group passed.
 	cfg2 := testConfig("ldap://a")
-	cfg2.Kind = "generic"
-	cfg2.BaseDN = ""
-	u2, fss2, ev2 := newFake(t, cfg2, 0)
-	groups, err = u2.AuditServiceAccount(ctx)
-	if err != nil || len(groups) != 0 || !strings.Contains(fss2[0].lastReq.Filter, "(member=cn=svc,dc=x)") || fss2[0].lastReq.BaseDN != "dc=x" {
-		t.Fatalf("generic audit: %v %v %+v", groups, err, fss2[0].lastReq)
-	}
 	cfg2.AuditServiceAccount = true
-	u2.cfg.AuditServiceAccount = true
+	u2, fss2, ev2 := newFake(t, cfg2, 0)
+	adDirectory(fss2[0])
 	logs2 := &logCapture{}
 	u2.log = logs2.logger()
 	u2.Start(ctx)
@@ -821,6 +848,7 @@ func TestCheck_Findings(t *testing.T) {
 	cfg := testConfig("ldap://a", "ldap://b")
 	cfg.AuditServiceAccount = true
 	u, fss, _ := newFake(t, cfg, 0, 0)
+	adDirectory(fss[0])
 	fss[1].setAlive(false)
 	findings := u.Check(ctx, []string{"ou=users,dc=x"})
 	byKey := map[string]Finding{}
@@ -850,7 +878,7 @@ func TestCheck_Findings(t *testing.T) {
 	cfg2.AuditServiceAccount = true
 	cfg2.BaseDN = "dc=other"
 	u2, fss2, _ := newFake(t, cfg2, 0)
-	fss2[0].entries = []*ldap.Entry{ldap.NewEntry("CN=Administrators,CN=Builtin,dc=x", nil)}
+	adDirectory(fss2[0], "CN=Administrators,CN=Builtin,dc=x")
 	var warns, errs int
 	for _, f := range u2.Check(ctx, nil) {
 		switch {
