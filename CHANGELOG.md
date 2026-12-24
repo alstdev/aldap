@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.89.0]
+- **Sign-in history: a record belongs to the account, not to the login.** When a login changes or is given to somebody else, the card, the selections by a person and the copy of data show the sign-ins of the right person. The copy of data leaves out the records made before this version and those of a name no copy of the directory knew: they carry a name only (docs/limitations.md).
+- **Anonymisation** finds every record of the person in the sign-in history, former logins, locks and the sign-ins of the last second included. Of the data of an event the history keeps a fixed list of fields, none of which names a person.
+- **Planned deletion**: the access of an account is checked again right before its step. An account that got the access back while a pass was held keeps everything. While the copies of the directory are not current, a held pass is not confirmed: `503 copies_stale`, nothing is deleted.
+- **`events.hash_accounts`** hides the names of people in every field of an event, not only in `account`: a name in `data` becomes the hash, `upstream_dn` is dropped, the values of DNs and filters are `?`. Check the rules of a log collector that read these fields. The names of administrators in `by` stay.
+- New event `store_backup_downloaded` (`medium`): a copy of the store was taken through the API, by whom, from which address and how much. To get it in a notification channel, add it to `events` of the channel.
+- An error of a webhook names its host only, not the whole address.
+
 ## [0.88.0]
 - **Import: the same login is not the same person.** Without `--update` an account made here that the file names by its login keeps its password and is not linked to the entry of the source; a group and a unit found by the name are not linked either. The report names these accounts, with `--update` too.
 - **Import: the report shows what it grants**: the members each group gets, the state of new and changed accounts, and who gets or loses a role of the console.

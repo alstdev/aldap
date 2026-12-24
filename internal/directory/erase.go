@@ -151,6 +151,18 @@ func (d *Directory) Anonymise(id string, closed time.Time) error {
 	return err
 }
 
+// LostAccess reports whether the user id is marked for deletion or cannot
+// sign in, or is no longer in the directory: the condition of Anonymise.
+func (d *Directory) LostAccess(id string) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.loaded {
+		return false, ErrUnavailable
+	}
+	e := d.entries[id]
+	return e == nil || e.Kind != KindUser || e.marked() || !hasAccess(e.User, d.o.Now()), nil
+}
+
 // PurgeGroups removes the groups marked for deletion at or before before:
 // after privacy.grace_days nothing brings them back (SPEC §27.5). The
 // group of directory.posix.primary_group cannot be marked, so it is never

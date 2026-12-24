@@ -76,6 +76,8 @@ func newController(path string, required bool, o daemonOptions, d *daemon) *cont
 	if v := d.state.vault; v != nil {
 		f := basisFunc(c.privacyBasis)
 		v.basis.Store(&f)
+		keyOf := func(profile, name string) string { return c.daemon().signinKey(profile, name) }
+		d.state.keyOf.Store(&keyOf)
 		v.planned.Store(&plannedHooks{lost: c.lostAccounts, web: d.state.web.Load})
 		c.watchUnlock(v)
 	}

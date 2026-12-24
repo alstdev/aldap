@@ -28,6 +28,7 @@ import (
 	"aldap/internal/events"
 	"aldap/internal/inactivity"
 	"aldap/internal/privacy"
+	"aldap/internal/signin"
 	"aldap/internal/store"
 	"aldap/internal/vault"
 	"aldap/internal/vdir"
@@ -102,6 +103,7 @@ var accountBuckets = []accountBucket{
 	{name: store.BucketDataRequests, owner: privacy.RecordAccount, edit: editPrivacy, quiet: always},
 	{name: store.BucketDataCopies, owner: privacy.RecordAccount, edit: editPrivacy, quiet: always},
 	{name: store.BucketConsoleConfig, split: splitDraftKey, edit: cfgstore.MovedDraft, quiet: always},
+	{name: store.BucketSigninHistory, owner: signin.RecordAccount, edit: editSignin, quiet: always},
 }
 
 func always(string) bool { return true }
@@ -131,6 +133,8 @@ func splitDraftKey(key string) (before, account, after string) {
 func editLink(key, _ string) func([]byte) ([]byte, error) { return vault.MovedLink(key) }
 
 func editPrivacy(_, to string) func([]byte) ([]byte, error) { return privacy.MovedRecord(to) }
+
+func editSignin(_, to string) func([]byte) ([]byte, error) { return signin.MovedRecord(to) }
 
 // accountRecord is a record with the account it belongs to.
 type accountRecord struct {
@@ -394,6 +398,13 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 		return
 	}
 	pairs := keyPairs(accts)
+	if h := k.v.history; h != nil {
+		// The sign-ins on their way to the store go there with the new keys.
+		h.h.Move(pairs)
+		if err := h.h.Flush(); err != nil {
+			log.Warn("sign-in history: records not written before the move", "err", err)
+		}
+	}
 	p, err := k.plan(name, pairs, everyone)
 	if err != nil {
 		log.Error("account records not moved to new keys", "upstream", name, "err", err)

@@ -65,6 +65,43 @@ func TestErase_NoAccess(t *testing.T) {
 	}
 }
 
+// TestErase_LostAccess: only a user with access keeps the data; who is
+// disabled, past the end, marked or gone has lost it.
+func TestErase_LostAccess(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	people := f.ouID(t, "ou=people,dc=example,dc=org")
+	bob := f.user(t, "bob", people, func(in *UserInput) { in.Disabled = bp(true) })
+	eve := f.user(t, "eve", people)
+	if _, err := f.d.DeleteUser(eve.ID, nil, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, id string
+		lost     bool
+	}{
+		{"active", f.user(t, "ann", people).ID, false},
+		{"end not reached", f.user(t, "dan", people, func(in *UserInput) { in.Expires = sp("2099-01-01T00:00:00Z") }).ID, false},
+		{"disabled", bob.ID, true},
+		{"past the end", f.user(t, "fay", people, func(in *UserInput) { in.Expires = sp("2020-01-01T00:00:00Z") }).ID, true},
+		{"marked", eve.ID, true},
+		{"gone", "00000000-0000-4000-8000-000000000000", true},
+	} {
+		if lost, err := f.d.LostAccess(tc.id); err != nil || lost != tc.lost {
+			t.Errorf("%s: %v, %v, want %v", tc.name, lost, err, tc.lost)
+		}
+	}
+	if _, err := f.d.UpdateUser(bob.ID, UserInput{Disabled: bp(false)}, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if lost, err := f.d.LostAccess(bob.ID); err != nil || lost {
+		t.Errorf("access given back: %v, %v", lost, err)
+	}
+	if _, err := (&Directory{}).LostAccess(bob.ID); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("a directory not loaded: %v", err)
+	}
+}
+
 // TestErase_Anonymise covers TESTING 145 on the side of the directory:
 // the entry and its memberships go, the entryUUID stays with the year,
 // the number is never given again, the history stays with the login as

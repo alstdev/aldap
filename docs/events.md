@@ -21,7 +21,7 @@ scoring of `internal/ids` (`Engine.Note`). Producers never see the envelope.
 | `seq` | process-wide counter, monotonic; `GET /v1/events?after=<seq>`; `0` in the records of the sign-in history (`docs/vault.md`) |
 | `host` | `os.Hostname()` (override: `Options.Host`) |
 | `profile`, `conn_id`, `client_ip`, `client_port`, `tls`, `account`, `reason`, `failures`, `upstream`, `upstream_server`, `duration_ms` | the event fields; omitted when unset |
-| `account_hash` | `hex(sha256(salt ‖ account))` when `hash_accounts = true`; `account` is then dropped |
+| `account_hash` | `hex(sha256(salt ‖ account))` when `hash_accounts = true`; `account` is then dropped, and the names in `data` are hidden ([below](#names-with-hash_accounts)) |
 | `data` | copied from the event (`{}` when empty) |
 
 `data.filter_norm` / `data.filter` are passed through `events.RedactFilter`,
@@ -32,6 +32,21 @@ The salt comes from `events.salt_file`; without it a random salt is drawn at
 start (WARN: hashes change at every restart). The bus is created once per
 process and survives `SIGHUP`: `seq` keeps counting, the ring buffer keeps
 its history, only the sinks are rebuilt (`Bus.Configure`).
+
+### Names with `hash_accounts`
+
+With `hash_accounts = true` no event names the person it is about:
+
+- a name in `data` (`account`, `key` of a lock of an account, `target` of an action on an account)
+  becomes the same hash as `account_hash`, so the records of one person still belong together;
+- `upstream_dn` is dropped;
+- a DN keeps its place in the tree (`dc`, `ou`, `o`, `c`, `l`, `st`) and a filter its attributes; every
+  other value is `?` (`base`, `filter_norm`, `observed`, `added`, `removed`, `denied_terms`);
+- an address of the API that names an account (`path`) has the hash in its place.
+
+The names of the administrators and tokens who did something (`by`), of applications, units of the
+own directory and settings stay. A record in the memory of the process also has the key of the account
+(`Record.Key`), which no sink writes.
 
 ## Bus
 
@@ -102,13 +117,14 @@ SPEC §23.4 (docs/vault.md).
 | `store_keys_migrated` | medium | `upstream`, `moved`, `left`: the records of the accounts of a `kind = "generic"` upstream moved to the keys of its `id_attribute` in one transaction; `left` counts the records whose account the copy no longer has (they keep the old key and are shown on the overview) |
 | `store_backup_done` | low | `file` (the name of the copy in `[store.backup] dir`), `bytes`, `keep` (how many copies `[store.backup] keep` keeps): a scheduled copy, or one asked for at once (`aldapctl store backup-now`, the console), was written, checked and renamed (SPEC §16.1, §33.3) |
 | `store_backup_failed` | high | `reason`: `dir` (the directory of copies is missing or not a directory), `write` (the copy was not written or did not pass the check; nothing is left of it), `rotate` (the copy was made, an older one was not removed). The copies already there stay |
+| `store_backup_downloaded` | medium | `by` (the name of the API token; `local` on the IPC socket), `bytes`, `complete` (false: the copy broke off): a copy of the store was taken through the API (`GET /v1/store/backup`, `aldapctl store backup`); `client_ip` is the address of the caller |
 | `disk_low` | medium | `volume`: what the server keeps on the volume: `store`, `backup` (`[store.backup] dir`) or `events` (`[events.file]`); directories on one volume have one event, with the first of them; `free_percent`: the free space is below `server.disk_free_warn_percent` (SPEC §42.2). Checked every minute, on Linux |
 | `disk_ok` | low | `volume`, `free_percent`: the volume of a `disk_low` has enough free space again |
 | `breached_list_updated` | low | `source_host` (the host of the link, never the link: it may carry a token), `entries` (the entries the copy gives, after `breached_max_entries`): a list of `[vault.policy] breached_urls` was downloaded, checked and replaced the previous copy (SPEC §31.8). A list the server confirms unchanged (HTTP 304) sends nothing |
 | `breached_list_failed` | high | `source_host`, `reason`: `address` (an address of the internal network, in the link, a redirect or the answer of the name lookup), `redirect` (to another scheme than `https`, or more than three), `tls` (the certificate is not trusted), `status` (the server answered with an error), `too_large` (more than 256 MiB, alone or with the other lists), `format` (not in the format of `breached_file`), `timeout`, `network`, `store` (the copy was not written). The previous copy stays in force; the download is tried again after an hour |
 
 The blocked account is the envelope field `account` (hashed to `account_hash` with
-`hash_accounts = true`), not a `data` field: the bus hashes only the envelope field.
+`hash_accounts = true`).
 
 `bind_fail` reasons added with the store: `blocked_local` (an Insigno block), `store_locked` (an
 `auth = "local"` profile while the store is locked), `no_local_password` (an `auth = "local"`

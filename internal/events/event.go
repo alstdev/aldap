@@ -62,6 +62,9 @@ const (
 	// StoreBackupFailed reports a scheduled copy that was not made, or a
 	// rotation that failed; the copies already there stay.
 	StoreBackupFailed = "store_backup_failed"
+	// StoreBackupDownloaded reports a copy of the store taken through the
+	// API: who took it, from which address, how much and whether whole.
+	StoreBackupDownloaded = "store_backup_downloaded"
 	// DiskLow reports a volume with less free space than
 	// server.disk_free_warn_percent, DiskOK the end of it (SPEC §42.2):
 	// what the server keeps there and the free space, never a path.
@@ -268,6 +271,10 @@ type Event struct {
 	TLS *bool
 	// Account is the bind name as presented by the client (never a password).
 	Account string
+	// Key is the record key of the account (dirstate.Account.Key) when the
+	// sender knows it. It ties the records of one person together in this
+	// process and in the sign-in history: no sink and no API answer has it.
+	Key string
 	// Reason is the event-specific reason (bind_fail, bind_blocked, rate_limited).
 	Reason string
 	// Failures is the failure counter that accompanies bind_fail and lock (0 = unset).

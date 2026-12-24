@@ -532,7 +532,14 @@ func (c *controller) UserCard(ctx context.Context, account string) (webapi.UserC
 			out.Locks = append(out.Locks, lockView(l))
 		}
 	}
+	key := ca.acct.Key()
 	d.state.bus.Each(0, func(r events.Record) bool {
+		if r.Key != "" {
+			if r.Key == key {
+				out.History = append(out.History, r)
+			}
+			return true
+		}
 		target, _ := r.Data["target"].(string) //nolint:errcheck // absent in most events
 		if (r.Account != "" && names[ratelimit.AccountKey(r.Account)]) || (r.Event == events.AdminAction && names[ratelimit.AccountKey(target)]) {
 			out.History = append(out.History, r)

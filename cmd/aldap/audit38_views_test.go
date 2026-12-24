@@ -195,7 +195,8 @@ func TestAudit38_EventsByRole(t *testing.T) {
 	l := p.signedIn(t, "vera", config.RoleViewer)
 	bus := p.r.d.state.bus
 	for i := range 5 {
-		bus.Emit(events.Event{Event: events.BindOK, Profile: "app", Account: "eve", ClientIP: "192.0.2.7", Data: map[string]any{"bind_kind": "user", "server_only": i}})
+		// An address each: the history joins equal sign-ins of an hour.
+		bus.Emit(events.Event{Event: events.BindOK, Profile: "app", Account: "eve", ClientIP: fmt.Sprintf("192.0.2.%d", 10+i), Data: map[string]any{"bind_kind": "user", "server_only": i}})
 		bus.Emit(events.Event{Event: events.BindOK, Profile: "app", Account: tClientDN, ClientIP: "192.0.2.7", Data: map[string]any{"bind_kind": "client"}})
 		bus.Emit(events.Event{Event: events.WebLoginOK, Account: "ann", ClientIP: "192.0.2.7", Data: map[string]any{"app": webapi.AppAdmin}})
 		bus.Emit(events.Event{Event: events.ConfigReload, Data: map[string]any{"errors": []string{"server_only"}}})

@@ -508,6 +508,16 @@ type call struct {
 	system string
 }
 
+// actor names who makes the call in the log of actions with personal data
+// and in the events of the core.
+func (c *call) actor() privacy.Actor {
+	a := privacy.Actor{By: c.token, Role: privacy.RoleAPI}
+	if c.kind != kindIPC {
+		a.IP = c.ip
+	}
+	return a
+}
+
 // audited reports whether the log of events has an api_call of the call.
 // The own directory holds people's data: reading it is audited too.
 func (c *call) audited(rt route, status int) bool {
@@ -535,7 +545,7 @@ func (s *Server) wrap(k kind, rt route) http.Handler {
 		if s.authorize(rec, r, c, rt.Scope) {
 			// The log of actions with personal data names the token
 			// (SPEC §27.6).
-			r = r.WithContext(privacy.WithActor(r.Context(), privacy.Actor{By: c.token, Role: privacy.RoleAPI}))
+			r = r.WithContext(privacy.WithActor(r.Context(), c.actor()))
 			rt.h(s, rec, r, c)
 		}
 	})

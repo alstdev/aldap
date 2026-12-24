@@ -118,7 +118,7 @@ func (d *Directory) bindFail(b *bindCtx, res listener.Result, start time.Time) {
 		level = events.LevelMedium // the attacker reached the directory's lockout
 	}
 	ev := c.Event(events.BindFail, level)
-	ev.Account = b.account
+	ev.Account, ev.Key = b.account, d.recordKey(b)
 	ev.Reason = string(b.reason)
 	ev.Upstream, ev.UpstreamServer = d.upstreamName(), b.server
 	ev.Duration = d.now().Sub(start)
@@ -137,7 +137,7 @@ func (d *Directory) bindFail(b *bindCtx, res listener.Result, start time.Time) {
 func (d *Directory) bindOK(b *bindCtx, start time.Time) {
 	c := b.conn
 	ev := c.Event(events.BindOK, events.LevelLow)
-	ev.Account = b.account
+	ev.Account, ev.Key = b.account, d.recordKey(b)
 	ev.Upstream, ev.UpstreamServer = d.upstreamName(), b.server
 	ev.Duration = d.now().Sub(start)
 	ev.Data = map[string]any{"bind_kind": string(b.kind)}
@@ -203,7 +203,7 @@ func (d *Directory) blocked(b *bindCtx, v ratelimit.Verdict) listener.Result {
 func (d *Directory) blockedEvent(b *bindCtx, v ratelimit.Verdict) {
 	c := b.conn
 	ev := c.Event(events.BindBlocked, events.LevelMedium)
-	ev.Account = strings.TrimSpace(b.name)
+	ev.Account, ev.Key = strings.TrimSpace(b.name), d.recordKey(b)
 	ev.Reason = v.Reason
 	ev.Data = map[string]any{"reason": v.Reason}
 	if v.Scope != "" {
@@ -712,6 +712,16 @@ func (d *Directory) boundAccount(b *bindCtx) dirstate.Account {
 		}
 	}
 	return b.acct
+}
+
+// recordKey is the record key of the account the bind resolved (Event.Key);
+// "" when it resolved none.
+func (d *Directory) recordKey(b *bindCtx) string {
+	if !b.resolved {
+		return ""
+	}
+	a := d.boundAccount(b)
+	return a.Key()
 }
 
 // blockedBind reports whether the account a bind resolved has an ALDAP

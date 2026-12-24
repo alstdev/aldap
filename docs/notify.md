@@ -52,6 +52,7 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `op_denied` | `op` |
 | `config_reload` | `ok` |
 | `store_backup_done` | `bytes`, `keep` |
+| `store_backup_downloaded` | `bytes`, `complete` |
 | `store_backup_failed` | `reason` (`dir`, `write`, `rotate`) |
 | `disk_low`, `disk_ok` | `volume`, `free_percent` |
 | `breached_list_updated` | `source_host`, `entries` |

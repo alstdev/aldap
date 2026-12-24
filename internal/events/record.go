@@ -37,6 +37,8 @@ type Record struct {
 
 	// Time is the parsed ts (not serialized).
 	Time time.Time `json:"-"`
+	// Key is Event.Key (not serialized).
+	Key string `json:"-"`
 
 	// flush marks a barrier record used by Bus.Flush (never serialized).
 	flush chan struct{}
@@ -60,7 +62,7 @@ func (r Record) JSON() []byte {
 // the producer do not leak into the stored record.
 func newRecord(e Event, ts time.Time, id string, seq uint64, host string) Record {
 	r := Record{Schema: SchemaID, TS: ts.UTC().Format(tsLayout), Time: ts.UTC(), ID: id, Seq: seq, Event: e.Event, Level: e.Level, Host: host,
-		Profile: e.Profile, ConnID: e.ConnID, ClientIP: e.ClientIP, ClientPort: e.ClientPort, TLS: e.TLS, Account: e.Account,
+		Profile: e.Profile, ConnID: e.ConnID, ClientIP: e.ClientIP, ClientPort: e.ClientPort, TLS: e.TLS, Account: e.Account, Key: e.Key,
 		Reason: e.Reason, Upstream: e.Upstream, UpstreamServer: e.UpstreamServer, Data: map[string]any{}}
 	if r.Level == "" {
 		r.Level = LevelLow

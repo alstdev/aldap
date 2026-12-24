@@ -295,7 +295,10 @@ func (h *Handler) plannedConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := h.core.AdminConfirmHeld(r.Context(), p.who, token, code)
+	var refused *core.Error
 	switch {
+	case errors.As(err, &refused) && refused.Code == "copies_stale":
+		web.Redirect(w, withNotice(pathPlanned, "copies-stale"))
 	case err == nil && res.Skipped > 0:
 		web.Redirect(w, withNotice(pathPlanned, "deletion-partial"))
 	case err == nil:

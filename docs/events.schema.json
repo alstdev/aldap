@@ -22,7 +22,7 @@
         "api_call", "startup", "shutdown",
         "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
         "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
-        "store_backup_done", "store_backup_failed", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed",
+        "store_backup_done", "store_backup_failed", "store_backup_downloaded", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed",
         "password_set", "password_changed", "password_removed", "password_captured",
         "password_link_created", "password_link_used", "password_link_revoked",
         "totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
@@ -345,6 +345,23 @@
               "server": { "type": "string" },
               "reason_code": { "type": "integer", "minimum": 1 },
               "ad_data": { "type": "string", "pattern": "^[0-9a-f]+$" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "store_backup_downloaded" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["by", "bytes", "complete"],
+            "additionalProperties": false,
+            "properties": {
+              "by": { "type": "string", "minLength": 1 },
+              "bytes": { "type": "integer", "minimum": 0 },
+              "complete": { "type": "boolean" }
             }
           }
         }

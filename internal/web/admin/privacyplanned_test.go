@@ -239,6 +239,18 @@ func TestPlanned_Confirm(t *testing.T) {
 	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathPlanned+"?notice=changed" {
 		t.Errorf("old token: %d %q", r.Code, r.Header().Get("Location"))
 	}
+	stale := func(v bool) {
+		e.core.mu.Lock()
+		defer e.core.mu.Unlock()
+		e.core.privacy.stale = v
+	}
+	stale(true)
+	r = e.act(pathPlannedConfirm, url.Values{"token": {"t2"}, "code": {testCode}})
+	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathPlanned+"?notice=copies-stale" || e.core.privacyState().confirmed != 0 {
+		t.Errorf("copies out of date: %d %q", r.Code, r.Header().Get("Location"))
+	}
+	e.has(e.get(pathPlanned+"?notice=copies-stale"), "done.copies_stale")
+	stale(false)
 	r = e.act(pathPlannedConfirm, url.Values{"token": {"t2"}, "code": {testCode}})
 	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathPlanned+"?notice=deletion-done" || e.core.privacyState().confirmed != 1 {
 		t.Fatalf("confirm: %d %q", r.Code, r.Header().Get("Location"))

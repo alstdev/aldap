@@ -4267,8 +4267,9 @@ paths:
       x-scope: admin
       description: |
         Runs the held pass at once with the token of the list it was read with: only the steps
-        of that list still due. 409 held_changed when the list changed or was run since. The
-        steps cannot be undone. Emits data_deleted and data_anonymised with the counts.
+        of that list still due. 409 held_changed when the list changed or was run since. An
+        account that got the access back is left out; 503 copies_stale while the copies of the directory are
+        not current, and nothing is deleted. The steps cannot be undone. Emits data_deleted and data_anonymised with the counts.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/HeldConfirm" } } } }
       responses:
         "200": { description: run, content: { application/json: { schema: { $ref: "#/components/schemas/HeldResult" } } } }

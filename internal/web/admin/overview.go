@@ -323,7 +323,8 @@ var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the e
 	"sync_held": "event.sync_held", "sync_approved": "event.sync_approved", "sync_rejected": "event.sync_rejected",
 	"sync_expiry_warning": "event.sync_expiry_warning", "store_keys_migrated": "event.store_keys_migrated",
 	"store_backup_done": "event.store_backup_done", "store_backup_failed": "event.store_backup_failed",
-	"disk_low": "event.disk_low", "disk_ok": "event.disk_ok",
+	"store_backup_downloaded": "event.store_backup_downloaded",
+	"disk_low":                "event.disk_low", "disk_ok": "event.disk_ok",
 	"breached_list_updated": "event.breached_list_updated", "breached_list_failed": "event.breached_list_failed",
 	"breached_passwords_found": "event.breached_passwords_found", "password_breached": "event.password_breached",
 	"password_must_change": "event.password_must_change",
@@ -423,6 +424,16 @@ var eventTexts = map[string]func(*ui.Catalog, core.Event) string{
 			return cat.N("event.store_backup_kept", int(keep))
 		}
 		return ""
+	},
+	"store_backup_downloaded": func(cat *ui.Catalog, e core.Event) string {
+		by, _ := e.Data["by"].(string) //nolint:errcheck // "" for another type
+		if by == "" {
+			return ""
+		}
+		if whole, ok := e.Data["complete"].(bool); ok && !whole {
+			return cat.T("event.store_backup_downloaded_part", "by", by)
+		}
+		return cat.T("event.store_backup_downloaded_by", "by", by)
 	},
 	"upstream_up": func(cat *ui.Catalog, e core.Event) string {
 		if e.UpstreamServer != "" {

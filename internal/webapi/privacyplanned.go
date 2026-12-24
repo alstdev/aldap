@@ -83,6 +83,10 @@ func (s *Server) handleHeldConfirm(w http.ResponseWriter, r *http.Request, c *ca
 }
 
 func (s *Server) plannedError(w http.ResponseWriter, err error) {
+	if errors.Is(err, privacy.ErrCopiesStale) {
+		writeError(w, http.StatusServiceUnavailable, "copies_stale", err.Error())
+		return
+	}
 	if errors.Is(err, privacy.ErrHeldChanged) {
 		writeError(w, http.StatusConflict, "held_changed", "the held list changed or was run: read it again")
 		return

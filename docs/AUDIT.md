@@ -177,7 +177,7 @@
 - Блокування акаунта без урахування IP — DoS «3 невдачі з будь-якого IP на 15 хв» (за задумом SPEC §9: блок ALDAP раніше за lockout AD; пом'якшення — `allow_accounts`, `ratelimit.allow_cidrs`).
 - Honeytoken-bind блокує IP на 24 год: спільний IP застосунку, якого немає в `ratelimit.allow_cidrs`, ставить застосунок в outage (відомий компроміс, описаний у `docs/security.md`).
 - Змішані local+upstream терми в `Or/Not` дають повний пейджинг (на поточному коді обмежено `limit+1`, A3-2); накопичення upstream-відповідей у replica sync.
-- `events.hash_accounts` хешує лише поле `account`; `data.key`, `data.account`, `filter_norm` лишаються відкритим текстом.
+- `events.hash_accounts` хешує лише поле `account`; `data.key`, `data.account`, `filter_norm` лишаються відкритим текстом. Закрито у Stage 38b: імена в полях `data` приховуються (`docs/events.md`).
 - `intrusion.honeytoken.enabled=false` лишає lock на 24 год (`vdir.New` підставляє дефолт).
 - IP-ключі лімітів — per-/128: IPv6-ротація обходить IP-ліміти (залишковий ризик, див. нижче).
 - CI: `golangci-lint@latest`/`go-licenses@latest` у Makefile, `version: latest` в golangci-lint-action, образи `:latest` у compose; `release.yml` на `pull_request` дає job `image` доступ до `DHI_TOKEN` (A9-5). Субагент читав `main`, де Actions були на плаваючих тегах — на гілці аудиту вони закріплені за SHA (A9-2).

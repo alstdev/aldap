@@ -108,6 +108,9 @@ var (
 	// ErrHeldChanged: no pass is held, or the list held is not the one
 	// the confirmation was made for.
 	ErrHeldChanged = errors.New("privacy: the held list of deletion changed; check it again")
+	// ErrCopiesStale: the copies of the directory are not current, so it
+	// is not known who has the access back.
+	ErrCopiesStale = errors.New("the copies of the directory are not current, so it is not known who has the access back: nothing was deleted; try again later")
 )
 
 // Record keys of the bucket planned_deletion besides the account keys.
@@ -216,6 +219,9 @@ func (r PassResult) Deleted() bool {
 
 // Executor deletes what the section does not keep itself.
 type Executor interface {
+	// LostAccess reports whether the account still has no access: nothing
+	// of a person who got it back is deleted.
+	LostAccess(ctx context.Context, p Planned) (bool, error)
 	// DeleteSecrets deletes the own password with its history and NT
 	// hash, the 2FA secret, the password links and the sign-in counters
 	// of the account.
@@ -668,7 +674,8 @@ func (s *Service) hold(due []Planned, now time.Time) error {
 
 // ConfirmHeld runs the held pass whose token the administrator confirmed:
 // exactly the accounts of its list that are still due. A list held anew
-// since, or no list, is ErrHeldChanged.
+// since, or no list, is ErrHeldChanged. The caller runs Track first, so
+// that an account with its access back is not due any more.
 func (s *Service) ConfirmHeld(ctx context.Context, token string, exec Executor) (PassResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -702,14 +709,19 @@ func (s *Service) run(ctx context.Context, exec Executor, due []Planned, res *Pa
 	anonymised := map[string]int{}
 	for i := range due {
 		p := &due[i]
-		var err error
-		switch p.Step {
-		case StepSecrets:
+		still, err := exec.LostAccess(ctx, *p)
+		if err == nil && !still {
+			res.Skipped++
+			continue
+		}
+		switch {
+		case err != nil:
+		case p.Step == StepSecrets:
 			err = s.runSecrets(ctx, exec, p)
 			if err == nil {
 				res.Secrets++
 			}
-		case StepAnonymise:
+		case p.Step == StepAnonymise:
 			var done bool
 			done, err = s.runAnonymise(ctx, exec, p)
 			if done {

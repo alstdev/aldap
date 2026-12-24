@@ -7,7 +7,9 @@ package main
 // the records past the term, with data_deleted and a rewrite of the
 // files of the store; in proxy, without the section of personal data,
 // the same pass runs for the history alone. Anonymisation removes the
-// names of the person from the history.
+// names of the person from the history. A record belongs to the account
+// with its record key, so a login given to another person takes nothing of
+// the former holder with it.
 
 import (
 	"context"
@@ -22,8 +24,10 @@ import (
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
 	"aldap/internal/privacy"
+	"aldap/internal/ratelimit"
 	"aldap/internal/signin"
 	"aldap/internal/store"
+	"aldap/internal/vdir"
 	"aldap/internal/webapi"
 )
 
@@ -141,13 +145,14 @@ func (v *vaultState) signinPass(now time.Time) {
 	}
 }
 
-// forgetSignins removes the names of an anonymised account from the
-// history; names are the names it signed in with.
-func (v *vaultState) forgetSignins(names []string) error {
+// forgetSignins removes an anonymised account from the history: the
+// records with its key, and those without a key under names, the names it
+// signed in with.
+func (v *vaultState) forgetSignins(key string, names []string) error {
 	if v.history == nil {
 		return nil
 	}
-	q := signin.Query{Accounts: names}
+	q := signin.Query{Accounts: names, Keys: []string{key}}
 	for _, n := range names {
 		if h, ok := v.accountHash(n); ok {
 			q.Hashes = append(q.Hashes, h)
@@ -155,6 +160,38 @@ func (v *vaultState) forgetSignins(names []string) error {
 	}
 	_, err := v.history.h.Forget(q)
 	return err
+}
+
+// signinKey is the record key of the one account the name of a sign-in
+// denotes in the copies of the directory: in the copy of the profile, when
+// it has one, else in all of them; "" when no account or several have it.
+// It reads the indexes of the copies.
+func (d *daemon) signinKey(profile, name string) string {
+	if x := d.state.vault.ownIndex(); x != nil {
+		a, ok := x.named(name)
+		if !ok {
+			return ""
+		}
+		return a.Key()
+	}
+	key := ""
+	for _, sp := range d.profiles {
+		if sp.cache == nil || sp.cache.replica == nil || (profile != "" && sp.name != profile) {
+			continue
+		}
+		data, _, ok := sp.cache.replica.Current()
+		if !ok {
+			continue
+		}
+		for _, a := range vdir.ReplicaAccountsNamed(data, ratelimit.AccountKey(name), strings.TrimSpace(name)) {
+			k := a.Key()
+			if k == "" || (key != "" && key != k) {
+				return ""
+			}
+			key = k
+		}
+	}
+	return key
 }
 
 // signinNames are the names an account to anonymise signed in with: the
@@ -203,6 +240,7 @@ func (c *controller) prepareSignins(ctx context.Context, q signin.Query, act str
 	if ca, err := d.findCopyAccount(q.Accounts[0]); err == nil {
 		names = addNames(names, signinNamesOf(&ca.acct)...)
 		key = ca.acct.Key()
+		q.Keys = []string{key}
 		d.recordData(ctx, key, privacy.LogEntry{Action: act, What: []string{whatSigninHistory}})
 	}
 	q.Accounts = names
@@ -270,6 +308,13 @@ func (d *daemon) recordSigninExport(ctx context.Context, recs []events.Record, d
 	}
 	seen, names := map[string]bool{done: true}, map[string]bool{}
 	for i := range recs {
+		if k := recs[i].Key; k != "" {
+			if !seen[k] {
+				seen[k] = true
+				d.recordData(ctx, k, privacy.LogEntry{Action: privacy.ActExport, What: []string{whatSigninHistory}})
+			}
+			continue
+		}
 		n := strings.ToLower(recs[i].Account)
 		if n == "" || names[n] {
 			continue
@@ -294,7 +339,7 @@ const cardSignins = 20
 func (c *controller) cardSignins(ca *copyAccount) ([]events.Record, string) {
 	d := c.daemon()
 	names := signinNamesOf(&ca.acct)
-	q := signin.Query{Accounts: names, Hashes: d.signinHashes(names), Limit: cardSignins}
+	q := signin.Query{Accounts: names, Hashes: d.signinHashes(names), Keys: []string{ca.acct.Key()}, Limit: cardSignins}
 	recs, kept, err := c.FindSignins(q)
 	if err != nil {
 		d.log.Warn("sign-in history: the card shows the recent events", "err", err)

@@ -164,6 +164,8 @@ aldap runs (`GET /v1/store/backup`); the copies of all files are taken at one mo
 writes. The file is written as `<out>.partial` (`0600`), checked to be a complete
 archive with `vault.db` (in `standalone` also `directory.db`) and the end of the archive (aldap
 writes it only once every file is in), then renamed; an existing file is replaced only with `--force`. A copy cut short is refused.
+Every copy taken this way is the event `store_backup_downloaded` (`medium`): who took it, from which
+address, how many bytes and whether to the end.
 
 A backup is useless without both halves of the key **in force when it was taken**: a backup taken
 before a re-key needs the previous halves, and with them it still opens. Keep the halves of each
@@ -495,13 +497,19 @@ SPEC §38.5.
   newest `limit` records, oldest first; the header `ALDAP-Events-Source` says `history` or
   `buffer` (no history kept). A sign-in to the user page or the console has no application: it is
   found by the person, the address, the result or `types`.
-- **Personal data.** A selection by a person takes every name of the account found in the copies
-  of the directory (the login, sAMAccountName, UPN, DN) and their hashes, and is an entry of the
+- **Whose a record is.** A sign-in of an account of the copies of the directory carries the key of
+  the account, so its records stay with the person when the login changes or is given to somebody
+  else. A name no copy knows has no key; neither have the records made before version 0.89.0.
+  Such a record is found by its name. Of the data of an event the history keeps a fixed list of
+  fields, none of which names a person.
+- **Personal data.** A selection by a person takes the key of the account, every name of it found in
+  the copies of the directory (the login, sAMAccountName, UPN, DN) and their hashes, and is an entry of the
   log of actions with personal data of the account (`view`, `signin_history`); in `proxy`, without copies,
-  it compares the given name only. Anonymisation of an account removes its names and their hashes
-  from the history; the rest of each record stays. The register of processing names the history,
+  it compares the given name only. Anonymisation of an account removes its names, their hashes and
+  its key from the history, former logins included; the rest of each record stays. The register of processing names the history,
   its purpose and its term while it is kept. The notice to people does not change: logs outside
-  its page follow the rules of the organisation. The copy of data does not hold the history.
+  its page follow the rules of the organisation. The copy of data holds the records with the key of the
+  account only (`docs/limitations.md`).
 
 Store: bucket `signin_history` (schema 15); a key is the time and a random suffix and names nobody.
 

@@ -56,6 +56,7 @@ var notifyData = map[string][]string{
 	events.OpDenied:                     {"op"},
 	events.ConfigReload:                 {"ok"},
 	events.StoreBackupDone:              {"bytes", "keep"},
+	events.StoreBackupDownloaded:        {"bytes", "complete"},
 	// The application and the kind of the account; the reason stays
 	// as the code at the top level.
 	events.WebSessionEnded: {"app", "kind"},

@@ -491,7 +491,7 @@ func (s *Server) handleConsolePassword(w http.ResponseWriter, r *http.Request, c
 		writeError(w, http.StatusForbidden, ReasonInvalid, "the password or the code was not accepted")
 	}
 	fail := func(reason string) {
-		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: c.sess.account, Reason: reason,
+		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: c.sess.account, Key: c.sess.personKey(), Reason: reason,
 			Data: map[string]any{"app": c.app, "kind": c.sess.kind}})
 	}
 	end, allowed := s.counters.begin(c.app, c.ip, name, c.st.lim, now)

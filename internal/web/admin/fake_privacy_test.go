@@ -39,6 +39,8 @@ type fakePrivacy struct {
 	planned   core.PlannedView
 	postponed []string
 	confirmed int
+	// stale refuses a confirmation: the copies are not current.
+	stale bool
 	// breaches are kept by fake_breach_test.go.
 	breaches fakeBreaches
 }
@@ -429,6 +431,8 @@ func (f *fakeCore) AdminConfirmHeld(_ context.Context, who core.Caller, token, c
 		return core.HeldResult{}, coreError(http.StatusForbidden, "invalid_code")
 	case v.Held == nil || v.Held.Token != token:
 		return core.HeldResult{}, coreError(http.StatusConflict, "held_changed")
+	case f.privacy.stale:
+		return core.HeldResult{}, coreError(http.StatusServiceUnavailable, "copies_stale")
 	}
 	res := core.HeldResult{}
 	for _, s := range v.Held.Items {

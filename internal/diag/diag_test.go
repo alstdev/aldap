@@ -38,6 +38,10 @@ func TestRedact(t *testing.T) {
 	if err != nil || strings.Contains(string(got), `"x"`) || strings.Contains(string(got), `"y"`) {
 		t.Errorf("%s %v", got, err)
 	}
+	sinks, err := RedactTOML("[[events.webhook]]\nurl = \"https://collector.example.org/in?token=made-up-collector-token\"\n")
+	if err != nil || strings.Contains(string(sinks), "made-up-collector-token") || !strings.Contains(string(sinks), "collector.example.org") {
+		t.Errorf("the address of a webhook of the events: %s, %v", sinks, err)
+	}
 	hooks, err := RedactTOML("[[notify.webhook]]\nurl = \"https://hooks.example.org/x\"\n[notify.webhook.headers]\nAuthorization = \"Bearer abc\"\n")
 	if err != nil || strings.Contains(string(hooks), "Bearer abc") {
 		t.Errorf("headers: %s %v", hooks, err)

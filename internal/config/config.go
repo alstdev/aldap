@@ -1105,7 +1105,7 @@ type Record struct {
 type Events struct {
 	Schema       string     `toml:"schema" doc:"Event schema identifier, informational (aldap.event.v1)."`
 	BufferSize   int        `toml:"buffer_size" doc:"In-memory ring buffer size."`
-	HashAccounts bool       `toml:"hash_accounts" doc:"Replace account with sha256(salt || account)."`
+	HashAccounts bool       `toml:"hash_accounts" doc:"Replace the names of people in events with sha256(salt || name); other values that may name a person are masked."`
 	SaltFile     string     `toml:"salt_file" doc:"File holding the hashing salt."`
 	Include      []string   `toml:"include" doc:"Event types to keep; empty keeps all."`
 	Exclude      []string   `toml:"exclude" doc:"Event types to drop."`

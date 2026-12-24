@@ -26,6 +26,10 @@ func (p *cliPrivacy) ConfirmHeldDeletion(ctx context.Context, token, _ string) (
 // nopEraser deletes nothing outside the section.
 type nopEraser struct{}
 
+func (nopEraser) LostAccess(context.Context, privacy.Planned) (bool, error) {
+	return true, nil
+}
+
 func (nopEraser) DeleteSecrets(context.Context, privacy.Planned) error { return nil }
 func (nopEraser) Anonymise(context.Context, privacy.Planned) error     { return nil }
 

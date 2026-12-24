@@ -81,7 +81,7 @@ func TestEmergencyLogin(t *testing.T) {
 		t.Fatalf("sign-in: %d %s", r.status, r.body)
 	}
 	ok := e.ev.all()[len(e.ev.all())-1]
-	if ok.Event != events.WebLoginOK || ok.Account != rescueUser || ok.ClientIP != browserIP || ok.Data["kind"] != KindEmergency || ok.Data["app"] != AppAdmin {
+	if ok.Event != events.WebLoginOK || ok.Key != "" || ok.Account != rescueUser || ok.ClientIP != browserIP || ok.Data["kind"] != KindEmergency || ok.Data["app"] != AppAdmin {
 		t.Errorf("web_login_ok = %+v", ok)
 	}
 	// A code works once, for a second sign-in too.

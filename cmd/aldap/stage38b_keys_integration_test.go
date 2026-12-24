@@ -15,6 +15,7 @@ import (
 	"aldap/internal/dirstate"
 	"aldap/internal/keyholder/khtest"
 	"aldap/internal/privacy"
+	"aldap/internal/signin"
 	"aldap/internal/store"
 	"aldap/internal/webapi"
 )
@@ -75,6 +76,13 @@ func TestStage38b_RecordsFollowTheAccount(t *testing.T) {
 	v := r.d.state.vault
 	r.setOwnPassword(t, "alice.adams", aliceOwn)
 	from, to := dirstate.AccountKey("", aliceDN), dirstate.IDKey("E-alice.adams")
+	if err := r.userBind(t, "alice.adams@test.aldap", aliceOwn); err != nil {
+		t.Fatal(err)
+	}
+	recordsOf := func(ctl *controller, key string) int {
+		return len(historyOf(t, ctl, signin.Query{Keys: []string{key}, Keyed: true}))
+	}
+	waitFor(t, func() bool { return recordsOf(r.controller(), from) == 1 })
 	if _, err := v.priv.CreateRequest(privacy.NewRequest{Key: from, Account: "alice.adams", Type: privacy.ReqCopy, Source: privacy.SourcePage, Lang: "en"}); err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +108,9 @@ func TestStage38b_RecordsFollowTheAccount(t *testing.T) {
 	}
 	if got, err := v.plog.Entries(to); err != nil || len(got) < len(entries) {
 		t.Errorf("log of actions under the new key: %d entries of %d, %v", len(got), len(entries), err)
+	}
+	if n := recordsOf(ctl, to); n < 1 || recordsOf(ctl, from) != 0 {
+		t.Errorf("sign-ins under the new key: %d, under the former one: %d", n, recordsOf(ctl, from))
 	}
 	if got, err := v.priv.AccountRequests(to); err != nil || len(got) != 1 {
 		t.Errorf("requests under the new key: %+v, %v", got, err)

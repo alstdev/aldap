@@ -742,3 +742,12 @@ func (t *sessions) lenLocked() int {
 	}
 	return n
 }
+
+// personKey is the record key of the account of the session (Event.Key);
+// the emergency administrator is no account of the directory.
+func (s *session) personKey() string {
+	if s.kind == KindEmergency {
+		return ""
+	}
+	return s.key
+}

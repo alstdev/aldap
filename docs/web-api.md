@@ -779,7 +779,8 @@ with any `[store]`, `proxy` included, where it holds the views of the card only.
   `deletion_postponed`.
 - `POST privacy/planned/held/confirm` with `token` and `code` runs the held pass: `403
   invalid_code` for a code that is not accepted (counted like a failed sign-in), `409
-  held_changed` when the list changed or was run. Emits `admin_action` with `deletion_confirm`.
+  held_changed` when the list changed or was run, `503 copies_stale` while the copies of the
+  directory are not current. Emits `admin_action` with `deletion_confirm`.
 - `GET privacy/breaches`, `GET privacy/breaches/{id}` and `POST privacy/breaches` answer and
   record data breaches as `/v1/privacy/breaches` of the core (docs/api.md «Privacy»). `PATCH
   privacy/breaches/{id}` changes the fields given and refuses `summary` (`400 bad_request`): a

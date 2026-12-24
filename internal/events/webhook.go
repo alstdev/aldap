@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"time"
 )
@@ -22,7 +23,9 @@ const SignatureHeader = "X-ALDAP-Signature"
 
 // WebhookSink POSTs batches of records as a JSON array ([[events.webhook]]).
 type WebhookSink struct {
-	URL     string
+	URL string
+	// host names the destination in the errors: URL may carry a token.
+	host    string
 	Headers map[string]string
 	// Key signs the body; empty disables the signature header.
 	Key []byte
@@ -56,6 +59,10 @@ type WebhookOptions struct {
 func NewWebhookSink(o WebhookOptions) (*WebhookSink, error) {
 	if o.URL == "" {
 		return nil, errors.New("events: webhook url required")
+	}
+	u, err := url.Parse(o.URL)
+	if err != nil {
+		return nil, errors.New("events: webhook url: not an address")
 	}
 	if o.Timeout <= 0 {
 		o.Timeout = 5 * time.Second
@@ -91,7 +98,7 @@ func NewWebhookSink(o WebhookOptions) (*WebhookSink, error) {
 	// Location the endpoint names.
 	client := &http.Client{Transport: tr, Timeout: o.Timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &WebhookSink{URL: o.URL, Headers: o.Headers, Key: o.Key, Retries: o.Retries, Backoff: o.Backoff, MaxBackoff: o.MaxBackoff,
+	return &WebhookSink{URL: o.URL, host: u.Host, Headers: o.Headers, Key: o.Key, Retries: o.Retries, Backoff: o.Backoff, MaxBackoff: o.MaxBackoff,
 		Client: client, UserAgent: ua}, nil
 }
 
@@ -148,11 +155,21 @@ func sleepCtx(ctx context.Context, d time.Duration) {
 	}
 }
 
-// post sends one request; retry says whether the failure is transient.
+// withoutURL is err without the address the HTTP client names in it.
+func withoutURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
+}
+
+// post sends one request; retry says whether the failure is transient. An
+// error names the host only: the address may carry a token.
 func (s *WebhookSink) post(ctx context.Context, body []byte) (retry bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL, bytes.NewReader(body))
 	if err != nil {
-		return false, fmt.Errorf("events: webhook request: %w", err)
+		return false, fmt.Errorf("events: webhook %s: request: %w", s.host, withoutURL(err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", s.UserAgent)
@@ -164,21 +181,21 @@ func (s *WebhookSink) post(ctx context.Context, body []byte) (retry bool, err er
 	}
 	resp, err := s.Client.Do(req)
 	if err != nil {
-		return true, fmt.Errorf("events: webhook post: %w", err)
+		return true, fmt.Errorf("events: webhook %s: %w", s.host, withoutURL(err))
 	}
 	defer closeQuietly(resp.Body)
 	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)); err != nil {
-		return true, fmt.Errorf("events: webhook response: %w", err)
+		return true, fmt.Errorf("events: webhook %s: response: %w", s.host, err)
 	}
 	switch {
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
 		return false, nil
 	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
-		return true, fmt.Errorf("events: webhook %s: status %d", s.URL, resp.StatusCode)
+		return true, fmt.Errorf("events: webhook %s: status %d", s.host, resp.StatusCode)
 	case resp.StatusCode >= 300 && resp.StatusCode < 400:
-		return false, fmt.Errorf("events: webhook %s: redirect (status %d) not followed", s.URL, resp.StatusCode)
+		return false, fmt.Errorf("events: webhook %s: redirect (status %d) not followed", s.host, resp.StatusCode)
 	default:
-		return false, fmt.Errorf("events: webhook %s: status %d", s.URL, resp.StatusCode)
+		return false, fmt.Errorf("events: webhook %s: status %d", s.host, resp.StatusCode)
 	}
 }
 

@@ -265,15 +265,13 @@ func TestStage35e_VaultPerson(t *testing.T) {
 	}
 
 	v := r.d.state.vault
-	if err := v.forgetSignins(v.signinNames(privacy.Planned{Account: "bob.brown"})); err != nil {
+	ca, err := r.d.findCopyAccount(bob)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if bob != "bob.brown" {
-		// The plan names the login; the other names come from the record
-		// of lost access in a real pass.
-		if err := v.forgetSignins([]string{bob}); err != nil {
-			t.Fatal(err)
-		}
+	// The record has the key of the account: the login alone is enough.
+	if err := v.forgetSignins(ca.acct.Key(), v.signinNames(privacy.Planned{Account: "bob.brown"})); err != nil {
+		t.Fatal(err)
 	}
 	waitFor(t, func() bool { // written to the store
 		keys, err := v.st.Keys(store.BucketSigninHistory)

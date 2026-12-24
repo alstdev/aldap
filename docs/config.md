@@ -127,7 +127,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `events` | table |  | Audit event stream and sinks. |
 | `events.schema` | string | `"aldap.event.v1"` | Event schema identifier, informational (aldap.event.v1). |
 | `events.buffer_size` | int | `100000` | In-memory ring buffer size. |
-| `events.hash_accounts` | bool | `false` | Replace account with sha256(salt \|\| account). |
+| `events.hash_accounts` | bool | `false` | Replace the names of people in events with sha256(salt \|\| name); other values that may name a person are masked. |
 | `events.salt_file` | string |  | File holding the hashing salt. |
 | `events.include` | []string | `[]` | Event types to keep; empty keeps all. |
 | `events.exclude` | []string | `[]` | Event types to drop. |

@@ -197,7 +197,7 @@ func TestCopySignins_Joined(t *testing.T) {
 		return time.Date(day.Year(), day.Month(), day.Day()+d, h, m, 0, 0, time.Local)
 	}
 	note := func(when time.Time, kind, addr, reason string, data map[string]any) {
-		v.history.h.Note(events.Record{Event: kind, Account: "alice.adams", Profile: "app", ClientIP: addr, Reason: reason, Time: when.UTC(), Data: data})
+		v.history.h.Note(events.Record{Event: kind, Account: "alice.adams", Key: ca.acct.Key(), Profile: "app", ClientIP: addr, Reason: reason, Time: when.UTC(), Data: data})
 	}
 	lock := func(h int) map[string]any {
 		return map[string]any{"scope": "app", "until": at(1, h, 15).UTC().Format(time.RFC3339Nano)}

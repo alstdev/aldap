@@ -46,6 +46,9 @@ func (f *fakePrivacy) PostponeDeletion(_ context.Context, id string, in api.Plan
 func (f *fakePrivacy) ConfirmHeldDeletion(_ context.Context, token, _ string) (api.HeldResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if token == "t-stale" {
+		return api.HeldResult{}, privacy.ErrCopiesStale
+	}
 	if f.heldRun || token != "t-held" {
 		return api.HeldResult{}, privacy.ErrHeldChanged
 	}
@@ -86,6 +89,10 @@ func TestPlanned_Console(t *testing.T) {
 	e.clk.add(totp.Period)
 	if r := e.as(l, "POST", "privacy/planned/held/confirm", HeldConfirmRequest{Token: "t-other", Code: e.code()}); r.status != http.StatusConflict || r.code() != "held_changed" {
 		t.Fatalf("another list: %d %s", r.status, r.body)
+	}
+	e.clk.add(totp.Period)
+	if r := e.as(l, "POST", "privacy/planned/held/confirm", HeldConfirmRequest{Token: "t-stale", Code: e.code()}); r.status != http.StatusServiceUnavailable || r.code() != "copies_stale" {
+		t.Fatalf("copies out of date: %d %s", r.status, r.body)
 	}
 	e.clk.add(totp.Period)
 	var res api.HeldResult

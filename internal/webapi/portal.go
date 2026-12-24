@@ -754,7 +754,7 @@ func afterCode(required bool, then string) string {
 func (s *Server) signedIn(c *call, sess *session, name string) {
 	s.counters.succeed(c.app, name)
 	s.networks.add(sess.key, c.ip, s.o.Now())
-	s.o.Events.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: c.ip, Account: sess.account,
+	s.o.Events.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: c.ip, Account: sess.account, Key: sess.personKey(),
 		Data: map[string]any{"app": c.app, "kind": KindUser}})
 	s.touch(sess, false)
 	s.learnBrowser(c, sess, browsers.PlacePortal)

@@ -22,7 +22,8 @@ type Options struct {
 	BufferSize int
 	// Include keeps only these kinds (empty = all); Exclude drops these kinds.
 	Include, Exclude []string
-	// HashAccounts replaces account by sha256(Salt || account) in hex.
+	// HashAccounts replaces account by sha256(Salt || account) in hex and
+	// hides the names of people in data (names.go).
 	HashAccounts bool
 	Salt         []byte
 	Now          func() time.Time
@@ -161,9 +162,8 @@ func (b *Bus) Wrap(e Event) Record {
 	r := newRecord(e, ts, id, b.seq.Add(1), b.o.Host)
 	redactData(r.Data)
 	clipRecord(&r)
-	if ru := b.rules.Load(); ru.hash && r.Account != "" {
-		r.AccountHash = HashAccount(ru.salt, r.Account)
-		r.Account = ""
+	if ru := b.rules.Load(); ru.hash {
+		hideNames(&r, ru.salt)
 	}
 	return r
 }

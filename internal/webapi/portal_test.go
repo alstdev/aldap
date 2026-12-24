@@ -130,6 +130,11 @@ func TestPortal_SignIn(t *testing.T) {
 
 	// The right password of an account without 2FA signs in at once.
 	l := e.signIn("uma", umaPass)
+	for _, ev := range e.ev.all() {
+		if ev.Event == events.WebLoginOK && (ev.Account != "uma" || ev.Key == "") {
+			t.Errorf("web_login_ok without the key of the account: %+v", ev)
+		}
+	}
 	if l.Step != "" || l.Account != "uma" || e.ev.count(events.WebLoginOK, "") != 1 {
 		t.Fatalf("session = %+v", l.PortalSession)
 	}

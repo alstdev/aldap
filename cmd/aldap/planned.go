@@ -96,13 +96,7 @@ func (v *vaultState) plannedTick(ctx context.Context) {
 	defer v.passMu.Unlock()
 	log := v.logger()
 	now := v.now()
-	lost, ok := h.lost(now)
-	if ok {
-		if _, _, err := p.Track(lost, true); err != nil {
-			log.Warn("planned deletion: accounts without access not recorded", "err", err)
-			ok = false
-		}
-	}
+	ok := v.trackLost(p, h, now)
 	if err := p.NotifyPlanned(); err != nil {
 		log.Warn("planned deletion: notice not sent", "err", err)
 	}
@@ -114,6 +108,20 @@ func (v *vaultState) plannedTick(ctx context.Context) {
 		return
 	}
 	v.runPass(ctx, p, h, now)
+}
+
+// trackLost records who has no access now; false when the copies of the
+// directory do not tell it. The caller holds passMu.
+func (v *vaultState) trackLost(p *privacy.Service, h *plannedHooks, now time.Time) bool {
+	lost, ok := h.lost(now)
+	if !ok {
+		return false
+	}
+	if _, _, err := p.Track(lost, true); err != nil {
+		v.logger().Warn("planned deletion: accounts without access not recorded", "err", err)
+		return false
+	}
+	return true
 }
 
 // runPass runs a pass of deletion. The caller holds passMu.
@@ -181,6 +189,16 @@ type eraser struct {
 	web func() *webapi.Server
 }
 
+// LostAccess implements privacy.Executor. The own directory answers for
+// this moment; with an upstream the list was compared with the copies of
+// the directory just before (trackLost).
+func (e eraser) LostAccess(_ context.Context, p privacy.Planned) (bool, error) {
+	if e.v.dir == nil || p.DirID == "" {
+		return true, nil
+	}
+	return e.v.dir.LostAccess(p.DirID)
+}
+
 // DeleteSecrets deletes the own password with its history and NT hash,
 // the 2FA secrets of the account and of the panel, the links, the trusted
 // browsers, the connected systems, the web sessions and the sign-in
@@ -215,9 +233,9 @@ func (e eraser) Anonymise(ctx context.Context, p privacy.Planned) error {
 			return err
 		}
 	}
-	// The sign-in history names the account by the names it signed in
-	// with (SPEC §38.5); the record of lost access still holds them.
-	if err := e.v.forgetSignins(e.v.signinNames(p)); err != nil {
+	// The sign-in history names the account (SPEC §38.5); the record of
+	// lost access still holds the names of the records without a key.
+	if err := e.v.forgetSignins(p.ID, e.v.signinNames(p)); err != nil {
 		return err
 	}
 	// The record of lost access and the mark of activity name the
@@ -442,6 +460,10 @@ func (c *controller) ConfirmHeldDeletion(ctx context.Context, token, by string) 
 	v.passMu.Lock()
 	defer v.passMu.Unlock()
 	d := c.daemon()
+	// Access given back since the last check of the hour counts.
+	if h := v.planned.Load(); h == nil || !v.trackLost(p, h, v.now()) {
+		return api.HeldResult{}, privacy.ErrCopiesStale
+	}
 	res, err := p.ConfirmHeld(ctx, token, eraser{v: v, web: d.state.web.Load})
 	if err != nil {
 		return api.HeldResult{}, privacyAPIError(err)

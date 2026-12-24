@@ -403,6 +403,8 @@ const RoleAPI = "api"
 type Actor struct {
 	By   string
 	Role string
+	// IP is the address of the call; "" on the IPC socket.
+	IP string
 }
 
 type actorKey struct{}

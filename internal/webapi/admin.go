@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -310,7 +311,7 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 		return
 	}
 	s.counters.succeed(c.app, name)
-	s.o.Events.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: c.ip, Account: sess.account,
+	s.o.Events.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: c.ip, Account: sess.account, Key: sess.personKey(),
 		Data: map[string]any{"app": c.app, "kind": sess.kind}})
 	s.touch(sess, true)
 	s.learnBrowser(c, sess, browsers.PlaceConsole)
@@ -345,8 +346,14 @@ func (s *Server) emergencySession(ctx context.Context, c *call, name string, req
 func (s *Server) countFailure(c *call, name string, now time.Time) []Block {
 	blocks := s.counters.fail(c.app, c.ip, name, c.st.lim, now)
 	for _, b := range blocks {
-		s.o.Events.Emit(events.Event{Event: events.WebBlocked, Level: events.LevelMedium, ClientIP: c.ip,
-			Data: map[string]any{"app": b.App, "target": b.Target, "key": cleanName(b.Key), "until": b.Until.UTC().Format(time.RFC3339)}})
+		ev := events.Event{Event: events.WebBlocked, Level: events.LevelMedium, ClientIP: c.ip,
+			Data: map[string]any{"app": b.App, "target": b.Target, "key": cleanName(b.Key), "until": b.Until.UTC().Format(time.RFC3339)}}
+		if b.Target == TargetAccount {
+			// The counter of an account has more than its name (accountCounter).
+			account, _, _ := strings.Cut(b.Key, "/")
+			ev.Account = cleanName(account)
+		}
+		s.o.Events.Emit(ev)
 	}
 	return blocks
 }
@@ -453,7 +460,7 @@ func (s *Server) checkCode(c *call, code string, now time.Time) bool {
 		ok = s.o.Directory.AdminCode(c.sess.key, code)
 	}
 	if !ok {
-		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: c.sess.account, Reason: ReasonStepUpInvalid,
+		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: c.sess.account, Key: c.sess.personKey(), Reason: ReasonStepUpInvalid,
 			Data: map[string]any{"app": c.app, "kind": c.sess.kind}})
 		for _, b := range s.countFailure(c, name, now) {
 			if b.Target == TargetAccount {

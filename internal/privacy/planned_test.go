@@ -19,6 +19,13 @@ type fakeExec struct {
 	secrets   []string
 	anonymise []string
 	fail      map[string]bool
+	back      map[string]bool // got the access back
+}
+
+func (e *fakeExec) LostAccess(_ context.Context, p Planned) (bool, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return !e.back[p.ID], nil
 }
 
 func (e *fakeExec) DeleteSecrets(_ context.Context, p Planned) error {
@@ -384,6 +391,37 @@ func TestPass_Held(t *testing.T) {
 	}
 	if v := mustPlanned(t, f); v.Held != nil {
 		t.Fatalf("held after the confirmation: %+v", v.Held)
+	}
+}
+
+// TestPass_AccessBack: nothing of an account that got its access back
+// while the pass runs is deleted, by a pass and by a confirmed list.
+func TestPass_AccessBack(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, ModeStandalone)
+	ctx := context.Background()
+	exec := &fakeExec{back: map[string]bool{"k1": true}}
+	mustTrack(t, f, true,
+		Lost{Key: "k1", Account: "a1", Cause: CauseMarked, Since: f.now},
+		Lost{Key: "k2", Account: "a2", Cause: CauseAccess, Since: f.now, Secrets: true},
+		Lost{Key: "k3", Account: "a3", Cause: CauseAccess, Since: f.now, Secrets: true})
+	exec.back["k3"] = true
+	f.now = f.now.AddDate(0, 0, 31)
+	res, err := f.s.Pass(ctx, exec)
+	if err != nil || res.Skipped != 2 || res.Secrets != 1 || res.Anonymised != 0 {
+		t.Fatalf("pass %+v, %v", res, err)
+	}
+	if !slices.Equal(exec.secrets, []string{"k2"}) || len(exec.anonymise) != 0 {
+		t.Fatalf("deleted %+v", exec)
+	}
+	if err := f.s.SetTermsOverride(TermsOverride{Days: map[string]int{"mass_guard": 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := f.s.Pass(ctx, exec); err != nil || res.Held != 2 {
+		t.Fatalf("held pass %+v, %v", res, err)
+	}
+	if res, err = f.s.ConfirmHeld(ctx, mustPlanned(t, f).Held.Token, exec); err != nil || res.Skipped != 2 || res.Deleted() {
+		t.Fatalf("confirmed %+v, %v", res, err)
 	}
 }
 

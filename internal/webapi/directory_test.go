@@ -158,7 +158,7 @@ func TestDirectoryLogin_Limits(t *testing.T) {
 			blocked = append(blocked, ev)
 		}
 	}
-	if len(blocked) != 1 || blocked[0].Data["target"] != TargetAccount || blocked[0].Data["key"] != "alice/k-alice" {
+	if len(blocked) != 1 || blocked[0].Data["target"] != TargetAccount || blocked[0].Data["key"] != "alice/k-alice" || blocked[0].Account != "alice" {
 		t.Fatalf("web_blocked: %+v", blocked)
 	}
 	e.clk.add(totp.Period)

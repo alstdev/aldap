@@ -192,8 +192,13 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
 - **Without `id_attribute`, accounts of a directory without objectGUID are known by their DN:** for
   an LDAP directory other than AD, with `[[upstream]] id_attribute` empty, the Insigno password, the
   2FA, the password link, the Insigno block and every other record of an account are kept under the SHA-256 of its
-  canonical DN, and an account created again with the same DN inherits them. `aldap check` and the
-  overview warn; set `id_attribute` (`docs/vault.md`).
+  canonical DN, and an account created again with the same DN inherits them, the sign-in history
+  included. `aldap check` and the overview warn; set `id_attribute` (`docs/vault.md`).
+- **The copy of data leaves out sign-ins it cannot tie to the account:** a record of the sign-in
+  history made before version 0.89.0, and one of a name no copy of the directory knew, has a name
+  only, and the login may have been another person's. The console shows such records by the name;
+  they go after `privacy.signin_history_days`. When a person asks for them, an administrator checks
+  whose they are and answers in the request.
 - **A wrong password for a cheaper hash waits instead of computing** (E-7): after the hash costs
   change, the stored hashes have different costs until their owners sign in. A wrong password for
   a hash cheaper than the placeholder is answered after the time of the placeholder, so the answer

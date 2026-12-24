@@ -159,14 +159,9 @@ func (d *daemon) copySignins(v *vaultState, p *person, out *privacy.CopyData) er
 		return nil
 	}
 	out.SigninDays = v.signinDays()
-	names := v.signinNames(privacy.Planned{Account: p.account, ID: p.key, DirID: p.dirID})
-	if ca := d.copyAccountOf(p.key); ca != nil {
-		names = addNames(names, signinNamesOf(&ca.acct)...)
-	}
-	if len(names) == 0 {
-		return nil
-	}
-	q := signin.Query{Accounts: names, Hashes: d.signinHashes(names), Since: v.now().Add(-time.Duration(out.SigninDays) * 24 * time.Hour)}
+	// A name alone does not tell whose a record is: the login may have
+	// been another person's.
+	q := signin.Query{Keys: []string{p.key}, Keyed: true, Since: v.now().Add(-time.Duration(out.SigninDays) * 24 * time.Hour)}
 	type entryKey struct {
 		day string
 		privacy.CopySignin

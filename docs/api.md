@@ -107,7 +107,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET /v1/sync/{profile}/held`, `POST /v1/sync/{profile}/held` (`admin`) | the snapshot held by the sync guard and the decision on it (`{"decision": "approve"\|"reject", "id"}`, docs/vault.md): `404 not_held`, `409 held_changed` (a newer snapshot replaced the reviewed one), `404` unknown profile, `409 not_replica` |
 | `GET /v1/store` | state of the store (`mode`, `configured`, `state` = `none`/`locked`/`unlocked`, `reason`, `half2` = `file`/`keyholder`, `schema`, `blocks`, `admins`); never a key |
 | `POST /v1/store/unlock` (`admin`) | one more request for the second key half (`503 unavailable` with the reason when it fails) |
-| `GET /v1/store/backup` (`admin`) | `application/x-tar` with a copy of `vault.db`, `replica.db` and, in `standalone`, `directory.db`, all taken at one moment (`Cache-Control: no-store`) |
+| `GET /v1/store/backup` (`admin`) | `application/x-tar` with a copy of `vault.db`, `replica.db` and, in `standalone`, `directory.db`, all taken at one moment (`Cache-Control: no-store`). Emits `store_backup_downloaded{by, bytes, complete}` |
 | `POST /v1/store/backup` (`admin`) | a copy into `[store.backup] dir` at once, as the scheduled copies, with `keep` applied → `file` (the name of the copy, never a path), `taken`, `bytes`; `409 no_backup_dir` without the directory, `409 backup_recent` when the newest copy is younger than a minute, `503 unavailable` when the copy failed; `store_backup_done` or `store_backup_failed` |
 | `GET/POST /v1/dir/ous`, `GET/PATCH/DELETE /v1/dir/ous/{id}`, `GET/POST /v1/dir/users`, `GET/PATCH/DELETE /v1/dir/users/{id}`, `POST /v1/dir/users/{id}/restore`, `POST /v1/dir/users/bulk`, `GET/POST /v1/dir/groups`, `GET/PATCH/DELETE /v1/dir/groups/{id}`, `POST /v1/dir/groups/{id}/restore`, `GET/POST /v1/dir/fields`, `GET/PATCH/DELETE /v1/dir/fields/{name}`, `POST /v1/dir/fields/{name}/restore`, `POST /v1/dir/import` (`dir:read` / `dir:write`), `PUT/DELETE /v1/dir/import/capture` (`admin`) | the own directory of `server.mode = standalone` (`internal/directory`, [below](#own-directory)); `404 not_standalone` in other modes |
 | `GET/PUT /v1/privacy/notice`, `POST /v1/privacy/notice/publish`, `GET /v1/privacy/acknowledgements`, `GET/PUT /v1/privacy/settings` (`admin`) | the privacy notice, its versions and the records of acknowledgement, the stored values of `[privacy]` (`internal/privacy`, [below](#privacy)); `404 not_vault` where the section does not work |
@@ -331,7 +331,10 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
 - A pass whose steps touch more than `mass_guard` accounts runs none of them and emits
   `deletion_held{count}` once per list. `POST /v1/privacy/planned/held/confirm` with the `token`
   of the list runs its steps still due at once and answers `secrets`, `anonymised` and `skipped`;
-  `409 held_changed` when the list changed or was run since it was read.
+  `409 held_changed` when the list changed or was run since it was read. Every pass, a held one too,
+  checks the access of an account again right before its step: an account that got the access back
+  keeps everything. `503 copies_stale` when the copies of the directory are not current: nothing is
+  deleted.
 - `GET /v1/privacy/breaches` answers the journal of data breaches (SPEC §27.10), the latest
   learned first: `items`, each with `id`, the facts, `created`, `created_by`, `updated`,
   `updated_by` and, when closed, `closed`, `closed_by` and `summary`. The facts are `what` (at most

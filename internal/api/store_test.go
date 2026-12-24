@@ -27,8 +27,10 @@ type fakeVault struct {
 	lastReq  BlockRequest
 	removed  []string
 	backupOK bool
-	users    []User
-	userErr  error
+	// caller is who took the last copy.
+	caller  privacy.Actor
+	users   []User
+	userErr error
 	// panelRoles names the accounts with a role in the panel.
 	panelRoles map[string]bool
 	reset      []string
@@ -195,7 +197,8 @@ func (f *fakeVault) StoreUnlock(context.Context) (StoreStatus, error) {
 	return f.status, nil
 }
 
-func (f *fakeVault) StoreBackup(_ context.Context, w io.Writer) error {
+func (f *fakeVault) StoreBackup(ctx context.Context, w io.Writer) error {
+	f.caller = privacy.ActorOf(ctx)
 	if !f.backupOK {
 		return errors.New("disk gone")
 	}
@@ -365,6 +368,9 @@ func TestStore_StatusUnlockBackup(t *testing.T) {
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/x-tar" || w.Body.String() != "tar-bytes" ||
 		!strings.HasPrefix(w.Header().Get("Content-Disposition"), `attachment; filename="aldap-store-`) {
 		t.Fatalf("backup: %d %v %q", w.Code, w.Header(), w.Body.String())
+	}
+	if v.caller.By == "" || v.caller.Role != privacy.RoleAPI || v.caller.IP != remoteIP(request("GET", "/", "", "")) {
+		t.Errorf("the copy went to %+v", v.caller)
 	}
 	v.backupOK = false
 	if w := e.do("GET", "/v1/store/backup", tokAdmin, ""); w.Code != http.StatusOK || w.Body.Len() != 0 {

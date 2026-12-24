@@ -390,3 +390,205 @@ func TestRecent_Buffer(t *testing.T) {
 		})
 	}
 }
+
+// keyed is a record of the account with a record key.
+func keyed(key string, r events.Record) events.Record {
+	r.Key = key
+	return r
+}
+
+// raw returns the records in the store as they are written.
+func (f *fixture) raw(t *testing.T) string {
+	t.Helper()
+	var b strings.Builder
+	if err := f.st.ForEach(store.BucketSigninHistory, func(_ string, v []byte) error {
+		b.Write(v)
+		b.WriteByte('\n')
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+// TestHistory_ByKey: a record belongs to the account with its key, after
+// another person got the login too; a record without a key is found by the
+// name, and left out where the name is not enough.
+func TestHistory_ByKey(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.h.Note(keyed("k1", rec(events.BindOK, "jdoe", "wiki", "192.0.2.10", t0)))
+	f.h.Note(keyed("k1", rec(events.BindOK, "jroe", "crm", "192.0.2.10", t0.Add(time.Minute))))
+	f.h.Note(keyed("k2", rec(events.BindOK, "jdoe", "wiki", "192.0.2.10", t0.Add(2*time.Minute))))
+	f.h.Note(rec(events.BindFail, "jdoe", "wiki", "192.0.2.11", t0.Add(3*time.Minute)))
+	check := func(when string) {
+		t.Helper()
+		for _, tc := range []struct {
+			name string
+			q    Query
+			want []string
+		}{
+			{"first person", Query{Accounts: []string{"jroe"}, Keys: []string{"k1"}}, []string{"bind_ok jdoe wiki 192.0.2.10 x1", "bind_ok jroe crm 192.0.2.10 x1"}},
+			{"holder of the login now", Query{Accounts: []string{"jdoe"}, Keys: []string{"k2"}}, []string{"bind_ok jdoe wiki 192.0.2.10 x1", "bind_fail jdoe wiki 192.0.2.11"}},
+			{"with a key only", Query{Accounts: []string{"jdoe"}, Keys: []string{"k2"}, Keyed: true}, []string{"bind_ok jdoe wiki 192.0.2.10 x1"}},
+			{"nobody has the key", Query{Keys: []string{"k3"}, Keyed: true}, []string{}},
+			{"a name no copy knows", Query{Accounts: []string{"JDOE"}},
+				[]string{"bind_ok jdoe wiki 192.0.2.10 x1", "bind_ok jdoe wiki 192.0.2.10 x1", "bind_fail jdoe wiki 192.0.2.11"}},
+		} {
+			if got := f.find(t, tc.q); !slices.Equal(got, tc.want) {
+				t.Errorf("%s, %s: %v, want %v", when, tc.name, got, tc.want)
+			}
+		}
+	}
+	check("before the store")
+	f.flush(t)
+	f.open(t)
+	check("after a restart")
+	n, err := f.h.Forget(Query{Accounts: []string{"jroe"}, Keys: []string{"k1"}})
+	if err != nil || n != 2 {
+		t.Fatalf("forgot %d, %v", n, err)
+	}
+	if got := f.raw(t); strings.Contains(got, "k1") || strings.Contains(got, "jroe") || !strings.Contains(got, `"account_key":"k2"`) {
+		t.Errorf("after forgetting:\n%s", got)
+	}
+	if got := f.find(t, Query{Keys: []string{"k2"}, Keyed: true}); len(got) != 1 {
+		t.Errorf("the records of the other person: %v", got)
+	}
+}
+
+// TestHistory_KeptData: of data the history keeps a list of fields that
+// name nobody; the records of a former version lose the others when their
+// account is forgotten.
+func TestHistory_KeptData(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := rec(events.BindOK, "jdoe", "wiki", "192.0.2.10", t0)
+	r.Data = map[string]any{"bind_kind": "user", "upstream_dn": "cn=Jane Roe,dc=example,dc=org"}
+	f.h.Note(r)
+	r.Data["upstream_dn"] = "cn=Jane Doe,dc=example,dc=org" // the same sign-in for the history
+	f.h.Note(r)
+	l := rec(events.Lock, "jdoe", "", "", t0.Add(time.Minute))
+	l.Data = map[string]any{"target": "account", "key": "jdoe", "scope": "all", "until": "2026-12-21T11:05:00Z"}
+	f.h.Note(l)
+	if got, want := f.find(t, Query{}), []string{"bind_ok jdoe wiki 192.0.2.10 x2", "lock jdoe  "}; !slices.Equal(got, want) {
+		t.Errorf("kept %v, want %v", got, want)
+	}
+	f.flush(t)
+	if got := f.raw(t); strings.Contains(got, "Jane") || strings.Contains(got, `"key"`) || !strings.Contains(got, `"until":"2026-12-21T11:05:00Z"`) || !strings.Contains(got, `"scope":"all"`) {
+		t.Errorf("in the store:\n%s", got)
+	}
+	// Records as former versions wrote them.
+	for k, v := range map[string]string{
+		"1": `{"ts":"2026-12-21T10:05:00Z","event":"bind_ok","account":"jdoe","data":{"bind_kind":"user","upstream_dn":"cn=Jane Roe,dc=example,dc=org","count":1}}`,
+		"2": `{"ts":"2026-12-21T10:06:00Z","event":"web_blocked","data":{"app":"portal","target":"account","key":"JDoe"}}`,
+		"3": `{"ts":"2026-12-21T10:07:00Z","event":"web_blocked","data":{"app":"portal","target":"account","key":"other"}}`,
+	} {
+		if err := f.st.Put(store.BucketSigninHistory, k, []byte(v)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := f.h.Forget(Query{Accounts: []string{"jdoe"}, Keys: []string{"k1"}}); err != nil || n != 4 {
+		t.Fatalf("forgot %d, %v", n, err)
+	}
+	if got := strings.ToLower(f.raw(t)); strings.Contains(got, "jdoe") || strings.Contains(got, "jane") || !strings.Contains(got, `"key":"other"`) || !strings.Contains(got, `"count":1`) {
+		t.Errorf("after forgetting:\n%s", got)
+	}
+}
+
+// TestHistory_Move: after the records of the accounts got new keys, a
+// sign-in noted before that is written with the new one too.
+func TestHistory_Move(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.h.Note(keyed("old", rec(events.BindOK, "alice", "wiki", "192.0.2.10", t0)))
+	f.h.Note(rec(events.BindFail, "alice", "wiki", "192.0.2.10", t0.Add(time.Minute)))
+	f.h.Move(map[string]string{"old": "new"})
+	f.h.Note(keyed("old", rec(events.BindOK, "alice", "wiki", "192.0.2.10", t0.Add(2*time.Minute))))
+	f.h.Note(keyed("new", rec(events.BindOK, "alice", "wiki", "192.0.2.10", t0.Add(3*time.Minute))))
+	f.flush(t)
+	if got := f.raw(t); strings.Contains(got, `"old"`) || strings.Count(got, `"account_key":"new"`) != 2 {
+		t.Errorf("in the store:\n%s", got)
+	}
+	in := `{"ts":"2026-12-21T10:05:00Z","event":"bind_ok","account":"alice","data":{},"account_key":"old"}`
+	if k, err := RecordAccount([]byte(in)); err != nil || k != "old" {
+		t.Errorf("account %q, %v", k, err)
+	}
+	out, err := MovedRecord("new")([]byte(in))
+	if k, kerr := RecordAccount(out); err != nil || kerr != nil || k != "new" {
+		t.Errorf("moved %s: %v, %v", out, err, kerr)
+	}
+	if _, err := MovedRecord("new")([]byte("{")); err == nil {
+		t.Error("a broken record moved")
+	}
+	if _, err := RecordAccount([]byte("{")); err == nil {
+		t.Error("a broken record has an account")
+	}
+}
+
+// slowStore holds one write until release is closed.
+type slowStore struct {
+	Store
+	started, release chan struct{}
+	once             sync.Once
+}
+
+func (s *slowStore) PutMany(bucket string, records map[string][]byte) error {
+	s.once.Do(func() {
+		close(s.started)
+		<-s.release
+	})
+	return s.Store.PutMany(bucket, records)
+}
+
+// TestHistory_WhileWritten: records on their way to the store are found
+// and lose the names of an anonymised person like all others.
+func TestHistory_WhileWritten(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		do   func(h *History) (int, error)
+		left int
+	}{
+		"find": {func(h *History) (int, error) {
+			got, err := h.Find(Query{Accounts: []string{"alice"}})
+			return len(got), err
+		}, 1},
+		"forget": {func(h *History) (int, error) { return h.Forget(Query{Accounts: []string{"alice"}}) }, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			slow := &slowStore{Store: f.st, started: make(chan struct{}), release: make(chan struct{})}
+			f.h = New(slow, Options{Days: func() int { return 90 }})
+			f.h.Note(rec(events.BindOK, "alice", "wiki", "192.0.2.10", t0))
+			written := make(chan error, 1)
+			go func() { written <- f.h.Flush() }()
+			<-slow.started
+			type result struct {
+				n   int
+				err error
+			}
+			done := make(chan result, 1)
+			go func() {
+				n, err := tc.do(f.h)
+				done <- result{n, err}
+			}()
+			var got result
+			answered := false
+			select {
+			case got = <-done:
+				answered = true
+			case <-time.After(100 * time.Millisecond):
+			}
+			close(slow.release)
+			if !answered {
+				got = <-done
+			}
+			if err := <-written; err != nil || got.err != nil || got.n != 1 {
+				t.Errorf("%d records, %v; written: %v", got.n, got.err, err)
+			}
+			if left := f.find(t, Query{Accounts: []string{"alice"}}); len(left) != tc.left {
+				t.Errorf("records of alice left: %v", left)
+			}
+		})
+	}
+}

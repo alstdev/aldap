@@ -11,6 +11,11 @@
 // (data.count) and the time of the last (data.last); every other record
 // is kept on its own. A key of the bucket is the time of the record and
 // a random suffix: the keys name nobody.
+//
+// A record belongs to the account with the record key the event carried
+// (events.Record.Key), whatever name the person signed in with and whoever
+// has that name later. A record without one, for example a name no copy of
+// the directory knows, is found by its name.
 package signin
 
 import (
@@ -100,6 +105,11 @@ type History struct {
 	o   Options
 	log *slog.Logger
 
+	// writing is held while records go from pending to the store: a reader
+	// that takes it first finds every record in one of the two. It is taken
+	// before mu.
+	writing sync.Mutex
+
 	mu sync.Mutex
 	// pending are the records not yet in the store, by key.
 	pending map[string]*events.Record
@@ -107,6 +117,8 @@ type History struct {
 	// joins them: the key in the store and the record.
 	joined map[string]joinedRecord
 	hour   time.Time
+	// moved are the account keys of a former scheme with the new ones.
+	moved map[string]string
 	// dropped counts the records lost to a full queue or a locked store.
 	dropped uint64
 }
@@ -172,6 +184,7 @@ func (h *History) Note(r events.Record) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.follow(&r)
 	if h.o.Days() <= 0 {
 		clear(h.pending)
 		clear(h.joined)
@@ -216,14 +229,16 @@ func (h *History) Note(r events.Record) {
 }
 
 // keptRecord is the record as the history keeps it: no sequence number
-// (it belongs to the buffer of the process) and its own copy of data.
+// (it belongs to the buffer of the process) and only keptData of data.
 func keptRecord(r events.Record, at time.Time) *events.Record {
 	c := r
 	c.Seq = 0
 	c.Time = at
 	c.Data = make(map[string]any, len(r.Data)+2)
 	for k, v := range r.Data {
-		c.Data[k] = v
+		if keptData[k] {
+			c.Data[k] = v
+		}
 	}
 	return &c
 }
@@ -231,17 +246,89 @@ func keptRecord(r events.Record, at time.Time) *events.Record {
 // joinKey is what joins successful sign-ins: the kind, the account, the
 // application, the address and the data of the event.
 func joinKey(r *events.Record) string {
-	parts := make([]string, 0, 5+len(r.Data))
-	parts = append(parts, r.Event, r.Account, r.AccountHash, r.Profile, r.ClientIP)
+	parts := make([]string, 0, 6+len(r.Data))
+	parts = append(parts, r.Event, r.Key, r.Account, r.AccountHash, r.Profile, r.ClientIP)
 	keys := make([]string, 0, len(r.Data))
 	for k := range r.Data {
-		keys = append(keys, k)
+		if keptData[k] {
+			keys = append(keys, k)
+		}
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
 		parts = append(parts, k+"="+fmt.Sprint(r.Data[k]))
 	}
 	return strings.Join(parts, "\x00")
+}
+
+// keptData are the fields of data the history keeps. A name is not one of
+// them: it stands in account, which Forget clears.
+var keptData = map[string]bool{"app": true, "kind": true, "bind_kind": true, "form": true, "ad_data": true, "password": true, "via": true,
+	"approval": true, "reason": true, "scope": true, "profile": true, "target": true, "until": true, "source": true, "failures": true}
+
+// stored is a record in the store: with the key of its account, which the
+// JSON of a record leaves out.
+type stored struct {
+	events.Record
+	AccountKey string `json:"account_key,omitempty"`
+}
+
+func encode(r *events.Record) ([]byte, error) {
+	return json.Marshal(stored{Record: *r, AccountKey: r.Key})
+}
+
+func decode(key string, raw []byte) (events.Record, error) {
+	var s stored
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return events.Record{}, fmt.Errorf("sign-in history: record %s: %w", key, err)
+	}
+	s.Key = s.AccountKey
+	s.Time, _ = time.Parse(time.RFC3339Nano, s.TS) //nolint:errcheck // a record without a time matches no period
+	return s.Record, nil
+}
+
+// RecordAccount returns the account key a stored record names; "" without
+// one.
+func RecordAccount(raw []byte) (string, error) {
+	r, err := decode("", raw)
+	return r.Key, err
+}
+
+// MovedRecord gives a stored record the account key to.
+func MovedRecord(to string) func(raw []byte) ([]byte, error) {
+	return func(raw []byte) ([]byte, error) {
+		r, err := decode("", raw)
+		if err != nil {
+			return nil, err
+		}
+		r.Key = to
+		return encode(&r)
+	}
+}
+
+// Move gives the records on their way to the store the account keys of a
+// new scheme, now and from now on: pairs maps the former keys to the new
+// ones. The records already in the store move with the other records of
+// the accounts.
+func (h *History) Move(pairs map[string]string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.moved == nil {
+		h.moved = map[string]string{}
+	}
+	maps.Copy(h.moved, pairs)
+	for _, r := range h.pending {
+		h.follow(r)
+	}
+	// A former key joins nothing any more.
+	clear(h.joined)
+}
+
+// follow gives r the key its account has after Move; the caller holds mu.
+func (h *History) follow(r *events.Record) {
+	if to, ok := h.moved[r.Key]; ok && r.Key != "" {
+		r.Key = to
+	}
 }
 
 // newKey is a key of the bucket for a record of time at.
@@ -260,6 +347,8 @@ func timeKey(at time.Time) string {
 // Flush writes the records noted since the last flush. While the store is
 // locked they wait, up to MaxPending.
 func (h *History) Flush() error {
+	h.writing.Lock()
+	defer h.writing.Unlock()
 	h.mu.Lock()
 	if h.o.Days() <= 0 {
 		// The term went to 0 after the records came: none is kept.
@@ -275,7 +364,7 @@ func (h *History) Flush() error {
 	}
 	out := make(map[string][]byte, len(h.pending))
 	for k, r := range h.pending {
-		raw, err := json.Marshal(r)
+		raw, err := encode(r)
 		if err != nil {
 			h.mu.Unlock()
 			return fmt.Errorf("sign-in history: %w", err)
@@ -306,9 +395,14 @@ type Query struct {
 	// Since and Until bound the time: Since <= time < Until.
 	Since, Until time.Time
 	// Accounts are the names of one person, compared without case;
-	// Hashes the same names hashed (events.hash_accounts). A record of
-	// any of them matches.
-	Accounts, Hashes []string
+	// Hashes the same names hashed (events.hash_accounts); Keys the record
+	// keys of the account, when they are known. A record with a key is of
+	// the person when the key is one of Keys, whatever name it has;
+	// another record when it has one of the names.
+	Accounts, Hashes, Keys []string
+	// Keyed leaves the records without a key out: a name alone does not
+	// tell whose they are.
+	Keyed bool
 	// Address is one address or a network.
 	Address netip.Prefix
 	// App is the profile of the sign-in.
@@ -324,7 +418,7 @@ type Query struct {
 }
 
 // Person reports a selection by a person.
-func (q *Query) Person() bool { return len(q.Accounts) > 0 || len(q.Hashes) > 0 }
+func (q *Query) Person() bool { return len(q.Accounts) > 0 || len(q.Hashes) > 0 || len(q.Keys) > 0 }
 
 // Match reports whether the record r of the history or of the buffer of
 // events passes q.
@@ -350,6 +444,12 @@ func (q *Query) Match(r *events.Record) bool {
 }
 
 func (q *Query) matchPerson(r *events.Record) bool {
+	if r.Key != "" && len(q.Keys) > 0 {
+		return slices.Contains(q.Keys, r.Key)
+	}
+	if q.Keyed {
+		return false
+	}
 	if r.Account != "" {
 		for _, a := range q.Accounts {
 			if strings.EqualFold(a, r.Account) {
@@ -358,6 +458,13 @@ func (q *Query) matchPerson(r *events.Record) bool {
 		}
 	}
 	return r.AccountHash != "" && slices.Contains(q.Hashes, r.AccountHash)
+}
+
+// namedInKey reports a lock of a former version that names the person in
+// data.key only.
+func (q *Query) namedInKey(r *events.Record) bool {
+	name, _ := r.Data["key"].(string) //nolint:errcheck // "" for another type
+	return r.Key == "" && r.Account == "" && r.Data["target"] == "account" && slices.ContainsFunc(q.Accounts, func(a string) bool { return strings.EqualFold(a, name) })
 }
 
 // Span is the time of the first and the last sign-in of a record.
@@ -431,6 +538,7 @@ func (h *History) Each(q Query, fn func(r *events.Record) bool) error {
 	if !q.Until.IsZero() {
 		to = timeKey(q.Until)
 	}
+	h.writing.Lock()
 	h.mu.Lock()
 	pending := make(map[string]events.Record, len(h.pending))
 	for k, r := range h.pending {
@@ -439,6 +547,7 @@ func (h *History) Each(q Query, fn func(r *events.Record) bool) error {
 		pending[k] = c
 	}
 	h.mu.Unlock()
+	h.writing.Unlock()
 	// The records waiting for the store are the newest: they go first.
 	keys := make([]string, 0, len(pending))
 	for k := range pending {
@@ -458,11 +567,10 @@ func (h *History) Each(q Query, fn func(r *events.Record) bool) error {
 		if _, ok := pending[key]; ok {
 			return nil
 		}
-		var r events.Record
-		if err := json.Unmarshal(v, &r); err != nil {
-			return fmt.Errorf("sign-in history: record %s: %w", key, err)
+		r, err := decode(key, v)
+		if err != nil {
+			return err
 		}
-		r.Time, _ = time.Parse(time.RFC3339Nano, r.TS) //nolint:errcheck // a record without a time matches no period
 		if q.Match(&r) && !fn(&r) {
 			return store.ErrStop
 		}
@@ -499,18 +607,31 @@ func (h *History) Prune(now time.Time, days int) (int, error) {
 	}
 }
 
-// Forget removes the account from the records of a person: the names
-// and their hashes go, the rest of each record stays. It returns how
-// many records changed.
+// forgetPerson removes from r what names the person.
+func forgetPerson(r *events.Record) {
+	r.Account, r.AccountHash, r.Key = "", "", ""
+	for k := range r.Data {
+		// Records of former versions hold more than keptData.
+		if !keptData[k] && k != DataCount && k != DataLast {
+			delete(r.Data, k)
+		}
+	}
+}
+
+// Forget removes the account from the records of a person: the names,
+// their hashes and the key go, the rest of each record stays. It returns
+// how many records changed.
 func (h *History) Forget(q Query) (int, error) {
 	if !q.Person() {
 		return 0, nil
 	}
+	h.writing.Lock()
+	defer h.writing.Unlock()
 	done := map[string]bool{}
 	h.mu.Lock()
 	for k, r := range h.pending {
 		if q.matchPerson(r) {
-			r.Account, r.AccountHash = "", ""
+			forgetPerson(r)
 			done[k] = true
 		}
 	}
@@ -522,15 +643,15 @@ func (h *History) Forget(q Query) (int, error) {
 	h.mu.Unlock()
 	changed := map[string][]byte{}
 	err := h.st.ForEach(store.BucketSigninHistory, func(key string, v []byte) error {
-		var r events.Record
-		if err := json.Unmarshal(v, &r); err != nil {
-			return fmt.Errorf("sign-in history: record %s: %w", key, err)
+		r, err := decode(key, v)
+		if err != nil {
+			return err
 		}
-		if !q.matchPerson(&r) {
+		if !q.matchPerson(&r) && !q.namedInKey(&r) {
 			return nil
 		}
-		r.Account, r.AccountHash = "", ""
-		raw, err := json.Marshal(&r)
+		forgetPerson(&r)
+		raw, err := encode(&r)
 		if err != nil {
 			return err
 		}

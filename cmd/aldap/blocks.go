@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/dirstate"
+	"aldap/internal/events"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/privacy"
 	"aldap/internal/store"
@@ -47,13 +49,33 @@ func (c *controller) StoreUnlock(ctx context.Context) (api.StoreStatus, error) {
 	return v.status(), nil
 }
 
-// StoreBackup implements api.Vault.
+// countingWriter counts what w took.
+type countingWriter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// StoreBackup implements api.Vault. Whatever part of the store left the
+// server is an event with who took it.
 func (c *controller) StoreBackup(ctx context.Context, w io.Writer) error {
 	v, err := c.vault()
 	if err != nil {
 		return err
 	}
-	return v.backup(ctx, w)
+	out := &countingWriter{w: w}
+	err = v.backup(ctx, out)
+	if out.n > 0 {
+		a := privacy.ActorOf(ctx)
+		c.daemon().state.Emit(events.Event{Event: events.StoreBackupDownloaded, Level: events.LevelMedium, ClientIP: a.IP,
+			Data: map[string]any{"by": cmp.Or(a.By, "local"), "bytes": out.n, "complete": err == nil}})
+	}
+	return err
 }
 
 // BackupNow implements api.Vault.

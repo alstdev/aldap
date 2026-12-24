@@ -24,6 +24,7 @@ import (
 	"aldap/internal/ratelimit"
 	"aldap/internal/record"
 	"aldap/internal/secret"
+	"aldap/internal/signin"
 	"aldap/internal/tlsutil"
 	"aldap/internal/upstream"
 	"aldap/internal/vdir"
@@ -57,6 +58,9 @@ type runtimeState struct {
 	// web is the web API once it started (after the first generation):
 	// a password changed over LDAP ends the web sessions of its account.
 	web atomic.Pointer[webapi.Server]
+	// keyOf finds the record key of the account a sign-in names; set with
+	// the first generation of a configuration with [store].
+	keyOf atomic.Pointer[func(profile, name string) string]
 
 	// Connection limiters keep counting the open connections across
 	// reloads; a reload only changes their limits.
@@ -128,6 +132,9 @@ func (r *runtimeState) close() {
 // Emit implements events.Sink: every event reaches the bus and the
 // indicator scoring of the detectors.
 func (r *runtimeState) Emit(e events.Event) {
+	if keyOf := r.keyOf.Load(); keyOf != nil && e.Key == "" && e.Account != "" && signin.ResultOf(e.Event) != "" {
+		e.Key = (*keyOf)(e.Profile, e.Account)
+	}
 	r.bus.Emit(e)
 	r.ids.Note(e)
 }

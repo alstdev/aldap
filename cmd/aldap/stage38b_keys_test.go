@@ -18,17 +18,16 @@ import (
 // notAccountBuckets are the buckets of the store without records of the
 // accounts of a directory, each with the reason.
 var notAccountBuckets = map[string]string{
-	store.BucketAdmins:        "the selection of the administrators; every sync writes it whole",
-	store.BucketSettings:      "settings of the store itself; the scheme of the keys is one of them",
-	store.BucketWebCounters:   "short counters by the name typed and the address",
-	store.BucketPrivacy:       "notices, breaches and marks; no account",
-	store.BucketConsoleApps:   "applications of the console",
-	store.BucketSigninHistory: "by time; people by the name they signed in with",
-	store.BucketChangeValues:  "by time; people by name",
-	store.BucketReplica:       "copies of the directory; every sync writes them whole",
-	store.BucketDirEntries:    "the own directory: its accounts keep their identifiers",
-	store.BucketDirHistory:    "the own directory",
-	store.BucketDirMeta:       "the own directory",
+	store.BucketAdmins:       "the selection of the administrators; every sync writes it whole",
+	store.BucketSettings:     "settings of the store itself; the scheme of the keys is one of them",
+	store.BucketWebCounters:  "short counters by the name typed and the address",
+	store.BucketPrivacy:      "notices, breaches and marks; no account",
+	store.BucketConsoleApps:  "applications of the console",
+	store.BucketChangeValues: "by time; people by name",
+	store.BucketReplica:      "copies of the directory; every sync writes them whole",
+	store.BucketDirEntries:   "the own directory: its accounts keep their identifiers",
+	store.BucketDirHistory:   "the own directory",
+	store.BucketDirMeta:      "the own directory",
 }
 
 // storeBuckets reads the constants Bucket… of internal/store.
@@ -122,6 +121,7 @@ func TestAccountBuckets_Move(t *testing.T) {
 		sample{store.BucketPrivacyLog, from + "\x002026-01-01", to + "\x002026-01-01", `{}`, `{}`},
 		sample{store.BucketDataRequests, "r1", "r1", names("key", from), names("key", to)},
 		sample{store.BucketDataCopies, "c1", "c1", names("key", from), names("key", to)},
+		sample{store.BucketSigninHistory, "t1", "t1", signinRecord(from), signinRecord(to)},
 		sample{store.BucketConsoleConfig, "seen/" + from, "seen/" + to, `{}`, `{}`},
 	)
 	raw, err := json.Marshal(dirstate.Block{Key: from, Account: "alice.adams", DN: aliceDN, Upstream: "ad"})
@@ -208,6 +208,11 @@ func TestAccountBuckets_Move(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// signinRecord is a record of the sign-in history of an account.
+func signinRecord(key string) string {
+	return `{"schema":"1","ts":"2026-01-02T03:04:05Z","id":"i","seq":0,"event":"bind_ok","level":"low","host":"h","account":"alice","data":{"count":1},"account_key":"` + key + `"}`
 }
 
 func jsonEqual(a, b any) bool {
