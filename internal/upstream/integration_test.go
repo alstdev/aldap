@@ -47,6 +47,19 @@ func (s *sink) count(kind, server string) int {
 	return n
 }
 
+// flagged counts the insecure_config events about what.
+func (s *sink) flagged(what string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, e := range s.events {
+		if e.Kind == upstream.EventInsecureConfig && e.Data["what"] == what {
+			n++
+		}
+	}
+	return n
+}
+
 func cfgFor(servers ...*testdir.Server) *config.Upstream {
 	cfg := config.DefaultUpstream()
 	for _, s := range servers {
@@ -398,12 +411,8 @@ func TestIntegration_AuditAndCheck(t *testing.T) {
 		u.Start(ctx)
 		// The audit logs its verdict after deciding whether to emit the event.
 		waitFor(t, "audit passed", func() bool { return logs.contains("service account audit passed") })
-		ev.mu.Lock()
-		defer ev.mu.Unlock()
-		for _, e := range ev.events {
-			if e.Kind == upstream.EventInsecureConfig && e.Data["what"] == "service_account_admin" {
-				t.Fatal("clean account flagged")
-			}
+		if ev.flagged("service_account_admin") != 0 {
+			t.Fatal("clean account flagged")
 		}
 	})
 	t.Run("admin_account_nested", func(t *testing.T) {
@@ -421,7 +430,8 @@ func TestIntegration_AuditAndCheck(t *testing.T) {
 			t.Fatalf("audit: %v %v", groups, err)
 		}
 		u.Start(ctx)
-		waitFor(t, "insecure_config", func() bool { return ev.count(upstream.EventInsecureConfig, "") == 1 })
+		// The plain ldap:// of the fixture is an insecure_config of its own.
+		waitFor(t, "service_account_admin", func() bool { return ev.flagged("service_account_admin") == 1 })
 	})
 	t.Run("check", func(t *testing.T) {
 		dead := testdir.Start(t, testdir.WithDirectory(dc.Dir))
