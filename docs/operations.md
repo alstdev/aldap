@@ -148,16 +148,20 @@ The process as a whole is bounded by `mem_limit` of a container, `MemoryMax=` of
 - CI looks for known vulnerabilities of the Go modules every night (`govulncheck`) and before every
   merge; Dependabot proposes updates every week, and security updates apart from them. `build.sh` scans the
   finished image before it is offered for use ([release.md](release.md)).
-- Terms, counted from the day a fixed version exists:
+- Terms, counted from the day a fixed version of the dependency exists:
 
-| Severity | Insigno is updated within | The installation is updated within |
-|---|---|---|
-| critical, or already used in attacks | 3 days | 2 days after that |
-| high | 14 days | 7 days after that |
-| medium | 30 days | 30 days after that |
-| low | the next version | the next planned update |
+| Severity | A version of Insigno with the fix comes out within |
+|---|---|
+| critical, or already used in attacks | 15 days |
+| high | 30 days |
+| medium | 90 days |
+| low | the next version |
 
-- Without known vulnerabilities a dependency is updated at the latest three months after its release.
-- An image is built again at least once a month: a build takes the current base image with its fixes.
+- Without known vulnerabilities a dependency is updated with the next version, at the latest before
+  the yearly audit.
+- An image is built when a version is installed: the build takes the current base image with its
+  fixes. No rebuild by the calendar is required.
+- When to install a version is decided by the one who runs the server. Advice, not a duty: a version
+  that fixes a critical or high vulnerability is installed as soon as it is out.
 - When a fixed version does not exist, the vulnerable function is switched off or closed by the
   network, and the decision is written down with a date to look at it again.
