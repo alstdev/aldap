@@ -516,7 +516,7 @@ func TestSessionKey_Action(t *testing.T) {
 	e := newEnv(t)
 	l := e.keyLogin(testKey, "")
 	callOf := func(l Login) *call {
-		f := e.s.sessions.get(AppAdmin, l.Session, e.clk.now(), true)
+		f := e.s.sessions.get(AppAdmin, l.Session, browserIP, e.clk.now(), true)
 		if !f.ok {
 			t.Fatal("no session")
 		}

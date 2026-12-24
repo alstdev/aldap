@@ -8,7 +8,7 @@
 <span class="muted">{{.Account}} · {{.Role}}</span>
 </div>
 {{if .Restricted}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.RestrictedText}}</span></div>
-{{end}}{{if .Error}}{{template "alert" .Error}}{{end}}
+{{end}}{{if .Notice}}{{template "notice" .Notice}}{{end}}{{if .Error}}{{template "alert" .Error}}{{end}}
 <div class="cards cards-wide">
 {{if .Password}}<section class="card" aria-labelledby="pw-h">
 <h2 id="pw-h">{{.T "account.password.title"}}</h2>
@@ -39,10 +39,25 @@
 </div>
 </form>
 </section>
-{{end}}{{if not .Restricted}}<section class="card" aria-labelledby="au-h">
+{{end}}{{if and .Directory (not .Restricted)}}<section class="card" aria-labelledby="au-h">
 <h2 id="au-h">{{.T "connect.key.title"}}</h2>
 {{if .Linked}}<span class="chip chip-ok">{{template "icon-check"}}{{.T "account.app.linked"}}</span><span>{{if .Password}}{{.T "account.app.linked_note"}}{{else}}{{.T "account.app.linked_note_proxy"}}{{end}}</span>
 {{else}}<span>{{.T "account.app.none"}}</span>
+{{end}}</section>
+{{end}}{{if .Sessions}}<section class="card" id="sessions" aria-labelledby="se-h">
+<h2 id="se-h">{{.T "sessions.title"}}</h2>
+<span class="small muted">{{.T "account.sessions.text"}}</span>
+<ul class="rows{{if not .Others}} rows-end{{end}}">
+{{range .Sessions}}<li><div class="key"><span class="strong">{{.Agent}}</span>{{if .Current}}<span class="small">{{$.T "sessions.current"}}</span>{{end}}<span class="fine muted">{{$.T "sessions.address"}} <span class="mono">{{.Address}}</span></span><span class="fine muted">{{.Times}}</span></div>{{if not .Current}}<form method="post" action="/account/sessions/end" data-once>
+{{template "csrf" $}}
+<input type="hidden" name="session" value="{{.ID}}">
+<button class="btn-plain btn-small" type="submit" aria-label="{{.EndLabel}}">{{$.T "sessions.end"}}</button>
+</form>{{end}}</li>
+{{end}}</ul>
+{{if .Others}}<form method="post" action="/account/sessions/end" data-once>
+{{template "csrf" .}}
+<button class="btn-plain" type="submit">{{.T "sessions.end_others"}}</button>
+</form>
 {{end}}</section>
 {{end}}</div>
 </main>

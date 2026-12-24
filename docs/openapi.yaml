@@ -880,15 +880,43 @@ components:
         password: { type: boolean, description: "the link sets the console password (server.mode = vault or standalone)" }
         code: { type: boolean, description: "an authenticator app connected with a link exists: link/password asks for its code and the link takes no step for the app" }
         min_length: { type: integer, description: the least length of a console password }
+    OpenSession:
+      type: object
+      required: [address, browser, system, created, seen]
+      description: "A signed-in session of the person in this application (SPEC §42.14). Unfinished sign-ins are not listed."
+      properties:
+        id: { type: string, description: "names the session in sessions/end; random, opens nothing and says nothing of its cookie; absent for the session of the call" }
+        current: { type: boolean, description: the session of the call; it comes first }
+        address: { type: string, description: address of the browser at the last action }
+        browser: { type: string, enum: [chrome, edge, firefox, opera, safari, samsung, other], description: named by X-Aldap-Client-Agent at the sign-in }
+        system: { type: string, enum: [android, chromeos, ios, linux, macos, windows, other] }
+        created: { type: string, format: date-time, description: when the person signed in }
+        seen: { type: string, format: date-time, description: the last action of the person }
+    WebSessionsEndRequest:
+      type: object
+      description: "One of the two: the session, or others."
+      properties:
+        session: { type: string, description: id of an OpenSession }
+        others: { type: boolean, description: "every session of the person in this application but that of the call, the unfinished sign-ins included" }
+    PortalSessionsEndRequest:
+      type: object
+      required: [current]
+      description: "One of session and others, with the confirmation."
+      properties:
+        session: { type: string, description: id of an OpenSession }
+        others: { type: boolean, description: "every session of the person on the user page but that of the call, the unfinished sign-ins included" }
+        current: { type: string, description: "the password the person signs in to the page with: the Insigno password, or that of the directory for a session it opened" }
+        code: { type: string, description: a 2FA code when 2FA is connected }
     WebConsoleAccount:
       type: object
       required: [password_applies]
-      description: The console sign-in of the signed-in account of the directory.
+      description: "The console sign-in of the signed-in account. For the emergency administrator, whose password and app are in the configuration file, password_applies is false and only sessions is given."
       properties:
         password_applies: { type: boolean, description: "the console asks for a console password (server.mode = vault or standalone)" }
         password_set: { type: string, format: date-time, description: when the console password was set }
         totp_origin: { type: string, enum: [link, self, user_link, window], description: "how the authenticator app was connected; absent without one" }
         min_length: { type: integer, description: the least length of a console password }
+        sessions: { type: array, items: { $ref: "#/components/schemas/OpenSession" }, description: "the open sessions of the console of the account, that of the call first; absent while the console password must be changed first" }
     WebConsolePasswordRequest:
       type: object
       required: [current, code, password]
@@ -1885,6 +1913,7 @@ components:
         account: { type: string }
         access: { type: string, enum: [ok] }
         words: { type: array, items: { type: string }, description: "the words of the person (of the domains of the UPN and the mail) a new password must not contain; absent without one" }
+        sessions: { type: array, items: { $ref: "#/components/schemas/OpenSession" }, description: "the open sessions of the user page of the person, that of the call first" }
         expires: { type: string, format: date-time, description: when the account expires in the directory }
         password_set: { type: string, format: date-time, description: when the Insigno password was set }
         password_expires: { type: string, format: date-time, description: "when the age of the Insigno password ends; absent without a limit (SPEC §31.9)" }
@@ -5238,7 +5267,7 @@ paths:
   /v1/web/admin/account:
     get:
       x-scope: web:admin
-      description: The console sign-in of the signed-in account of the directory; 404 for the emergency administrator.
+      description: The console sign-in of the signed-in account and its open sessions; for the emergency administrator the sessions only.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebConsoleAccount" } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -5261,6 +5290,20 @@ paths:
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/account/sessions/end:
+    post:
+      x-scope: web:admin
+      description: |
+        Ends one other session of the console of the signed-in account, or all the others
+        (SPEC §42.14). Role viewer; needs a fresh 2FA code. The name of a session that has
+        ended, an unknown one and that of another account's session get the same 204, and
+        nothing ends. Event web_session_ended with the reason ended_by_user.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebSessionsEndRequest" } } } }
+      responses:
+        "204": { description: "ended, or nothing to end" }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
   /v1/web/admin/overview:
     get:
       x-scope: web:admin
@@ -7512,6 +7555,25 @@ paths:
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/sessions/end:
+    post:
+      x-scope: web:portal
+      description: |
+        Ends one other session of the user page of the person, or all the others (SPEC
+        §42.14), confirmed with the password that opens the page and a 2FA code when 2FA is
+        connected. A wrong password or code is 403 invalid_credentials and counts as a
+        failed sign-in; once the account is locked its sessions end. With nothing to end the
+        answer is the same 204 and neither is checked: for a session that has ended, an
+        unknown name and the name of another person's session. Event web_session_ended with
+        the reason ended_by_user.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalSessionsEndRequest" } } } }
+      responses:
+        "204": { description: "ended, or nothing to end" }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/portal/restore-access:
     post:

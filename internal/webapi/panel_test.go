@@ -178,24 +178,28 @@ func TestRouteTable_Permit(t *testing.T) {
 	}
 }
 
-// ownConsoleRoutes are the calls of the own console sign-in.
-var ownConsoleRoutes = map[string]bool{adminPrefix + "account": true, adminPrefix + "account/password": true}
+// ownConsoleRoutes are the calls of the own console sign-in and of the own
+// sessions of the console.
+var ownConsoleRoutes = map[string]bool{adminPrefix + "account": true, adminPrefix + "account/password": true, ownSessionsEnd: true}
+
+const ownSessionsEnd = adminPrefix + "account/sessions/end"
 
 // TestRouteTable_ConsoleAccount: every role reads its own console sign-in
 // and changes its console password; the change asks for the current
 // password and a code in its body, not for a fresh code of the session
-// (SPEC §32.2).
+// (SPEC §32.2). The end of its own sessions asks for a fresh code (SPEC
+// §42.14).
 func TestRouteTable_ConsoleAccount(t *testing.T) {
 	n := 0
 	for _, rt := range Routes() {
 		if ownConsoleRoutes[rt.Path] {
 			n++
-			if rt.MinRole != viewer || !rt.Session || rt.Sensitive || rt.App != AppAdmin {
+			if rt.MinRole != viewer || !rt.Session || rt.Sensitive != (rt.Path == ownSessionsEnd) || rt.App != AppAdmin {
 				t.Errorf("%+v", rt)
 			}
 		}
 	}
-	if n != 2 {
+	if n != 3 {
 		t.Errorf("%d routes of the own console sign-in", n)
 	}
 }

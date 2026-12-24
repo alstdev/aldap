@@ -1316,6 +1316,24 @@ func (p *fakePortal) PortalChangePassword(_ context.Context, key, current, code,
 	return nil
 }
 
+// PortalConfirm checks the password that opened the session and uses up a
+// code.
+func (p *fakePortal) PortalConfirm(_ context.Context, key string, directoryPassword bool, current, code string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.checks++
+	if u := p.users[key]; u != nil && directoryPassword {
+		own := u.password
+		u.password = u.dirPassword
+		defer func() { u.password = own }()
+	}
+	_, confirm, err := p.selfStep(key, current, code)
+	if err != nil {
+		return err
+	}
+	return confirm()
+}
+
 func (p *fakePortal) PortalTOTPStart(key string) (Enrolment, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

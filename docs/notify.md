@@ -85,7 +85,8 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 
 A channel gets `web_session_ended` only at level `high`, whatever its `min_level`, for the console and for
 the user page (`app`): a console session that
-ended for want of a signature (`proof_expired`, level `low`) stays in the event log (SPEC §33.7).
+ended for want of a signature (`proof_expired`, level `low`) and the sessions a person ended themselves
+(`ended_by_user`, level `low`) stay in the event log (SPEC §33.7, §42.14).
 
 A channel gets `approval_decided` only at level `high`, that is «This was not me» (SPEC §36.2); the other
 answers are everyday sign-ins and stay in the event log. Channels are for administrators: a system that

@@ -1162,6 +1162,30 @@ func (f *fakeCore) PortalAppRevoke(_ context.Context, who core.Caller, profile, 
 	return nil
 }
 
+// PortalSessionsEnd of the fake: nothing to end is no error and asks for
+// no password.
+func (f *fakeCore) PortalSessionsEnd(_ context.Context, who core.Caller, session, current, code string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.note(who, "sessions-end "+session); err != nil {
+		return err
+	}
+	if err := f.signedInStep(who); err != nil {
+		return err
+	}
+	stays := slices.DeleteFunc(slices.Clone(f.account.Sessions), func(s core.OpenSession) bool {
+		return !s.Current && (session == "" || s.ID == session)
+	})
+	if len(stays) == len(f.account.Sessions) {
+		return nil
+	}
+	if current != f.password || (f.account.TOTP && code != testCode) {
+		return coreError(http.StatusForbidden, "invalid_credentials")
+	}
+	f.account.Sessions = stays
+	return nil
+}
+
 // PortalRestoreAccess of the fake: the code alone gives the access to an
 // application back where the person may do it.
 func (f *fakeCore) PortalRestoreAccess(_ context.Context, who core.Caller, profile, code string) error {

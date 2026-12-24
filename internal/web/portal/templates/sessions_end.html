@@ -1,0 +1,19 @@
+{{define "content"}}{{template "top" .}}
+<main class="column column-card">
+<h1>{{if .Session}}{{.T "portal.sessions.single.title"}}{{else}}{{.T "portal.sessions.others.title"}}{{end}}</h1>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+{{with .Session}}<div class="key key-box">
+<span class="strong">{{.Agent}}</span>
+<span class="small muted">{{$.T "sessions.address"}} <span class="mono">{{.Address}}</span></span>
+<span class="small muted">{{.Times}}</span>
+</div>
+<span>{{$.T "portal.sessions.single.text"}}</span>
+{{else}}<span>{{.T "portal.sessions.others.text"}}</span>
+{{end}}<form class="single-form" method="post" action="/sessions/end" data-once>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+{{with .Session}}<input type="hidden" name="session" value="{{.ID}}">
+{{end}}{{template "confirm-self" .}}
+<button class="btn btn-bad btn-wide" type="submit">{{if .Session}}{{.T "portal.sessions.single.submit"}}{{else}}{{.T "portal.sessions.others.submit"}}{{end}}</button>
+</form>
+<a class="link link-start" href="/">{{.T "portal.back"}}</a>
+</main>{{template "foot" .}}{{end}}

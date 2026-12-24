@@ -51,6 +51,25 @@ func (c *controller) confirmSelf(ctx context.Context, v *vaultState, u *portalUs
 	return c.directoryConfirm(ctx, v, u, current, code)
 }
 
+// PortalConfirm implements webapi.Portal: the password that opened the
+// session and a code, which is used up.
+func (c *controller) PortalConfirm(ctx context.Context, key string, directoryPassword bool, current, code string) error {
+	v, u, err := c.portalPerson(key)
+	if err != nil {
+		return err
+	}
+	var confirm func() error
+	if directoryPassword || v.pw == nil {
+		confirm, err = c.directoryConfirm(ctx, v, u, current, code)
+	} else {
+		confirm, err = portalConfirm(ctx, v, key, current, code)
+	}
+	if err != nil || confirm == nil {
+		return err
+	}
+	return confirm()
+}
+
 // directoryConfirm is confirmSelf with the password of the directory: the
 // code is checked first, so a wrong one never reaches the directory, then
 // the password with one bind (SPEC §35.5).

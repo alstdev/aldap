@@ -197,6 +197,9 @@ type PortalAccount struct {
 	// Words are the words of the person a new password must not contain
 	// (Portal.PortalWords).
 	Words []string `json:"words,omitempty"`
+	// Sessions are the sessions of the page the person has open (SPEC
+	// §42.14).
+	Sessions []OpenSession `json:"sessions,omitempty"`
 	// Expires is when the account expires in the directory, if it does.
 	Expires *time.Time `json:"expires,omitempty"`
 	// PasswordSet is when the own password was set.
@@ -375,6 +378,7 @@ type Portal interface {
 	PortalDetails(ctx context.Context, key, password, code string, fields map[string][]string, version *int64) error
 	PortalAppPasswords
 	PortalApprover
+	PortalConfirmer
 	PortalSystems
 	// PortalRestoreAccess gives the access of the signed-in person to the
 	// application profile back after a lock for inactivity, with a code
@@ -712,7 +716,7 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		fail(res.Reason, res.Reason != ReasonBlocked && res.Reason != ReasonUnavailable)
 		return
 	}
-	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, step: res.Step, dirPassword: res.DirectoryPassword,
+	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, agent: c.agent, step: res.Step, dirPassword: res.DirectoryPassword,
 		required: res.Required, cause: causeOf(res.Expired, res.Cause), then: res.Then, pub: pub, keyID: keyID, bound: boundOf(c.addr), coded: res.Coded}
 	if sess.step != StepTOTP {
 		// With 2FA the notice comes after the code.
@@ -808,7 +812,7 @@ func (s *Server) handlePortalCode(w http.ResponseWriter, r *http.Request, c *cal
 		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 		return
 	}
-	next := &session{app: c.app, kind: KindUser, account: c.sess.account, key: c.sess.key, ip: c.ip, required: c.sess.required, cause: c.sess.cause,
+	next := &session{app: c.app, kind: KindUser, account: c.sess.account, key: c.sess.key, ip: c.ip, agent: c.agent, required: c.sess.required, cause: c.sess.cause,
 		step: afterCode(c.sess.required, c.sess.then), pub: c.sess.pub, keyID: c.sess.keyID, bound: c.sess.bound, coded: true}
 	if err := s.withNotice(next); err != nil {
 		s.log.Warn("the notice could not be read", "err", err)
@@ -870,7 +874,7 @@ func (s *Server) handlePortalAccount(w http.ResponseWriter, r *http.Request, c *
 		s.panelError(w, err)
 		return
 	}
-	out.DirectoryPassword, out.Words = c.sess.dirPassword, p.PortalWords(c.sess.key)
+	out.DirectoryPassword, out.Words, out.Sessions = c.sess.dirPassword, p.PortalWords(c.sess.key), s.ownSessions(c)
 	if err := homeApprovals(p, c.sess, &out); err != nil {
 		s.panelError(w, err)
 		return

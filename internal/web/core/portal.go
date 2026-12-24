@@ -170,6 +170,9 @@ type PortalAccount struct {
 	Access string `json:"access"`
 	// Words are the words of the person a new password must not contain.
 	Words []string `json:"words,omitempty"`
+	// Sessions are the sessions of the page the person has open, that of
+	// this browser first; a core without the list sends none.
+	Sessions []OpenSession `json:"sessions,omitempty"`
 	// Expires is when the account expires, if it does.
 	Expires *time.Time `json:"expires,omitempty"`
 	// PasswordSet is when the own password was set.
@@ -554,6 +557,19 @@ func (c *Client) PortalAppRevoke(ctx context.Context, who Caller, profile, curre
 		Code    string `json:"code"`
 	}{profile, current, code}
 	return c.do(ctx, who, http.MethodPost, portalPrefix+"app-passwords/revoke", in, nil)
+}
+
+// PortalSessionsEnd ends other sessions of the page: the one with the ID
+// session, or all of them, the unfinished sign-ins included, when session
+// is empty. A session that is gone already is no error. ErrCredentials as
+// PortalAppGenerate.
+func (c *Client) PortalSessionsEnd(ctx context.Context, who Caller, session, current, code string) error {
+	in := struct {
+		sessionsEnd
+		Current string `json:"current"`
+		Code    string `json:"code,omitempty"`
+	}{endOf(session), current, code}
+	return c.do(ctx, who, http.MethodPost, portalPrefix+"sessions/end", in, nil)
 }
 
 // PairingCode is a code that connects a system, shown once.

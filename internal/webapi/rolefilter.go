@@ -188,8 +188,10 @@ var roleViews = map[string]roleView{
 	"POST step-up":           {viewer: sessionFields, rows: oneOfEach},
 	"POST session/challenge": {viewer: `challenge key expires proof_in`},
 	"POST session/proof":     {viewer: `session proof_in`},
-	"GET account":            {viewer: `password_applies password_set totp_origin min_length`},
-	"POST account/password":  noAnswer,
+	"GET account": {viewer: `password_applies password_set totp_origin min_length ` +
+		under("sessions", `id current address browser system created seen`)},
+	"POST account/password":     noAnswer,
+	"POST account/sessions/end": noAnswer,
 
 	"GET overview": {viewer: `mode version blocks locks lock_accounts lock_addresses users password_age.expiring password_age.expired
 		password_marks.must_change inactivity.soon inactivity.locked`, operator: `with_password password_marks.breached`},

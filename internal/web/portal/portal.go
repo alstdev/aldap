@@ -59,6 +59,7 @@ type Core interface {
 	PortalAppGenerate(ctx context.Context, who core.Caller, profile, current, code string, sign core.ActionProof) (string, error)
 	PortalAppSet(ctx context.Context, who core.Caller, profile, current, code, password string, sign core.ActionProof) error
 	PortalAppRevoke(ctx context.Context, who core.Caller, profile, current, code string) error
+	PortalSessionsEnd(ctx context.Context, who core.Caller, session, current, code string) error
 	PortalRestoreAccess(ctx context.Context, who core.Caller, profile, code string) error
 	PortalApprovals(ctx context.Context, who core.Caller) (core.PortalApprovals, error)
 	PortalAnswer(ctx context.Context, who core.Caller, id, answer string, sign core.ActionProof) error
@@ -244,6 +245,8 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathSystemNew, h.systemNew)
 	h.mux.HandleFunc("GET "+pathSystemRemove, h.systemRemovePage)
 	h.mux.HandleFunc("POST "+pathSystemRemove, h.systemRemove)
+	h.mux.HandleFunc("GET "+pathSessionsEnd, h.sessionsEndPage)
+	h.mux.HandleFunc("POST "+pathSessionsEnd, h.sessionsEnd)
 	h.mux.HandleFunc("GET "+pathRestore, h.restoreForm)
 	h.mux.HandleFunc("POST "+pathRestore, h.restore)
 	h.mux.HandleFunc("GET "+pathApprove, h.approvalsPage)
@@ -511,7 +514,7 @@ func stepPath(step string) string {
 // connected, or there would be no session.
 var (
 	directoryPaths = map[string]bool{pathHome: true, pathMerged: true, pathNoticeStep: true, pathApprove: true, pathWindow: true, pathNotMe: true,
-		pathSystemNew: true, pathSystemRemove: true}
+		pathSystemNew: true, pathSystemRemove: true, pathSessionsEnd: true}
 	dataPaths = map[string]bool{pathRequestNew: true, pathRequest: true, pathCopy: true}
 )
 

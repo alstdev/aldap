@@ -259,6 +259,21 @@ none = "Not connected with a link from an administrator. Ask an administrator fo
 [account.error]
 current = "Enter the current console password."
 wrong = "The current console password or the 2FA code is not correct. Check both and try again."
+[account.sessions]
+text = "Your open sessions in the console. End one you do not know and change your password."
+
+[sessions]
+title = "Where you are signed in"
+current = "This browser"
+browser = "Unknown browser"
+address = "Address:"
+times = "Signed in: {created} · last action: {seen}"
+end = "End"
+end_label = "End the session: {browser}, address {address}"
+end_others = "End all others"
+ended = "The session has ended."
+others_ended = "All other sessions have ended."
+gone = "This session is already gone."
 
 [console]
 title = "Console sign-in"
@@ -1997,6 +2012,17 @@ title = "Disconnect the system {name}"
 text = "The system no longer shows your sign-in requests. You can connect it again at any time."
 decides = "If an application takes the answer only from this system, you cannot sign in to it until you connect the system again."
 submit = "Disconnect"
+
+[portal.sessions]
+text = "Browsers where you are signed in to this page now. If you do not know one of them, end its session and change your password."
+[portal.sessions.single]
+title = "End a session"
+text = "That browser will have to sign in again."
+submit = "End the session"
+[portal.sessions.others]
+title = "End all other sessions"
+text = "You stay signed in only in this browser. Every other one will have to sign in again."
+submit = "End all others"
 
 [portal.sign]
 nokey = "This action needs JavaScript. Turn it on in the browser for this page and sign in again."

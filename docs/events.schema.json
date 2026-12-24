@@ -1058,18 +1058,27 @@
       "then": {
         "properties": {
           "level": { "enum": ["low", "high"] },
-          "reason": { "enum": ["address_changed", "proof_failed", "proof_expired", "old_cookie"] },
+          "reason": { "enum": ["address_changed", "proof_failed", "proof_expired", "old_cookie", "ended_by_user"] },
           "data": {
             "type": "object",
             "required": ["app", "kind"],
             "additionalProperties": false,
             "properties": {
               "app": { "enum": ["admin", "portal"] },
-              "kind": { "enum": ["directory", "emergency", "user"] }
+              "kind": { "enum": ["directory", "emergency", "user"] },
+              "count": { "type": "integer", "minimum": 1 }
             }
           }
         },
         "required": ["reason", "client_ip", "account"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "web_session_ended" }, "reason": { "const": "ended_by_user" } }, "required": ["reason"] },
+      "then": { "properties": { "level": { "const": "low" }, "data": { "required": ["count"] } } },
+      "else": {
+        "if": { "properties": { "event": { "const": "web_session_ended" } } },
+        "then": { "properties": { "data": { "not": { "required": ["count"] } } } }
       }
     },
     {

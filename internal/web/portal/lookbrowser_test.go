@@ -109,7 +109,8 @@ return (o.right<=m.left?'clear':'under the menu')+' '+(Math.abs((o.left+o.right)
 	b.Submit("otp")
 	withRequests(e, requestOne)
 	ownEntry(e)
-	pages := []string{pathHome, pathChange, pathApprove, pathDetails, pathKeyNew, pathAppPasswordNew + "?profile=chat", pathAppPasswordNew + "?profile=mail", pathAppPasswordRevoke + "?profile=chat", pathLink, pathAppLink}
+	e.core.set(func(f *fakeCore) { f.account.Sessions = openSessions() })
+	pages := []string{pathHome, pathSessionsEnd, pathSessionsEnd + "?session=mark-of-phone", pathChange, pathApprove, pathDetails, pathKeyNew, pathAppPasswordNew + "?profile=chat", pathAppPasswordNew + "?profile=mail", pathAppPasswordRevoke + "?profile=chat", pathLink, pathAppLink}
 	for i, look := range []core.PortalInfo{
 		{}, {Color: "grass", Background: "dawn"}, {Color: "copper", Background: "deep"}, {Color: "graphite", Background: "pearl"}, {Color: "nothing", Background: "url(x)"},
 	} {

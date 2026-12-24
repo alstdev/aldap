@@ -285,6 +285,12 @@ The networks a person completed a sign-in to the user page from (at most 8, an I
 not close the page for that person (`docs/web-api.md` «Sign-in limits»). The purpose is the protection
 of sign-ins; nobody is shown them, and they are deleted with the data of the account.
 
+The open sessions of the panel and of the user page are kept in memory with the address of the last
+action, the name of the browser and of its system, the time of the sign-in and of the last action. They
+end with the session, at the latest after `session_max`, or with a restart. The purpose is the protection
+of the account: the person sees where it is open and ends a session (SPEC §42.14). Nobody else is shown
+them; the `User-Agent` header is kept nowhere: the web container passes on two codes only.
+
 The systems of the organization that show people the requests (tokens with `approvals:read` or
 `approvals:decide`, [trusted-system.md](trusted-system.md)) are recipients of personal data. The notice and
 the register name each of them with what it gets: what it knows the person by, the `fields` of its token,

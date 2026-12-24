@@ -51,6 +51,8 @@ var testNow = time.Date(2026, 12, 10, 10, 45, 0, 0, time.UTC)
 // with the data of the mockups.
 type fakeCore struct {
 	mu sync.Mutex
+	// sessions are the open sessions of the administrator.
+	sessions []core.OpenSession
 	// seals is the state of the seals of the log of actions with personal
 	// data.
 	seals core.LogSeals
@@ -597,13 +599,30 @@ func (f *fakeCore) AdminConsoleAccount(_ context.Context, who core.Caller) (core
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := core.ConsoleAccount{PasswordApplies: f.mode != core.ModeProxy, TOTPOrigin: "link"}
+	if f.kind == core.KindEmergency {
+		return core.ConsoleAccount{Sessions: slices.Clone(f.sessions)}, nil
+	}
+	out := core.ConsoleAccount{PasswordApplies: f.mode != core.ModeProxy, TOTPOrigin: "link", Sessions: slices.Clone(f.sessions)}
 	if out.PasswordApplies {
 		out.MinLength = testConsoleMin
 		set := testNow.AddDate(0, 0, -30)
 		out.PasswordSet = &set
 	}
 	return out, nil
+}
+
+// AdminSessionsEnd of the fake ends sessions of the list with a fresh
+// code; nothing to end is no error.
+func (f *fakeCore) AdminSessionsEnd(_ context.Context, who core.Caller, session string) error {
+	if err := f.act(who, "sessions-end "+session, core.RoleViewer, true); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sessions = slices.DeleteFunc(f.sessions, func(s core.OpenSession) bool {
+		return !s.Current && (session == "" || s.ID == session)
+	})
+	return nil
 }
 
 func (f *fakeCore) AdminConsolePassword(_ context.Context, who core.Caller, current, code, password string) error {

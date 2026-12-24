@@ -314,7 +314,7 @@ func TestPortal_SetPassword(t *testing.T) {
 	if e.alive(l) || e.alive(other) {
 		t.Error("the sessions of the page must end after the password is set")
 	}
-	if e.s.sessions.get(AppAdmin, panel.Session, e.clk.now(), true).ok {
+	if e.s.sessions.get(AppAdmin, panel.Session, browserIP, e.clk.now(), true).ok {
 		t.Error("the panel session of the account must end after the password is set")
 	}
 	if got := e.signIn("wendy", newPass); got.Step != "" {
@@ -383,7 +383,7 @@ func TestPortal_Link(t *testing.T) {
 	if e.alive(l) || !e.alive(bystander) {
 		t.Error("exactly the sessions of the account must end after the password is set")
 	}
-	if e.s.sessions.get(AppAdmin, panel.Session, e.clk.now(), true).ok {
+	if e.s.sessions.get(AppAdmin, panel.Session, browserIP, e.clk.now(), true).ok {
 		t.Error("the panel session of the account must end after the password is set")
 	}
 	if r := set("uma", linkCode, "Another-Own-Password-6"); r.status != http.StatusForbidden || !bytes.Equal(first, r.body) {
@@ -440,7 +440,7 @@ func TestPortal_ChangePassword(t *testing.T) {
 	if e.alive(l) || e.alive(other) {
 		t.Error("the sessions of the page must end after the change")
 	}
-	if e.s.sessions.get(AppAdmin, panel.Session, e.clk.now(), true).ok {
+	if e.s.sessions.get(AppAdmin, panel.Session, browserIP, e.clk.now(), true).ok {
 		t.Error("the panel session of the account must end after the change")
 	}
 	e.signIn("uma", newPass)
@@ -748,8 +748,8 @@ func TestPortal_Routes(t *testing.T) {
 			t.Errorf("%s: a step without a session", name)
 		}
 	}
-	if n != 38 {
-		t.Errorf("%d calls of the page, want 38", n)
+	if n != 39 {
+		t.Errorf("%d calls of the page, want 39", n)
 	}
 }
 
@@ -941,6 +941,9 @@ func TestPortalRoutes_NoDirectoryChanges(t *testing.T) {
 		"POST " + portalPrefix + "app-passwords/revoke",
 		// The lock for inactivity is kept by the core (SPEC §34.4).
 		"POST " + portalPrefix + "restore-access",
+		// The sessions of the page live in the memory of the core (SPEC
+		// §42.14).
+		"POST " + portalPrefix + "sessions/end",
 	}
 	seen := map[string]bool{}
 	for _, r := range Routes() {

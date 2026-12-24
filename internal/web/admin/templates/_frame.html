@@ -25,7 +25,7 @@
 <input type="hidden" name="signature" value="">
 <button class="link" type="submit">{{$.T "permit.extend"}}</button>
 </form>
-{{end}}{{end}}{{end}}<span class="who">{{if .Own}}<a class="who-name" href="/account">{{.Account}}</a>{{else}}<span class="who-name">{{.Account}}</span>{{end}} <span class="who-role">· {{.Role}}</span></span>
+{{end}}{{end}}{{end}}<span class="who"><a class="who-name" href="/account">{{.Account}}</a> <span class="who-role">· {{.Role}}</span></span>
 <form class="top-form" method="post" action="/sign-out" data-proof="{{.ProofIn}}"{{with .Trusted}} data-browser-key="{{.Key}}" data-browser-until="{{.Until.UnixMilli}}"{{end}}>
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <button class="link" type="submit">{{.T "top.signout"}}</button>

@@ -64,6 +64,7 @@ type Core interface {
 	AdminLinkAppStart(ctx context.Context, who core.Caller, username, link string) (core.Enrolment, error)
 	AdminLinkAppConfirm(ctx context.Context, who core.Caller, username, link, code string) error
 	AdminConsoleAccount(ctx context.Context, who core.Caller) (core.ConsoleAccount, error)
+	AdminSessionsEnd(ctx context.Context, who core.Caller, session string) error
 	AdminConsolePassword(ctx context.Context, who core.Caller, current, code, password string) error
 	AdminOverview(ctx context.Context, who core.Caller) (core.Overview, error)
 	AdminHeld(ctx context.Context, who core.Caller, profile string) (core.HeldSnapshot, error)
@@ -307,6 +308,7 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathConfirm, h.connectConfirm)
 	h.mux.HandleFunc("GET "+pathAccount, h.account)
 	h.mux.HandleFunc("POST "+pathAccountPassword, h.accountPassword)
+	h.mux.HandleFunc("POST "+pathAccountSessions, h.accountSessions)
 	h.mux.HandleFunc("GET "+pathHome+"{$}", h.overview)
 	h.mux.HandleFunc("GET "+pathUsers, h.users)
 	h.mux.HandleFunc("GET "+pathUser, h.user)
@@ -473,9 +475,6 @@ type panelPage struct {
 	*ui.Page
 	Mode    string
 	Account string
-	// Own: the account signed in from the directory; its name leads to
-	// the page of its console sign-in.
-	Own bool
 	// Role is the name of the role in the language of the page.
 	Role string
 	// CSRF is the hidden field of the forms of the session.
@@ -575,7 +574,7 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 		toAccount(w)
 		return nil, false
 	}
-	p := &panelPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r)), Mode: sess.Mode, Account: sess.Account, Own: sess.Kind == core.KindDirectory, CSRF: who.CSRF, who: who, sess: sess,
+	p := &panelPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r)), Mode: sess.Mode, Account: sess.Account, CSRF: who.CSRF, who: who, sess: sess,
 		ProofIn: sess.ProofIn, Trusted: sess.Trusted, Version: shownVersion(sess.Version)}
 	if p.Version != h.version {
 		p.WebVersion, p.otherVersion = h.version, true

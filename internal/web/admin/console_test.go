@@ -50,7 +50,8 @@ func TestConnect_MatchesMockups(t *testing.T) {
 }
 
 // TestAccount_Page: the own console sign-in of an administrator from the
-// directory; the emergency administrator has no such page.
+// directory; the emergency administrator, whose password and app are in
+// the configuration file, sees the sessions only (SPEC §42.14).
 func TestAccount_Page(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -75,19 +76,26 @@ func TestAccount_Page(t *testing.T) {
 		t.Error("proxy: a form of a console password")
 	}
 
-	// The emergency administrator: no link in the header, no page.
+	// The emergency administrator: the sessions only.
 	e = newEnv(t)
+	e.core.sessions = openSessions()
 	e.get(pathSignIn)
 	r = e.do(http.MethodPost, pathSignIn, url.Values{"csrf": {e.formToken()}, "account": {core.KindEmergency},
 		"username": {testUser}, "password": {testPassword}, "otp": {testCode}, "key": {testBrowserKey}})
 	if r.Code != http.StatusSeeOther {
 		t.Fatalf("emergency sign-in: %d", r.Code)
 	}
-	if r := e.get(pathHome); strings.Contains(r.body, `href="/account"`) {
-		t.Error("the emergency administrator is led to a console sign-in")
+	if r := e.get(pathHome); !strings.Contains(r.body, `<a class="who-name" href="/account">`) {
+		t.Error("the emergency administrator is not led to the own sessions")
 	}
-	if r := e.get(pathAccount); r.Code != http.StatusNotFound {
-		t.Errorf("emergency: %d", r.Code)
+	r = e.get(pathAccount)
+	if r.Code != http.StatusOK {
+		t.Fatalf("emergency: %d", r.Code)
+	}
+	e.has(r, "sessions.title", "sessions.end_others")
+	e.hasNot(r, "account.password.title", "account.app.linked", "account.app.none")
+	if r := e.act(pathAccountPassword, url.Values{"current": {testPassword}, "otp": {testCode}, "password": {consoleNew}, "repeat": {consoleNew}}); r.Code != http.StatusNotFound || e.core.called("console-password") != 0 {
+		t.Errorf("a console password of the emergency administrator: %d", r.Code)
 	}
 }
 

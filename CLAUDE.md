@@ -16,7 +16,7 @@
 cmd/aldap, cmd/aldapctl, cmd/aldap-web, cmd/aldap-keyholder, cmd/aldap-passwd
 internal/{config,secret,listener,profile,vdir,ldapfilter,upstream,cache,ratelimit,ids,events,notify,api,tlsutil,record,metrics,testdir,
           store,keyholder,khproto,khserver,dirstate,vault,totp,webapi,web,directory,migrate,privacy,adpasswd,
-          breached,netguard,diag,inactivity,signin,browsers,approve,chain}
+          breached,netguard,diag,inactivity,signin,browsers,useragent,approve,chain}
 docs/            SPEC-похідна документація, openapi.yaml, events.schema.json, ui/ (макети вебу)
 deploy/          aldap.service, seccomp.json, docker-compose.yml, samba-dc/ (тестовий DC), compose/ (приклади за режимами)
 testdata/        LDIF, конфіги, записи replay
@@ -144,6 +144,7 @@ make fuzz           # 2 хв fuzz на ldapfilter/dn/ber
 - Тест у браузері, що чекає «сторінка готова», рахує час від `DOMContentLoaded`, а не від `performance.now()`: на завантаженій машині скрипт сторінки стартує пізно, і натискання припадає на 0,7 с, коли сторінка його не приймає (так зрідка падав `TestBrowser_ApprovalsAhead`). Таке падіння відтворювати через `Emulation.setCPUThrottlingRate`.
 - Поріг покриття (`TESTING.md`) перевіряти з запасом: показник пакета коливається між прогонами на 0,1–0,3 %, і пакет рівно на межі проходить локально, а в CI — ні. Після змін у пакеті з порогом — `go test -coverprofile=<файл> ./internal/<pkg>` і `go tool cover -func=<файл>`; менш ніж 1 % запасу — дописати тести на непокриті функції.
 - Файл завдань GitHub Actions, який не розбирається як YAML, не запускає жодного завдання: на коміті просто немає перевірок `lint`, `test`, `build`, а решта зелені. Типова причина — двокрапка з пробілом у `run:` без лапок (`--only-binary=:all: `); її ловить `TestWorkflowsReadable`. Після push із зміною в `.github/workflows/` звірити, що перевірки почалися, і до нього прогнати `actionlint` (`go run github.com/rhysd/actionlint/cmd/actionlint@<версія> -shellcheck= -pyflakes= .github/workflows/*.yml`) з теки поза репозиторієм.
+- Тест, що чекає подію, рахує саме ту, яку перевіряє (вид і `data.what` чи `reason`), а не всі події цього виду: `insecure_config` буває кілька за один старт, і очікування «рівно одна» то проходило на чужій події, то падало, коли до першої перевірки встигали обидві (так зрідка падав `TestIntegration_AuditAndCheck/admin_account_nested`).
 - Два `golangci-lint` одночасно не працюють: другий завершується з `parallel golangci-lint is running`, і `make lint` у фоновій повній перевірці стає червоним. Доки вона йде, лінтер окремо не запускати.
 
 # Compact instructions

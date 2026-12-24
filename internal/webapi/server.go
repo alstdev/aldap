@@ -30,6 +30,7 @@ import (
 	"aldap/internal/secret"
 	"aldap/internal/store"
 	"aldap/internal/totp"
+	"aldap/internal/useragent"
 	"aldap/internal/vault"
 )
 
@@ -60,7 +61,6 @@ var (
 const (
 	maxBodyBytes     = 64 << 10
 	maxPasswordBytes = 1024
-	maxAgentBytes    = 256
 	// hashSlots is how many password checks run at once; hashWait is how
 	// long a sign-in waits for a slot.
 	hashSlots = 2
@@ -247,6 +247,7 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: adminPrefix + "session", App: AppAdmin, Session: true, Step: stepAny}, h: (*Server).handleSession},
 	{Route: Route{Method: "GET", Path: adminPrefix + "account", App: AppAdmin, Session: true, Step: stepAny, MinRole: viewer}, h: (*Server).handleConsoleAccount},
 	{Route: Route{Method: "POST", Path: adminPrefix + "account/password", App: AppAdmin, Session: true, Step: stepAny, MinRole: viewer}, h: (*Server).handleConsolePassword},
+	{Route: Route{Method: "POST", Path: adminPrefix + "account/sessions/end", App: AppAdmin, Session: true, MinRole: viewer, Sensitive: true}, h: (*Server).handleOwnSessionsEnd},
 	{Route: Route{Method: "POST", Path: adminPrefix + "logout", App: AppAdmin, Session: true, Step: stepAny}, h: (*Server).handleLogout},
 	{Route: Route{Method: "POST", Path: adminPrefix + "step-up", App: AppAdmin, Session: true}, h: (*Server).handleStepUp},
 	{Route: Route{Method: "POST", Path: adminPrefix + "session/challenge", App: AppAdmin, Session: true, Step: stepAny, Quiet: true}, h: (*Server).handleChallenge},
@@ -410,6 +411,7 @@ var routeTable = []route{
 	{Route: Route{Method: "GET", Path: portalPrefix + "notice", App: AppPortal, Privacy: true}, h: (*Server).handleNotice},
 	{Route: Route{Method: "POST", Path: portalPrefix + "notice", App: AppPortal, Privacy: true, Session: true, Step: StepNotice}, h: (*Server).handleNoticeAck, noPassword: true},
 	{Route: Route{Method: "GET", Path: portalPrefix + "account", App: AppPortal, Session: true}, h: (*Server).handlePortalAccount, noPassword: true},
+	{Route: Route{Method: "POST", Path: portalPrefix + "sessions/end", App: AppPortal, Session: true}, h: (*Server).handlePortalSessionsEnd, noPassword: true},
 	{Route: Route{Method: "GET", Path: portalPrefix + "approvals", App: AppPortal, Session: true}, h: (*Server).handlePortalApprovals, noPassword: true},
 	{Route: Route{Method: "POST", Path: portalPrefix + "approvals/answer", App: AppPortal, Session: true}, h: (*Server).handlePortalAnswer, noPassword: true},
 	{Route: Route{Method: "POST", Path: portalPrefix + "approvals/window", App: AppPortal, Session: true}, h: (*Server).handlePortalWindow, noPassword: true},
@@ -546,7 +548,7 @@ func New(o Options) *Server {
 			return st.portalIdle, st.portalFull
 		}
 		return st.idle, st.full
-	})
+	}, func() time.Duration { return s.state.Load().proof })
 	s.counters = newCounters(store.BucketWebCounters, o.Counters, o.Logger)
 	s.networks = newNetworks()
 	return s
@@ -704,7 +706,7 @@ type call struct {
 	// reports them; addr is ip parsed.
 	ip    string
 	addr  netip.Addr
-	agent string
+	agent useragent.Name
 	// sess is a copy of the session; sid is the key of its cookie in
 	// force. grace marks a call with a replaced cookie inside its 30
 	// seconds (SPEC §33.7).
@@ -758,7 +760,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such call")
 		return
 	}
-	c := &call{client: cl.name, app: app, st: st, params: params, agent: cleanAgent(r.Header.Get(HeaderClientAgent))}
+	c := &call{client: cl.name, app: app, st: st, params: params, agent: agentOf(r)}
 	addr, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get(HeaderClientAddr)))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", HeaderClientAddr+" must be the address of the person's browser")
@@ -787,7 +789,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 // authorize checks the session rules of a route; it writes the refusal.
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, rt *route) bool {
 	now := s.o.Now()
-	f := s.sessions.get(c.app, r.Header.Get(HeaderSession), now, rt.Quiet || c.app == AppPortal && !rt.Extends)
+	f := s.sessions.get(c.app, r.Header.Get(HeaderSession), c.ip, now, rt.Quiet || c.app == AppPortal && !rt.Extends)
 	if f.ended != "" {
 		// A replaced cookie came back after its 30 seconds.
 		s.reportEnded(c, &f.sess, f.ended)
@@ -929,20 +931,6 @@ func remoteIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
-}
-
-// cleanAgent keeps the printable start of a User-Agent.
-func cleanAgent(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if !unicode.IsPrint(r) {
-			return -1
-		}
-		return r
-	}, s)
-	if len(s) > maxAgentBytes {
-		s = strings.ToValidUTF8(s[:maxAgentBytes], "")
-	}
-	return s
 }
 
 // cleanName is an account name as it goes into an event: printable and

@@ -129,6 +129,16 @@
 <button class="btn-plain" type="button" data-install-now hidden>{{.T "portal.install.button"}}</button></div>
 </div>
 </section>
+{{end}}{{if .Sessions}}<section class="part" id="sessions" aria-labelledby="se-h">
+<h2 id="se-h">{{.T "sessions.title"}}</h2>
+<span class="lead muted">{{.T "portal.sessions.text"}}</span>
+<div class="rows">
+<ul>
+{{range .Sessions}}<li><div class="key"><span class="strong">{{.Agent}}</span>{{if .Current}}<span class="small">{{$.T "sessions.current"}}</span>{{end}}<span class="small muted">{{$.T "sessions.address"}} <span class="mono">{{.Address}}</span></span><span class="small muted">{{.Times}}</span></div>{{if not .Current}}<a class="btn-plain" href="/sessions/end?session={{.ID}}" aria-label="{{.EndLabel}}">{{$.T "sessions.end"}}</a>{{end}}</li>
+{{end}}</ul>
+{{if .Others}}<div class="row"><a class="btn-plain" href="/sessions/end">{{.T "sessions.end_others"}}</a></div>
+{{end}}</div>
+</section>
 {{end}}<form class="single-form" method="post" action="/sign-out">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <button class="btn-outline" type="submit">{{.T "top.signout"}}</button>

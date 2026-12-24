@@ -155,6 +155,39 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 	}
 }
 
+// TestSchema_SessionsEndedByUser: the end of the own sessions says how many
+// ended and is of level low; no other end of a session has a count.
+func TestSchema_SessionsEndedByUser(t *testing.T) {
+	s, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, level, reason, data string
+		ok                        bool
+	}{
+		{"ended", "low", "ended_by_user", `{"app":"portal","kind":"user","count":2}`, true},
+		{"ended in the console", "low", "ended_by_user", `{"app":"admin","kind":"emergency","count":1}`, true},
+		{"other reason", "high", "old_cookie", `{"app":"portal","kind":"user"}`, true},
+		{"no count", "low", "ended_by_user", `{"app":"portal","kind":"user"}`, false},
+		{"nothing ended", "low", "ended_by_user", `{"app":"portal","kind":"user","count":0}`, false},
+		{"level", "high", "ended_by_user", `{"app":"portal","kind":"user","count":1}`, false},
+		{"count of another reason", "high", "old_cookie", `{"app":"portal","kind":"user","count":1}`, false},
+		{"unknown reason", "low", "bored", `{"app":"portal","kind":"user"}`, false},
+		{"more than the count", "low", "ended_by_user", `{"app":"portal","kind":"user","count":1,"session":"x"}`, false},
+	} {
+		raw := `{"schema":"aldap.event.v1","ts":"2026-10-19T10:00:00.000Z","id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","seq":1,"event":"web_session_ended","host":"h","account":"a","client_ip":"192.0.2.7","level":"` +
+			tc.level + `","reason":"` + tc.reason + `","data":` + tc.data + `}`
+		var doc any
+		if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if errs := s.Validate(doc); (len(errs) == 0) != tc.ok {
+			t.Errorf("%s: %v", tc.name, errs)
+		}
+	}
+}
+
 func TestSchema_RejectsInvalid(t *testing.T) {
 	s, err := Load()
 	if err != nil {

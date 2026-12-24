@@ -225,7 +225,10 @@ func TestPortalDirectory_Session(t *testing.T) {
 		"POST session/challenge": true, "GET approvals": true, "POST approvals/answer": true,
 		"POST approvals/window": true, "POST approvals/not-me": true,
 		// So does the system the person confirms them in (SPEC §36.7).
-		"POST systems/code": true, "POST systems/disconnect": true}
+		"POST systems/code": true, "POST systems/disconnect": true,
+		// The person ends the own sessions with the password of this
+		// session (SPEC §42.14).
+		"POST sessions/end": true}
 	n := 0
 	for _, rt := range Routes() {
 		if rt.App != AppPortal || !rt.Session {

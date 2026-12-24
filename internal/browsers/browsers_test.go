@@ -12,6 +12,7 @@ import (
 
 	"aldap/internal/events"
 	"aldap/internal/store"
+	"aldap/internal/useragent"
 )
 
 const (
@@ -118,7 +119,9 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-func seen(id string) Seen { return Seen{ID: id, Key: []byte("point-" + id), Agent: chrome} }
+func seen(id string) Seen {
+	return Seen{ID: id, Key: []byte("point-" + id), Agent: useragent.Parse(chrome)}
+}
 
 func (f *fixture) learn(place, id string) time.Time {
 	f.t.Helper()
@@ -153,7 +156,7 @@ func TestLearn_Days(t *testing.T) {
 	f.learn(PlacePortal, "a")
 	f.learn(PlaceConsole, "b")
 	got := f.list(PlacePortal)
-	if len(got) != 1 || got[0].Kind != KindChrome || got[0].System != SystemWindows || string(got[0].Key) != "point-a" ||
+	if len(got) != 1 || got[0].Kind != useragent.Chrome || got[0].System != useragent.Windows || string(got[0].Key) != "point-a" ||
 		!got[0].Added.Equal(added) || !got[0].Used.Equal(f.now) || !slices.Equal(got[0].Days, []string{"2026-12-01", "2026-12-05"}) {
 		t.Fatalf("browsers of the user page: %+v", got)
 	}
@@ -327,7 +330,7 @@ func TestLearn_Private(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{"thumbprint", "point-", KindChrome, SystemWindows} {
+	for _, bad := range []string{"thumbprint", "point-", useragent.Chrome, useragent.Windows} {
 		if strings.Contains(string(raw), bad) {
 			t.Errorf("the event holds %q: %s", bad, raw)
 		}

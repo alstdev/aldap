@@ -19,6 +19,7 @@ import (
 	"aldap/internal/dirstate"
 	"aldap/internal/privacy"
 	"aldap/internal/store"
+	"aldap/internal/useragent"
 )
 
 // hasDeleted reports whether the output holds an event of a deletion
@@ -151,7 +152,7 @@ mass_guard = 2
 	// i.bondar signs in to the user page from one browser and never again:
 	// a pass removes it after its term (SPEC §39.2).
 	if until, err := v.browsers.Learn(browsers.PlacePortal, browsers.Account{Key: dirstate.IDKey(bondar.ID), Name: "i.bondar"},
-		browsers.Seen{ID: "example", Key: []byte("example"), Agent: "Mozilla/5.0"}); err != nil || until.IsZero() {
+		browsers.Seen{ID: "example", Key: []byte("example"), Agent: useragent.Parse("Mozilla/5.0")}); err != nil || until.IsZero() {
 		t.Fatalf("the browser was not recorded: %v %v", until, err)
 	}
 	// o.koval is the author of a change of i.bondar.

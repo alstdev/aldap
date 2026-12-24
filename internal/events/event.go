@@ -160,7 +160,8 @@ const (
 	// WebSessionEnded reports a session of the console or of the user page
 	// the core ended for its protection (SPEC §33.7, §36.6): another
 	// address and a missing signature (console only), a wrong or foreign
-	// signature, a replaced cookie used again.
+	// signature, a replaced cookie used again; or the sessions the person
+	// ended on the account page (SPEC §42.14).
 	WebSessionEnded = "web_session_ended"
 	// BrowserLearned reports a trusted browser recorded by a sign-in with
 	// the password and the 2FA code, BrowserRemoved one that is no longer

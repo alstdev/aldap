@@ -2,6 +2,7 @@ package webapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -10,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -185,6 +187,7 @@ type req struct {
 	body         any
 	raw          string // body as is, instead of body
 	contentType  string
+	agent        string
 }
 
 type resp struct {
@@ -245,7 +248,7 @@ func (e *env) do(q req) resp {
 	if ct != "" {
 		r.Header.Set("Content-Type", ct)
 	}
-	r.Header.Set(HeaderClientAgent, "Mozilla/5.0 (test)")
+	r.Header.Set(HeaderClientAgent, cmp.Or(q.agent, "Mozilla/5.0 (test)"))
 	w := httptest.NewRecorder()
 	e.s.Handler().ServeHTTP(w, r)
 	return resp{status: w.Code, body: w.Body.Bytes(), header: w.Header()}
@@ -460,7 +463,7 @@ func TestSession_Lifetime(t *testing.T) {
 		t.Errorf("a session survived a new process: %d", r.status)
 	}
 	// A session of the panel is not a session of the user page.
-	if e.s.sessions.get(AppPortal, l.Session, e.clk.now(), true).ok {
+	if e.s.sessions.get(AppPortal, l.Session, browserIP, e.clk.now(), true).ok {
 		t.Error("an admin session opened the user page")
 	}
 }
@@ -501,20 +504,17 @@ func TestSession_Identifier(t *testing.T) {
 			t.Fatal("the CSRF token is the session identifier")
 		}
 	}
-	if len(cr.n) != 10 {
-		t.Fatalf("random reads %v, want two of 32 bytes per session", cr.n)
-	}
-	for _, n := range cr.n {
-		if n != 32 {
-			t.Fatalf("random reads %v", cr.n)
-		}
+	// Besides them, 16 bytes of the name of the session on the account
+	// page (SPEC §42.14).
+	if want := slices.Repeat([]int{32, 32, 16}, 5); !slices.Equal(cr.n, want) {
+		t.Fatalf("random reads %v, want two of 32 bytes and the name per session", cr.n)
 	}
 	// The table holds hashes: neither value can be read back from it.
 	e.s.sessions.mu.Lock()
 	for k, s := range e.s.sessions.m {
 		for v := range seen {
 			raw, _ := base64.RawURLEncoding.DecodeString(v)
-			if bytes.Equal(k[:], raw) || bytes.Equal(s.csrf[:], raw) {
+			if bytes.Equal(k[:], raw) || bytes.Equal(s.csrf[:], raw) || strings.Contains(v, s.mark) {
 				t.Error("the table keeps a session secret as issued")
 			}
 		}

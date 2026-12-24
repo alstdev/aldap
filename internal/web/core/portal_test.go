@@ -139,6 +139,20 @@ func TestClient_PortalCalls(t *testing.T) {
 			func(c *Client) (any, error) {
 				return nil, c.PortalAppRevoke(ctx, browser, "chat", "example password 1", "123456")
 			}, nil},
+		{"session end", http.MethodPost, "/v1/web/portal/sessions/end", `{"session":"example-mark","current":"example password 1","code":"123456"}`, "",
+			func(c *Client) (any, error) {
+				return nil, c.PortalSessionsEnd(ctx, browser, "example-mark", "example password 1", "123456")
+			}, nil},
+		{"other sessions end", http.MethodPost, "/v1/web/portal/sessions/end", `{"others":true,"current":"example password 1"}`, "",
+			func(c *Client) (any, error) {
+				return nil, c.PortalSessionsEnd(ctx, browser, "", "example password 1", "")
+			}, nil},
+		{"account, sessions", http.MethodGet, "/v1/web/portal/account", "",
+			`{"account":"j.smith","access":"active","totp":false,"sessions":[{"current":true,"address":"192.0.2.10","browser":"firefox","system":"linux","created":"2026-12-10T11:00:00Z","seen":"2026-12-10T11:00:00Z"},{"id":"example-mark","address":"198.51.100.7","browser":"chrome","system":"android","created":"2026-12-10T11:00:00Z","seen":"2026-12-10T11:00:00Z"}]}`,
+			func(c *Client) (any, error) { return c.PortalAccount(ctx, browser) },
+			PortalAccount{Account: "j.smith", Access: "active", Sessions: []OpenSession{
+				{Current: true, Address: "192.0.2.10", Browser: "firefox", System: "linux", Created: at, Seen: at},
+				{ID: "example-mark", Address: "198.51.100.7", Browser: "chrome", System: "android", Created: at, Seen: at}}}},
 		{"account, apps", http.MethodGet, "/v1/web/portal/account", "",
 			`{"account":"j.smith","access":"active","totp":true,"app_passwords":[{"profile":"chat","title":"Team chat","mode":"generated","set":"2026-12-10T11:00:00Z"},{"profile":"mail","title":"Mail","mode":"own"}]}`,
 			func(c *Client) (any, error) { return c.PortalAccount(ctx, browser) },

@@ -301,14 +301,14 @@ of those comes as a `lock` event with `scope = "all"` or `"directory"` and close
 
 | `event` | level | `data` |
 |---|---|---|
-| `web_session_ended` | high; low for `proof_expired` | `app` (`admin`, `portal`), `kind` (`directory`, `emergency`; `user` on the user page); envelope `reason`: `address_changed` (console only: a call from another address than at sign-in; IPv6: another `/64` network), `proof_failed` (a wrong signature, or the signature of another key), `old_cookie` (a replaced cookie was used after 30 seconds), `proof_expired` (console only: no signature of the key of the browser for `[web.admin] session_proof`: a closed laptop or a page that was not open) |
+| `web_session_ended` | high; low for `proof_expired` and `ended_by_user` | `app` (`admin`, `portal`), `kind` (`directory`, `emergency`; `user` on the user page), for `ended_by_user` also `count`; envelope `reason`: `address_changed` (console only: a call from another address than at sign-in; IPv6: another `/64` network), `proof_failed` (a wrong signature, or the signature of another key), `old_cookie` (a replaced cookie was used after 30 seconds), `proof_expired` (console only: no signature of the key of the browser for `[web.admin] session_proof`: a closed laptop or a page that was not open), `ended_by_user` (the person ended `count` other sessions on the page of the own account, SPEC §42.14; `client_ip` is the address the person did it from) |
 | `browser_learned` | low | `place` (`portal`, `console`): a sign-in with the password and a 2FA code recorded a new browser of the account in the mode `learn` of `[trusted_browsers]`. Further sign-ins from it are no events. The event names neither the browser nor its key |
 | `browser_removed` | low | `place`; envelope `reason`: `idle` (no sign-in from the browser for `trusted_browsers.idle`) |
 
 A session of the admin console is kept with a key of the browser (SPEC §33.7). The core ends the
 session with `web_session_ended` and the account and address in the envelope; the server
 permission of the session (Stage 34) ends with it. Channels of `[notify]` get the event at level
-`high` only: `proof_expired` stays in the log.
+`high` only: `proof_expired` and `ended_by_user` stay in the log.
 
 A session of the user page (SPEC §36.6) ends with `old_cookie` when a cookie that a later page replaced
 is used after 30 seconds, and with `proof_failed` when an action comes with a signature the key of the

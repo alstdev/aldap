@@ -656,12 +656,22 @@ type ConsoleAccount struct {
 	TOTPOrigin string `json:"totp_origin,omitempty"`
 	// MinLength is the least length of a console password.
 	MinLength int `json:"min_length,omitempty"`
+	// Sessions are the sessions of the console the person has open, that
+	// of this browser first; absent while the console password must be
+	// changed first.
+	Sessions []OpenSession `json:"sessions,omitempty"`
 }
 
 // AdminConsoleAccount returns the console sign-in of the caller.
 func (c *Client) AdminConsoleAccount(ctx context.Context, who Caller) (ConsoleAccount, error) {
 	var out ConsoleAccount
 	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"account", nil, &out)
+}
+
+// AdminSessionsEnd ends other sessions of the caller in the console, as
+// PortalSessionsEnd; the core asks for a fresh 2FA code (ErrStepUp).
+func (c *Client) AdminSessionsEnd(ctx context.Context, who Caller, session string) error {
+	return c.do(ctx, who, http.MethodPost, adminPrefix+"account/sessions/end", endOf(session), nil)
 }
 
 // AdminConsolePassword changes the console password of the caller; every

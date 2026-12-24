@@ -49,6 +49,10 @@ func TestClient_ConsoleCalls(t *testing.T) {
 			func(c *Client) (any, error) {
 				return nil, c.AdminConsolePassword(ctx, browser, "example console 1", "123456", "example console 2")
 			}, nil},
+		{"session end", http.MethodPost, "/v1/web/admin/account/sessions/end", `{"session":"example-mark"}`, "",
+			func(c *Client) (any, error) { return nil, c.AdminSessionsEnd(ctx, browser, "example-mark") }, nil},
+		{"other sessions end", http.MethodPost, "/v1/web/admin/account/sessions/end", `{"others":true}`, "",
+			func(c *Client) (any, error) { return nil, c.AdminSessionsEnd(ctx, browser, "") }, nil},
 		{"merged notice", http.MethodPost, "/v1/web/portal/totp/merged", `{}`, "",
 			func(c *Client) (any, error) { return nil, c.PortalCloseMerged(ctx, browser) }, nil},
 	}

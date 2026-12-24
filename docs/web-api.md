@@ -41,7 +41,7 @@ allow_cidrs = ["192.0.2.10/32"]
 |---|---|
 | `Authorization: Bearer <token>` | token of the `[[web.client]]` |
 | `X-Aldap-Client-Addr` | address of the person's browser, required on every call; limits and events use it |
-| `X-Aldap-Client-Agent` | browser description for the session list, optional, cut to 256 bytes |
+| `X-Aldap-Client-Agent` | the browser and its system for the list of sessions, optional: two codes, `firefox/linux`. Codes: `chrome`, `edge`, `firefox`, `opera`, `safari`, `samsung` and `android`, `chromeos`, `ios`, `linux`, `macos`, `windows`; anything else, a whole `User-Agent` included, is read as `other` |
 | `X-Aldap-Session` | session identifier, on calls that need a session |
 | `X-Aldap-Csrf` | CSRF token of the session, on every call that is not `GET` or `HEAD` |
 
@@ -229,7 +229,8 @@ page. The calls need no session. Every wrong pair of name and link is the same
 The console sign-in of the signed-in account of the directory:
 
 - `GET /v1/web/admin/account`: whether the panel asks for a console password, when it was set, how
-  the app was connected, the least length. `404` for the emergency administrator.
+  the app was connected, the least length, and `sessions` («Own sessions» below). The emergency
+  administrator gets the sessions only.
 - `POST /v1/web/admin/account/password` with `current`, `code` and `password` changes the console
   password (`vault` and `standalone`). A wrong current password or code is
   `403 invalid_credentials` and counts as a failed sign-in; a refused new password is
@@ -243,6 +244,28 @@ The console sign-in of the signed-in account of the directory:
   as above.
 - An account that loses its role loses its console password and its console link at the next
   sync of the selection (`console_password_removed`); a role given again needs a new console link.
+
+#### Own sessions
+
+A person sees and ends the own sessions of the same application, in the panel and on the user page
+(SPEC §42.14):
+
+- `sessions` in the answer of `GET /v1/web/admin/account` and `GET /v1/web/portal/account`: each
+  signed-in session with `address` (of the last action), `browser` and `system` (codes of
+  `X-Aldap-Client-Agent`), `created` and `seen`. The session of the call comes first with `current`;
+  every other one has an `id`: 16 random bytes that open nothing and have nothing to do with its
+  cookie. An unfinished sign-in is not listed. The list lives in the memory of the core.
+- `POST /v1/web/admin/account/sessions/end` (any role, a fresh 2FA code) and
+  `POST /v1/web/portal/sessions/end` (`current`, the password the person signs in to the page with, and
+  `code` when 2FA is connected) take `session` with an `id` or `others: true`. `others` closes the
+  unfinished sign-ins too. The answer is `204`.
+- On the user page a wrong password or code is `403 invalid_credentials` and counts as a failed
+  sign-in. When there is nothing to end, because the session has ended, the `id` is unknown or it
+  belongs to somebody else, the answer is the same `204` and nothing is checked; so a form sent twice is
+  no error.
+- One event `web_session_ended` with the reason `ended_by_user` and `count` for each action. The next
+  call with an ended session is `401 session_required`; the signature of its key does not bring it
+  back.
 
 The list of administrators (`GET /v1/web/admin/admins`, role admin; `GET /v1/admins` with the
 scope `admin`, `aldapctl admins`) gives for each account the role, the access, the app and its
@@ -964,6 +987,7 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `GET approvals`, `POST approvals/answer`, `POST approvals/window`, `POST approvals/not-me` | signed in with a 2FA code | the own sign-ins to applications that wait for a confirmation, and the answer to one, signed by the browser («Requests to confirm a sign-in») |
 | `POST systems/code`, `POST systems/disconnect` | signed in | makes the code that connects a trusted system, with a 2FA code and the signature of the browser; ends a connection («Connected systems») |
 | `POST app-passwords/generate`, `POST app-passwords/set`, `POST app-passwords/revoke` | signed in | makes, keeps or revokes the password of an application of the person (`vault`, `standalone`); the first two need the signature of the browser |
+| `POST sessions/end` | signed in | ends another session of the person, or all the others («Own sessions») |
 | `POST restore-access` | signed in | gives the access of the person to an application locked for inactivity back with a 2FA code, body `{"profile", "code"}` (SPEC §34.4): `204`; `403 restore_by_admin` (the application is given back by IT, or 2FA was connected after the access was taken away; `restore` of the lock is then `admin`), `403 no_totp` (2FA is not connected), `403 invalid_code` (counted like a wrong code), `404` when it is not locked. `GET account` has `inactivity` with each lock and coming lock |
 | `POST details` | signed in | changes the fields the person changes (`standalone`) |
 | `GET notice` | none | the notice in force (`?lang=uk|en`); `404 no_notice` before the first version |

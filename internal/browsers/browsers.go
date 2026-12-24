@@ -17,6 +17,7 @@ import (
 
 	"aldap/internal/events"
 	"aldap/internal/store"
+	"aldap/internal/useragent"
 )
 
 // Places a browser is trusted at. The user page and the console have other
@@ -77,9 +78,8 @@ type Seen struct {
 	// uncompressed P-256 point.
 	ID  string
 	Key []byte
-	// Agent is the User-Agent of the browser; only its kind and system
-	// are kept.
-	Agent string
+	// Agent names the browser and its system.
+	Agent useragent.Name
 }
 
 // Browser is a browser of an account at one place.
@@ -217,8 +217,7 @@ func (s *Service) Learn(place string, acct Account, b Seen) (time.Time, error) {
 	i := slices.IndexFunc(list, func(x Browser) bool { return x.ID == b.ID })
 	added := i < 0
 	if added && len(list) < set.Max {
-		kind, system := ParseAgent(b.Agent)
-		list = append(list, Browser{ID: b.ID, Key: slices.Clone(b.Key), Kind: kind, System: system, Added: stamp(now)})
+		list = append(list, Browser{ID: b.ID, Key: slices.Clone(b.Key), Kind: b.Agent.Browser, System: b.Agent.System, Added: stamp(now)})
 		i = len(list) - 1
 	}
 	if i < 0 && len(gone) == 0 {

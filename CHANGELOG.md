@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.97.0]
+- **«Where you are signed in»** on the account page of the user page and of the console: every open session of the person in that application with the browser and its system, the address and the time of the last action and the time of the sign-in. «End» ends one, «End all others» every other one with the sign-ins not finished. The user page asks for the password and, when 2FA is connected, a code; the console asks for a fresh 2FA code.
+- The emergency administrator has the page «Your sign-in to the console» too, with the sessions only.
+- The web container passes the core the name of the browser and of its system only; the `User-Agent` header is passed nowhere. **Update the core and the web containers together**: with an older web container the browsers of new sessions are shown as unknown, and an older core shows no list.
+- Event `web_session_ended` with the reason `ended_by_user` and the number of sessions, level `low`, not sent to notification channels.
+
 ## [0.96.0]
 - **A new password must not contain a word of the organization**: its name, the name of the data controller, a part of the host of the user page, of the root of the directory or of the person's UPN or mail domain, the name of an application, `insigno`, `aldap`. The core takes the words from the settings; words shorter than 4 characters do not count. `[vault.policy] deny_org_words = false` turns the rule off and is a warning. Passwords in use are not checked again.
 - **`[vault.policy] deny_words`**: up to 200 more words, in «Settings» of the console, in `aldapctl settings set` and in the configuration file. «Settings» and `aldapctl settings` show the words collected and the setting each comes from.

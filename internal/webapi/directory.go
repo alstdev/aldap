@@ -130,6 +130,9 @@ type ConsoleAccount struct {
 	TOTPOrigin string `json:"totp_origin,omitempty"`
 	// MinLength is the least length of a console password.
 	MinLength int `json:"min_length,omitempty"`
+	// Sessions are the sessions of the console the person has open,
+	// absent while the console password must be changed first.
+	Sessions []OpenSession `json:"sessions,omitempty"`
 }
 
 // Directory checks the administrators from the directory. It follows the
@@ -453,7 +456,7 @@ func (s *Server) linkDone(c *call, username, key string) {
 }
 
 // consoleSelf reports whether the session is an account of the directory,
-// the only kind with a console sign-in to show or change.
+// the only kind with a console sign-in to change.
 func (s *Server) consoleSelf(w http.ResponseWriter, c *call) bool {
 	if c.sess.kind != KindDirectory || s.o.Directory == nil {
 		writeError(w, http.StatusNotFound, "not_found", "only an account of the directory has a console sign-in here")
@@ -462,14 +465,23 @@ func (s *Server) consoleSelf(w http.ResponseWriter, c *call) bool {
 	return true
 }
 
+// handleConsoleAccount shows the console sign-in of the caller; that of
+// the emergency administrator is in the configuration file, so only its
+// sessions are shown.
 func (s *Server) handleConsoleAccount(w http.ResponseWriter, _ *http.Request, c *call) {
-	if !s.consoleSelf(w, c) {
-		return
+	var out ConsoleAccount
+	if c.sess.kind != KindEmergency {
+		if !s.consoleSelf(w, c) {
+			return
+		}
+		var err error
+		if out, err = s.o.Directory.ConsoleAccount(c.sess.key); err != nil {
+			s.panelError(w, err)
+			return
+		}
 	}
-	out, err := s.o.Directory.ConsoleAccount(c.sess.key)
-	if err != nil {
-		s.panelError(w, err)
-		return
+	if c.sess.step == "" {
+		out.Sessions = s.ownSessions(c)
 	}
 	writeJSON(w, out)
 }

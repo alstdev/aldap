@@ -47,9 +47,9 @@ return out.join('; ')})()`
 
 // TestBrowser_ConsoleLook is TESTING.md 442.
 func TestBrowser_ConsoleLook(t *testing.T) {
-	vault := []string{pathHome, pathLocks, pathAdmins, pathSettings, editHref("ratelimit.ip.window"), pathDraft, pathUsers, appHref("chat")}
+	vault := []string{pathHome, pathLocks, pathAdmins, pathSettings, editHref("ratelimit.ip.window"), pathDraft, pathUsers, appHref("chat"), pathAccount}
 	directory := []string{pathLocks, pathUsers, pathDir, pathDirUserNew, pathGroupNew, pathFieldList, pathFieldNew, pathRequests, pathBreaches}
-	people := []string{pathHome, pathUsers, pathLocks, pathEvents}
+	people := []string{pathHome, pathUsers, pathLocks, pathEvents, pathAccount}
 	for _, tc := range []struct {
 		mode, role string
 		pages      []string
@@ -63,7 +63,7 @@ func TestBrowser_ConsoleLook(t *testing.T) {
 				e.now = dirNow
 			}
 			e.core.set(func(f *fakeCore) {
-				f.role, f.apps[0].Cache = tc.role, "replica"
+				f.role, f.apps[0].Cache, f.sessions = tc.role, "replica", openSessions()
 				f.guard.Lockdown, f.alerts = true, everyAlert
 				f.overview.Warnings = []core.SettingWarning{{Key: "events.syslog.allow_plaintext"}, {Key: "notify.channel[0].allow_plaintext"}}
 				f.drafts.keys = sampleDraftKeys()

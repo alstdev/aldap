@@ -187,7 +187,9 @@ func (b *webBench) start(t *testing.T) *webRun {
 
 type webCall struct {
 	token, session, csrf, addr string
-	body                       any
+	// agent is what the web container says of the browser.
+	agent string
+	body  any
 }
 
 func (r *webRun) call(t *testing.T, method, path string, c webCall) (int, []byte) {
@@ -217,6 +219,9 @@ func (r *webRun) call(t *testing.T, method, path string, c webCall) (int, []byte
 	}
 	if c.csrf != "" {
 		req.Header.Set(webapi.HeaderCSRF, c.csrf)
+	}
+	if c.agent != "" {
+		req.Header.Set(webapi.HeaderClientAgent, c.agent)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")

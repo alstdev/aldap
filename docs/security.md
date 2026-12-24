@@ -219,6 +219,10 @@ findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e
 - **Sessions** of the panel and the user page share one table of 10 000 in the core. One account holds
   at most 8 sessions of an app, and 8 more that wait for the second step of the sign-in; a new session
   ends the oldest.
+- **People see and end their own sessions** (SPEC §42.14; ASVS 5.0.0, 7.5.2): «Where you are signed in» on
+  the account page of the panel and of the user page. Ending another session needs a fresh 2FA code in
+  the panel, the password and a 2FA code on the user page. A session is named by random bytes, not by its
+  cookie; an unknown name and that of somebody else's session get one answer.
 - **A session of the panel is bound to its browser** (SPEC §33.7, Stage 34): to the address at sign-in
   (IPv6: its `/64`) and to an ECDSA P-256 key the page created and cannot export. The session lives
   only while the browser signs one-time challenges of the core with that key, at least every

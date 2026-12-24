@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"aldap/internal/config"
+	"aldap/internal/useragent"
 )
 
 // tokenBytes is the size of every session secret: the identifier, the
@@ -61,7 +62,15 @@ type session struct {
 	// directory copy; the name for the emergency administrator).
 	key  string
 	role string
-	ip   string
+	// ip is the address of the last action of the person, kept in memory
+	// only; agent names the browser of the sign-in and its system.
+	ip    string
+	agent useragent.Name
+	// mark names the session on the account page (OpenSession.ID); no
+	// cookie follows from it.
+	mark string
+	// busy lets one form that ends other sessions through at a time.
+	busy chan struct{}
 	// step is what a session of the user page waits for ("" = signed in).
 	step string
 	// required marks a password that must be changed: after the code the
@@ -191,6 +200,8 @@ type sessions struct {
 	// timeouts returns the idle and the full lifetime of the sessions of
 	// an application; they follow the configuration across reloads.
 	timeouts func(app string) (idle, full time.Duration)
+	// proof is the time a console session lives without a signature.
+	proof func() time.Duration
 
 	mu sync.Mutex
 	// m holds every live cookie of a session: the one in force and the
@@ -212,8 +223,8 @@ type sessions struct {
 	reqs map[string]*serverRequest
 }
 
-func newSessions(r io.Reader, timeouts func(app string) (idle, full time.Duration)) *sessions {
-	return &sessions{rand: r, timeouts: timeouts, m: map[[sha256.Size]byte]*session{}, old: map[[sha256.Size]byte]oldCookie{},
+func newSessions(r io.Reader, timeouts func(app string) (idle, full time.Duration), proof func() time.Duration) *sessions {
+	return &sessions{rand: r, timeouts: timeouts, proof: proof, m: map[[sha256.Size]byte]*session{}, old: map[[sha256.Size]byte]oldCookie{},
 		refs: map[[sha256.Size]byte]*session{}, ended: map[string]uint64{}, reqs: map[string]*serverRequest{}}
 }
 
@@ -326,6 +337,10 @@ func (t *sessions) open(s *session, now time.Time, current func() bool) (id, csr
 	if csrf, err = t.token(); err != nil {
 		return "", "", err
 	}
+	if s.mark, err = t.random(refBytes); err != nil {
+		return "", "", err
+	}
+	s.busy = make(chan struct{}, 1)
 	if s.app == AppPortal {
 		if s.prefix, err = t.random(refBytes); err != nil {
 			return "", "", err
@@ -416,13 +431,13 @@ func (t *sessions) expiry(s *session) time.Time {
 }
 
 // get returns a copy of the live session of id for app and marks it
-// seen, unless quiet: the signatures of the page keep the key fresh but
-// are not the activity of a person. The first call with a new cookie
+// seen from the address ip, unless quiet: the signatures of the page keep
+// the key fresh but are not the activity of a person. The first call with a new cookie
 // retires the previous one, which then has oldCookieGrace; a replaced
 // cookie used after it ends the session (found.ended). On the user page
 // every cookie of the session but the live ones and those in their 30
 // seconds is a replaced one (sessions.refs).
-func (t *sessions) get(app, id string, now time.Time, quiet bool) found {
+func (t *sessions) get(app, id, ip string, now time.Time, quiet bool) found {
 	k := sha256.Sum256([]byte(id))
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -444,7 +459,7 @@ func (t *sessions) get(app, id string, now time.Time, quiet bool) found {
 			t.useIssuedLocked(s, k, now)
 		}
 		if !quiet {
-			s.seen = now
+			s.seen, s.ip = now, ip
 		}
 		return found{sess: *s, sid: s.cur, ok: true}
 	}

@@ -18,6 +18,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"aldap/internal/useragent"
 )
 
 // Request headers of the web API (docs/openapi.yaml).
@@ -33,7 +35,6 @@ const (
 	// DefaultTimeout covers a sign-in that waits for a free password check.
 	DefaultTimeout = 15 * time.Second
 	maxResponse    = 4 << 20
-	maxAgentBytes  = 256
 )
 
 // Sentinel errors of a call; test them with errors.Is.
@@ -206,7 +207,8 @@ func (e *Error) Is(target error) bool {
 type Caller struct {
 	// Addr is the address of the person's browser.
 	Addr netip.Addr
-	// Agent is the User-Agent of the browser.
+	// Agent is the User-Agent of the browser; the core gets only the
+	// names of the browser and its system (SPEC §42.14).
 	Agent string
 	// Session and CSRF are the session of the person and its token; empty
 	// for a call without a session.
@@ -371,9 +373,7 @@ func (c *Client) open(ctx context.Context, hc *http.Client, who Caller, method, 
 	if who.Addr.IsValid() {
 		req.Header.Set(headerClientAddr, who.Addr.Unmap().String())
 	}
-	if agent := cleanAgent(who.Agent); agent != "" {
-		req.Header.Set(headerClientAgent, agent)
-	}
+	req.Header.Set(headerClientAgent, useragent.Parse(who.Agent).String())
 	if who.Session != "" {
 		req.Header.Set(headerSession, who.Session)
 	}
@@ -421,20 +421,6 @@ func unwrapURL(err error) error {
 		return ue.Err
 	}
 	return err
-}
-
-// cleanAgent keeps the printable ASCII of a User-Agent, bounded.
-func cleanAgent(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if b.Len() >= maxAgentBytes {
-			break
-		}
-		if r >= 0x20 && r < 0x7f {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
 }
 
 // seg escapes one path segment.

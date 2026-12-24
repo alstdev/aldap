@@ -214,7 +214,7 @@ func (s *Server) directoryLogin(r *http.Request, c *call, req *LoginRequest) (se
 		// were typed, as on the user page.
 		return nil, res.Reason, res.Reason != ReasonBlocked
 	}
-	sess = &session{app: c.app, kind: KindDirectory, account: res.Admin.Name, key: res.Admin.Key, role: res.Admin.Role, ip: c.ip, coded: true}
+	sess = &session{app: c.app, kind: KindDirectory, account: res.Admin.Name, key: res.Admin.Key, role: res.Admin.Role, ip: c.ip, agent: c.agent, coded: true}
 	if sess.cause = causeOf(res.Expired, res.Cause); sess.cause != "" {
 		// The console password is past its age or must be changed (SPEC
 		// §31.9): the session opens the account page and the change of
@@ -342,7 +342,7 @@ func (s *Server) emergencySession(ctx context.Context, c *call, name string, req
 	if cur := s.state.Load().emergency; cur == nil || cur.print != em.print {
 		return nil, ReasonInvalid, false, nil
 	}
-	return &session{app: c.app, kind: KindEmergency, account: em.display, key: KindEmergency, role: config.RoleAdmin, ip: c.ip}, "", false, nil
+	return &session{app: c.app, kind: KindEmergency, account: em.display, key: KindEmergency, role: config.RoleAdmin, ip: c.ip, agent: c.agent}, "", false, nil
 }
 
 // countFailure counts a failed sign-in and reports the locks it caused.

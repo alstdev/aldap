@@ -33,7 +33,7 @@ func serve(t *testing.T, h http.HandlerFunc) (*httptest.Server, *Client) {
 	return srv, c
 }
 
-var browser = Caller{Addr: netip.MustParseAddr("::ffff:203.0.113.7"), Agent: "Mozilla/5.0 (X11)\r\nX-Injected: 1 é", Session: "sess", CSRF: "tok"}
+var browser = Caller{Addr: netip.MustParseAddr("::ffff:203.0.113.7"), Agent: "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0\r\nX-Injected: 1 é", Session: "sess", CSRF: "tok"}
 
 func TestNew_Options(t *testing.T) {
 	t.Parallel()
@@ -101,11 +101,12 @@ func TestClient_RequestHeaders(t *testing.T) {
 		t.Fatalf("%s %s", method, path)
 	}
 	want := map[string]string{
-		"Authorization":        "Bearer " + testToken,
-		"Content-Type":         "application/json",
-		"Accept":               "application/json",
-		"X-Aldap-Client-Addr":  "203.0.113.7",
-		"X-Aldap-Client-Agent": "Mozilla/5.0 (X11)X-Injected: 1",
+		"Authorization":       "Bearer " + testToken,
+		"Content-Type":        "application/json",
+		"Accept":              "application/json",
+		"X-Aldap-Client-Addr": "203.0.113.7",
+		// Two codes, never the header of the browser (SPEC §42.14).
+		"X-Aldap-Client-Agent": "firefox/linux",
 		"X-Aldap-Session":      "sess",
 		"X-Aldap-Csrf":         "tok",
 	}
@@ -132,8 +133,8 @@ func TestClient_AnonymousCall(t *testing.T) {
 	if got.Get("X-Aldap-Session") != "" || got.Get("X-Aldap-Csrf") != "" || got.Get("Content-Type") != "" {
 		t.Fatalf("headers of a call without a session: %v", got)
 	}
-	if got.Get("X-Aldap-Client-Addr") != "2001:db8::5" || len(got.Get("X-Aldap-Client-Agent")) != 256 {
-		t.Fatalf("addr %q agent %d bytes", got.Get("X-Aldap-Client-Addr"), len(got.Get("X-Aldap-Client-Agent")))
+	if got.Get("X-Aldap-Client-Addr") != "2001:db8::5" || got.Get("X-Aldap-Client-Agent") != "other/other" {
+		t.Fatalf("addr %q agent %q", got.Get("X-Aldap-Client-Addr"), got.Get("X-Aldap-Client-Agent"))
 	}
 }
 

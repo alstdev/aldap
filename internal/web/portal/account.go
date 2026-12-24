@@ -60,6 +60,10 @@ type accountPage struct {
 	Waiting   bool
 	// Ahead names the applications the person opens sign-in to beforehand.
 	Ahead string
+	// Sessions are the open sessions of the page; Others: there is one
+	// besides that of this browser (SPEC §42.14).
+	Sessions []ui.SessionView
+	Others   bool
 	// Systems are the systems that show the person the requests.
 	Systems []systemView
 	// Privacy holds the data requests and the changes of the data; nil
@@ -72,6 +76,7 @@ type accountPage struct {
 var accountNotices = map[string]string{
 	"key_added": "portal.keys.new.added", "key_removed": "portal.keys.remove.removed", "details": "portal.details.saved",
 	"access_restored": "portal.inactive.restored", "system_removed": "portal.systems.removed",
+	noticeSessionEnded: "sessions.ended", noticeSessionsEnded: "sessions.others_ended", noticeSessionGone: "sessions.gone",
 }
 
 // ownNotices are the ones only a person of the own directory gets.
@@ -144,6 +149,7 @@ func (h *Handler) account(w http.ResponseWriter, r *http.Request) {
 	}
 	p.approvals(&acc)
 	p.systems(&acc)
+	p.Sessions, p.Others = p.page.Sessions(acc.Sessions)
 	h.render.Render(w, http.StatusOK, "account", p)
 }
 
