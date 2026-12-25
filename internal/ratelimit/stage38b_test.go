@@ -91,7 +91,7 @@ func TestTechnicalLogin_ByAddress(t *testing.T) {
 	const app = "cn=app,ou=services,dc=aldap"
 	ps := policies(t, l, config.Default().Ratelimit, nil, "wiki", "chat")
 	p := ps["wiki"]
-	p.SetTechnical(app)
+	p.SetTechnical(app, nil)
 	good := l.HashPassword([]byte("right"))
 	refusedStranger := 0
 	for i := range 24 * 60 {
@@ -148,7 +148,7 @@ func TestTechnicalLogin_InFlight(t *testing.T) {
 	const app = "cn=app,ou=services,dc=aldap"
 	cfg := config.Default().Ratelimit
 	p := policies(t, l, cfg, nil, "wiki")["wiki"]
-	p.SetTechnical(app)
+	p.SetTechnical(app, nil)
 	admitted := 0
 	for i := range 20 {
 		if p.PreBind("10.1.0.1", app, l.HashPassword([]byte(fmt.Sprintf("w-%d", i)))).Allowed {

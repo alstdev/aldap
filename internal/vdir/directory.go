@@ -131,8 +131,9 @@ type Inactivity interface {
 
 // ClientBindLog records the binds of the technical login of a profile
 // that reached the check of its password, with the address they came from.
+// chars are the characters of a right password, 0 of a wrong one.
 type ClientBindLog interface {
-	ClientBind(profile, ip string, ok bool, at time.Time)
+	ClientBind(profile, ip string, ok bool, chars int, at time.Time)
 }
 
 // ServiceState reports a refusal of the service account by the directory

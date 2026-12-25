@@ -944,6 +944,9 @@ type Policy struct {
 	// application (client_bind), "" without one: its wrong passwords count
 	// for the address they come from, not for the login (SPEC §42.7).
 	technical string
+	// known tells an address the technical login signed in from: its wrong
+	// passwords do not close it (SPEC §43.7); nil: none is known.
+	known func(ip string) bool
 	// Sleep performs the delays; replaced in tests.
 	Sleep func(time.Duration)
 }
@@ -962,15 +965,20 @@ func (p *Policy) SetDirectory(count, lock bool) *Policy {
 // SetTechnical names the technical login of the application by the key its
 // binds are counted under. A wrong password of it locks the address it came
 // from in this application and no other: whoever knows the name of the login
-// must not be able to stop the application (SPEC §42.7). Call it before the
-// policy serves binds.
-func (p *Policy) SetTechnical(login string) *Policy {
-	p.technical = normAccount(login)
+// must not be able to stop the application (SPEC §42.7). An address known
+// tells is not locked either: it is the application's own, and what people
+// type into its sign-in form comes from there too (SPEC §43.7). known may be
+// nil. Call it before the policy serves binds.
+func (p *Policy) SetTechnical(login string, known func(ip string) bool) *Policy {
+	p.technical, p.known = normAccount(login), known
 	return p
 }
 
 // isTechnical reports whether acct is the technical login.
 func (p *Policy) isTechnical(acct string) bool { return acct != "" && acct == p.technical }
+
+// knownAddress reports whether the technical login signed in from ip.
+func (p *Policy) knownAddress(ip string) bool { return p.known != nil && ip != "" && p.known(ip) }
 
 // scopeLimit is the limit of an account counter: ScopeApp is the
 // profile's [ratelimit.account], the others are global.
@@ -1000,14 +1008,17 @@ func (p *Policy) scopes() []string {
 }
 
 // accountLocked returns the refusal of the first lock of acct that closes
-// this profile (everywhere, the directory, the application).
+// this profile (everywhere, the directory, the application). A lock the
+// counters set does not close the technical login: the name is taken here
+// only, so the wrong passwords behind that lock were typed in another
+// application or on a page, where it is an unknown name (SPEC §43.7).
 func (p *Policy) accountLocked(acct string, now time.Time) (Verdict, bool) {
 	order := []string{ScopeAll, ScopeApp}
 	if p.dirLock {
 		order = []string{ScopeAll, ScopeDirectory, ScopeApp}
 	}
 	for _, sc := range order {
-		if _, ok := p.l.lockedEntry(p.l.acctLocks, TargetAccount, scopeKey(sc, p.profile, acct), now); ok {
+		if e, ok := p.l.lockedEntry(p.l.acctLocks, TargetAccount, scopeKey(sc, p.profile, acct), now); ok && (e.source != SourceRatelimit || !p.isTechnical(acct)) {
 			v := p.refuse(ReasonAccountLocked, p.lockCode)
 			v.Scope = sc
 			return v, true
@@ -1299,10 +1310,14 @@ func (l *Limiter) pendingCount(k string, now time.Time) int {
 }
 
 // budgetFull is accountFull, for a technical login by its address: the
-// wrong passwords from there plus its binds in flight; l.mu must be held.
+// wrong passwords from there plus its binds in flight, without a limit from
+// a known address; l.mu must be held.
 func (p *Policy) budgetFull(acctKeys []string, ip, acct string, now time.Time) bool {
 	if !p.isTechnical(acct) {
 		return p.accountFull(acctKeys, acct, now)
+	}
+	if p.knownAddress(ip) {
+		return false
 	}
 	lim := p.limit(ScopeApp)
 	w := p.l.loginFails[ipWinKey(p.profile, ip)]
@@ -1709,12 +1724,12 @@ func (p *Policy) recordFailure(o Outcome, acct string, now time.Time) failureCou
 		l.delays[ip]++
 		f.delayN = l.delays[ip]
 	}
-	switch {
-	case acct == "" || p.allowAccts[acct] || !countsAccount(o):
-	case !p.isTechnical(acct):
-		p.countAccount(o, acct, now, &f)
-	case ip != "" && !p.Exempt(ip):
-		f.login = addFailure(l.loginFails, ipWinKey(p.profile, ip), ScopeApp, now, p.limit(ScopeApp).window, l.o.MaxEntries)
+	if acct != "" && !p.allowAccts[acct] && countsAccount(o) {
+		if p.isTechnical(acct) {
+			f.login = p.countLogin(ip, now)
+		} else {
+			p.countAccount(o, acct, now, &f)
+		}
 	}
 	if acct != "" && o.PwHash != "" && !o.Forget && cacheableReasons[reason] && p.cfg.NegativeCacheTTL > 0 {
 		if len(l.negative) >= l.o.MaxEntries {
@@ -1724,6 +1739,15 @@ func (p *Policy) recordFailure(o Outcome, acct string, now time.Time) failureCou
 	}
 	f.p95 = l.lat.p95()
 	return f
+}
+
+// countLogin records a wrong password of the technical login by its
+// address, unless that address stays open. l.mu must be held.
+func (p *Policy) countLogin(ip string, now time.Time) int {
+	if ip == "" || p.Exempt(ip) || p.knownAddress(ip) {
+		return 0
+	}
+	return addFailure(p.l.loginFails, ipWinKey(p.profile, ip), ScopeApp, now, p.limit(ScopeApp).window, p.l.o.MaxEntries)
 }
 
 // countAccount records the failure of the account in every scope that

@@ -356,6 +356,23 @@ func (c *controller) PortalName(name string) (string, string) {
 // costs one hash computation. A password that breaks the rules opens only
 // the step that sets a new one.
 func (c *controller) PortalSignIn(ctx context.Context, in webapi.UserCredentials) (webapi.UserSignIn, error) {
+	// Read before the checks: a role given while they run is not one the
+	// sign-in went by, and the first call of the session ends it.
+	roles, rolesErr := c.daemon().panelRoles()
+	res, err := c.portalSignIn(ctx, in)
+	res.Console = rolesErr == nil && roles[res.User.Key] != ""
+	return res, err
+}
+
+// PortalConsoleRole implements webapi.Portal. A selection that cannot be
+// read counts as a role: the person signs in again.
+func (c *controller) PortalConsoleRole(key string) bool {
+	roles, err := c.daemon().panelRoles()
+	return err != nil || roles[key] != ""
+}
+
+// portalSignIn checks the credentials of a sign-in to the user page.
+func (c *controller) portalSignIn(ctx context.Context, in webapi.UserCredentials) (webapi.UserSignIn, error) {
 	v, err := c.accountStore()
 	if err != nil {
 		return webapi.UserSignIn{}, err

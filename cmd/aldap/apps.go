@@ -29,6 +29,8 @@ type clientBindLog struct {
 	mu    sync.Mutex
 	since time.Time
 	by    map[string]*clientBinds
+	// tech knows the addresses the logins signed in from (nil: tests).
+	tech *techAddrs
 }
 
 type clientBinds struct {
@@ -103,9 +105,16 @@ func newClientBindLog(now time.Time) *clientBindLog {
 }
 
 // ClientBind implements vdir.ClientBindLog.
-func (l *clientBindLog) ClientBind(profile, ip string, ok bool, at time.Time) {
+func (l *clientBindLog) ClientBind(profile, ip string, ok bool, chars int, at time.Time) {
 	if l == nil {
 		return
+	}
+	switch {
+	case l.tech == nil:
+	case ok:
+		l.tech.signedIn(profile, ip, chars, at)
+	default:
+		l.tech.failed(profile, ip, at)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()

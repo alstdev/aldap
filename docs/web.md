@@ -119,15 +119,33 @@ The core limits sign-ins per address of the browser, so the web container must k
 - From an address of `trusted_proxies` the header `X-Forwarded-For` is read: the browser is the
   rightmost address of the chain that is not a trusted proxy. An entry that is not an address makes
   the request invalid (400). From any other address the header is ignored.
-- A form that such an address passes on without `X-Forwarded-For` is refused (403), and the log names
-  the proxy: every browser would count as the proxy, and the limits per address and the networks of
-  `[web.portal] self_enroll_cidrs` would hold for nobody. Most reverse proxies add the header
-  themselves; nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
-- `trusted_proxies` names the proxies only. A browser whose own address is in the list counts as the
-  proxy. A network wider than `/8` (IPv6: `/7`) is refused.
+- A form that such an address passes on without `X-Forwarded-For`, or with an empty one, is refused
+  (403), and the log names the proxy. Most reverse proxies add the header themselves; nginx needs
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
+- When every address of the chain is in `trusted_proxies`, the first of them counts as the browser and
+  people sign in, but the address is the one of a proxy, see «The address of a proxy instead of
+  people's addresses».
+- `trusted_proxies` names the proxies only, one by one. Whoever has an address in the list may name any
+  address as that of a browser, so the start warns in the log about each network in it. A network wider
+  than `/8` (IPv6: `/7`) is refused.
 - With `proxy_protocol = true` a connection from an address of `trusted_proxies` must start with a
   PROXY protocol header (version 1 or 2); a connection without it is closed. A connection from any
   other address is served without a header and cannot name another address.
+
+### The address of a proxy instead of people's addresses
+
+The overview of the console and `aldapctl status` show this alert when the only address that arrives
+is one of `trusted_proxies`. Usually two proxies stand one behind the other and the outer one does not
+say who connected to it.
+
+- People go on signing in. They share one limit of failed sign-ins (`ratelimit.ip.web_max_failures`), so
+  a stranger can close the page for all of them until `ratelimit.ip.lock_duration` passes.
+- Nothing opens to such an address: not the window of `[web.portal] self_enroll_cidrs`, and it does not
+  become a network a person is known from.
+
+What to do: let the proxy the alert names send `X-Forwarded-For`. If that address is not the one of a
+proxy, take it out of `trusted_proxies` and restart the web container. The alert ends with the first
+sign-in that brings the address of a person, a quarter of an hour after the last one that did not.
 
 ## Host and address of the site
 

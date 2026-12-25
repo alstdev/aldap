@@ -87,6 +87,9 @@ type session struct {
 	// dirPassword marks a session the password of the directory and a 2FA
 	// code opened (UserSignIn.DirectoryPassword).
 	dirPassword bool
+	// console marks a session of the user page whose account had a role in
+	// the console at the sign-in.
+	console bool
 
 	created  time.Time
 	seen     time.Time

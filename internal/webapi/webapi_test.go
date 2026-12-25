@@ -188,6 +188,7 @@ type req struct {
 	raw          string // body as is, instead of body
 	contentType  string
 	agent        string
+	proxied      bool // addr is the one of a reverse proxy
 }
 
 type resp struct {
@@ -238,6 +239,9 @@ func (e *env) do(q req) resp {
 	case "-":
 	default:
 		r.Header.Set(HeaderClientAddr, q.addr)
+	}
+	if q.proxied {
+		r.Header.Set(HeaderClientProxy, "1")
 	}
 	if q.session != "" {
 		r.Header.Set(HeaderSession, q.session)

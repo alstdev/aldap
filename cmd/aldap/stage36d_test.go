@@ -14,10 +14,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/events/schematest"
@@ -352,6 +354,20 @@ func TestStage36d_Window(t *testing.T) {
 			p.pageRefused(t, "outside the networks", "bob.brown", status, string(raw), webapi.ReasonNotEnrolled)
 			if n := p.r.dc.Calls().UserBinds() - before; n != 0 {
 				t.Errorf("outside the networks: %d binds", n)
+			}
+			// An address of the networks that is the one of a proxy: anybody
+			// may be behind it (TESTING.md 506).
+			before = p.r.dc.Calls().UserBinds()
+			status, raw = p.call(t, http.MethodPost, "/v1/web/portal/login", webCall{token: tPageToken, addr: tBrowserAddr, proxied: true,
+				body: webapi.PortalLoginRequest{Username: "bob.brown", Password: bobPass}})
+			p.pageRefused(t, "a proxy in the networks", "bob.brown", status, string(raw), webapi.ReasonNotEnrolled)
+			if n := p.r.dc.Calls().UserBinds() - before; n != 0 {
+				t.Errorf("a proxy in the networks: %d binds", n)
+			}
+			if !slices.ContainsFunc(p.ctl.Alerts(), func(a api.Alert) bool {
+				return a.Cause == api.AlertProxy && a.Object == webapi.AppPortal && a.Address == tBrowserAddr && !a.Since.IsZero()
+			}) {
+				t.Errorf("no alert about the proxy: %+v", p.ctl.Alerts())
 			}
 
 			p.later()

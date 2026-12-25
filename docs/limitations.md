@@ -140,6 +140,15 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   (`docs/podman.md`, «Network: keep the client IP»): the sign-in limits by address then count all
   browsers together; a reverse proxy of `trusted_proxies` in front of the panel gives the address
   back.
+- **People behind a proxy that does not pass their addresses share one limit of failed sign-ins:** when
+  only an address of `trusted_proxies` arrives, the pages go on working, and
+  `ratelimit.ip.web_max_failures` counts everybody behind the proxy together, so a stranger can close
+  the page for all of them for `ratelimit.ip.lock_duration`. The console shows an alert with the address
+  of the proxy; such an address opens nothing (`docs/web.md`, «The address of a proxy instead of
+  people's addresses»). Accepted until 2027-12-25 (SPEC §43.10).
+- **An application and somebody who types into its sign-in form are one address for Insigno:** the
+  technical login tried in the form raises the same alert as a wrong password in the settings of the
+  application (`docs/app-stack.md`, «The technical login typed into the form»).
 - **Web sign-in locks are not listed in the panel and cannot be lifted there:** they end after
   `ratelimit.*.lock_duration`.
 - **The answer time of the user page in the transition period depends on the directory:** an

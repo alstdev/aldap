@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"time"
 )
 
 // ContentSecurityPolicy is the policy of every answer (SPEC §20.3): no
@@ -66,6 +67,15 @@ func ClientAddr(r *http.Request) netip.Addr {
 // set, as the server does; handler tests use it.
 func WithClientAddr(r *http.Request, a netip.Addr) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), clientKey{}, a))
+}
+
+type proxyKey struct{}
+
+// ClientIsProxy reports whether ClientAddr is an address of
+// trusted_proxies: the address of the person behind it is not known.
+func ClientIsProxy(r *http.Request) bool {
+	v, ok := r.Context().Value(proxyKey{}).(bool)
+	return ok && v
 }
 
 func addrOfHostPort(hostport string) netip.Addr {
@@ -129,7 +139,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	silent := false
 	if trustedAddr(s.trusted, peer) {
 		client = s.forwardedFor(r, peer)
-		silent = peer == direct && len(r.Header.Values("X-Forwarded-For")) == 0
+		silent = peer == direct && noForwardedFor(r)
 	}
 	if !client.IsValid() {
 		w.WriteHeader(http.StatusBadRequest)
@@ -158,7 +168,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.redirectOrRefuse(w, r)
 		return
 	}
-	r = WithClientAddr(r, client)
+	r = s.withClient(r, client)
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 	case http.MethodPost:
@@ -193,7 +203,38 @@ func (s *Server) formAllowed(r *http.Request, client netip.Addr, silent bool) bo
 		s.log.Error("form refused: the proxy of trusted_proxies sends no X-Forwarded-For", "proxy", client.String(), "path", r.URL.Path)
 		return false
 	}
+	if ClientIsProxy(r) {
+		s.warnProxied(client)
+	}
 	return true
+}
+
+// withClient gives the request the address of the browser and says when it
+// is only the one of a proxy.
+func (s *Server) withClient(r *http.Request, client netip.Addr) *http.Request {
+	r = WithClientAddr(r, client)
+	if trustedAddr(s.trusted, client) {
+		r = r.WithContext(context.WithValue(r.Context(), proxyKey{}, true))
+	}
+	return r
+}
+
+// proxyWarnEvery is the least time between two lines of the log about a
+// form with the address of a proxy.
+const proxyWarnEvery = time.Minute
+
+// warnProxied tells the operator that a form carries the address of a
+// proxy in place of the one of a person. The form is served: people go on
+// signing in and share the limits of that address, and the core, which
+// learns it from ClientIsProxy, opens nothing to it (SPEC §20.3).
+func (s *Server) warnProxied(client netip.Addr) {
+	now := time.Now()
+	last := s.proxyWarned.Load()
+	if last != nil && now.Sub(*last) < proxyWarnEvery || !s.proxyWarned.CompareAndSwap(last, &now) {
+		return
+	}
+	s.log.Warn("the address of a person is not known: only an address of trusted_proxies arrived, and everybody behind it shares one limit of failed sign-ins; "+
+		"let that proxy send X-Forwarded-For, or take its address out of trusted_proxies", "address", client.String())
 }
 
 // ownConn reports whether a connection comes from the machine (the
@@ -249,14 +290,22 @@ func (s *Server) sameOrigin(r *http.Request) bool {
 	return origin == s.origin
 }
 
+// noForwardedFor reports that a request carries no X-Forwarded-For, or an
+// empty one.
+func noForwardedFor(r *http.Request) bool {
+	return strings.TrimSpace(strings.Join(r.Header.Values("X-Forwarded-For"), ",")) == ""
+}
+
 // forwardedFor returns the address of the browser from X-Forwarded-For:
-// the rightmost address that is not a trusted proxy. Without a usable
-// header the peer itself is the client.
+// the rightmost address that is not a trusted proxy. When every address
+// of the chain is one, it is the first of them, the closest to the
+// browser. Without the header the peer itself is the client.
 func (s *Server) forwardedFor(r *http.Request, peer netip.Addr) netip.Addr {
-	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-	if len(hops) == 1 && strings.TrimSpace(hops[0]) == "" {
+	if noForwardedFor(r) {
 		return peer
 	}
+	client := peer
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 	for i := len(hops) - 1; i >= 0; i-- {
 		a, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
 		if err != nil {
@@ -268,8 +317,9 @@ func (s *Server) forwardedFor(r *http.Request, peer netip.Addr) netip.Addr {
 		if !trustedAddr(s.trusted, a) {
 			return a
 		}
+		client = a
 	}
-	return peer
+	return client
 }
 
 // recover turns a panic of a handler into an answer without details. The

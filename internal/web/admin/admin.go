@@ -419,7 +419,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // caller describes the browser of a request for the core.
 func (h *Handler) caller(r *http.Request) core.Caller {
-	who := core.Caller{Addr: web.ClientAddr(r), Agent: r.UserAgent()}
+	who := core.Caller{Addr: web.ClientAddr(r), Proxy: web.ClientIsProxy(r), Agent: r.UserAgent()}
 	who.Session, who.CSRF = h.cookies.Session(r)
 	return who
 }
@@ -427,7 +427,7 @@ func (h *Handler) caller(r *http.Request) core.Caller {
 // anonymous is the caller without its session, for the calls before
 // sign-in.
 func (h *Handler) anonymous(r *http.Request) core.Caller {
-	return core.Caller{Addr: web.ClientAddr(r), Agent: r.UserAgent()}
+	return core.Caller{Addr: web.ClientAddr(r), Proxy: web.ClientIsProxy(r), Agent: r.UserAgent()}
 }
 
 // coreInfo returns the mode and the account kinds, a little stale at most.

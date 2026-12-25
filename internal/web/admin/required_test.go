@@ -568,6 +568,8 @@ func TestEventText_Marks(t *testing.T) {
 			{ev("password_must_change", map[string]any{"kind": "app", "cause": "admin", "by": "j.smith"}), cat.T("event.password_must_change_app_by", "by", "j.smith")},
 			{ev("breached_passwords_found", map[string]any{"count": float64(3)}), cat.N("event.breached_passwords_found_n", 3)},
 			{ev("breached_passwords_found", nil), cat.T("event.breached_passwords_found")},
+			{ev("technical_login_failed", map[string]any{"count": float64(3)}), cat.T("event.technical_login_failed") + ": " + cat.N("count.wrong_passwords", 3)},
+			{ev("technical_login_failed", nil), cat.T("event.technical_login_failed")},
 		} {
 			if got := eventText(cat, c.ev); got != c.want || strings.HasPrefix(got, "event.") {
 				t.Errorf("%s %s %v: %q, want %q", lang, c.ev.Event, c.ev.Data, got, c.want)

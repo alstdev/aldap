@@ -19,6 +19,12 @@ const (
 	AlertEnded = "ended_access"
 	// AlertBreached is for the role admin only (SPEC §31.8).
 	AlertBreached = "breached_list"
+	// AlertTechnical: wrong passwords of the technical login of an
+	// application from an address it signs in from (SPEC §43.7).
+	AlertTechnical = "technical_login"
+	// AlertProxy: a web container names a reverse proxy as the browser of
+	// its people (SPEC §20.3).
+	AlertProxy = "proxy_address"
 )
 
 // Reasons of AlertEnded and of ended_access_failed.
@@ -32,7 +38,7 @@ const (
 )
 
 // AlertCauses lists every cause in the order the alerts are shown.
-var AlertCauses = []string{AlertDirectory, AlertStoreLocked, AlertBackup, AlertLockdown, AlertAttack, AlertHeld, AlertDisk, AlertSeal, AlertEnded, AlertBreached}
+var AlertCauses = []string{AlertDirectory, AlertStoreLocked, AlertBackup, AlertLockdown, AlertAttack, AlertHeld, AlertDisk, AlertSeal, AlertEnded, AlertBreached, AlertTechnical, AlertProxy}
 
 // Reasons of AlertBackup besides those of store_backup_failed.
 const (
@@ -48,8 +54,8 @@ type Alert struct {
 	Cause string    `json:"cause"`
 	Since time.Time `json:"since"`
 	// Object is what the alert is about: the name of the directory
-	// ([upstream]), the profile, the kind of the attack, or the volume
-	// (store, backup, events, seals).
+	// ([upstream]), the profile, the kind of the attack, the volume (store,
+	// backup, events, seals), or the web application (portal, admin).
 	Object string `json:"object,omitempty"`
 	// Reason says why: refused for a directory that refuses the service
 	// account, the reason of store_locked or of store_backup_failed,
@@ -59,6 +65,11 @@ type Alert struct {
 	// Accounts and Addresses count what an attack touches.
 	Accounts  int `json:"accounts,omitempty"`
 	Addresses int `json:"addresses,omitempty"`
+	// Address is the address the wrong passwords of a technical login come
+	// from, or the one of the proxy; Failures is the number of those
+	// passwords.
+	Address  string `json:"address,omitempty"`
+	Failures int    `json:"failures,omitempty"`
 	// FreePercent is the free space of the volume.
 	FreePercent *int `json:"free_percent,omitempty"`
 }
@@ -69,7 +80,7 @@ func AlertsBelowAdmin(all []Alert) []Alert {
 	out := make([]Alert, 0, len(all))
 	for i := range all {
 		switch all[i].Cause {
-		case AlertSeal, AlertEnded, AlertBreached:
+		case AlertSeal, AlertEnded, AlertBreached, AlertTechnical, AlertProxy:
 		default:
 			out = append(out, all[i])
 		}

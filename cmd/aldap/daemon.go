@@ -74,6 +74,8 @@ type runtimeState struct {
 	checked sync.Map
 	// clientBinds records the binds of the technical logins (SPEC §32.9).
 	clientBinds *clientBindLog
+	// tech knows the addresses the technical logins signed in from.
+	tech *techAddrs
 	// disks watches the free space of the volumes (SPEC §42.2).
 	disks *diskWatch
 }
@@ -101,6 +103,8 @@ func newRuntimeState(cfg *config.Config, log *slog.Logger, host string, secrets 
 		return nil, err
 	}
 	rs := &runtimeState{bus: bus, metrics: m, global: listener.NewLimiter(0), perIP: map[string]*listener.IPLimiter{}, clientBinds: newClientBindLog(time.Now())}
+	rs.tech = newTechAddrs(rs, log)
+	rs.clientBinds.tech = rs.tech
 	rs.limiter = ratelimit.New(ratelimit.Options{Events: rs, Logger: log, Metrics: m})
 	rs.ids = ids.New(cfg.Intrusion, ids.Options{Events: rs, Logger: log, OnAttack: rs.onAttack, OnAttackEnd: rs.onAttackEnd, Metrics: m})
 	rs.notify = notify.New(notify.Options{Hostname: host, Version: version, Secrets: secrets, Logger: log, Metrics: m, UserAgent: "aldap/" + version})
@@ -112,7 +116,8 @@ func newRuntimeState(cfg *config.Config, log *slog.Logger, host string, secrets 
 			rs.close()
 			return nil, err
 		}
-		rs.vault.bus = bus
+		rs.vault.bus, rs.vault.tech = bus, rs.tech
+		rs.tech.open(rs.vault.st)
 		rs.vault.openSignins(bus)
 		rs.vault.openValues()
 	}
@@ -230,6 +235,8 @@ type servedProfile struct {
 	shadow *record.Shadow
 	rec    *profileRecorder
 	addrs  []string
+	// tech is the technical login of the application (nil: none).
+	tech *techLogin
 	// lcfg is the listener configuration of every address of the profile.
 	lcfg listener.Config
 }
@@ -439,7 +446,8 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 		return nil, fmt.Errorf("profile.%s: %w", name, err)
 	}
 	guard.SetDirectory(pcfg.Mode == "proxy", checksDirectory(pcfg))
-	guard.SetTechnical(rules.TechnicalLogin())
+	guard.SetTechnical(rules.TechnicalLogin(), func(ip string) bool { return d.state.tech.known(name, ip) })
+	sp.tech = newTechLogin(pcfg, clientPW, d.cfg.Ratelimit.With(pcfg.Ratelimit))
 	honeyLock := d.cfg.Intrusion.Honeytoken.LockDuration.D()
 	if !d.cfg.Intrusion.Honeytoken.Enabled {
 		honeyLock = 0
@@ -695,6 +703,13 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 		d.state.ipLimiter(sp.name).SetLimit(sp.cfg.Limits.MaxConnsPerIP)
 	}
 	d.state.recorders.commit(d.profiles, d.log)
+	logins := map[string]techLogin{}
+	for _, sp := range d.profiles {
+		if sp.tech != nil {
+			logins[sp.name] = *sp.tech
+		}
+	}
+	d.state.tech.commit(logins)
 	if v := d.state.vault; v != nil {
 		v.commit(d.cfg, d.log)
 		v.setDirectory(d.cfg.Directory)
@@ -835,6 +850,7 @@ func (d *daemon) sweepLoop(ctx context.Context) {
 		case now := <-t.C:
 			d.state.limiter.Sweep(now, window)
 			d.state.ids.Tick()
+			d.state.tech.sweep(now)
 			if v := d.state.vault; v != nil {
 				v.sweep(now)
 			}

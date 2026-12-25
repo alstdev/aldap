@@ -21,6 +21,8 @@ func TestAlertText(t *testing.T) {
 		api.AlertDisk:        "disk space is running out: volume store, 7% free",
 		api.AlertSeal:        "the log of actions with personal data does not match: aldapctl privacy log verify",
 		api.AlertEnded:       "the list of deleted and blocked people is not written: check the volume of privacy.seal_dir",
+		api.AlertTechnical:   "application wiki: 7 wrong passwords of its technical login from its address 192.0.2.10, which stays open: check the password set in the application; if it is right, somebody types the name into its sign-in form",
+		api.AlertProxy:       "web container portal: the address of a proxy, 192.0.2.10, arrives instead of the addresses of people, who share one limit of failed sign-ins: let the proxy send X-Forwarded-For, or take the address out of trusted_proxies",
 		api.AlertBreached:    "no list of breached passwords yet, so new passwords are accepted without this check: aldapctl breached status",
 	}
 	in := map[string]alertView{
@@ -32,6 +34,8 @@ func TestAlertText(t *testing.T) {
 		api.AlertDisk:        {Object: "store", FreePercent: &free},
 		api.AlertSeal:        {Reason: api.SealMismatch},
 		api.AlertEnded:       {Reason: api.EndedUnavailable},
+		api.AlertTechnical:   {Object: "wiki", Address: "192.0.2.10", Failures: 7},
+		api.AlertProxy:       {Object: "portal", Address: "192.0.2.10"},
 	}
 	for _, cause := range api.AlertCauses {
 		a := in[cause]

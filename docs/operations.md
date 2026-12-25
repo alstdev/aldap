@@ -40,7 +40,7 @@ others; the web containers need none but the core ([limitations.md](limitations.
 |---|---|---|---|
 | Person in an application (LDAP) | the password of the directory (`auth = "upstream"`) or the Insigno password (`auth = "local"`) | by `second_factor` of the application | `ratelimit.account`, `account_total`, `account_directory`, `ip` |
 | Person in an application with a password of its own | that password; it opens this application only and changes nothing | by `second_factor` | the same |
-| Technical login of an application | the password of `client_bind` | none | the address in that application |
+| Technical login of an application | the password of `client_bind` | none | the address in that application; an address the login signs in from stays open when the password has 20 characters or more, and an alert counts the wrong ones |
 | User page | the Insigno password, or the password of the directory where it is allowed ([vault.md](vault.md)) | the code, once the person has 2FA; with the password of the directory always, except in the window of `self_enroll_until` and in the transition period | the account limits above and `ratelimit.ip.web_max_failures` |
 | Admin console, a person of the directory | the password of the console, or in `proxy` that of the directory | always, connected with a console link | the same; the session is tied to a key of the browser |
 | Admin console, the emergency administrator | a password of its own | always | the same |

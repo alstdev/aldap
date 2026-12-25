@@ -65,6 +65,14 @@ func (n *networks) add(key, ip string, now time.Time) {
 	delete(known, oldest)
 }
 
+// learnNetwork notes a complete sign-in of the account key. The address of
+// a proxy is not the network of a person.
+func (s *Server) learnNetwork(c *call, key string) {
+	if !c.proxied {
+		s.networks.add(key, c.ip, s.o.Now())
+	}
+}
+
 // has reports whether the account key signed in from ip within
 // networkTerm.
 func (n *networks) has(key, ip string, now time.Time) bool {
@@ -107,7 +115,7 @@ func (s *Server) placeOf(c *call, key, keyID string) string {
 		return ""
 	case keyID != "" && s.learnDays(browsers.PlacePortal) > 0 && s.o.Browsers.Knows(browsers.PlacePortal, key, keyID):
 		return placeBrowser
-	case s.networks.has(key, c.ip, s.o.Now()):
+	case !c.proxied && s.networks.has(key, c.ip, s.o.Now()):
 		return placeNetwork
 	}
 	return ""

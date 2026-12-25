@@ -190,6 +190,8 @@ type webCall struct {
 	// agent is what the web container says of the browser.
 	agent string
 	body  any
+	// proxied marks addr as the one of a reverse proxy.
+	proxied bool
 }
 
 func (r *webRun) call(t *testing.T, method, path string, c webCall) (int, []byte) {
@@ -214,6 +216,9 @@ func (r *webRun) call(t *testing.T, method, path string, c webCall) (int, []byte
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set(webapi.HeaderClientAddr, c.addr)
+	if c.proxied {
+		req.Header.Set(webapi.HeaderClientProxy, "1")
+	}
 	if c.session != "" {
 		req.Header.Set(webapi.HeaderSession, c.session)
 	}

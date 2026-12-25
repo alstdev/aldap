@@ -95,6 +95,10 @@ const (
 	// BreachedListMissing reports that new passwords have to be compared
 	// with a list and there is none yet: the number of links.
 	BreachedListMissing = "breached_list_missing"
+	// TechnicalLoginFailed reports wrong passwords of the technical login
+	// of an application from an address the login signs in from (SPEC
+	// §43.7): the number since the event before.
+	TechnicalLoginFailed = "technical_login_failed"
 
 	PasswordSet     = "password_set"
 	PasswordChanged = "password_changed"

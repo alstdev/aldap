@@ -287,6 +287,17 @@ func TestSubdomainsOff(t *testing.T) {
 	}
 }
 
+// TestTrustedNetworkWarned: the start warns about a network in
+// trusted_proxies and not about single addresses (TESTING.md 506).
+func TestTrustedNetworkWarned(t *testing.T) {
+	t.Parallel()
+	in := startRole(t, "portal", `trusted_proxies = ["192.0.2.10", "198.51.100.0/24", "2001:db8::1"]`, true)
+	logs := in.stderr.String()
+	if n := strings.Count(logs, `"level":"WARN","msg":"trusted_proxies holds a network`); n != 1 || !strings.Contains(logs, `"network":"198.51.100.0/24"`) {
+		t.Errorf("%d warnings:\n%s", n, logs)
+	}
+}
+
 // TestPortal_ServesAndStops: the same binary serves the user page.
 func TestPortal_ServesAndStops(t *testing.T) {
 	t.Parallel()

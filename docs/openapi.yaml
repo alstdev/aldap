@@ -253,12 +253,14 @@ components:
       required: [cause, since]
       description: a state in which the server cannot work as it should or is under attack; it ends with its cause
       properties:
-        cause: { type: string, enum: [directory_down, store_locked, backup_failed, lockdown, attack, sync_held, disk_low, log_seal, ended_access, breached_list], description: "a later version may add causes; log_seal, ended_access and breached_list are for the scope and the role admin only" }
+        cause: { type: string, enum: [directory_down, store_locked, backup_failed, lockdown, attack, sync_held, disk_low, log_seal, ended_access, breached_list, technical_login, proxy_address], description: "a later version may add causes; log_seal, ended_access, breached_list, technical_login and proxy_address are for the scope and the role admin only" }
         since: { type: string, format: date-time }
-        object: { type: string, description: "what the alert is about: the upstream of directory_down, the profile of sync_held, the kind of the attack, the volume of disk_low (store, backup, seals, events)" }
+        object: { type: string, description: "what the alert is about: the upstream of directory_down, the profile of sync_held, the kind of the attack, the volume of disk_low (store, backup, seals, events), the application of technical_login, the web application of proxy_address (portal, admin)" }
         reason: { type: string, description: "directory_down: refused when the directory refuses the service account; store_locked: why the store is locked; backup_failed: dir, write or rotate, stale when the copies are late, ahead when a copy is named with a time after the clock of the server; log_seal: not_set or unavailable when the seal of the day is not written, mismatch when the last check of the log found one; ended_access: unavailable when the list of deleted and blocked people cannot be written, damaged when it has lines this server did not write, missing for 7 days after the list was found gone or older than the store" }
         accounts: { type: integer, description: "attack: how many accounts it tried" }
         addresses: { type: integer, description: "attack: from how many addresses" }
+        address: { type: string, description: "technical_login: the address the wrong passwords come from; proxy_address: the address of the proxy that arrives instead of those of people" }
+        failures: { type: integer, description: "technical_login: how many wrong passwords" }
         free_percent: { type: integer, description: "disk_low: the free space of the volume, rounded down" }
     ReplicaStatus:
       type: object
@@ -7084,11 +7086,13 @@ paths:
       description: |
         A new 2FA secret, once, for a session that waits for the step connect_app. 401
         session_required when the window of web.portal.self_enroll_until closed, the address is
-        outside its networks or 2FA was connected meanwhile: the session ends.
+        outside its networks or 2FA was connected meanwhile: the session ends. 409
+        address_changed from another address than the one of the sign-in.
       responses:
         "200": { description: the secret to confirm, content: { application/json: { schema: { $ref: "#/components/schemas/WebEnrolment" } } } }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/portal/login/totp/confirm:
     post:
@@ -7096,8 +7100,8 @@ paths:
       description: |
         The first code of that secret connects 2FA and ends every session of the account on the
         user page: the person signs in again, with a code. 403 invalid_code for a wrong code
-        (counted as a failed sign-in), 404 not_found when no secret waits, 401 session_required as
-        in start.
+        (counted as a failed sign-in), 404 not_found when no secret waits, 401 session_required and
+        409 address_changed as in start.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalCodeRequest" } } } }
       responses:
         "204": { description: connected }
@@ -7105,6 +7109,7 @@ paths:
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/portal/session:
     get:

@@ -206,6 +206,9 @@ type vaultState struct {
 	// onUnlock, set by the controller, applies them once the store opens.
 	apps     *appstore.Service
 	onUnlock atomic.Pointer[func()]
+	// tech knows the addresses the technical logins signed in from (SPEC
+	// §43.7); nil until the daemon is built.
+	tech *techAddrs
 	// cfgs keeps the drafts of the console and its values over keys of
 	// the configuration file (SPEC §33.6).
 	cfgs *cfgstore.Configs
@@ -612,6 +615,9 @@ func (v *vaultState) unlocked() {
 	v.noteInactive()
 	v.noteLogDays()
 	v.keepSystems()
+	if v.tech != nil {
+		v.tech.unlocked()
+	}
 	v.seals.wake()
 	v.ended.wake()
 	if v.apps != nil {

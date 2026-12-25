@@ -22,7 +22,7 @@
         "api_call", "startup", "shutdown",
         "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
         "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
-        "store_backup_done", "store_backup_failed", "store_backup_downloaded", "privacy_seal_failed", "privacy_log_mismatch", "ended_access_repeated", "ended_access_failed", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed", "breached_list_missing",
+        "store_backup_done", "store_backup_failed", "store_backup_downloaded", "privacy_seal_failed", "privacy_log_mismatch", "ended_access_repeated", "ended_access_failed", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed", "breached_list_missing", "technical_login_failed",
         "password_set", "password_changed", "password_removed", "password_captured",
         "password_link_created", "password_link_used", "password_link_revoked",
         "totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
@@ -478,6 +478,19 @@
               "source_host": { "type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[^/?#@\\s]+$" },
               "reason": { "enum": ["address", "redirect", "tls", "status", "too_large", "format", "shrunk", "damaged", "timeout", "network", "store"] }
             }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "technical_login_failed" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["profile", "count"],
+            "additionalProperties": false,
+            "properties": { "profile": { "type": "string" }, "count": { "type": "integer", "minimum": 1 } }
           }
         }
       }

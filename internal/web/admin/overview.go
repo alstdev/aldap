@@ -332,6 +332,7 @@ var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the e
 	"ended_access_repeated": "event.ended_access_repeated", "ended_access_failed": "event.ended_access_failed",
 	"disk_low": "event.disk_low", "disk_ok": "event.disk_ok",
 	"breached_list_updated": "event.breached_list_updated", "breached_list_failed": "event.breached_list_failed", "breached_list_missing": "event.breached_list_missing",
+	"technical_login_failed":   "event.technical_login_failed",
 	"breached_passwords_found": "event.breached_passwords_found", "password_breached": "event.password_breached",
 	"password_must_change": "event.password_must_change",
 	"password_set":         "event.password_set", "password_changed": "event.password_changed", "password_removed": "event.password_removed", "password_captured": "event.password_captured",
@@ -477,6 +478,12 @@ var eventTexts = map[string]func(*ui.Catalog, core.Event) string{
 	"attack_start":         sprayText,
 	"password_breached":    markText,
 	"password_must_change": markText,
+	"technical_login_failed": func(cat *ui.Catalog, e core.Event) string {
+		if n, ok := e.Data["count"].(float64); ok && n > 0 {
+			return cat.T("event.technical_login_failed") + ": " + cat.N("count.wrong_passwords", int(n))
+		}
+		return ""
+	},
 	"breached_passwords_found": func(cat *ui.Catalog, e core.Event) string {
 		if n, ok := e.Data["count"].(float64); ok && n >= 1 {
 			return cat.N("event.breached_passwords_found_n", int(n))

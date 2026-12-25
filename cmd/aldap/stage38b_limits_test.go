@@ -18,11 +18,11 @@ import (
 func TestClientBindLog_Addresses(t *testing.T) {
 	start := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
 	l := newClientBindLog(start)
-	l.ClientBind("wiki", "192.0.2.1", false, start)
-	l.ClientBind("wiki", "192.0.2.2", false, start.Add(time.Hour))
-	l.ClientBind("wiki", "192.0.2.2", false, start.Add(2*time.Hour))
-	l.ClientBind("wiki", "192.0.2.3", true, start.Add(3*time.Hour))
-	l.ClientBind("chat", "192.0.2.4", false, start)
+	l.ClientBind("wiki", "192.0.2.1", false, 0, start)
+	l.ClientBind("wiki", "192.0.2.2", false, 0, start.Add(time.Hour))
+	l.ClientBind("wiki", "192.0.2.2", false, 0, start.Add(2*time.Hour))
+	l.ClientBind("wiki", "192.0.2.3", true, 24, start.Add(3*time.Hour))
+	l.ClientBind("chat", "192.0.2.4", false, 0, start)
 	last, n, by := l.get("wiki", start.Add(4*time.Hour))
 	if !last.Equal(start.Add(3*time.Hour)) || n != 3 {
 		t.Errorf("last %s, refused %d", last, n)
@@ -34,7 +34,7 @@ func TestClientBindLog_Addresses(t *testing.T) {
 		t.Errorf("a day later: %d %+v", n, by)
 	}
 	for i := range 3 * maxLoginAddrs {
-		l.ClientBind("wiki", fmt.Sprintf("198.51.100.%d", i), false, start.Add(4*time.Hour+time.Duration(i)*time.Second))
+		l.ClientBind("wiki", fmt.Sprintf("198.51.100.%d", i), false, 0, start.Add(4*time.Hour+time.Duration(i)*time.Second))
 	}
 	if _, _, by := l.get("wiki", start.Add(5*time.Hour)); len(by) != maxLoginAddrs || by[0].Address != fmt.Sprintf("198.51.100.%d", 3*maxLoginAddrs-1) {
 		t.Errorf("%d addresses kept, want the latest %d", len(by), maxLoginAddrs)

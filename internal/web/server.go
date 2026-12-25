@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -50,6 +51,8 @@ type Server struct {
 	bodyLimits map[string]int64
 	// csp is the Content-Security-Policy of every answer.
 	csp string
+	// proxyWarned is the time of the last line of warnProxied.
+	proxyWarned atomic.Pointer[time.Time]
 }
 
 // Options wire a Server.

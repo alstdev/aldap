@@ -25,6 +25,8 @@ var alertCauses = map[string]func(*daemon) []api.Alert{
 	api.AlertSeal:        (*daemon).sealAlerts,
 	api.AlertEnded:       (*daemon).endedAlerts,
 	api.AlertBreached:    (*daemon).breachedAlerts,
+	api.AlertTechnical:   (*daemon).technicalAlerts,
+	api.AlertProxy:       (*daemon).proxyAlerts,
 }
 
 // alerts lists the alerts that hold now, in the order of their causes.
@@ -129,6 +131,20 @@ func (d *daemon) heldAlerts() []api.Alert {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Object < out[j].Object })
+	return out
+}
+
+// proxyAlerts are the web containers that name a reverse proxy as the
+// browser of their people.
+func (d *daemon) proxyAlerts() []api.Alert {
+	w := d.state.web.Load()
+	if w == nil {
+		return nil
+	}
+	var out []api.Alert
+	for _, p := range w.ProxyAddresses() {
+		out = append(out, api.Alert{Since: p.Since, Object: p.App, Address: p.Address})
+	}
 	return out
 }
 

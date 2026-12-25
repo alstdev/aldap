@@ -172,7 +172,8 @@ type UserCredentials struct {
 	Password string
 	// Code is the 2FA code typed with the password; "" = none.
 	Code string
-	// Addr is the address of the person's browser.
+	// Addr is the address of the person's browser; the zero address when
+	// only the one of a proxy is known.
 	Addr netip.Addr
 }
 
@@ -208,6 +209,9 @@ type UserSignIn struct {
 	// password of an account with a role in the console (SPEC §32.1);
 	// "" otherwise.
 	Then string
+	// Console: the account had a role in the console when the sign-in
+	// began (PortalConsoleRole).
+	Console bool
 }
 
 // PortalAccount is what the account screen shows.
@@ -330,6 +334,10 @@ type Portal interface {
 	// directory also needs that this password still opens the page: 2FA
 	// is connected and no own password was set.
 	PortalAccess(key string, directoryPassword bool) bool
+	// PortalConsoleRole reports whether the account has a role in the
+	// console now. Such an account signs in to the page under stricter
+	// rules, so a session opened before the role ends (SPEC §36.6).
+	PortalConsoleRole(key string) bool
 	PortalAccount(key string) (PortalAccount, error)
 	// PortalWords are the words of the domains of the UPN and the mail of
 	// the person a new password must not contain, besides PortalInfo.Words
@@ -703,7 +711,7 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 	}
 	mark := s.sessions.mark()
 	t0 := time.Now()
-	res, err := s.o.Portal.PortalSignIn(r.Context(), UserCredentials{Name: strings.TrimSpace(req.Username), Password: bounded(req.Password), Code: req.Code, Addr: c.addr})
+	res, err := s.o.Portal.PortalSignIn(r.Context(), UserCredentials{Name: strings.TrimSpace(req.Username), Password: bounded(req.Password), Code: req.Code, Addr: c.person()})
 	if res.Checked {
 		feed(&s.userFloor, time.Since(t0))
 	}
@@ -736,7 +744,7 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		return
 	}
 	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, agent: c.agent, step: res.Step, dirPassword: res.DirectoryPassword,
-		required: res.Required, cause: causeOf(res.Expired, res.Cause), then: res.Then, pub: pub, keyID: keyID, bound: boundOf(c.addr), coded: res.Coded}
+		required: res.Required, cause: causeOf(res.Expired, res.Cause), then: res.Then, pub: pub, keyID: keyID, bound: boundOf(c.addr), coded: res.Coded, console: res.Console}
 	if sess.step != StepTOTP {
 		// With 2FA the notice comes after the code.
 		if err := s.withNotice(sess); err != nil {
@@ -796,7 +804,7 @@ func afterCode(required bool, then string) string {
 // signedIn records a complete sign-in of a user.
 func (s *Server) signedIn(c *call, sess *session, name string) {
 	s.counters.succeed(c.app, name)
-	s.networks.add(sess.key, c.ip, s.o.Now())
+	s.learnNetwork(c, sess.key)
 	s.o.Events.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: c.ip, Account: sess.account, Key: sess.personKey(),
 		Data: map[string]any{"app": c.app, "kind": KindUser}})
 	s.touch(sess, false)
@@ -832,7 +840,7 @@ func (s *Server) handlePortalCode(w http.ResponseWriter, r *http.Request, c *cal
 		return
 	}
 	next := &session{app: c.app, kind: KindUser, account: c.sess.account, key: c.sess.key, ip: c.ip, agent: c.agent, required: c.sess.required, cause: c.sess.cause,
-		step: afterCode(c.sess.required, c.sess.then), pub: c.sess.pub, keyID: c.sess.keyID, bound: c.sess.bound, coded: true}
+		step: afterCode(c.sess.required, c.sess.then), pub: c.sess.pub, keyID: c.sess.keyID, bound: c.sess.bound, coded: true, console: c.sess.console}
 	if err := s.withNotice(next); err != nil {
 		s.log.Warn("the notice could not be read", "err", err)
 		w.Header().Set("Retry-After", "1")
@@ -962,7 +970,7 @@ func (s *Server) handlePortalLinkPassword(w http.ResponseWriter, r *http.Request
 	})
 	if ok {
 		s.counters.succeed(c.app, name)
-		s.networks.add(key, c.ip, s.o.Now())
+		s.learnNetwork(c, key)
 		s.endAccount(key)
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -976,11 +984,7 @@ func (s *Server) handlePortalSetPassword(w http.ResponseWriter, r *http.Request,
 	if !decode(w, r, &req) {
 		return
 	}
-	if !c.sess.bound.Contains(c.addr) {
-		// The step gives the account to whoever holds its session, so it is
-		// held to the address of the sign-in, as the signed actions are
-		// (SPEC §36.6). The session goes on where it was opened.
-		writeError(w, http.StatusConflict, EndAddressChanged, "the address is not the one of the sign-in; sign in again")
+	if !atSignIn(w, c) {
 		return
 	}
 	ok := s.userStep(w, c, true, func(p Portal) error {
@@ -990,6 +994,18 @@ func (s *Server) handlePortalSetPassword(w http.ResponseWriter, r *http.Request,
 		s.endAccount(c.sess.key)
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// atSignIn reports whether a step of the sign-in comes from the address of
+// the sign-in, and refuses another one. Such a step gives the account to
+// whoever holds its session, so it is held to that address, as the signed
+// actions are (SPEC §36.6). The session goes on where it was opened.
+func atSignIn(w http.ResponseWriter, c *call) bool {
+	if c.sess.bound.Contains(c.addr) {
+		return true
+	}
+	writeError(w, http.StatusConflict, EndAddressChanged, "the address is not the one of the sign-in; sign in again")
+	return false
 }
 
 // userStep runs a step of a signed-in user that checks the current
@@ -1106,10 +1122,18 @@ func (s *Server) handlePortalTOTPConfirm(w http.ResponseWriter, r *http.Request,
 }
 
 // stillUser checks a user of the page on every call: the session ends
-// once the account loses its access in the directory or is blocked here.
+// once the account loses its access in the directory, is blocked here or
+// gets a role in the console it did not have at the sign-in.
 func (s *Server) stillUser(c *call) bool {
 	if s.o.Portal != nil && s.o.Portal.PortalAccess(c.sess.key, c.sess.dirPassword) {
-		return true
+		if c.sess.console || !s.o.Portal.PortalConsoleRole(c.sess.key) {
+			return true
+		}
+		// A session opened with the role already goes on.
+		if n := s.sessions.endWhere(func(x *session) bool { return x.app == c.app && x.key == c.sess.key && !x.console }); n > 0 {
+			s.log.Info("user got a role in the console, the sessions opened before it ended", "account", c.sess.account, "sessions", n)
+		}
+		return false
 	}
 	if n := s.EndSessions(c.app, c.sess.key); n > 0 {
 		s.log.Info("user lost the access, its sessions ended", "account", c.sess.account, "sessions", n)

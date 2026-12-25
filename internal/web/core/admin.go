@@ -115,6 +115,8 @@ const (
 	AlertSeal        = "log_seal"
 	AlertEnded       = "ended_access"
 	AlertBreached    = "breached_list"
+	AlertTechnical   = "technical_login"
+	AlertProxy       = "proxy_address"
 )
 
 // Alert is one of them: what it is about (a directory, an application, a
@@ -126,6 +128,8 @@ type Alert struct {
 	Reason      string    `json:"reason,omitempty"`
 	Accounts    int       `json:"accounts,omitempty"`
 	Addresses   int       `json:"addresses,omitempty"`
+	Address     string    `json:"address,omitempty"`
+	Failures    int       `json:"failures,omitempty"`
 	FreePercent *int      `json:"free_percent,omitempty"`
 }
 

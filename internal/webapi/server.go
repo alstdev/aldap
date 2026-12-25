@@ -39,9 +39,12 @@ import (
 // address and the browser of the person are given by the web container;
 // the core takes them only from an authenticated web client (SPEC §20.2).
 const (
-	HeaderSession     = "X-Aldap-Session"
-	HeaderCSRF        = "X-Aldap-Csrf"
-	HeaderClientAddr  = "X-Aldap-Client-Addr"
+	HeaderSession    = "X-Aldap-Session"
+	HeaderCSRF       = "X-Aldap-Csrf"
+	HeaderClientAddr = "X-Aldap-Client-Addr"
+	// HeaderClientProxy is "1" when that address is one of the reverse
+	// proxies of the web container, not the one of a person.
+	HeaderClientProxy = "X-Aldap-Client-Proxy"
 	HeaderClientAgent = "X-Aldap-Client-Agent"
 )
 
@@ -495,6 +498,8 @@ type Server struct {
 	refused refusals
 	// networks are the addresses people signed in to the user page from.
 	networks *networks
+	// proxies are the web containers that name a proxy as the browser.
+	proxies proxyAddrs
 	// imports keeps the checks of the Import page.
 	imports imports
 
@@ -711,6 +716,9 @@ type call struct {
 	ip    string
 	addr  netip.Addr
 	agent useragent.Name
+	// proxied marks an address that belongs to a reverse proxy: everybody
+	// behind it has it, so it opens nothing (person).
+	proxied bool
 	// sess is a copy of the session; sid is the key of its cookie in
 	// force. grace marks a call with a replaced cookie inside its 30
 	// seconds (SPEC §33.7).
@@ -772,6 +780,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	c.addr = addr.Unmap()
 	c.ip = c.addr.String()
+	c.proxied = r.Header.Get(HeaderClientProxy) != ""
+	if r.Method == http.MethodPost {
+		// Forms only: the check of a proxy itself opens pages.
+		s.proxies.note(cl.name, app, c.addr, c.proxied, s.o.Now())
+	}
 	if rt.Session && !s.authorize(w, r, c, rt) {
 		return
 	}

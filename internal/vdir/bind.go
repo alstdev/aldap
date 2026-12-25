@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-ldap/ldap/v3"
 
@@ -73,7 +74,11 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 	}
 	ok := res.Code == ldap.LDAPResultSuccess
 	if b.kind == listener.BindClient && d.o.ClientBinds != nil {
-		d.o.ClientBinds.ClientBind(d.rules.Name, ip, ok, d.now())
+		chars := 0
+		if ok {
+			chars = utf8.RuneCount(password)
+		}
+		d.o.ClientBinds.ClientBind(d.rules.Name, ip, ok, chars, d.now())
 	}
 	// The time a person took to answer says nothing about the core.
 	elapsed := d.now().Sub(start) - b.held

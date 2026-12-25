@@ -456,12 +456,17 @@ func (h *Handler) newPassword(w http.ResponseWriter, r *http.Request) {
 		p.Error = p.T("portal.change.failed.password")
 		h.render.Render(w, http.StatusUnauthorized, "new", p)
 	case errors.Is(err, core.ErrAddress):
-		// The browser moved to another network: the person signs in there.
-		h.cookies.ClearSession(w)
-		web.Redirect(w, pathSignIn+"?notice=ended")
+		h.moved(w)
 	default:
 		h.refused(w, r, err)
 	}
+}
+
+// moved answers a step the core takes only from the address of the sign-in:
+// the browser moved to another network, and the person signs in there.
+func (h *Handler) moved(w http.ResponseWriter) {
+	h.cookies.ClearSession(w)
+	web.Redirect(w, pathSignIn+"?notice=ended")
 }
 
 // changeOf builds the page of a change of the password for a signed-in

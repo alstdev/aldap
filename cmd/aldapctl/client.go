@@ -343,6 +343,8 @@ const (
 	alertSeal        = "log_seal"
 	alertEnded       = "ended_access"
 	alertBreached    = "breached_list"
+	alertTechnical   = "technical_login"
+	alertProxy       = "proxy_address"
 
 	backupStale = "stale"
 	backupAhead = "ahead"
@@ -356,6 +358,8 @@ type alertView struct {
 	Reason      string    `json:"reason,omitempty"`
 	Accounts    int       `json:"accounts,omitempty"`
 	Addresses   int       `json:"addresses,omitempty"`
+	Address     string    `json:"address,omitempty"`
+	Failures    int       `json:"failures,omitempty"`
 	FreePercent *int      `json:"free_percent,omitempty"`
 }
 

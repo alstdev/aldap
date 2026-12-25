@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.101.0]
+- **Wrong passwords of a technical login no longer stop the application.** From an address the login has signed in from, with a password of `client_bind` of 20 characters or more, they are refused, one alert counts them, and the address stays open; the event `technical_login_failed` sums them up. In every other application, on the user page and in the console the name of a technical login is unknown, and guesses there do not touch the application. **Before the update** give each technical login a random password of at least 20 characters: with a shorter one, wrong passwords close the address as before.
+- **When a reverse proxy passes only its own address, people go on signing in**, share one limit of failed sign-ins, and the console and `aldapctl status` show an alert that names the proxy. Such an address does not open the window of `self_enroll_cidrs`. A form with an empty `X-Forwarded-For` is refused, like one without it.
+- **What to check during the update:**
+  - sign in to the console after the update and look at the overview: the alert names the proxy that has to send `X-Forwarded-For`;
+  - `trusted_proxies` of the web containers holds single addresses of proxies: the log of the start names each network in it;
+  - update the core and the web containers together: with an older web container the alert does not appear.
+- Connecting 2FA in the window of `self_enroll_until` works only from the address of the sign-in, like the step «New password»; from another one the person signs in again.
+- A session of the user page opened before the person got a role in the console ends, and the person signs in under the rules for that role.
+
 ## [0.100.0]
 - **A 2FA code works only while the app shows it, 30 seconds**, on the user page, in the console, in the applications and while 2FA is connected. The code of the 30 seconds before or after is refused, and the pages say to wait for the next one; it does not count as a failed attempt and locks nobody. Events and the lists of sign-ins show it with the reason `totp_neighbor`. **Before the update** check that the clock of the server is exact and tell people to leave the automatic time on their phones on. `[totp] tolerance = 1` takes the neighboring codes as before, with a warning.
 - **A new password no longer needs a character of every kind**: `require_upper`, `require_lower`, `require_digit` and `require_symbol` of `[vault.policy]` are `false` by default. The length, the list of breached passwords and the other rules stay; values set in the file or in the console stay too. **To keep the requirement**, set the four keys to `true`.

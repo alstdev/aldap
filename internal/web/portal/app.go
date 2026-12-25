@@ -83,6 +83,9 @@ func (h *Handler) appStart(w http.ResponseWriter, r *http.Request) {
 		// An application is connected already: the account page says so.
 		web.Redirect(w, pathHome)
 		return
+	case errors.Is(err, core.ErrAddress):
+		h.moved(w)
+		return
 	case err != nil:
 		h.refused(w, r, err)
 		return
@@ -148,6 +151,8 @@ func (h *Handler) appConfirm(w http.ResponseWriter, r *http.Request) {
 		web.Redirect(w, pathHome+"?notice=connected")
 	case errors.Is(err, core.ErrConflict):
 		web.Redirect(w, pathHome)
+	case errors.Is(err, core.ErrAddress):
+		h.moved(w)
 	case errors.Is(err, core.ErrCredentials):
 		p.Error = p.T("portal.app.failed.password")
 		h.render.Render(w, http.StatusUnauthorized, "app", p)

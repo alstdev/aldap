@@ -88,6 +88,9 @@ var notifyData = map[string][]string{
 	events.BreachedListUpdated: {"source_host", "entries"},
 	events.BreachedListFailed:  {"source_host", "reason"},
 	events.BreachedListMissing: {"sources"},
+	// The application and how many; the address stays in the console and
+	// the log (SPEC §43.7).
+	events.TechnicalLoginFailed: {"profile", "count"},
 	// The count only: password_breached and password_must_change name
 	// a person and are refused in the events of a channel (SPEC §31.9).
 	events.BreachedPasswordsFound: {"count"},

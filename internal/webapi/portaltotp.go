@@ -84,7 +84,7 @@ func (s *Server) handleTOTPLinkConfirm(w http.ResponseWriter, r *http.Request, c
 	})
 	if ok {
 		s.counters.succeed(c.app, name)
-		s.networks.add(key, c.ip, s.o.Now())
+		s.learnNetwork(c, key)
 		s.endAccount(key)
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -104,10 +104,10 @@ func (s *Server) checkLinkOf(ctx context.Context, purpose, name, link string) er
 // in with the password of the directory while the window is open.
 func (s *Server) handleEnrolStart(w http.ResponseWriter, _ *http.Request, c *call) {
 	p, ok := s.portal(w)
-	if !ok {
+	if !ok || !atSignIn(w, c) {
 		return
 	}
-	out, err := p.PortalEnrolStart(c.sess.key, c.addr)
+	out, err := p.PortalEnrolStart(c.sess.key, c.person())
 	switch {
 	case errors.Is(err, ErrRefused):
 		// The window closed, or 2FA was connected meanwhile.
@@ -125,10 +125,10 @@ func (s *Server) handleEnrolStart(w http.ResponseWriter, _ *http.Request, c *cal
 // code.
 func (s *Server) handleEnrolConfirm(w http.ResponseWriter, r *http.Request, c *call) {
 	var req CodeRequest
-	if !decode(w, r, &req) {
+	if !decode(w, r, &req) || !atSignIn(w, c) {
 		return
 	}
-	if s.userStep(w, c, false, func(p Portal) error { return p.PortalEnrolConfirm(c.sess.key, req.Code, c.addr) }) {
+	if s.userStep(w, c, false, func(p Portal) error { return p.PortalEnrolConfirm(c.sess.key, req.Code, c.person()) }) {
 		s.endAccount(c.sess.key)
 		w.WriteHeader(http.StatusNoContent)
 	}

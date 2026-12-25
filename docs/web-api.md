@@ -41,6 +41,7 @@ allow_cidrs = ["192.0.2.10/32"]
 |---|---|
 | `Authorization: Bearer <token>` | token of the `[[web.client]]` |
 | `X-Aldap-Client-Addr` | address of the person's browser, required on every call; limits and events use it |
+| `X-Aldap-Client-Proxy` | `1` when that address is one of the reverse proxies of the web container and the address of the person is not known: people share its limits, it opens no window of `self_enroll_cidrs` and is not remembered as the network of a person; the alert `proxy_address` names it |
 | `X-Aldap-Client-Agent` | the browser and its system for the list of sessions, optional: two codes, `firefox/linux`. Codes: `chrome`, `edge`, `firefox`, `opera`, `safari`, `samsung` and `android`, `chromeos`, `ios`, `linux`, `macos`, `windows`; anything else, a whole `User-Agent` included, is read as `other` |
 | `X-Aldap-Session` | session identifier, on calls that need a session |
 | `X-Aldap-Csrf` | CSRF token of the session, on every call that is not `GET` or `HEAD` |
@@ -300,8 +301,9 @@ list is refused.
 - `alerts` of `GET session` and of the answers to a sign-in and to `POST step-up` are the alerts that
   hold now (SPEC §42.2). The role `admin` gets what each is about; the roles below it get `cause` and
   `since` only, one of each cause with the earliest time, and nothing of `log_seal`,
-  `ended_access` and `breached_list`: the log of actions with personal data, the list of deleted and
-  blocked people and the check of passwords are for `admin`.
+  `ended_access`, `breached_list`, `technical_login` and `proxy_address`: the log of actions with
+  personal data, the list of deleted and blocked people, the check of passwords and the addresses of
+  applications and proxies are for `admin`.
 - A refusal has `error`, `code` and the fields a form needs, no more.
 
 What `admin` sees without the permission of the server (SPEC §33.3): every value of the key of
@@ -970,7 +972,7 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `GET info` | none | texts, password policy in force, generator, whether a transition period runs, `standalone`, `own_passwords` (whether people have Insigno passwords here; in `proxy` `false`, without the policy and the generator), `directory_code` (people sign in with the password of the directory and a code: the form asks for the name, the password and the code at once), `self_enroll` (the window of `self_enroll_until` is open) and `subtitle` (`[web.portal] subtitle` by language) |
 | `POST login` | none | first step: name and password, and `code` where the form asks for it at once (`directory_code`) |
 | `POST login/code` | step `totp` | second step: the 2FA code |
-| `POST login/totp/start`, `POST login/totp/confirm` | step `connect_app` | a new 2FA secret, once, and its first code: `204`, and every session of the account on the page ends (SPEC §35.4) |
+| `POST login/totp/start`, `POST login/totp/confirm` | step `connect_app` | a new 2FA secret, once, and its first code: `204`, and every session of the account on the page ends (SPEC §35.4); only from the address of the sign-in (`409 address_changed`) |
 | `GET session`, `POST logout` | any step | the session of the caller |
 | `POST link/check` | none | checks the name and the code of a link, without using it up; `code`: the account has a role in the panel and an app connected with a link, so `link/password` asks for its code |
 | `POST link/password` | none | sets the Insigno password with a link (and a `code` when `link/check` answered `code`; `403 invalid_code` for a wrong one) |

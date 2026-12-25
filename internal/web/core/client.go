@@ -27,6 +27,7 @@ const (
 	headerSession     = "X-Aldap-Session"
 	headerCSRF        = "X-Aldap-Csrf"
 	headerClientAddr  = "X-Aldap-Client-Addr"
+	headerClientProxy = "X-Aldap-Client-Proxy"
 	headerClientAgent = "X-Aldap-Client-Agent"
 )
 
@@ -207,6 +208,9 @@ func (e *Error) Is(target error) bool {
 type Caller struct {
 	// Addr is the address of the person's browser.
 	Addr netip.Addr
+	// Proxy reports that Addr belongs to a reverse proxy of
+	// trusted_proxies: the address of the person is not known.
+	Proxy bool
 	// Agent is the User-Agent of the browser; the core gets only the
 	// names of the browser and its system (SPEC §42.14).
 	Agent string
@@ -372,6 +376,9 @@ func (c *Client) open(ctx context.Context, hc *http.Client, who Caller, method, 
 	}
 	if who.Addr.IsValid() {
 		req.Header.Set(headerClientAddr, who.Addr.Unmap().String())
+		if who.Proxy {
+			req.Header.Set(headerClientProxy, "1")
+		}
 	}
 	req.Header.Set(headerClientAgent, useragent.Parse(who.Agent).String())
 	if who.Session != "" {

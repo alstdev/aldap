@@ -242,6 +242,23 @@ func (c *Config) validateListener(fail failFunc) {
 	}
 }
 
+// TrustedNetworks are the entries of trusted_proxies with more than one
+// address. Whoever has an address there may name any address as that of a
+// browser, so the start warns about each.
+func (c *Config) TrustedNetworks() []string {
+	trusted, err := ParsePrefixes(c.TrustedProxies)
+	if err != nil {
+		return nil // Validate tells
+	}
+	var out []string
+	for _, p := range trusted {
+		if !p.IsSingleIP() {
+			out = append(out, p.String())
+		}
+	}
+	return out
+}
+
 // validateHosts checks allowed_hosts and base_url.
 func (c *Config) validateHosts(fail failFunc) {
 	if len(c.AllowedHosts) == 0 {

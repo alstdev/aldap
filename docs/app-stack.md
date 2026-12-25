@@ -45,7 +45,7 @@ nothing else (`docs/DECISIONS.md`):
 |---|---|
 | IP lock (`ip.max_failures`, manual, honeytoken), `ip.*` token buckets, progressive delay, tarpit | **lifted** |
 | account locks (`account.*`, `account_total.*`, `account_directory.*`), negative cache | **apply**: guessing one user's password through the application locks that account in this application; the next bind with the right password does not reach AD until `account.lock_duration` ends; other users keep working, and the same person keeps signing in to other applications until the counters of all applications or of the directory lock the account everywhere |
-| wrong passwords of the technical login (`client_bind`) from this address | **lifted**: elsewhere they close the address in the application, never the login (SPEC §42.7); use a random password of at least 20 characters |
+| wrong passwords of the technical login (`client_bind`) from this address | **lifted**: elsewhere they close the address in the application, never the login (SPEC §42.7), except an address the login signs in from, see «The technical login typed into the form» |
 | detectors (spray, stuffing, slow brute force, enumeration, recon, anomaly), honeytoken events | **apply**: a spray through the application's login page starts `attack_start{kind=spray}` |
 | lockdown | **applies** unless the address is also in `ratelimit.lockdown.allow_cidrs` (see below) |
 | `[ids.client_ip_masked]` | the address is **not counted**: one private address carrying many accounts is expected here |
@@ -63,6 +63,26 @@ application's address is refused like everyone else — all logins through the a
 until lockdown is switched off. Put the address into `lockdown.allow_cidrs` only if the
 application must keep working during lockdown; account locks then remain the only brake on
 attacks through it.
+
+### The technical login typed into the form
+
+Insigno cannot tell a request of the application itself from the name of its technical login typed
+into its sign-in form: both come from the address of the application. So, with a password of
+`client_bind` of 20 characters or more, wrong passwords from an address the login has signed in from do
+not close that address: each is refused, and one alert of the overview counts them (SPEC §43.7). The
+event `technical_login_failed` goes out at most once in `ratelimit.account.window`.
+
+- The addresses are remembered for the application with the first right sign-in, sealed in the store,
+  or in memory without one, and forgotten after 90 days without a right sign-in. Another DN or another
+  password in `client_bind` empties the list.
+- With a shorter password, or from any other address, `account.max_failures` wrong passwords close the
+  address in the application, as SPEC §42.7 says.
+- In every other application, on the user page and in the console the name is unknown, and guesses
+  there do not touch the technical login.
+
+What to do in the application: limit the attempts in its sign-in form, and give the technical login a
+name nobody types by chance. The alert with a right password in the settings of the application means
+that somebody tries the name in the form.
 
 ### Only part of a container (`sources`)
 

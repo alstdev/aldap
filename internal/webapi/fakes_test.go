@@ -1038,6 +1038,19 @@ func (p *fakePortal) directorySignIn(u *fakeUser, in UserCredentials) UserSignIn
 }
 
 func (p *fakePortal) PortalSignIn(ctx context.Context, in UserCredentials) (UserSignIn, error) {
+	res, err := p.signIn(ctx, in)
+	res.Console = p.PortalConsoleRole(res.User.Key)
+	return res, err
+}
+
+func (p *fakePortal) PortalConsoleRole(key string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	u := p.users[key]
+	return u != nil && u.console
+}
+
+func (p *fakePortal) signIn(ctx context.Context, in UserCredentials) (UserSignIn, error) {
 	name, password := in.Name, in.Password
 	p.mu.Lock()
 	defer p.mu.Unlock()

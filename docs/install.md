@@ -116,6 +116,14 @@ Podman with Quadlet: `docs/podman.md`.
      When your organization requires them, set `require_upper`, `require_lower`, `require_digit` and
      `require_symbol` of `[vault.policy]` to `true`.
 
+   **An update from a version before 0.101.0:**
+   - the pages stand behind a reverse proxy: after the update, sign in to the console and look at the
+     overview. The alert «The address of a proxy is seen instead of people's addresses» names the proxy
+     to correct (`docs/web.md`);
+   - `trusted_proxies` of a web container holds a network, such as `192.0.2.0/24`: replace it with the
+     addresses of the proxies. The log of the start names each network;
+   - update the core and the web containers together.
+
 4. Check the configuration with the new image, then restart:
 
    ```sh

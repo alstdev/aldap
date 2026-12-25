@@ -133,6 +133,26 @@ func TestLogCheck_Access(t *testing.T) {
 	if !strings.Contains(r.body, `href="`+pathSettings+`#bp-h"`) {
 		t.Error("the alert does not lead to the lists")
 	}
+	e.core.set(func(f *fakeCore) {
+		f.alerts = []core.Alert{{Cause: core.AlertTechnical, Since: testNow, Object: "wiki", Address: "192.0.2.10", Failures: 7}}
+	})
+	r = e.get(pathHome)
+	e.has(r, "overview.alert.technical", "overview.alert.technical_open")
+	cat := e.h.Renderer().Bundle().Catalog("en")
+	if want := cat.T("overview.alert.technical_text", "app", "wiki", "address", "192.0.2.10", "failures", cat.N("count.wrong_passwords", 7)); !strings.Contains(r.body, want) {
+		t.Errorf("the alert does not name the application, the address and the number: want %q", want)
+	}
+	if !strings.Contains(r.body, `href="`+pathTechLogins+`"`) {
+		t.Error("the alert does not lead to the technical logins")
+	}
+	e.core.set(func(f *fakeCore) {
+		f.alerts = []core.Alert{{Cause: core.AlertProxy, Since: testNow, Object: "portal", Address: "192.0.2.10"}}
+	})
+	r = e.get(pathHome)
+	e.has(r, "overview.alert.proxy")
+	if want := cat.T("overview.alert.proxy_text", "page", cat.T("signins.app.portal"), "address", "192.0.2.10"); !strings.Contains(r.body, want) {
+		t.Errorf("the alert does not name the page and the address: want %q", want)
+	}
 	r = e.get(pathLogCheck)
 	if r.Code != http.StatusOK {
 		t.Fatalf("without the section: %d", r.Code)

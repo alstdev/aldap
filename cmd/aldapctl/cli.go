@@ -251,29 +251,43 @@ func alertText(a alertView) string {
 	case alertHeld:
 		return fmt.Sprintf("a snapshot of %s waits for review: aldapctl sync review %s", object, object)
 	case alertSeal:
-		switch a.Reason {
-		case sealNotSet:
-			return "the log of actions with personal data gets no seals, and a restore from a backup lets deleted and blocked people in again: set privacy.seal_dir in the configuration file"
-		case sealUnavailable:
-			return "the seal of the log of actions with personal data is not written: check the volume of privacy.seal_dir"
-		}
-		return "the log of actions with personal data does not match: aldapctl privacy log verify"
+		return sealText(a.Reason)
 	case alertEnded:
-		switch a.Reason {
-		case "missing":
-			return "the list of deleted and blocked people was gone or older than the store: after a restore from a backup, delete, disable or block again whoever lost the access after it"
-		case "damaged":
-			return "the list of deleted and blocked people has lines this server did not write: they do not count"
-		}
-		return "the list of deleted and blocked people is not written: check the volume of privacy.seal_dir"
+		return endedText(a.Reason)
 	case alertBreached:
 		return "no list of breached passwords yet, so new passwords are accepted without this check: aldapctl breached status"
+	case alertTechnical:
+		return fmt.Sprintf("application %s: %d wrong passwords of its technical login from its address %s, which stays open: check the password set in the application; if it is right, somebody types the name into its sign-in form", object, a.Failures, safeField(a.Address))
+	case alertProxy:
+		return fmt.Sprintf("web container %s: the address of a proxy, %s, arrives instead of the addresses of people, who share one limit of failed sign-ins: let the proxy send X-Forwarded-For, or take the address out of trusted_proxies", object, safeField(a.Address))
 	case alertDisk:
 		if a.FreePercent != nil {
 			return fmt.Sprintf("disk space is running out: volume %s, %d%% free", object, *a.FreePercent)
 		}
 	}
 	return strings.TrimSpace(safeField(a.Cause) + " " + object)
+}
+
+// sealText and endedText say what is wrong with the seals of the log and
+// with the list of closed accesses.
+func sealText(reason string) string {
+	switch reason {
+	case sealNotSet:
+		return "the log of actions with personal data gets no seals, and a restore from a backup lets deleted and blocked people in again: set privacy.seal_dir in the configuration file"
+	case sealUnavailable:
+		return "the seal of the log of actions with personal data is not written: check the volume of privacy.seal_dir"
+	}
+	return "the log of actions with personal data does not match: aldapctl privacy log verify"
+}
+
+func endedText(reason string) string {
+	switch reason {
+	case "missing":
+		return "the list of deleted and blocked people was gone or older than the store: after a restore from a backup, delete, disable or block again whoever lost the access after it"
+	case "damaged":
+		return "the list of deleted and blocked people has lines this server did not write: they do not count"
+	}
+	return "the list of deleted and blocked people is not written: check the volume of privacy.seal_dir"
 }
 
 func sortedKeys[T any](m map[string]T) []string {

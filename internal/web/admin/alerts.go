@@ -41,6 +41,8 @@ var alertCauses = map[string]alertCause{
 	core.AlertSeal:        {"overview.alert.seal", pathLogCheck, "overview.alert.seal_open"},
 	core.AlertEnded:       {title: "overview.alert.ended"},
 	core.AlertBreached:    {"overview.alert.breached", pathSettings + "#bp-h", "overview.alert.breached_open"},
+	core.AlertTechnical:   {"overview.alert.technical", pathTechLogins, "overview.alert.technical_open"},
+	core.AlertProxy:       {title: "overview.alert.proxy"},
 }
 
 // backupAhead is the reason of the alert about copies named with a time
@@ -73,6 +75,16 @@ var sealReasons = map[string]string{
 var endedReasons = map[string]string{
 	"unavailable": "overview.alert.ended_unavailable", "damaged": "overview.alert.ended_damaged", "missing": "overview.alert.ended_missing",
 }
+
+// reasonTexts are the texts of the alerts that differ by their reason.
+var reasonTexts = map[string]map[string]string{
+	core.AlertBackup: alertReasons,
+	core.AlertSeal:   sealReasons,
+	core.AlertEnded:  endedReasons,
+}
+
+// alertPages name the web application of the alert about a proxy.
+var alertPages = map[string]string{"portal": "signins.app.portal", "admin": "signins.app.admin"}
 
 // alertKinds are the texts of the kinds of an attack.
 var alertKinds = map[string]string{
@@ -121,20 +133,18 @@ func (h *Handler) alertDetail(r *http.Request, p *overviewPage, ov core.Overview
 		v.Text = p.T("overview.alert.directory_text", "directory", a.Object)
 	case core.AlertStoreLocked:
 		v.Text = p.T("overview.store.locked_note")
-	case core.AlertBackup:
-		if key := alertReasons[a.Reason]; key != "" {
-			v.Text = p.T(key)
-		}
-	case core.AlertSeal:
-		if key := sealReasons[a.Reason]; key != "" {
-			v.Text = p.T(key)
-		}
-	case core.AlertEnded:
-		if key := endedReasons[a.Reason]; key != "" {
+	case core.AlertBackup, core.AlertSeal, core.AlertEnded:
+		if key := reasonTexts[a.Cause][a.Reason]; key != "" {
 			v.Text = p.T(key)
 		}
 	case core.AlertBreached:
 		v.Text = p.T("overview.alert.breached_text")
+	case core.AlertTechnical:
+		v.Text = p.T("overview.alert.technical_text", "app", a.Object, "address", a.Address, "failures", p.N("count.wrong_passwords", a.Failures))
+	case core.AlertProxy:
+		if page := alertPages[a.Object]; page != "" {
+			v.Text = p.T("overview.alert.proxy_text", "page", p.T(page), "address", a.Address)
+		}
 	case core.AlertLockdown:
 		v.Text = p.T("locks.mode.on_text")
 	case core.AlertAttack:

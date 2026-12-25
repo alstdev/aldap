@@ -32,6 +32,7 @@ const (
 type seen struct {
 	mu     sync.Mutex
 	client netip.Addr
+	proxy  bool
 	body   string
 	err    error
 	hits   int
@@ -41,7 +42,7 @@ func (s *seen) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.hits++
-	s.client = ClientAddr(r)
+	s.client, s.proxy = ClientAddr(r), ClientIsProxy(r)
 	b, err := io.ReadAll(r.Body)
 	s.body, s.err = string(b), err
 	if r.URL.Path == "/panic" {
@@ -372,7 +373,7 @@ func TestHandler_ClientAddress(t *testing.T) {
 		{"proxy without a header", proxyPeer, "", "192.0.2.10"},
 		{"client-supplied prefix", proxyPeer, "10.1.1.1, 203.0.113.50", "203.0.113.50"},
 		{"two proxies", proxyPeer, "203.0.113.50, 198.51.100.9", "203.0.113.50"},
-		{"only proxies", proxyPeer, "198.51.100.9", "192.0.2.10"},
+		{"only proxies", proxyPeer, "198.51.100.9", "198.51.100.9"},
 		{"mapped address", proxyPeer, "::ffff:203.0.113.50", "203.0.113.50"},
 		{"IPv6", proxyPeer, "2001:db8::5", "2001:db8::5"},
 		{"garbage", proxyPeer, "203.0.113.50, unknown", ""},
@@ -424,6 +425,53 @@ func TestHandler_SilentProxy(t *testing.T) {
 		}
 		if said := strings.Contains(ts.logs.String(), "sends no X-Forwarded-For"); said != (tc.want != http.StatusOK) {
 			t.Errorf("%s: the log says it: %v", tc.name, said)
+		}
+	}
+}
+
+// TestHandler_ProxyInPlaceOfPerson is TESTING.md 506: a chain that names
+// only trusted proxies gives the first of them, the form is served, the
+// pages learn that the address is not the one of a person, and the log says
+// so once a minute; an empty header is the same as none.
+func TestHandler_ProxyInPlaceOfPerson(t *testing.T) {
+	t.Parallel()
+	const warning = "the address of a person is not known"
+	for _, tc := range []struct {
+		name, method, xff string
+		want              int
+		client            string
+		proxy             bool
+	}{
+		{"the outer proxy only", http.MethodPost, "198.51.100.9", http.StatusOK, "198.51.100.9", true},
+		{"proxies only", http.MethodPost, "198.51.100.7, 198.51.100.9", http.StatusOK, "198.51.100.7", true},
+		{"proxies only, a page", http.MethodGet, "198.51.100.9", http.StatusOK, "198.51.100.9", true},
+		{"a person behind both", http.MethodPost, "198.51.100.7, 203.0.113.50, 198.51.100.9", http.StatusOK, "203.0.113.50", false},
+		{"an empty header", http.MethodPost, " ", http.StatusForbidden, "", false},
+		{"no address in the header", http.MethodPost, "198.51.100.9, ", http.StatusBadRequest, "", false},
+	} {
+		ts := newTestServer(t, func(c *Config) { c.TrustedProxies = []string{"192.0.2.10", "198.51.100.0/24"} })
+		q := request{remote: proxyPeer, method: tc.method, header: map[string]string{"Sec-Fetch-Site": "same-origin", "X-Forwarded-For": tc.xff}}
+		for range 2 {
+			if w := ts.do(q); w.Code != tc.want {
+				t.Errorf("%s: %d, want %d", tc.name, w.Code, tc.want)
+			}
+		}
+		if tc.want != http.StatusOK {
+			if ts.app.hits != 0 {
+				t.Errorf("%s: reached the pages", tc.name)
+			}
+			continue
+		}
+		if ts.app.client.String() != tc.client || ts.app.proxy != tc.proxy {
+			t.Errorf("%s: client %s, proxy %v", tc.name, ts.app.client, ts.app.proxy)
+		}
+		lines := 0
+		if tc.proxy && tc.method == http.MethodPost {
+			lines = 1
+		}
+		logs := ts.logs.String()
+		if n := strings.Count(logs, warning); n != lines || lines == 1 && !strings.Contains(logs, tc.client) {
+			t.Errorf("%s: %d lines of the log, want %d:\n%s", tc.name, n, lines, logs)
 		}
 	}
 }
