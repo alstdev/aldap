@@ -49,8 +49,60 @@ type keyRecord struct {
 	Attr string    `json:"attr"`
 	At   time.Time `json:"at"`
 	// Left are the keys of records that no account matched when they last
-	// moved: they stayed under their former keys.
-	Left []string `json:"left,omitempty"`
+	// moved: they stayed under their former keys. Former are the
+	// attributes of the schemes those keys are of (KeyScheme.Former).
+	Left   []string `json:"left,omitempty"`
+	Former string   `json:"former,omitempty"`
+}
+
+// keyAttrPrefix names the record that says in its key, which is readable
+// while the store is locked, by what the records of an upstream are keyed:
+// keyattr/<upstream>/<attribute>[,<attributes of the schemes before>]. The
+// name of an attribute is no secret. Without it a locked store would not
+// tell under which key a block or a lock for inactivity is kept.
+const keyAttrPrefix = "keyattr/"
+
+// keyAttr is the key of that record.
+func keyAttr(upstream string, rec keyRecord) string {
+	return keyAttrPrefix + upstream + "/" + strings.TrimSuffix(rec.Attr+","+rec.Former, ",")
+}
+
+// parseKeyAttr reads a key of keyAttr.
+func parseKeyAttr(key string) (upstream string, rec keyRecord, ok bool) {
+	rest, ok := strings.CutPrefix(key, keyAttrPrefix)
+	i := strings.LastIndexByte(rest, '/')
+	if !ok || i < 0 {
+		return "", keyRecord{}, false
+	}
+	rec.Attr, rec.Former, _ = strings.Cut(rest[i+1:], ",")
+	return rest[:i], rec, true
+}
+
+// noteKeyAttr writes that record of an upstream in place of its former
+// one.
+func noteKeyAttr(tx *store.Tx, upstream string, rec keyRecord) error {
+	keys, err := tx.Keys(store.BucketSettings)
+	if err != nil {
+		return err
+	}
+	want := keyAttr(upstream, rec)
+	for _, k := range keys {
+		if name, _, ok := parseKeyAttr(k); ok && name == upstream && k != want {
+			if err := tx.Delete(store.BucketSettings, k); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Put(store.BucketSettings, want, []byte("{}"))
+}
+
+// formerAttrs adds the attribute the records were keyed by to the list of
+// the schemes before; the DN needs no attribute.
+func formerAttrs(former, from string) string {
+	if from == "" || slices.Contains(strings.Split(former, ","), from) {
+		return former
+	}
+	return strings.TrimPrefix(former+","+from, ",")
 }
 
 // keyLen is the length of a DN or id_attribute record key (hex SHA-256).
@@ -213,6 +265,10 @@ type keyUpstream struct {
 	from  string // stored scheme
 	known bool   // from was read from the store
 	left  []string
+	// former is keyRecord.Former. guessed: from and former were read from
+	// a record key of the locked store (keyAttr).
+	former  string
+	guessed bool
 	// held is set when the typo guard kept the records where they are.
 	held *keyHeld
 }
@@ -254,7 +310,7 @@ func (k *keyMover) configure(cfg *config.Config, src *keySource) {
 			}
 			ku := &keyUpstream{attr: u.IDAttribute}
 			if old := k.ups[name]; old != nil {
-				ku.from, ku.known, ku.left = old.from, old.known, old.left
+				ku.from, ku.known, ku.left, ku.former = old.from, old.known, old.left, old.former
 			}
 			ups[name] = ku
 		}
@@ -270,10 +326,12 @@ func (k *keyMover) load() {
 	if k == nil {
 		return
 	}
+	k.guess()
 	if k.v.st.Locked() {
 		return
 	}
 	var resync []string
+	noted := map[string]keyRecord{}
 	k.mu.Lock()
 	for name, ku := range k.ups {
 		if ku.known {
@@ -287,13 +345,17 @@ func (k *keyMover) load() {
 			k.v.logger().Error("key scheme of the records not read: the accounts of the directory wait", "upstream", name, "err", err)
 			continue
 		}
-		ku.from, ku.left, ku.known = rec.Attr, rec.Left, true
+		ku.from, ku.left, ku.former, ku.known = rec.Attr, rec.Left, rec.Former, true
+		if !rec.At.IsZero() || rec.Attr != "" {
+			noted[name] = rec
+		}
 		if ku.attr != ku.from {
 			resync = append(resync, name)
 		}
 	}
 	src := k.src
 	k.mu.Unlock()
+	k.note(noted)
 	k.leftBlocks()
 	if src != nil && src.resync != nil {
 		for _, name := range resync {
@@ -303,8 +365,52 @@ func (k *keyMover) load() {
 	k.kick()
 }
 
-// leftBlocks tells the blocks which records stayed under former keys: they
-// hold by the DN.
+// guess reads by what the locked store keys the records of the upstreams:
+// from the keys of its settings alone (keyAttr). An upstream without a
+// stored scheme keys them by the DN. A store of an earlier version may
+// have a scheme and not this record: then nothing is known.
+func (k *keyMover) guess() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if !slices.ContainsFunc(slices.Collect(maps.Values(k.ups)), func(ku *keyUpstream) bool { return !ku.known }) {
+		return
+	}
+	keys, err := k.v.st.Keys(store.BucketSettings)
+	if err != nil {
+		k.v.logger().Error("the scheme of the record keys not read: blocks and locks known by their keys alone hold for everybody", "err", err)
+		return
+	}
+	noted := map[string]keyRecord{}
+	for _, key := range keys {
+		if name, rec, ok := parseKeyAttr(key); ok {
+			noted[name] = rec
+		}
+	}
+	for name, ku := range k.ups {
+		if ku.known {
+			continue
+		}
+		rec, ok := noted[name]
+		ku.guessed = ok || !slices.Contains(keys, keySettingPrefix+name)
+		ku.from, ku.former = rec.Attr, rec.Former
+	}
+}
+
+// note writes keyAttr of the schemes read from the store: one of an
+// earlier version has none.
+func (k *keyMover) note(recs map[string]keyRecord) {
+	for _, name := range sortedKeys(recs) {
+		if _, err := k.v.st.Get(store.BucketSettings, keyAttr(name, recs[name])); err == nil {
+			continue
+		}
+		if err := k.v.st.DataUpdate(func(tx *store.Tx) error { return noteKeyAttr(tx, name, recs[name]) }); err != nil {
+			k.v.logger().Warn("the scheme of the record keys not noted", "upstream", name, "err", err)
+		}
+	}
+}
+
+// leftBlocks tells the blocks and the lock for inactivity which records
+// stayed under former keys: they hold there.
 func (k *keyMover) leftBlocks() {
 	k.mu.Lock()
 	var left []string
@@ -313,6 +419,7 @@ func (k *keyMover) leftBlocks() {
 	}
 	k.mu.Unlock()
 	k.v.blocks.SetLeft(left)
+	k.v.inactive.SetLeft(left)
 }
 
 // record reads the stored scheme of an upstream; none is the DN.
@@ -332,8 +439,10 @@ func (k *keyMover) record(name string) (keyRecord, error) {
 }
 
 // scheme is the key scheme of an upstream now. Until the stored scheme is
-// read it is taken as moving from the DN: the accounts wait, and a block is
-// looked for under both keys (fail closed).
+// read it is taken as moving: the accounts wait, and a block or a lock is
+// looked for under both keys. When the locked store does not even tell the
+// name of its scheme, one known by its key alone holds for everybody (fail
+// closed).
 func (k *keyMover) scheme(upstream string) dirstate.KeyScheme {
 	if k == nil {
 		return dirstate.KeyScheme{}
@@ -344,10 +453,11 @@ func (k *keyMover) scheme(upstream string) dirstate.KeyScheme {
 	if ku == nil {
 		return dirstate.KeyScheme{}
 	}
-	if !ku.known {
-		return dirstate.KeyScheme{Attr: ku.attr, Moving: true}
+	s := dirstate.KeyScheme{Attr: ku.attr, Moving: !ku.known || ku.attr != ku.from, Unknown: !ku.known && !ku.guessed, Former: ku.former}
+	if s.Moving {
+		s.From = ku.from
 	}
-	return dirstate.KeyScheme{Attr: ku.attr, Moving: ku.attr != ku.from, From: ku.from}
+	return s
 }
 
 // moving reports whether the accounts of an upstream wait for their
@@ -369,10 +479,13 @@ func (k *keyMover) check() {
 	k.moveMu.Lock()
 	defer k.moveMu.Unlock()
 	k.mu.Lock()
-	var names []string
+	var names, settled []string
 	for name, ku := range k.ups {
-		if ku.known && ku.attr != ku.from {
+		switch {
+		case ku.known && ku.attr != ku.from:
 			names = append(names, name)
+		case ku.known && len(ku.left) > 0:
+			settled = append(settled, name)
 		}
 	}
 	src := k.src
@@ -388,6 +501,39 @@ func (k *keyMover) check() {
 			continue
 		}
 		k.move(name, scheme, accts, src.everyone(name))
+	}
+	for _, name := range settled {
+		scheme := k.scheme(name)
+		if accts, ready := src.accounts(name, scheme); ready {
+			k.adopt(name, accts)
+		}
+	}
+}
+
+// adopt gives the locks for inactivity that stayed under former keys the
+// new ones of their accounts, now that a copy has them: until then nobody
+// could lift such a lock. The other records left behind stay unused: with
+// the DN as the former key, the account may be another person's.
+func (k *keyMover) adopt(name string, accts []dirstate.Account) {
+	locked := k.v.inactive.LockedKeys()
+	pairs := map[string]string{}
+	for i := range accts {
+		to := accts[i].Key()
+		if to == "" {
+			continue
+		}
+		for _, from := range append([]string{dirstate.AccountKey("", accts[i].DN)}, accts[i].LeftKeys...) {
+			if locked[from] && from != to {
+				pairs[from] = to
+			}
+		}
+	}
+	n, err := k.v.inactive.Adopt(pairs)
+	switch {
+	case err != nil:
+		k.v.logger().Warn("locks for inactivity left under former keys not moved", "upstream", name, "err", err)
+	case n > 0:
+		k.v.logger().Info("locks for inactivity left under former keys moved to the keys of their accounts", "upstream", name, "locks", n)
 	}
 }
 
@@ -425,6 +571,9 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 		return
 	}
 	rec := keyRecord{Attr: scheme.Attr, At: k.v.now().UTC(), Left: p.left}
+	if len(rec.Left) > 0 {
+		rec.Former = formerAttrs(scheme.Former, scheme.From)
+	}
 	raw, err := json.Marshal(rec)
 	if err != nil {
 		log.Error("account records not moved to new keys", "upstream", name, "err", err)
@@ -434,7 +583,12 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 	err = k.v.alone(func() error {
 		var err error
 		done, taken, err = k.v.st.MoveKeysThen(p.moves, []store.Record{{Bucket: store.BucketSettings, Key: keySettingPrefix + name, Value: raw}},
-			func(tx *store.Tx, done []store.Move) error { return k.v.plog.Moved(tx, movedLogs(done)) })
+			func(tx *store.Tx, done []store.Move) error {
+				if err := noteKeyAttr(tx, name, rec); err != nil {
+					return err
+				}
+				return k.v.plog.Moved(tx, movedLogs(done))
+			})
 		return err
 	})
 	if err != nil {
@@ -442,11 +596,9 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 		return
 	}
 	if len(taken) > 0 {
-		rec.Left = p.mergeLeft(taken)
-		if raw, err := json.Marshal(rec); err == nil {
-			if err := k.v.st.Put(store.BucketSettings, keySettingPrefix+name, raw); err != nil {
-				log.Warn("records left under their former keys not noted", "upstream", name, "err", err)
-			}
+		rec.Left, rec.Former = p.mergeLeft(taken), formerAttrs(scheme.Former, scheme.From)
+		if err := k.noteLeft(name, rec); err != nil {
+			log.Warn("records left under their former keys not noted", "upstream", name, "err", err)
 		}
 	}
 	moved := map[string]bool{}
@@ -464,13 +616,28 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 	k.v.seenMoved(pairs)
 	k.mu.Lock()
 	if ku := k.ups[name]; ku != nil {
-		ku.from, ku.left, ku.held = scheme.Attr, rec.Left, nil
+		ku.from, ku.left, ku.former, ku.held = scheme.Attr, rec.Left, rec.Former, nil
 	}
 	k.mu.Unlock()
 	k.leftBlocks()
 	k.v.ev.Emit(events.Event{Event: events.StoreKeysMigrated, Level: events.LevelMedium, Upstream: name,
 		Data: map[string]any{"upstream": name, "moved": len(moved), "left": len(rec.Left)}})
 	log.Info("account records moved to new keys", "upstream", name, "moved", len(moved), "left", len(rec.Left))
+}
+
+// noteLeft writes the record of a scheme again, with what a taken key
+// stopped.
+func (k *keyMover) noteLeft(name string, rec keyRecord) error {
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	return k.v.st.DataUpdate(func(tx *store.Tx) error {
+		if err := tx.Put(store.BucketSettings, keySettingPrefix+name, raw); err != nil {
+			return err
+		}
+		return noteKeyAttr(tx, name, rec)
+	})
 }
 
 // alone runs fn while no pass over the records of the accounts reads them

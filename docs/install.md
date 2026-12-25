@@ -103,6 +103,10 @@ Podman with Quadlet: `docs/podman.md`.
    page before step 4. Otherwise the browsers of the people stop opening that system for up to a year
    (`docs/web.md` «HTTPS for the names below the page»).
 
+   **An update from a version before 0.99.0** with a directory of `kind = "generic"` and
+   `id_attribute`: make sure the server gets both halves of the key at the first start. Until the
+   store opens for the first time, everybody of such a directory may be refused (`docs/limitations.md`).
+
 4. Check the configuration with the new image, then restart:
 
    ```sh

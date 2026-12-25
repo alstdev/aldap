@@ -373,11 +373,12 @@
         "properties": {
           "data": {
             "type": "object",
-            "required": ["deleted", "disabled", "blocked"],
+            "required": ["deleted", "disabled", "expired", "blocked"],
             "additionalProperties": false,
             "properties": {
               "deleted": { "type": "integer", "minimum": 0 },
               "disabled": { "type": "integer", "minimum": 0 },
+              "expired": { "type": "integer", "minimum": 0 },
               "blocked": { "type": "integer", "minimum": 0 }
             }
           }

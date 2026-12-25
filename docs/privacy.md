@@ -189,9 +189,10 @@ serves the first sign-in:
 | After the backup the person was | After the restore |
 |---|---|
 | marked for deletion | marked again with the date of the first time; the term goes on from there |
-| deleted for good | marked with the date of the deletion; the next pass of deletion erases the data again, with its rules (`mass_guard` included) |
-| disabled | disabled |
-| blocked | blocked until the same time; while the store is locked too |
+| deleted for good | marked with the date the access ended; the next pass of deletion erases the data again, with its rules (`mass_guard` included) |
+| disabled | disabled, also when the person is marked for deletion |
+| given an end date of the access, or an earlier one | has that end date; a later date than in the backup is not repeated |
+| blocked | blocked until the same time, or until the end the block in the backup has when that is later; while the store is locked too |
 | restored, enabled or unblocked | as in the backup: give the access back again if it is still right |
 
 The event `ended_access_repeated` says how many people there were. A repeated block shows «restore

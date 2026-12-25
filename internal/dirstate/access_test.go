@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -81,7 +82,7 @@ func TestAccount_NameAndJSON(t *testing.T) {
 		t.Fatalf("guid not hex: %s", b)
 	}
 	var back Account
-	if err := json.Unmarshal(b, &back); err != nil || back != a {
+	if err := json.Unmarshal(b, &back); err != nil || !reflect.DeepEqual(back, a) {
 		t.Fatalf("round trip = %+v, %v", back, err)
 	}
 	if err := json.Unmarshal([]byte(`{"guid":"zz","dn":"x"}`), &back); err == nil {

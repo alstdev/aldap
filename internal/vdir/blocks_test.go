@@ -20,11 +20,13 @@ const aliceUp = "CN=Alice Adams,OU=Office,DC=test,DC=aldap"
 // fakeBlocks blocks upstream DNs (case-insensitive) and records the
 // objectGUID it was asked about.
 type fakeBlocks struct {
-	mu    sync.Mutex
-	dns   map[string]bool
-	guids map[string]string // lower DN → guid seen
-	keys  map[string]bool   // account keys of blocked accounts keyed by id_attribute
-	any   bool
+	// unread: a block may be of anybody.
+	unread bool
+	mu     sync.Mutex
+	dns    map[string]bool
+	guids  map[string]string // lower DN → guid seen
+	keys   map[string]bool   // account keys of blocked accounts keyed by id_attribute
+	any    bool
 }
 
 func newFakeBlocks(dns ...string) *fakeBlocks {
@@ -44,6 +46,8 @@ func (b *fakeBlocks) Blocked(guid, dn string) bool {
 
 // BlockedAccount matches an account keyed by id_attribute by its keys, the
 // present and the former one (keys), and any other as Blocked.
+func (b *fakeBlocks) Unread() bool { return b.unread }
+
 func (b *fakeBlocks) BlockedAccount(a *dirstate.Account) bool {
 	if a.ID == "" {
 		return b.Blocked(a.GUID, a.DN)

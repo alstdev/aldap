@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.99.0]
+- **An access that was closed stays closed** after a restore from an older backup, after a change of `id_attribute` and while the store is locked:
+  - a restore repeats the end date of an access when it was set, or moved earlier, after the backup; a later date is not repeated. A person marked for deletion and then disabled is disabled too. Of two blocks, the one in the backup and the one in the list, the later end holds, while the store is locked too;
+  - whoever was deleted for good after the backup is erased again by the next pass of deletion: the term counts from the day the access ended;
+  - a block and a lock for inactivity hold after `id_attribute` is set, changed or removed while the store is locked, and for a person who was in no copy of the directory when the records moved. When the person is in the copy again, the lock for inactivity moves to the new key and can be lifted.
+- **What to check during the update** (directories of `kind = "generic"` with `id_attribute`): make sure the server gets the key and the store opens at the first start. Until it opens for the first time, everybody of such a directory is refused with `unavailable` while the store has a block or a lock for inactivity. Later starts do not depend on it.
+- The event `ended_access_repeated` has the field `expired`: how many people got the end date of their access again.
+
 ## [0.98.0]
 - **The user page and the console tell browsers to use only HTTPS for every name below theirs too** (`includeSubDomains` of `Strict-Transport-Security`). **Before the update**: when a system without HTTPS stands below the name of the page (a printer at `http://printer.intranet.example.org` for a page at `https://intranet.example.org`), set `hsts_include_subdomains = false` in the configuration of that web container, or browsers stop opening that system for up to a year. Names beside the page, such as `mail.example.org`, are not affected (`docs/web.md`).
 - `hsts_include_subdomains` of `aldap-web`, `ALDAP_WEB_HSTS_INCLUDE_SUBDOMAINS`, on by default, separate for the user page and the console; the start warns in the log while it is off. After it is turned off a browser takes the new rule from the next answer of the page.

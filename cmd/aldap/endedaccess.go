@@ -166,8 +166,8 @@ func (e *endedAccess) open() error {
 	if v.st.Locked() {
 		return nil
 	}
-	deleted, disabled, dirErr := v.loadDirectory(ended)
-	e.repeated(added, deleted, disabled)
+	again, dirErr := v.loadDirectory(ended)
+	e.repeated(added, again)
 	if list != nil && err == nil && dirErr == nil {
 		e.seen = list.Last
 	}
@@ -206,13 +206,13 @@ func endedBlocks(ended map[string]dirstate.End, now time.Time) []dirstate.Block 
 }
 
 // endAccess repeats in the own directory what the list says of its users.
-func (v *vaultState) endAccess(ended map[string]dirstate.End) (deleted, disabled int, err error) {
+func (v *vaultState) endAccess(ended map[string]dirstate.End) (directory.Repeated, error) {
 	if len(ended) == 0 {
-		return 0, 0, nil
+		return directory.Repeated{}, nil
 	}
 	users, err := v.dir.Access()
 	if err != nil {
-		return 0, 0, err
+		return directory.Repeated{}, err
 	}
 	var list []directory.Ended
 	for i := range users {
@@ -220,9 +220,9 @@ func (v *vaultState) endAccess(ended map[string]dirstate.End) (deleted, disabled
 		if !ok || users[i].Gone {
 			continue
 		}
-		u := directory.Ended{ID: users[i].ID, Deleted: x.Deleted, Disabled: x.Disabled}
+		u := directory.Ended{ID: users[i].ID, Deleted: x.Deleted, Disabled: x.Disabled, Expires: x.Expires}
 		if x.Deleted.IsZero() && !x.Erased.IsZero() {
-			u.Deleted, u.Gone = x.Erased, true
+			u.Deleted, u.Gone = x.Closed(), true
 		}
 		list = append(list, u)
 	}
@@ -232,8 +232,8 @@ func (v *vaultState) endAccess(ended map[string]dirstate.End) (deleted, disabled
 // repeated tells what was repeated: an event without names, an entry in
 // the log of actions with personal data for every block. The own directory
 // keeps the history of its users itself.
-func (e *endedAccess) repeated(blocks []dirstate.Block, deleted, disabled int) {
-	if len(blocks)+deleted+disabled == 0 {
+func (e *endedAccess) repeated(blocks []dirstate.Block, n directory.Repeated) {
+	if len(blocks) == 0 && n == (directory.Repeated{}) {
 		return
 	}
 	v := e.v
@@ -246,9 +246,9 @@ func (e *endedAccess) repeated(blocks []dirstate.Block, deleted, disabled int) {
 			v.logger().Error("log of actions with personal data: entry not written", "action", privacy.ActRestrict, "err", err)
 		}
 	}
-	v.logger().Warn("the store is older than the list of deleted and blocked people: what the list says was repeated", "deleted", deleted, "disabled", disabled, "blocked", len(blocks))
+	v.logger().Warn("the store is older than the list of deleted and blocked people: what the list says was repeated", "deleted", n.Deleted, "disabled", n.Disabled, "expired", n.Expired, "blocked", len(blocks))
 	v.ev.Emit(events.Event{Event: events.EndedAccessRepeated, Level: events.LevelHigh,
-		Data: map[string]any{"deleted": deleted, "disabled": disabled, "blocked": len(blocks)}})
+		Data: map[string]any{"deleted": n.Deleted, "disabled": n.Disabled, "expired": n.Expired, "blocked": len(blocks)}})
 }
 
 // pass repeats what the store has not seen, when the file could not be
@@ -289,13 +289,13 @@ func (e *endedAccess) sync(dir string) error {
 		if err != nil {
 			return err
 		}
-		deleted, disabled := 0, 0
+		var again directory.Repeated
 		if v.dir != nil {
-			if deleted, disabled, err = v.endAccess(ended); err != nil {
+			if again, err = v.endAccess(ended); err != nil {
 				return err
 			}
 		}
-		e.repeated(added, deleted, disabled)
+		e.repeated(added, again)
 	}
 	missing := list.Last < rec.N
 	var lines []dirstate.EndLine
@@ -351,7 +351,7 @@ func (v *vaultState) accessNow() (map[string]dirstate.Now, error) {
 			return nil, err
 		}
 		for _, u := range users {
-			out[dirstate.IDKey(u.ID)] = dirstate.Now{Known: true, Gone: u.Gone, Deleted: u.Deleted, Disabled: u.Disabled}
+			out[dirstate.IDKey(u.ID)] = dirstate.Now{Known: true, Gone: u.Gone, Deleted: u.Deleted, Disabled: u.Disabled, Expires: u.Expires}
 		}
 	}
 	blocks, err := v.blocks.List()

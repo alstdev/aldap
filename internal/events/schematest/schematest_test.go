@@ -96,7 +96,7 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.BreachReminder:               {"id": "0123456789abcdef", "ends": "2026-12-16T10:30:00Z"},
 		events.StoreBackupDownloaded:        {"by": "backup", "bytes": 65536, "complete": true},
 		events.PrivacySealFailed:            {"reason": "unavailable"},
-		events.EndedAccessRepeated:          {"deleted": 2, "disabled": 0, "blocked": 1},
+		events.EndedAccessRepeated:          {"deleted": 2, "disabled": 0, "expired": 1, "blocked": 1},
 		events.EndedAccessFailed:            {"reason": "missing"},
 		events.PrivacyLogMismatch:           {"log": "actions", "reason": "changed", "number": 17, "seal": "2026-12-23"},
 		events.StoreBackupDone:              {"file": "aldap-store-20261215T103000Z.tar", "bytes": 65536},

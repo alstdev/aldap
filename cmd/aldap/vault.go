@@ -396,17 +396,17 @@ func searchBases(cfg *config.Config) []directory.ProfileBase {
 // directory stays unavailable with the same message. Before the profiles
 // read it, what ended says of its users is repeated in it (SPEC §42.12);
 // it returns how many users that marked for deletion and disabled.
-func (v *vaultState) loadDirectory(ended map[string]dirstate.End) (deleted, disabled int, err error) {
+func (v *vaultState) loadDirectory(ended map[string]dirstate.End) (again directory.Repeated, err error) {
 	if v.dir == nil || v.dir.Loaded() {
-		return 0, 0, nil
+		return again, nil
 	}
 	log := v.logger()
 	if err := v.dir.Load(); err != nil {
 		log.Error("own directory unreadable: it stays unavailable", "err", err)
-		return 0, 0, err
+		return again, err
 	}
-	if deleted, disabled, err = v.endAccess(ended); err != nil {
-		log.Error("own directory: deleted and disabled users of the list not repeated", "err", err)
+	if again, err = v.endAccess(ended); err != nil {
+		log.Error("own directory: what the list says of its users not repeated", "err", err)
 	}
 	v.applyDirTerms()
 	if n := v.dir.SharedMails(); n > 0 && v.dir.UniqueMail() {
@@ -416,7 +416,7 @@ func (v *vaultState) loadDirectory(ended map[string]dirstate.End) (deleted, disa
 		log.Warn("directory.posix.primary_group names no group of the own directory: users get no posixAccount until it exists")
 	}
 	v.refreshOwn()
-	return deleted, disabled, err
+	return again, err
 }
 
 // readHalf reads and decodes a key half file.

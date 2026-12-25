@@ -55,6 +55,13 @@ type Account struct {
 	// uses while its records move to a new one (KeyScheme.Moving); empty
 	// otherwise, or when that scheme cannot key the account.
 	PrevKey string `json:"prev_key,omitempty"`
+	// LeftKeys are the keys of the account under the schemes before: a
+	// record that stayed there when the records moved is found by them
+	// (KeyScheme.Former).
+	LeftKeys []string `json:"left_keys,omitempty"`
+	// Unsure: the store is locked and does not tell how it keys the
+	// records (KeyScheme.Unknown).
+	Unsure bool `json:"unsure,omitempty"`
 }
 
 // Key is the key of the records of the account: the hex objectGUID, else

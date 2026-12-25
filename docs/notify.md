@@ -56,7 +56,7 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `store_backup_failed` | `reason` (`dir`, `write`, `rotate`) |
 | `privacy_seal_failed` | `reason` (`not_set`, `unavailable`) |
 | `privacy_log_mismatch` | `log`, `reason`, `number`, `seal` (the day) |
-| `ended_access_repeated` | `deleted`, `disabled`, `blocked` |
+| `ended_access_repeated` | `deleted`, `disabled`, `expired`, `blocked` |
 | `ended_access_failed` | `reason` (`unavailable`, `damaged`, `missing`) |
 | `disk_low`, `disk_ok` | `volume`, `free_percent` |
 | `breached_list_updated` | `source_host`, `entries` |

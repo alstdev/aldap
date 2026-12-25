@@ -2,7 +2,8 @@ package dirstate
 
 // This file: the list of ended accesses (SPEC §42.12). It lies outside the
 // store and its backups and says which accounts were deleted, disabled or
-// blocked and since when, so that a store restored from an older backup
+// blocked and since when, and when an access ends, so that a store restored
+// from an older backup
 // does not let them in again. Lines are only added. A line holds a number,
 // a time, what happened, the record key of the account and a MAC under the
 // key of the store: no name and no data of the person.
@@ -42,6 +43,9 @@ const (
 	// EndDisabled: disabled in the own directory; EndEnabled takes it back.
 	EndDisabled = "disabled"
 	EndEnabled  = "enabled"
+	// EndDate: the own directory ends the access at the time of the line;
+	// without one it no longer ends.
+	EndDate = "ends"
 	// EndBlocked: blocked in Insigno, with the end of the block when it
 	// has one; EndUnblocked takes it back.
 	EndBlocked   = "blocked"
@@ -60,7 +64,7 @@ type EndLine struct {
 	At   time.Time
 	What string
 	Key  string
-	// Until is the end of a block; zero: none.
+	// Until is the end of a block or of the access; zero: none.
 	Until time.Time
 }
 
@@ -85,7 +89,7 @@ func parseEndLine(s string) (l EndLine, mac []byte, ok bool) {
 	}
 	l = EndLine{N: n, What: part[2], Key: part[3]}
 	switch l.What {
-	case EndBegun, EndDeleted, EndRestored, EndErased, EndDisabled, EndEnabled, EndBlocked, EndUnblocked:
+	case EndBegun, EndDeleted, EndRestored, EndErased, EndDisabled, EndEnabled, EndDate, EndBlocked, EndUnblocked:
 	default:
 		return EndLine{}, nil, false
 	}
@@ -111,7 +115,11 @@ type End struct {
 	// Deleted is when the account was marked for deletion, Erased when it
 	// left the own directory without a mark; zero: neither.
 	Deleted, Erased time.Time
-	Disabled        bool
+	// Disabled is set with the time of the disable, DisabledAt.
+	Disabled   bool
+	DisabledAt time.Time
+	// Expires is when the own directory ends the access; zero: never.
+	Expires time.Time
 	// Blocked is when the block was entered, Until its end (zero: none).
 	Blocked, Until time.Time
 }
@@ -119,6 +127,19 @@ type End struct {
 // BlockedAt reports whether the block of the list holds at t.
 func (e *End) BlockedAt(t time.Time) bool {
 	return !e.Blocked.IsZero() && (e.Until.IsZero() || t.Before(e.Until))
+}
+
+// Closed is when the access of an account erased without a mark ended, as
+// far as the list knows: at its disable, at its end date, else at the
+// erasure. The term of its data is counted from there.
+func (e *End) Closed() time.Time {
+	at := e.Erased
+	for _, t := range []time.Time{e.DisabledAt, e.Expires} {
+		if !t.IsZero() && t.Before(at) {
+			at = t
+		}
+	}
+	return at
 }
 
 func (e *End) add(l *EndLine) {
@@ -131,9 +152,11 @@ func (e *End) add(l *EndLine) {
 	case EndRestored:
 		e.Deleted, e.Erased = time.Time{}, time.Time{}
 	case EndDisabled:
-		e.Disabled = true
+		e.Disabled, e.DisabledAt = true, l.At
 	case EndEnabled:
-		e.Disabled = false
+		e.Disabled, e.DisabledAt = false, time.Time{}
+	case EndDate:
+		e.Expires = l.Until
 	case EndBlocked:
 		e.Blocked, e.Until = l.At, l.Until
 	case EndUnblocked:
@@ -261,6 +284,8 @@ type Now struct {
 	Gone     bool
 	Deleted  time.Time
 	Disabled bool
+	// Expires is the end date of the access; zero: none.
+	Expires time.Time
 	// Blocked is when the block was entered; zero: none holds.
 	Blocked, Until time.Time
 }
@@ -283,6 +308,9 @@ func (l *EndList) Missing(now time.Time, accounts map[string]Now) []EndLine {
 		n, e := accounts[key], l.Ends[key]
 		if n.Known {
 			missingEntry(&n, &e, at, func(what string, when time.Time) { add(key, what, when, time.Time{}) })
+			if ends := n.Expires.UTC().Truncate(time.Second); !n.Gone && !ends.Equal(e.Expires) {
+				add(key, EndDate, at, ends)
+			}
 		}
 		until := n.Until.UTC().Truncate(time.Second)
 		switch {

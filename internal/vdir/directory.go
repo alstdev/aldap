@@ -122,6 +122,10 @@ type Inactivity interface {
 	// limit is in force or somebody is locked.
 	Active(profile string) bool
 	Refusal(key, profile string) string
+	// LeftRefusal is Refusal for a key of an earlier key scheme, Unread
+	// tells that a lock may be of any account (SPEC §16.1).
+	LeftRefusal(key, profile string) string
+	Unread(profile string) bool
 	Bound(key, profile string) error
 }
 
@@ -169,6 +173,9 @@ type Blocks interface {
 	// (entryAccount).
 	BlockedAccount(a *dirstate.Account) bool
 	Any() bool
+	// Unread reports a block known by its key alone that may be of any
+	// account (SPEC §16.1).
+	Unread() bool
 }
 
 // StoreState reports whether the store is locked (second key half not

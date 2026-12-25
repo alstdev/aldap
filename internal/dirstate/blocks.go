@@ -82,6 +82,15 @@ type Block struct {
 // Active reports whether the block holds at t.
 func (b *Block) Active(t time.Time) bool { return b.Pending || b.Until.IsZero() || t.Before(b.Until) }
 
+// outlasts reports whether the block ends after old; one without an end is
+// the last of all. The list of ended accesses keeps whole seconds.
+func (b *Block) outlasts(old *Block) bool {
+	if old.Until.IsZero() {
+		return false
+	}
+	return b.Until.IsZero() || b.Until.After(old.Until)
+}
+
 // AccountKey is the record key of an account: hex objectGUID (raw bytes as
 // the directory returns them) or, without one, hex SHA-256 of the
 // lower-case canonical upstream DN.
@@ -112,6 +121,25 @@ type KeyScheme struct {
 	Attr   string
 	Moving bool
 	From   string
+	// Unknown, with Moving, says that the store is locked and does not
+	// tell how it keys the records: From is a guess, and a lock known by
+	// its key alone may be of any account (Account.Unsure).
+	Unknown bool
+	// Former lists, separated by commas, the attributes of the schemes
+	// before: records whose account was in no copy when they moved stayed
+	// under those keys (Account.LeftKeys).
+	Former string
+}
+
+// former are the attributes of Former the scheme does not use itself.
+func (k KeyScheme) former() []string {
+	var out []string
+	for a := range strings.SplitSeq(k.Former, ",") {
+		if a != "" && !strings.EqualFold(a, k.Attr) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // Attrs lists the attributes the scheme reads from an entry.
@@ -123,11 +151,11 @@ func (k KeyScheme) Attrs() []string {
 	if k.Moving && k.From != "" && !strings.EqualFold(k.From, k.Attr) {
 		out = append(out, k.From)
 	}
-	return out
+	return append(out, k.former()...)
 }
 
-// Apply sets ID, NoID and PrevKey of a kind = "generic" account from the
-// values of its entry.
+// Apply sets ID, NoID, PrevKey, LeftKeys and Unsure of a kind = "generic"
+// account from the values of its entry.
 func (k KeyScheme) Apply(a *Account, values func(attr string) []string) {
 	if k.Attr != "" {
 		if v := values(k.Attr); len(v) == 1 && v[0] != "" {
@@ -136,9 +164,15 @@ func (k KeyScheme) Apply(a *Account, values func(attr string) []string) {
 			a.NoID = true
 		}
 	}
+	for _, attr := range k.former() {
+		if v := values(attr); len(v) == 1 && v[0] != "" {
+			a.LeftKeys = append(a.LeftKeys, IDKey(v[0]))
+		}
+	}
 	if !k.Moving {
 		return
 	}
+	a.Unsure = k.Unknown
 	if k.From == "" {
 		a.PrevKey = AccountKey("", a.DN)
 	} else if v := values(k.From); len(v) == 1 && v[0] != "" {
@@ -257,15 +291,22 @@ func (b *Blocks) LoadWith(ended []Block) ([]Block, error) {
 	return added, loadErr
 }
 
-// repeat writes the blocks of ended that byKey does not hold now, and adds
-// them to it. The caller holds mu.
+// repeat writes the blocks of ended that byKey does not hold now, or holds
+// with an earlier end, and adds them to it. The caller holds mu.
 func (b *Blocks) repeat(byKey map[string]Block, ended []Block) ([]Block, error) {
 	now := b.now()
 	puts := map[string][]byte{}
 	var added []Block
 	for _, blk := range ended {
-		if old, ok := byKey[blk.Key]; ok && old.Active(now) || !blk.Active(now) {
+		if !blk.Active(now) {
 			continue
+		}
+		if old, ok := byKey[blk.Key]; ok {
+			if old.Active(now) && !blk.outlasts(&old) {
+				continue
+			}
+			// The account is the same; the reason was that of the other block.
+			blk.Account, blk.DN, blk.Upstream = old.Account, old.DN, old.Upstream
 		}
 		raw, err := json.Marshal(blk)
 		if err != nil {
@@ -352,9 +393,10 @@ func (b *Blocks) BlockedAccount(a *Account) bool {
 // (SPEC §16.1). While the records move to new keys the block may still be
 // under the former one (PrevKey): both are looked at. A block that stayed
 // under its former key, because the account was in no copy when the records
-// moved, still holds by the DN (SetLeft). An account without the value
-// (NoID) is known by its DN alone; any other one is keyed by objectGUID or
-// DN.
+// moved, still holds by that key and by the DN (SetLeft). An account
+// without the value (NoID) is known by its DN alone; any other one is keyed
+// by objectGUID or DN. While the locked store does not tell how the records
+// are keyed (Unsure), a block known by its key alone holds for everybody.
 func (b *Blocks) Of(a *Account) (Block, bool) {
 	now := b.now()
 	b.mu.RLock()
@@ -362,8 +404,22 @@ func (b *Blocks) Of(a *Account) (Block, bool) {
 	if len(b.byKey) == 0 {
 		return Block{}, false
 	}
+	blk, ok := b.of(a, now)
+	if !ok && a.Unsure {
+		return b.pendingUnknown()
+	}
+	return blk, ok
+}
+
+// of is Of for an account whose keys are known; the caller holds mu.
+func (b *Blocks) of(a *Account, now time.Time) (Block, bool) {
 	if a.PrevKey != "" {
 		if blk, ok := b.ofKey(a.PrevKey, now); ok {
+			return blk, true
+		}
+	}
+	for _, k := range a.LeftKeys {
+		if blk, ok := b.ofKey(k, now); ok && (blk.Pending || b.left[k]) {
 			return blk, true
 		}
 	}
@@ -445,6 +501,15 @@ func (b *Blocks) pendingUnknown() (Block, bool) {
 		}
 	}
 	return Block{}, false
+}
+
+// Unread reports whether a block is known by its key alone and may be of any
+// account: the store is locked, and the key is a hash of a DN or of a value.
+func (b *Blocks) Unread() bool {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	_, ok := b.pendingUnknown()
+	return ok
 }
 
 // Any reports whether at least one block exists.

@@ -492,6 +492,10 @@ func (d *Directory) directoryBind(ctx context.Context, b *bindCtx, bn profile.Bi
 		b.reason = upstream.ReasonUnknownAccount
 		return invalidCredentials
 	}
+	if d.locksUnread() {
+		b.reason = upstream.ReasonStoreLocked
+		return unavailable()
+	}
 	realDN, res := d.bindTarget(ctx, b, &bn)
 	if res != nil {
 		return *res

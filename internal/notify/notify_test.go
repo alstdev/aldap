@@ -592,7 +592,7 @@ func TestStart_EventsOfTheStart(t *testing.T) {
 	hook := newMockHTTP(t, `{}`, false)
 	e := newEnv(t, nil)
 	e.n.Start(e.bus.Subscribe(4))
-	e.bus.Emit(events.Event{Event: events.EndedAccessRepeated, Level: events.LevelHigh, Data: map[string]any{"deleted": 1, "disabled": 0, "blocked": 2}})
+	e.bus.Emit(events.Event{Event: events.EndedAccessRepeated, Level: events.LevelHigh, Data: map[string]any{"deleted": 1, "disabled": 0, "expired": 3, "blocked": 2}})
 	time.Sleep(20 * time.Millisecond)
 	c := webhookChannel(hook.srv.URL)
 	c.Events = []string{events.EndedAccessRepeated}

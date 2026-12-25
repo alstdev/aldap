@@ -27,7 +27,8 @@ func (d *Directory) storedKey(a *dirstate.Account) string {
 }
 
 // inactiveRefusal is the reason the lock for inactivity refuses the
-// account by: its key or, while the records move, the former one.
+// account by: its key, the former one while the records move, or a key of
+// an earlier scheme the lock stayed under (SPEC §16.1).
 func (d *Directory) inactiveRefusal(a *dirstate.Account) upstream.Reason {
 	for _, key := range []string{a.Key(), a.PrevKey} {
 		if key == "" {
@@ -37,7 +38,26 @@ func (d *Directory) inactiveRefusal(a *dirstate.Account) upstream.Reason {
 			return upstream.Reason(r)
 		}
 	}
+	if a.GUID != "" {
+		return ""
+	}
+	for _, key := range append([]string{dirstate.AccountKey("", a.DN)}, a.LeftKeys...) {
+		if r := d.o.Inactive.LeftRefusal(key, d.rules.Name); r != "" {
+			return upstream.Reason(r)
+		}
+	}
 	return ""
+}
+
+// locksUnread reports that nobody can be told from a blocked person or one
+// locked for inactivity: the locked store does not say by what it keys the
+// records of this directory, and it has such a lock (SPEC §16.1). Known or
+// not, everybody gets the same answer then.
+func (d *Directory) locksUnread() bool {
+	if !d.keyScheme().Unknown {
+		return false
+	}
+	return d.blocksActive() && d.o.Blocks.Unread() || d.o.Inactive != nil && d.o.Inactive.Unread(d.rules.Name)
 }
 
 // inactiveCheck refuses a user bind of an account locked for inactivity,

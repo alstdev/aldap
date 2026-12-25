@@ -22,6 +22,10 @@ type fakeInactive struct {
 	bound []string // key + "/" + profile
 	// off: no limit is in force and nobody is locked.
 	off bool
+	// left are the locks under keys of an earlier scheme; unread: a lock
+	// may be of anybody.
+	left   map[string]string
+	unread bool
 }
 
 func newFakeInactive() *fakeInactive { return &fakeInactive{locks: map[string]string{}} }
@@ -47,6 +51,17 @@ func (f *fakeInactive) Refusal(key, profile string) string {
 	}
 	return f.locks[key+"/"+profile]
 }
+
+func (f *fakeInactive) LeftRefusal(key, profile string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r := f.left[key+"/"]; r != "" {
+		return r
+	}
+	return f.left[key+"/"+profile]
+}
+
+func (f *fakeInactive) Unread(string) bool { return f.unread }
 
 func (f *fakeInactive) Bound(key, profile string) error {
 	f.mu.Lock()

@@ -46,9 +46,11 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   opens. Blocks cannot be listed, set or removed while the store is locked. For a directory with
   `id_attribute` an account without a value of it is then refused while any block of such a
   directory exists: the block cannot be told to be somebody else's.
-- **Change `id_attribute` with the store open.** A restart that changes it from one attribute to
-  another while the store stays locked leaves the blocks known by the former keys only: they hold
-  again when the store opens. Open the store first, then change the setting.
+- **After an update from a version before 0.99.0 the store has to open once.** An earlier version did
+  not write by what the records of a directory with `id_attribute` are keyed. Until the store opens
+  for the first time, everybody of such a directory is refused (`unavailable`, `store_locked`) while
+  the store has a block or a lock for inactivity. Later starts with the store locked, a change of
+  `id_attribute` included, refuse only those who are blocked.
 - **The mail domain of a person counts in a password only where the core has the address:** in
   `standalone`, in a directory of `type = "generic"` and where the copy of an application keeps
   `mail`. Elsewhere only the domain of the UPN is looked for: the core reads no further personal

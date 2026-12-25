@@ -56,8 +56,9 @@ same way: aldap does not start and names the file. Restore `vault.db` from a bac
 The open header of `vault.db` holds the store identifier, the schema version, the data key wrapped by
 the key-encryption key and a key check value. Every record is sealed with AES-256-GCM under the data
 key (also in `replica.db`, which has no header of its own); the additional data binds it to its
-bucket and record key, so a record moved to another place does not open. Record keys stay readable: the set of blocked accounts is known while the store is
-locked (below).
+bucket and record key, so a record moved to another place does not open. Record keys stay readable:
+the set of blocked accounts is known while the store is locked (below), and so are the names of the
+attributes the records are keyed by, without any value.
 
 ## Key
 
@@ -622,11 +623,13 @@ Setting, changing or removing `id_attribute` moves the records:
    they are, the binds keep answering `unavailable`, and the overview names the attribute and the
    count. Correct `id_attribute` and reload.
 4. Records whose account the copy no longer has keep the old key and are not used; the overview
-   counts them per upstream. The exception is an Insigno block: it still refuses the account with
-   that DN, and is lifted as any other.
+   counts them per upstream. The exceptions are an Insigno block and a lock for inactivity: they
+   still refuse the account with that DN or with that value of a former attribute, and are lifted as
+   any other. The lock for inactivity moves to the new key when the account is in the copy again.
 
 An Insigno block and a lock for inactivity hold all the time: until the move is done an account is
-looked for under both keys, in applications of `auth = "upstream"` too.
+looked for under both keys, in applications of `auth = "upstream"` too, and also when the setting is
+changed while the store is locked.
 
 Changing `id_attribute` back moves the records back the same way.
 

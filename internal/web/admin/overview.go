@@ -433,11 +433,11 @@ var eventTexts = map[string]func(*ui.Catalog, core.Event) string{
 	},
 	"ended_access_repeated": func(cat *ui.Catalog, e core.Event) string {
 		n := map[string]int{}
-		for _, k := range []string{"deleted", "disabled", "blocked"} {
+		for _, k := range []string{"deleted", "disabled", "expired", "blocked"} {
 			v, _ := e.Data[k].(float64) //nolint:errcheck // 0 for another type
 			n[k] = int(v)
 		}
-		return cat.T("event.ended_access_repeated_text", "deleted", n["deleted"], "disabled", n["disabled"], "blocked", n["blocked"])
+		return cat.T("event.ended_access_repeated_text", "deleted", n["deleted"], "disabled", n["disabled"], "expired", n["expired"], "blocked", n["blocked"])
 	},
 	"ended_access_failed": func(cat *ui.Catalog, e core.Event) string {
 		reason, _ := e.Data["reason"].(string) //nolint:errcheck // "" for another type
