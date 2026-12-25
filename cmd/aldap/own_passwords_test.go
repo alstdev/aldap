@@ -38,6 +38,10 @@ const (
 	danOwn   = "S3CR3T-own-Passw0rd-d73"
 )
 
+// neighborCodes accepts the codes of the 30 seconds before and after: the
+// test types several codes within one step.
+const neighborCodes = "[totp]\ntolerance = 1\n"
+
 // startLocal starts a vault-mode daemon whose profile "app" checks own
 // passwords, and waits for the directory copy.
 func startLocal(t *testing.T, extra, appExtra string) (*running, *controller) {
@@ -444,7 +448,7 @@ func TestDirectoryPasswordNeverStored(t *testing.T) {
 // refused, and the same string is accepted again from the same address
 // within totp_reuse_window.
 func TestOwnPassword_TOTP(t *testing.T) {
-	r, ctl := startLocal(t, "", "second_factor = \"totp\"\ntotp_reuse_window = \"8h\"\n")
+	r, ctl := startLocal(t, neighborCodes, "second_factor = \"totp\"\ntotp_reuse_window = \"8h\"\n")
 	ctx := context.Background()
 	r.setOwnPassword(t, "alice.adams", aliceOwn)
 	r.setOwnPassword(t, "bob.brown", bobOwn)
@@ -683,7 +687,7 @@ func TestOwnPassword_UsersRefusals(t *testing.T) {
 // passwords, the code of a link and a 2FA secret appear in no log line,
 // event, API answer about users, configuration dump or store backup.
 func TestNoSecretsInOutput_OwnPasswords(t *testing.T) {
-	r, ctl := startLocal(t, "", "second_factor = \"totp\"\n")
+	r, ctl := startLocal(t, neighborCodes, "second_factor = \"totp\"\n")
 	ctx := context.Background()
 	pw := r.d.state.vault.pw
 	l, err := ctl.UserLink(ctx, "alice.adams", "admin")

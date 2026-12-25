@@ -403,6 +403,9 @@ whole import (`422 too_many`). Units go down to 20 levels: a deeper one is skipp
   import ends when the call that asked for it is broken off.
 - An entry that is already here is changed only with `--update` (`update=true`); without it, an
   entry that differs is skipped with the reason `differs`. An import deletes nothing.
+- The same holds for a password hash: an account that is already here and has no own password gets
+  the hash of the file only with `--update`. The report names every such account, with `--update`
+  and without it: whoever wrote the file could sign in as that person.
 - A repeat of the same file changes nothing: an entry is found again by the identifier of the
   other directory (`entryUUID`, `objectGUID` or `nsUniqueId`), else by its login (users), its
   name in the same unit (units) or its name (groups). A login here that belongs to another entry

@@ -44,7 +44,7 @@ func TestLogSeals_Calls(t *testing.T) {
 func TestStatus_AdminAlerts(t *testing.T) {
 	e := newEnv(t, nil)
 	since := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
-	e.be.alerts = []Alert{{Cause: AlertSeal, Since: since, Reason: SealMismatch}, {Cause: AlertEnded, Since: since, Reason: EndedMissing}, {Cause: AlertLockdown, Since: since}}
+	e.be.alerts = []Alert{{Cause: AlertSeal, Since: since, Reason: SealMismatch}, {Cause: AlertEnded, Since: since, Reason: EndedMissing}, {Cause: AlertBreached, Since: since}, {Cause: AlertLockdown, Since: since}}
 	causes := func(w *httptest.ResponseRecorder) []string {
 		alerts := decode[status](t, w).Alerts
 		out := make([]string, 0, len(alerts))
@@ -56,7 +56,7 @@ func TestStatus_AdminAlerts(t *testing.T) {
 	if got := causes(e.do("GET", "/v1/status", tokenOf[ScopeStatusRead], "")); !slices.Equal(got, []string{AlertLockdown}) {
 		t.Errorf("status:read sees %v", got)
 	}
-	want := []string{AlertSeal, AlertEnded, AlertLockdown}
+	want := []string{AlertSeal, AlertEnded, AlertBreached, AlertLockdown}
 	if got := causes(e.do("GET", "/v1/status", tokAdmin, "")); !slices.Equal(got, want) {
 		t.Errorf("admin sees %v", got)
 	}

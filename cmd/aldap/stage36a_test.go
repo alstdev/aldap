@@ -59,7 +59,7 @@ func (r *running) oldPassword(t *testing.T, name, password string) {
 // with the separator signs in once and must then be changed, which the
 // user page says.
 func TestStage36a_Separator(t *testing.T) {
-	r, ctl := startLocal(t, "", "second_factor = \"totp\"\n")
+	r, ctl := startLocal(t, neighborCodes, "second_factor = \"totp\"\n")
 	ctx := context.Background()
 	const bobOld = "Bob-Old-Passw0rd-9@"
 	r.setOwnPassword(t, "alice.adams", aliceOwn)

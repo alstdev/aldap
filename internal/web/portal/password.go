@@ -311,7 +311,7 @@ var refusalKeys = map[string]string{
 	core.RuleEncoding: "portal.new.error.encoding", core.RuleUsername: "portal.new.error.username", core.RuleSeparator: "portal.new.error.separator",
 	core.RuleBreached: "portal.new.error.breached", core.RuleHistory: "portal.new.error.history",
 	core.RuleMainPassword: "portal.apps.own.error_main", core.RuleDirectoryPassword: "portal.new.error.work",
-	core.RuleAppPassword: "portal.new.error.app",
+	core.RuleAppPassword: "portal.new.error.app", core.RuleOtherPassword: "portal.new.error.console",
 }
 
 // policyRefused shows the «New password» page again after the core
@@ -358,7 +358,7 @@ func (p *newPage) refusedBy(err error) {
 	default:
 		p.Error = p.T("portal.new.error.refused")
 		for _, name := range []string{core.RuleEncoding, core.RuleUsername, core.RuleSeparator, core.RuleBreached, core.RuleHistory, core.RuleMainPassword,
-			core.RuleDirectoryPassword, core.RuleAppPassword} {
+			core.RuleDirectoryPassword, core.RuleAppPassword, core.RuleOtherPassword} {
 			if broken[name] {
 				p.Error = p.T(refusalKeys[name])
 				break

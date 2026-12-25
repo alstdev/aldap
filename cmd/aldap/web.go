@@ -61,7 +61,7 @@ func startWeb(ctx context.Context, d *daemon, ctl *controller) (*webRuntime, err
 		}
 	}
 	rt := &webRuntime{listen: webListenOf(d.cfg), srv: webapi.New(o)}
-	if err := rt.srv.Configure(d.cfg.Web, d.cfg.Ratelimit, d.opts.Secrets); err != nil {
+	if err := rt.srv.Configure(d.cfg.Web, d.cfg.Ratelimit, d.cfg.TOTP, d.opts.Secrets); err != nil {
 		return nil, err
 	}
 	st.web.Store(rt.srv)
@@ -134,7 +134,7 @@ func (rt *webRuntime) tlsOptions(d *daemon) (tlsutil.Options, bool) {
 // the files of the certificate again; a change of the listener needs a
 // restart.
 func (rt *webRuntime) reconfigure(d *daemon) {
-	if err := rt.srv.Configure(d.cfg.Web, d.cfg.Ratelimit, d.opts.Secrets); err != nil {
+	if err := rt.srv.Configure(d.cfg.Web, d.cfg.Ratelimit, d.cfg.TOTP, d.opts.Secrets); err != nil {
 		d.log.Error("web clients and administrators not reloaded, keeping the previous ones", "err", err)
 	}
 	if rt.tls != nil {

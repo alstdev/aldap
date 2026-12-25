@@ -577,7 +577,7 @@ func TestPortal_Session(t *testing.T) {
 	// A reload applies new lifetimes to the sessions that exist.
 	w := e.web
 	w.Portal.SessionIdle = config.Duration(time.Minute)
-	if err := e.s.Configure(w, e.rl, secret.Resolver{}); err != nil {
+	if err := e.s.Configure(w, e.rl, config.TOTP{}, secret.Resolver{}); err != nil {
 		t.Fatal(err)
 	}
 	e.clk.add(time.Minute)

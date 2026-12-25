@@ -342,6 +342,7 @@ const (
 	alertDisk        = "disk_low"
 	alertSeal        = "log_seal"
 	alertEnded       = "ended_access"
+	alertBreached    = "breached_list"
 
 	backupStale = "stale"
 	backupAhead = "ahead"

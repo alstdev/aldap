@@ -442,7 +442,7 @@ func TestRequests_PermitEnds(t *testing.T) {
 		old := e.s
 		old.Shutdown(context.Background())
 		e.s = New(old.o)
-		if err := e.s.Configure(e.web, e.rl, secret.Resolver{}); err != nil {
+		if err := e.s.Configure(e.web, e.rl, config.TOTP{}, secret.Resolver{}); err != nil {
 			t.Fatal(err)
 		}
 		// A new process knows no session and no permission.

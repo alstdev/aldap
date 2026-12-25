@@ -86,15 +86,21 @@ func (l *fakeLocal) TOTPEnrolled(key string) (bool, error) {
 	return ok, l.err
 }
 
-func (l *fakeLocal) CheckTOTPReuse(key, scope string, bound []byte, code string, window time.Duration) (bool, error) {
+func (l *fakeLocal) CheckTOTPReuse(key, scope string, bound []byte, code string, window time.Duration) (vault.CodeState, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.scope, l.bound, l.window = scope, string(bound), window
 	want, ok := l.code[key]
 	if !ok {
-		return false, vault.ErrNotFound
+		return vault.CodeWrong, vault.ErrNotFound
 	}
-	return want == code, l.err
+	switch code {
+	case want:
+		return vault.CodeGood, l.err
+	case neighborCode:
+		return vault.CodeNeighbor, l.err
+	}
+	return vault.CodeWrong, l.err
 }
 
 func (l *fakeLocal) HasApp(key, profile string) (bool, error) {
@@ -407,6 +413,7 @@ func TestLocal_TOTP(t *testing.T) {
 	}{
 		{"password and code", "alice.adams", ownPW + "123456", ldap.LDAPResultSuccess, "", 1, 0},
 		{"wrong code", "alice.adams", ownPW + "654321", ldap.LDAPResultInvalidCredentials, upstream.ReasonTOTPInvalid, 1, 0},
+		{"the code of the 30 seconds before or after", "alice.adams", ownPW + neighborCode, ldap.LDAPResultInvalidCredentials, upstream.ReasonTOTPNeighbor, 1, 0},
 		{"password alone", "alice.adams", ownPW, ldap.LDAPResultInvalidCredentials, upstream.ReasonTOTPInvalid, 0, 1},
 		{"code alone", "alice.adams", "123456", ldap.LDAPResultInvalidCredentials, upstream.ReasonTOTPInvalid, 0, 1},
 		{"wrong password, right code", "alice.adams", "wrong-password123456", ldap.LDAPResultInvalidCredentials, upstream.ReasonInvalidPassword, 1, 0},

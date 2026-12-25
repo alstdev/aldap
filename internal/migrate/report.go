@@ -50,6 +50,10 @@ const (
 	// and nothing else tells that they are one person (Report.Matched).
 	ReasonSameLogin = "same_login" // left as it is: Options.Update is not given
 	ReasonLinked    = "linked"     // linked to the entry of the file, with its password when it had none
+	// An account linked to the entry of the file before (Report.Matched)
+	// has no own password here, and the file has a hash.
+	ReasonPasswordLeft  = "password_left"  // the hash is not moved: Options.Update is not given
+	ReasonPasswordMoved = "password_moved" // the account gets it
 	// The change of who has a role of the console (Report.Roles).
 	ReasonRoleGained = "role_gained"
 	ReasonRoleLost   = "role_lost"
@@ -148,8 +152,8 @@ type Report struct {
 	Created   []Item     `json:"created"`
 	Notes     []Item     `json:"notes"`
 	// Matched are the accounts that are already here and that the file
-	// names by the login alone; Roles the users who get or lose a role of
-	// the console, Field is the DN of its group.
+	// names by the login alone or has a password for; Roles the users who
+	// get or lose a role of the console, Field is the DN of its group.
 	Matched []Item `json:"matched"`
 	Roles   []Item `json:"roles"`
 

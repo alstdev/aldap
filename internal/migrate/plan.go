@@ -680,8 +680,26 @@ func (p *planner) oldUser(it Item, key, id, src, parent string, u userInput, byL
 		p.sameLogin(it, src, u, user)
 		return nil
 	}
-	p.password(u, user, false)
+	p.linkedPassword(it, u, user)
 	return nil
+}
+
+// linkedPassword settles the hash the file has for an account that was
+// linked to its entry before. Whoever wrote the file could sign in as that
+// person with it: only Options.Update moves it, and the report names the
+// account either way.
+func (p *planner) linkedPassword(it Item, u userInput, user directory.User) {
+	it.DN, it.Fields, it.State, it.Reason = user.DN, nil, "", ReasonPasswordMoved
+	if !p.o.Update && u.hash != "" && !p.keeps(user, u.hash) {
+		it.Reason = ReasonPasswordLeft
+		p.rep.Matched = append(p.rep.Matched, it)
+		return
+	}
+	moved := p.rep.Passwords.Moved
+	p.password(u, user, false)
+	if p.rep.Passwords.Moved > moved {
+		p.rep.Matched = append(p.rep.Matched, it)
+	}
 }
 
 // state names the state of a user.
@@ -703,7 +721,7 @@ func (p *planner) sameLogin(it Item, src string, u userInput, user directory.Use
 	it.DN, it.Fields, it.State, it.Reason = user.DN, nil, "", ReasonLinked
 	if !p.o.Update {
 		it.Reason = ReasonSameLogin
-		withheld := u.hash != "" && !p.own(user)
+		withheld := u.hash != "" && !p.keeps(user, u.hash)
 		if !withheld {
 			p.password(u, user, false)
 		}
@@ -800,11 +818,25 @@ func (p *planner) own(user directory.User) bool {
 	return err == nil && own
 }
 
-// password counts the hash of a user and keeps it for after the import.
-// A user who already has an own password here keeps it: the hash of the
-// file, safe or not, is not moved. made tells a user the import creates.
-func (p *planner) password(u userInput, user directory.User, made bool) {
+// keeps reports whether the hash of the file changes nothing for the user:
+// there is an own password here, or an import kept the same hash before.
+func (p *planner) keeps(user directory.User, hash string) bool {
 	if p.own(user) {
+		return true
+	}
+	if hash == "" || p.pw == nil || p.account == nil {
+		return false
+	}
+	same, err := p.pw.HasImported(p.account(user).Key, hash)
+	return err == nil && same
+}
+
+// password counts the hash of a user and keeps it for after the import.
+// A user who already has an own password here, or the same hash of an import
+// before, keeps it: the hash of the file, safe or not, is not moved. made
+// tells a user the import creates.
+func (p *planner) password(u userInput, user directory.User, made bool) {
+	if p.keeps(user, u.hash) {
 		p.rep.Passwords.Kept++
 		return
 	}

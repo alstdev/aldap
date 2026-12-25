@@ -43,8 +43,8 @@ const AppGeneratedLen = 24
 // is the own password of the account.
 const RuleMainPassword Rule = "main_password"
 
-// RuleAppPassword is the rule broken when a new own password is the
-// password of one of the applications of the account.
+// RuleAppPassword is the rule broken when a new own password, or that of
+// the console, is the password of one of the applications of the account.
 const RuleAppPassword Rule = "app_password"
 
 // RuleDirectoryPassword is the rule broken when a new password is the
@@ -356,7 +356,8 @@ func (v *Vault) GenerateAppPassword(ctx context.Context, a Account, profile stri
 // SetAppPassword gives the account the password it chose for the
 // application of profile (app_password = "own"): the policy, the breached
 // list and the history of that profile are checked, and it must differ
-// from the own password (PolicyError names the broken rules). confirm,
+// from the own password and from that of the console (PolicyError names the
+// broken rules). confirm,
 // when not nil, runs once the password has passed every rule and before it
 // is kept, as in SetPasswordAfter.
 func (v *Vault) SetAppPassword(ctx context.Context, a Account, profile string, password []byte, confirm func() error) (err error) {
@@ -378,6 +379,12 @@ func (v *Vault) SetAppPassword(ctx context.Context, a Account, profile string, p
 	}
 	if err := v.notMain(ctx, a.Key, password); err != nil {
 		return err
+	}
+	switch same, err := v.sameAsConsole(ctx, a.Key, password); {
+	case err != nil:
+		return err
+	case same:
+		return &PolicyError{Rules: []Rule{RuleOtherPassword}}
 	}
 	hash, err := v.h.hash(ctx, password)
 	if err != nil {
@@ -425,9 +432,9 @@ func (v *Vault) appPast(ctx context.Context, key, profile string, password []byt
 	return past, nil
 }
 
-// notOfApp refuses password as an own password when it is the password of
-// one of the applications of the account (RuleAppPassword): what one of
-// them keeps would open the account. The lock of the account is held.
+// notOfApp refuses password as an own password or that of the console when
+// it is the password of one of the applications of the account
+// (RuleAppPassword): what one of them keeps would open the account.
 func (v *Vault) notOfApp(ctx context.Context, key string, password []byte) error {
 	r, err := v.appRecord(key)
 	if errors.Is(err, ErrNotFound) {

@@ -1529,13 +1529,24 @@ var serviceReasons = map[string]bool{"upstream_error": true, "service_refused": 
 	// must not lock out the others. «This is not me» has a reason of its
 	// own, which counts (SPEC §36.2).
 	"approve_timeout": true, "approve_denied": true, "approve_busy": true, "approve_paused": true, "approve_canceled": true,
-	reasonWindowClosed: true}
+	reasonWindowClosed: true,
+	// The right 2FA code of the 30 seconds before or after (SPEC §43.2).
+	reasonNeighbor: true}
 
 // reasonWindowClosed is the reason of a right password in an application
 // whose sign-in the person had not opened (SPEC §36.5). It locks nobody,
 // but it is answered as late as a wrong password: the time of the answer
 // must not tell that the password was right.
 const reasonWindowClosed = "approve_window_closed"
+
+// reasonNeighbor is the reason of a right 2FA code of the 30 seconds before
+// or after the current ones (SPEC §43.2). It locks nobody, but it is
+// answered as late as a wrong code, for the same cause.
+const reasonNeighbor = "totp_neighbor"
+
+// slowReasons are the reasons of serviceReasons that are answered as late as
+// a wrong password.
+var slowReasons = map[string]bool{reasonWindowClosed: true, reasonNeighbor: true}
 
 // ReasonNotMe is the reason a sign-in is recorded with when its person
 // said «This is not me»: a failure of the address (SPEC §36.2). The
@@ -1686,8 +1697,8 @@ func (p *Policy) recordFailure(o Outcome, acct string, now time.Time) failureCou
 	defer l.mu.Unlock()
 	f := failureCounts{acct: map[string]int{}, budget: map[string]int{}}
 	ip, reason := o.IP, o.Reason
-	if ip != "" && !p.Exempt(ip) && (!serviceReasons[reason] || reason == reasonWindowClosed) {
-		if reason != reasonWindowClosed {
+	if ip != "" && !p.Exempt(ip) && (!serviceReasons[reason] || slowReasons[reason]) {
+		if !slowReasons[reason] {
 			f.ip = addDistinct(l.ipFails, ipWinKey(p.profile, ip), acct, now, p.cfg.IP.Window.D(), l.o.MaxEntries)
 		}
 		if len(l.delays) >= l.o.MaxEntries {

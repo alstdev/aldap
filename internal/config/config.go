@@ -27,8 +27,10 @@ type Config struct {
 	API       API       `toml:"api" doc:"Management HTTP API."`
 	Directory Directory `toml:"directory" doc:"Directory copy on disk, access state and the sync guard (server.mode = vault); the own directory (server.mode = standalone)."`
 	Vault     Vault     `toml:"vault" doc:"Insigno passwords (server.mode = vault): hash costs, password policy, links for setting a password."`
-	Web       Web       `toml:"web" doc:"Administrator panel and user page."`
-	Privacy   Privacy   `toml:"privacy" doc:"Personal data (server.mode = vault or standalone, or proxy with a profile that checks a 2FA code before the password of the directory): the controller and the contact of the data processing notice, the terms of keeping and deleting data and the guard of mass actions. An administrator may change them in the console; a value kept in the store takes precedence."`
+	// TOTP holds [totp] (SPEC §43.2).
+	TOTP    TOTP    `toml:"totp" doc:"2FA codes, wherever one is checked: the user page, the administrator panel, applications and the connection of 2FA."`
+	Web     Web     `toml:"web" doc:"Administrator panel and user page."`
+	Privacy Privacy `toml:"privacy" doc:"Personal data (server.mode = vault or standalone, or proxy with a profile that checks a 2FA code before the password of the directory): the controller and the contact of the data processing notice, the terms of keeping and deleting data and the guard of mass actions. An administrator may change them in the console; a value kept in the store takes precedence."`
 	// Trusted holds [trusted_browsers] (SPEC §39.2).
 	Trusted TrustedBrowsers `toml:"trusted_browsers" doc:"Trusted browsers (needs [store]): the browsers people sign in from to the user page and the console. In the mode learn a sign-in with the password and a 2FA code records the browser and the day; the sign-in itself does not change."`
 	// Approve holds [approve] (SPEC §36.1, §36.2).
@@ -174,6 +176,11 @@ type TrustedBrowsers struct {
 
 // IdleDays is Idle in days.
 func (t TrustedBrowsers) IdleDays() int { return int(time.Duration(t.Idle) / (24 * time.Hour)) }
+
+// TOTP holds [totp] (SPEC §43.2).
+type TOTP struct {
+	Tolerance int `toml:"tolerance" doc:"How many neighboring 30-second steps before and after the current one a 2FA code is accepted for: 0 (a code works only while the app shows it; the clocks of the server and the phones must be exact) or 1 (the configuration check warns). A right code of a neighboring step that is not accepted does not count as a failed attempt."`
+}
 
 // Approve holds [approve] (SPEC §36.1, §36.2).
 type Approve struct {

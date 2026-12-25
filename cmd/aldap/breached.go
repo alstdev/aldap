@@ -63,6 +63,9 @@ type breachedState struct {
 	// known: the settings are read (the store is readable when the
 	// console may change them).
 	known bool
+	// missing is since when there is no list although the check is on;
+	// zero with a list.
+	missing time.Time
 }
 
 // startBreached prepares the downloads in vault and standalone mode. The
@@ -224,6 +227,7 @@ func (v *vaultState) applyBreached() {
 	if v.pw == nil || v.bl == nil {
 		return
 	}
+	defer v.noteBreached()
 	v.pwMu.Lock()
 	defer v.pwMu.Unlock()
 	list := v.composeBreachedLocked(v.breached.fileList)
@@ -265,10 +269,12 @@ func (v *vaultState) composeBreachedLocked(file *vault.Breached) *vault.Breached
 		if total+c.Size > vault.MaxBreachedFile {
 			continue
 		}
-		l, err := readCopy(c.Path, maxEntries)
+		l, err := c.Read(maxEntries)
 		if err != nil {
-			v.logger().Error("stored list of breached passwords unreadable: it is downloaded again", "err", err)
+			v.logger().Error("stored list of breached passwords damaged: it is downloaded again", "err", err)
 			b.upd.Damaged(c.ID)
+		}
+		if l == nil {
 			continue
 		}
 		total += c.Size
@@ -286,13 +292,42 @@ func (v *vaultState) composeBreachedLocked(file *vault.Breached) *vault.Breached
 	return merged
 }
 
-func readCopy(path string, maxEntries int) (*vault.Breached, error) {
-	f, err := os.Open(path) //nolint:gosec // G304: a copy in the directory of the store, named by the core
-	if err != nil {
-		return nil, err
+// noteBreached tells once that new passwords have to be compared with a list
+// and there is none yet: until a list arrives they are accepted without it.
+func (v *vaultState) noteBreached() {
+	b := v.bl
+	if b == nil || v.pw == nil {
+		return
 	}
-	defer f.Close() //nolint:errcheck // read-only
-	return vault.ReadBreached(f, maxEntries)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.known || b.cfg == nil {
+		return
+	}
+	if b.cfg.Vault.Policy.BreachedCheck == "off" || v.pw.BreachedLen() > 0 {
+		b.missing = time.Time{}
+		return
+	}
+	if !b.missing.IsZero() {
+		return
+	}
+	b.missing = vaultClock()
+	v.logger().Warn("no list of breached passwords yet: new passwords are accepted without this check", "sources", len(b.settings.URLs))
+	v.ev.Emit(events.Event{Event: events.BreachedListMissing, Level: events.LevelMedium, Data: map[string]any{"sources": len(b.settings.URLs)}})
+}
+
+// breachedAlerts tells that new passwords are accepted without a list.
+func (d *daemon) breachedAlerts() []api.Alert {
+	v := d.state.vault
+	if v == nil || v.bl == nil {
+		return nil
+	}
+	v.bl.mu.Lock()
+	defer v.bl.mu.Unlock()
+	if v.bl.missing.IsZero() {
+		return nil
+	}
+	return []api.Alert{{Since: v.bl.missing}}
 }
 
 // BreachedStatus is GET /v1/breached.

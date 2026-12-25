@@ -243,6 +243,8 @@ func weakerText(cat *ui.Catalog, w core.SettingWarning, hosts map[string]string)
 		return weakerView{Code: "[web.portal] self_enroll_until", Text: cat.T("overview.weaker.self_enroll")}
 	case w.Key == "web.portal.username_hint_text":
 		return weakerView{Code: "[web.portal] username_hint_text", Text: cat.T("overview.weaker.username_hint_text")}
+	case w.Key == "totp.tolerance":
+		return weakerView{Code: "[totp] tolerance = 1", Text: cat.T("overview.weaker.totp_tolerance")}
 	case w.Key == "directory.on_service_refusal":
 		return weakerView{Code: `[directory] on_service_refusal = "use_copy"`, Text: cat.T("overview.weaker.use_copy")}
 	case parts[len(parts)-1] == "allow_plaintext":

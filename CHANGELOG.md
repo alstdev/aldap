@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.100.0]
+- **A 2FA code works only while the app shows it, 30 seconds**, on the user page, in the console, in the applications and while 2FA is connected. The code of the 30 seconds before or after is refused, and the pages say to wait for the next one; it does not count as a failed attempt and locks nobody. Events and the lists of sign-ins show it with the reason `totp_neighbor`. **Before the update** check that the clock of the server is exact and tell people to leave the automatic time on their phones on. `[totp] tolerance = 1` takes the neighboring codes as before, with a warning.
+- **A new password no longer needs a character of every kind**: `require_upper`, `require_lower`, `require_digit` and `require_symbol` of `[vault.policy]` are `false` by default. The length, the list of breached passwords and the other rules stay; values set in the file or in the console stay too. **To keep the requirement**, set the four keys to `true`.
+- **An import gives a password to an account that is already linked only with `--update`**, and the report names every such account.
+- The password of the console cannot be a password of an application any more, nor the other way round.
+- While the check of breached passwords is on and no list has arrived, the console shows an alert and the event `breached_list_missing` is sent. A stored list that lost a part is noticed by its SHA-256 and downloaded again whole.
+- A password kept at a sign-in during the move to the own directory is in the log of changes.
+- An imported Argon2 hash that costs more than four times the own one is refused whatever its number of lanes is. The check of an import with a long chain of nested groups takes time in proportion to its length.
+
 ## [0.99.0]
 - **An access that was closed stays closed** after a restore from an older backup, after a change of `id_attribute` and while the store is locked:
   - a restore repeats the end date of an access when it was set, or moved earlier, after the backup; a later date is not repeated. A person marked for deletion and then disabled is disabled too. Of two blocks, the one in the backup and the one in the list, the later end holds, while the store is locked too;

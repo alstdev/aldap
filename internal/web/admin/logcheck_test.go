@@ -127,6 +127,12 @@ func TestLogCheck_Access(t *testing.T) {
 		})
 		e.has(e.get(pathHome), "overview.alert.ended", key)
 	}
+	e.core.set(func(f *fakeCore) { f.alerts = []core.Alert{{Cause: core.AlertBreached, Since: testNow}} })
+	r = e.get(pathHome)
+	e.has(r, "overview.alert.breached", "overview.alert.breached_text", "overview.alert.breached_open")
+	if !strings.Contains(r.body, `href="`+pathSettings+`#bp-h"`) {
+		t.Error("the alert does not lead to the lists")
+	}
 	r = e.get(pathLogCheck)
 	if r.Code != http.StatusOK {
 		t.Fatalf("without the section: %d", r.Code)

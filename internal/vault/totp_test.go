@@ -83,8 +83,8 @@ func TestTOTP_Enroll(t *testing.T) {
 		t.Fatalf("TOTPKeys: %v %v", keys, err)
 	}
 	// The code that confirmed the secret is used.
-	if ok, err := f.v.CheckTOTP(alice.Key, code); ok || err != nil {
-		t.Fatalf("the confirming code again: %v %v", ok, err)
+	if state, err := f.v.CheckTOTP(alice.Key, code); state == CodeGood || err != nil {
+		t.Fatalf("the confirming code again: %v %v", state, err)
 	}
 
 	if err := f.v.ResetTOTP(alice, "admin"); err != nil {
@@ -107,57 +107,57 @@ func TestTOTP_Enroll(t *testing.T) {
 	}
 }
 
-// TestTOTP_StepUsedOnce covers TESTING 81: a code works once, and a
-// neighboring step is accepted.
+// TestTOTP_StepUsedOnce covers TESTING 81: a code works once, and with a
+// tolerance of 1 a neighboring step is accepted.
 func TestTOTP_StepUsedOnce(t *testing.T) {
-	f := newFixture(t)
+	f := newFixture(t, func(c *Config) { c.CodeTolerance = 1 })
 	secret := f.enroll(t, alice)
 	f.clk.add(5 * time.Minute)
 	code := f.code(secret)
-	if ok, err := f.v.CheckTOTP(alice.Key, code); !ok || err != nil {
-		t.Fatalf("fresh code: %v %v", ok, err)
+	if state, err := f.v.CheckTOTP(alice.Key, code); state != CodeGood || err != nil {
+		t.Fatalf("fresh code: %v %v", state, err)
 	}
-	if ok, err := f.v.CheckTOTP(alice.Key, code); ok || err != nil {
-		t.Fatalf("the same code again: %v %v", ok, err)
+	if state, err := f.v.CheckTOTP(alice.Key, code); state == CodeGood || err != nil {
+		t.Fatalf("the same code again: %v %v", state, err)
 	}
 	// The used step is kept in the store: a restart does not bring the
 	// code back.
-	if ok, _ := f.open(t, f.st).CheckTOTP(alice.Key, code); ok {
+	if state, _ := f.open(t, f.st).CheckTOTP(alice.Key, code); state == CodeGood {
 		t.Fatal("a used code accepted after a restart")
 	}
 	// A code of the step before the last accepted one is refused too.
 	f.clk.add(totp.Period)
-	if ok, _ := f.v.CheckTOTP(alice.Key, code); ok {
+	if state, _ := f.v.CheckTOTP(alice.Key, code); state == CodeGood {
 		t.Fatal("an older step accepted")
 	}
 	// The clock of the phone one step behind or ahead.
 	f.clk.add(5 * time.Minute)
 	step := totp.Step(f.clk.now())
-	if ok, _ := f.v.CheckTOTP(alice.Key, totp.Code(secret, step-1)); !ok {
+	if state, _ := f.v.CheckTOTP(alice.Key, totp.Code(secret, step-1)); state != CodeGood {
 		t.Fatal("previous step refused")
 	}
-	if ok, _ := f.v.CheckTOTP(alice.Key, totp.Code(secret, step+1)); !ok {
+	if state, _ := f.v.CheckTOTP(alice.Key, totp.Code(secret, step+1)); state != CodeGood {
 		t.Fatal("next step refused")
 	}
 	// After the next step was used, the current one is behind it.
-	if ok, _ := f.v.CheckTOTP(alice.Key, totp.Code(secret, step)); ok {
+	if state, _ := f.v.CheckTOTP(alice.Key, totp.Code(secret, step)); state == CodeGood {
 		t.Fatal("a step behind the last used one accepted")
 	}
 	f.clk.add(5 * time.Minute)
 	step = totp.Step(f.clk.now())
 	for _, far := range []uint64{step - 2, step + 2} {
-		if ok, _ := f.v.CheckTOTP(alice.Key, totp.Code(secret, far)); ok {
+		if state, _ := f.v.CheckTOTP(alice.Key, totp.Code(secret, far)); state == CodeGood {
 			t.Fatalf("step %+d accepted", int64(far)-int64(step))
 		}
 	}
 	// A code of another account.
 	other := f.enroll(t, bob)
 	f.clk.add(time.Minute)
-	if ok, _ := f.v.CheckTOTP(alice.Key, f.code(other)); ok && f.code(other) != f.code(secret) {
+	if state, _ := f.v.CheckTOTP(alice.Key, f.code(other)); state == CodeGood && f.code(other) != f.code(secret) {
 		t.Fatal("the code of another account accepted")
 	}
 	// A wrong code does not use the step.
-	if ok, _ := f.v.CheckTOTP(alice.Key, f.code(secret)); !ok {
+	if state, _ := f.v.CheckTOTP(alice.Key, f.code(secret)); state != CodeGood {
 		t.Fatal("right code after a wrong one refused")
 	}
 	// The secret is in the sealed record, not in the list of keys.
@@ -176,13 +176,13 @@ func TestTOTP_ReuseWindow(t *testing.T) {
 	code := f.code(secret)
 	bound := []byte(goodPW + code)
 	scope := "apps|192.0.2.10"
-	if ok, err := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, window); !ok || err != nil {
-		t.Fatalf("first bind: %v %v", ok, err)
+	if state, err := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, window); state != CodeGood || err != nil {
+		t.Fatalf("first bind: %v %v", state, err)
 	}
 	// The same string again, from the same address, inside the window.
 	f.clk.add(window - time.Second)
-	if ok, err := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, window); !ok || err != nil {
-		t.Fatalf("the same string inside the window: %v %v", ok, err)
+	if state, err := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, window); state != CodeGood || err != nil {
+		t.Fatalf("the same string inside the window: %v %v", state, err)
 	}
 	for name, tc := range map[string]struct {
 		scope string
@@ -193,30 +193,30 @@ func TestTOTP_ReuseWindow(t *testing.T) {
 		"another password": {scope, []byte(goodPW2 + code)},
 		"another code":     {scope, []byte(goodPW + "000000")},
 	} {
-		if ok, err := f.v.CheckTOTPReuse(alice.Key, tc.scope, tc.bound, code, window); ok || err != nil {
-			t.Errorf("%s: %v %v", name, ok, err)
+		if state, err := f.v.CheckTOTPReuse(alice.Key, tc.scope, tc.bound, code, window); state == CodeGood || err != nil {
+			t.Errorf("%s: %v %v", name, state, err)
 		}
 	}
 	// A profile without a window refuses the repeated string.
-	if ok, _ := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, 0); ok {
+	if state, _ := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, 0); state == CodeGood {
 		t.Fatal("window 0s: a used code accepted")
 	}
 	// The window does not slide: it ends eight hours after the accepted
 	// code.
 	f.clk.add(time.Second)
-	if ok, _ := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, window); ok {
+	if state, _ := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, window); state == CodeGood {
 		t.Fatal("the same string after the window")
 	}
 	// A fresh code opens a new window.
 	code = f.code(secret)
 	bound = []byte(goodPW + code)
-	if ok, _ := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, window); !ok {
+	if state, _ := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, window); state != CodeGood {
 		t.Fatal("fresh code after the window refused")
 	}
 	// Another account with the same string and scope is not let in.
 	other := f.enroll(t, bob)
 	_ = other
-	if ok, _ := f.v.CheckTOTPReuse(bob.Key, scope, bound, code, window); ok && code != f.code(other) {
+	if state, _ := f.v.CheckTOTPReuse(bob.Key, scope, bound, code, window); state == CodeGood && code != f.code(other) {
 		t.Fatal("the string of another account accepted")
 	}
 	// A reset 2FA forgets the string, also after a new enrolment.
@@ -227,7 +227,7 @@ func TestTOTP_ReuseWindow(t *testing.T) {
 		t.Fatalf("after the reset: %v", err)
 	}
 	f.enroll(t, alice)
-	if ok, _ := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, window); ok {
+	if state, _ := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, window); state == CodeGood {
 		t.Fatal("the string from before the reset accepted")
 	}
 	// The window is kept in memory only: a restart asks for a fresh code.
@@ -235,10 +235,10 @@ func TestTOTP_ReuseWindow(t *testing.T) {
 	f.clk.add(5 * time.Minute)
 	code = f.code(secret)
 	bound = []byte(goodPW + code)
-	if ok, _ := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, window); !ok {
+	if state, _ := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, window); state != CodeGood {
 		t.Fatal("fresh code refused")
 	}
-	if ok, _ := f.open(t, f.st).CheckTOTPReuse(alice.Key, scope, bound, code, window); ok {
+	if state, _ := f.open(t, f.st).CheckTOTPReuse(alice.Key, scope, bound, code, window); state == CodeGood {
 		t.Fatal("the string accepted after a restart")
 	}
 	raw, _ := f.st.Get(store.BucketTOTP, alice.Key)
@@ -330,19 +330,19 @@ func TestTOTP_Valid(t *testing.T) {
 	if code == wrong {
 		wrong = "000001"
 	}
-	if ok, err := f.v.TOTPValid(alice.Key, wrong); ok || err != nil {
-		t.Fatalf("a wrong code: %v %v", ok, err)
+	if state, err := f.v.TOTPValid(alice.Key, wrong); state == CodeGood || err != nil {
+		t.Fatalf("a wrong code: %v %v", state, err)
 	}
 	for i := 0; i < 2; i++ {
-		if ok, err := f.v.TOTPValid(alice.Key, code); !ok || err != nil {
-			t.Fatalf("a right code, look %d: %v %v", i, ok, err)
+		if state, err := f.v.TOTPValid(alice.Key, code); state != CodeGood || err != nil {
+			t.Fatalf("a right code, look %d: %v %v", i, state, err)
 		}
 	}
-	if ok, err := f.v.CheckTOTP(alice.Key, code); !ok || err != nil {
-		t.Fatalf("the code after TOTPValid: %v %v", ok, err)
+	if state, err := f.v.CheckTOTP(alice.Key, code); state != CodeGood || err != nil {
+		t.Fatalf("the code after TOTPValid: %v %v", state, err)
 	}
-	if ok, err := f.v.TOTPValid(alice.Key, code); ok || err != nil {
-		t.Fatalf("a used code: %v %v", ok, err)
+	if state, err := f.v.TOTPValid(alice.Key, code); state == CodeGood || err != nil {
+		t.Fatalf("a used code: %v %v", state, err)
 	}
 }
 
@@ -387,7 +387,7 @@ func TestTOTP_LookAndUse(t *testing.T) {
 	}
 	look("the used code", code, CodeUsed)
 	look("the step before it", totp.Code(secret, now-1), CodeUsed)
-	look("the next code", totp.Code(secret, now+1), CodeGood)
+	look("the next code", totp.Code(secret, now+1), CodeNeighbor)
 	f.clk.add(3 * time.Hour)
 	look("the used code hours later", code, CodeUsed)
 	if state, _, err := f.open(t, f.st).LookTOTP(alice.Key, code); err != nil || state != CodeUsed {

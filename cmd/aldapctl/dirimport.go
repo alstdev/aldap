@@ -251,6 +251,8 @@ var reasonText = map[string]string{
 	migrate.ReasonMembers:       "the members were refused",
 	migrate.ReasonSameLogin:     "left as it is: not linked to the entry of the file, no password moved; --update does both",
 	migrate.ReasonLinked:        "linked to the entry of the file, gets its password when it has no Insigno password",
+	migrate.ReasonPasswordLeft:  "linked to the entry of the file before: its password is not moved; --update moves it",
+	migrate.ReasonPasswordMoved: "linked to the entry of the file before: gets its password",
 	migrate.ReasonRoleGained:    "gets the role",
 	migrate.ReasonRoleLost:      "loses the role",
 }
@@ -288,7 +290,7 @@ func (s *session) printReport(r *migrate.Report) error {
 		}
 	}
 	if len(r.Matched) > 0 {
-		putln(w, "accounts already here with a login of the file; make sure that each is the same person:")
+		putln(w, "accounts already here; make sure that each is the same person and that the file can be trusted:")
 		for _, it := range r.Matched {
 			putf(w, "  %s: %s\n", it.Name, reason(it.Reason))
 		}

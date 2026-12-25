@@ -1,7 +1,6 @@
 // Package totp implements the 2FA codes of SPEC §19.1: time-based one-time
-// passwords of RFC 6238 with HMAC-SHA-1, six digits and a 30 s step, a
-// tolerance of one step either way and the rule that a step is accepted
-// once. It also splits the "password and code" string of applications
+// passwords of RFC 6238 with HMAC-SHA-1, six digits and a 30 s step, the
+// tolerance of SPEC §43.2 and the rule that a step is accepted once. It also splits the "password and code" string of applications
 // (SPEC §19.3). The package keeps no state: the secret and the last used
 // step live in the store (internal/vault).
 package totp
@@ -29,8 +28,9 @@ const (
 	Period = 30 * time.Second
 	// SecretBytes is the size of a secret (160 bits).
 	SecretBytes = 20
-	// Skew is how many steps before and after the current one are accepted.
-	Skew = 1
+	// MaxTolerance is the largest tolerance: how many steps before and after
+	// the current one are accepted (SPEC §43.2).
+	MaxTolerance = 1
 )
 
 // NewSecret returns a random secret.
@@ -147,27 +147,46 @@ func ValidCode(s string) bool {
 	return true
 }
 
-// Verify checks code against the steps around now. It returns the step
-// the code belongs to; ok is false when the code matches no accepted step.
-// A step not later than last (the last step used for this secret; 0 =
-// none) is not accepted: a code works once. Every candidate step is
-// compared, so the time does not tell which one matched.
-func Verify(secret []byte, code string, now time.Time, last uint64) (step uint64, ok bool) {
+// Match is what Verify found about a code.
+type Match int
+
+const (
+	// NoMatch is the code of no step around now, or of a step used already.
+	NoMatch Match = iota
+	// Neighbor is the right code of the step before or after the current one,
+	// which the tolerance leaves out. It is refused, but nobody guessed it
+	// (SPEC §43.2).
+	Neighbor
+	// Accepted is the code of a step within the tolerance.
+	Accepted
+)
+
+// Verify checks code against the steps around now: the current one and
+// tolerance steps (0 or 1) before and after it. It returns the step of an
+// accepted code. A step not later than last (the last step used for this
+// secret; 0 = none) is not accepted: a code works once. Every candidate
+// step is compared whatever the tolerance is, so the time does not tell
+// which one matched.
+func Verify(secret []byte, code string, now time.Time, last uint64, tolerance int) (step uint64, m Match) {
 	if !ValidCode(code) || len(secret) == 0 {
-		return 0, false
+		return 0, NoMatch
 	}
 	cur := Step(now)
-	for d := -Skew; d <= Skew; d++ {
+	for d := -MaxTolerance; d <= MaxTolerance; d++ {
 		if d < 0 && cur < uint64(-d) {
 			continue
 		}
-		s := cur + uint64(d) // d is within ±Skew and cur >= -d was checked
+		s := cur + uint64(d) // d is within ±MaxTolerance and cur >= -d was checked
 		match := subtle.ConstantTimeCompare([]byte(Code(secret, s)), []byte(code)) == 1
-		if match && s > last && !ok {
-			step, ok = s, true
+		switch {
+		case !match || s <= last || m == Accepted:
+		case max(d, -d) <= tolerance:
+			step, m = s, Accepted
+		default:
+			m = Neighbor
 		}
 	}
-	return step, ok
+	return step, m
 }
 
 // Separator may stand between the password and the code of a bind

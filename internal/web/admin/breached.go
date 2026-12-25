@@ -379,7 +379,7 @@ func (h *Handler) breachedUpdate(w http.ResponseWriter, r *http.Request) {
 // breachedBanner warns on the overview that a list is out of date; empty
 // when none is.
 func breachedBanner(cat *ui.Catalog, st *core.BreachedStatus) string {
-	if st == nil || st.Off || !st.Stale {
+	if st == nil || st.Off || !st.Stale || st.Entries == 0 { // without a list there is an alert
 		return ""
 	}
 	return cat.T("overview.breached.text")

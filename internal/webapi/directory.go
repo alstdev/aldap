@@ -8,6 +8,7 @@ package webapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -39,6 +40,10 @@ var (
 	ErrRefused = errors.New("webapi: the name or the code of the link is not valid")
 	// ErrCode reports a 2FA code that does not confirm the secret.
 	ErrCode = errors.New("webapi: the 2FA code is not valid")
+	// ErrCodeNeighbor is ErrCode for the right code of the 30 seconds before
+	// or after (SPEC §43.2): the answer is that of a wrong code, and nothing
+	// is counted.
+	ErrCodeNeighbor = fmt.Errorf("%w now", ErrCode)
 	// ErrStep reports a step of a link taken out of order: the first step
 	// is to be taken again.
 	ErrStep = errors.New("webapi: start the link again")
@@ -150,8 +155,9 @@ type Directory interface {
 	// password, the code (SPEC §19.2). An error means the check could not
 	// be made (the directory or the store is not available).
 	AdminSignIn(ctx context.Context, name, password, code string) (SignIn, error)
-	// AdminCode checks a fresh 2FA code of a signed-in administrator.
-	AdminCode(key, code string) bool
+	// AdminCode checks a fresh 2FA code of a signed-in administrator: nil,
+	// ErrCode or ErrCodeNeighbor.
+	AdminCode(key, code string) error
 	// AdminRole returns the role the account has now; "" when it may not
 	// use the panel any more.
 	AdminRole(key string) string
@@ -332,8 +338,10 @@ func (s *Server) linkStep(w http.ResponseWriter, c *call, kind string, enabled b
 		// The pair was right and the link stays valid: nothing is counted.
 		writePolicy(w, pe)
 	case errors.Is(err, ErrCode):
-		event(ReasonTOTPInvalid)
-		s.countFailure(c, name, now)
+		event(codeReason(err))
+		if countsCode(err) {
+			s.countFailure(c, name, now)
+		}
 		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 	case errors.Is(err, ErrPassword):
 		// The pair was right, the password of the directory was not.
@@ -528,13 +536,11 @@ func (s *Server) handleConsolePassword(w http.ResponseWriter, r *http.Request, c
 	case errors.Is(err, ErrPassword), errors.Is(err, ErrCode):
 		reason := ReasonInvalid
 		if errors.Is(err, ErrCode) {
-			reason = ReasonTOTPInvalid
+			reason = codeReason(err)
 		}
 		fail(reason)
-		for _, b := range s.countFailure(c, name, now) {
-			if b.Target == TargetAccount {
-				s.EndSessions(c.app, c.sess.key)
-			}
+		if countsCode(err) {
+			s.countUser(c, name, now)
 		}
 		refuse()
 	default:

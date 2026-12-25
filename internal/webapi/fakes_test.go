@@ -151,26 +151,38 @@ func (d *fakeDir) AdminSignIn(_ context.Context, name, password, code string) (S
 	if password == "" || password != a.password {
 		return SignIn{Reason: ReasonInvalid, Checked: true}, nil
 	}
-	step, ok := totp.Verify(a.secret, code, d.now(), a.last)
-	if !ok {
-		return SignIn{Reason: ReasonTOTPInvalid, Checked: true}, nil
+	step, refused := fakeCode(a.secret, code, d.now(), a.last)
+	if refused != nil {
+		return SignIn{Reason: codeReason(refused), Checked: true}, nil
 	}
 	a.last = step
 	return SignIn{Admin: DirAdmin{Key: a.key, Name: a.name, Role: a.role}, Checked: true, Expired: a.expired, Cause: a.cause}, nil
 }
 
-func (d *fakeDir) AdminCode(key, code string) bool {
+// fakeCode checks a code as the vault does with a tolerance of 0.
+func fakeCode(secret []byte, code string, now time.Time, last uint64) (uint64, error) {
+	switch step, m := totp.Verify(secret, code, now, last, 0); m {
+	case totp.Accepted:
+		return step, nil
+	case totp.Neighbor:
+		return 0, ErrCodeNeighbor
+	default:
+		return 0, ErrCode
+	}
+}
+
+func (d *fakeDir) AdminCode(key, code string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	a := d.admins[key]
 	if a == nil || !a.enrolled {
-		return false
+		return ErrCode
 	}
-	step, ok := totp.Verify(a.secret, code, d.now(), a.last)
-	if ok {
+	step, refused := fakeCode(a.secret, code, d.now(), a.last)
+	if refused == nil {
 		a.last = step
 	}
-	return ok
+	return refused
 }
 
 func (d *fakeDir) AdminRole(key string) string {
@@ -230,9 +242,9 @@ func (d *fakeDir) LinkPassword(_ context.Context, name, link, password, code str
 		a.pendingPassword = password
 		return "", nil
 	}
-	step, ok := totp.Verify(a.secret, code, d.now(), a.last)
-	if !ok {
-		return "", ErrCode
+	step, refused := fakeCode(a.secret, code, d.now(), a.last)
+	if refused != nil {
+		return "", refused
 	}
 	a.password, a.link, a.last = password, "", step
 	return a.key, nil
@@ -266,9 +278,9 @@ func (d *fakeDir) LinkAppConfirm(_ context.Context, name, link, code string) (st
 	case a.pending == nil, d.console && a.pendingPassword == "":
 		return "", ErrStep
 	}
-	step, ok := totp.Verify(a.pending, code, d.now(), 0)
-	if !ok {
-		return "", ErrCode
+	step, refused := fakeCode(a.pending, code, d.now(), 0)
+	if refused != nil {
+		return "", refused
 	}
 	if d.console {
 		a.password, a.pendingPassword = a.pendingPassword, ""
@@ -304,9 +316,9 @@ func (d *fakeDir) ConsolePasswordChange(_ context.Context, key, current, code, p
 	if err := consolePolicy(password); err != nil {
 		return err
 	}
-	step, ok := totp.Verify(a.secret, code, d.now(), a.last)
-	if !ok {
-		return ErrCode
+	step, refused := fakeCode(a.secret, code, d.now(), a.last)
+	if refused != nil {
+		return refused
 	}
 	a.password, a.last, a.expired, a.cause = password, step, false, ""
 	return nil
@@ -920,8 +932,9 @@ func (p *fakePortal) PortalSystemCode(key, system, code string) (PairingCode, er
 		return PairingCode{}, api.ErrNotFound
 	case !u.enrolled:
 		return PairingCode{}, ErrNoTOTP
-	case !p.code(u, code):
-		return PairingCode{}, ErrCode
+	}
+	if refused := p.code(u, code); refused != nil {
+		return PairingCode{}, refused
 	}
 	p.codes++
 	return PairingCode{Code: fmt.Sprintf("FAKE-%04d", p.codes), Expires: p.now().Add(10 * time.Minute)}, nil
@@ -1005,12 +1018,12 @@ func (p *fakePortal) PortalInfo() (PortalInfo, error) {
 func (p *fakePortal) directorySignIn(u *fakeUser, in UserCredentials) UserSignIn {
 	p.addr = in.Addr
 	res := UserSignIn{User: PortalUser{Key: u.key, Name: u.name}, Checked: true}
-	step, ok := totp.Verify(u.secret, in.Code, p.now(), u.last)
+	step, refused := fakeCode(u.secret, in.Code, p.now(), u.last)
 	switch {
 	case !u.enrolled && (!p.window || in.Code != ""):
 		return UserSignIn{Reason: ReasonNotEnrolled, Checked: true}
-	case u.enrolled && !ok:
-		return UserSignIn{Reason: ReasonTOTPInvalid, Checked: true}
+	case u.enrolled && refused != nil:
+		return UserSignIn{Reason: codeReason(refused), Checked: true}
 	}
 	p.binds++
 	switch {
@@ -1069,12 +1082,12 @@ func (p *fakePortal) PortalSignIn(ctx context.Context, in UserCredentials) (User
 	return UserSignIn{User: user, Checked: true}, nil
 }
 
-func (p *fakePortal) code(u *fakeUser, code string) bool {
-	step, ok := totp.Verify(u.secret, code, p.now(), u.last)
-	if ok {
+func (p *fakePortal) code(u *fakeUser, code string) error {
+	step, refused := fakeCode(u.secret, code, p.now(), u.last)
+	if refused == nil {
 		u.last = step
 	}
-	return ok
+	return refused
 }
 
 func (p *fakePortal) PortalDirectoryPage() bool {
@@ -1083,18 +1096,21 @@ func (p *fakePortal) PortalDirectoryPage() bool {
 	return p.directoryPage
 }
 
-func (p *fakePortal) PortalCode(key, code string) (bool, error) {
+func (p *fakePortal) PortalCode(key, code string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.down {
-		return false, api.ErrStoreLocked
+		return api.ErrStoreLocked
 	}
 	u := p.users[key]
-	ok := u != nil && u.enrolled && p.code(u, code)
-	if ok && p.onCode != nil {
+	if u == nil || !u.enrolled {
+		return ErrCode
+	}
+	refused := p.code(u, code)
+	if refused == nil && p.onCode != nil {
 		p.onCode(key)
 	}
-	return ok, nil
+	return refused
 }
 
 func (p *fakePortal) PortalAccess(key string, directoryPassword bool) bool {
@@ -1128,9 +1144,9 @@ func (p *fakePortal) PortalEnrolConfirm(key, code string, addr netip.Addr) error
 	case u.pending == nil:
 		return api.ErrNotFound
 	}
-	step, ok := totp.Verify(u.pending, code, p.now(), 0)
-	if !ok {
-		return ErrCode
+	step, refused := fakeCode(u.pending, code, p.now(), 0)
+	if refused != nil {
+		return refused
 	}
 	u.secret, u.pending, u.enrolled, u.last = u.pending, nil, true, step
 	return nil
@@ -1233,9 +1249,9 @@ func (p *fakePortal) PortalTOTPLinkConfirm(_ context.Context, name, link, code s
 	case u.pending == nil:
 		return "", ErrStep
 	}
-	step, ok := totp.Verify(u.pending, code, p.now(), 0)
-	if !ok {
-		return "", ErrCode
+	step, refused := fakeCode(u.pending, code, p.now(), 0)
+	if refused != nil {
+		return "", refused
 	}
 	u.secret, u.pending, u.last, u.enrolled, u.appLink = u.pending, nil, step, true, ""
 	return u.key, nil
@@ -1264,8 +1280,10 @@ func (p *fakePortal) PortalLinkPassword(_ context.Context, name, link, password,
 	if err := fakePolicy(password); err != nil {
 		return "", err
 	}
-	if u.console && u.enrolled && !p.code(u, code) {
-		return "", ErrCode
+	if u.console && u.enrolled {
+		if refused := p.code(u, code); refused != nil {
+			return "", refused
+		}
 	}
 	u.password, u.link = password, ""
 	return u.key, nil
@@ -1303,14 +1321,16 @@ func (p *fakePortal) PortalChangePassword(_ context.Context, key, current, code,
 		return ErrPassword
 	}
 	// The code is checked before the new password and used up after it.
-	if _, ok := totp.Verify(u.secret, code, p.now(), u.last); u.enrolled && !ok {
-		return ErrCode
+	if _, refused := fakeCode(u.secret, code, p.now(), u.last); u.enrolled && refused != nil {
+		return refused
 	}
 	if err := fakePolicy(password); err != nil {
 		return err
 	}
-	if u.enrolled && !p.code(u, code) {
-		return ErrCode
+	if u.enrolled {
+		if refused := p.code(u, code); refused != nil {
+			return refused
+		}
 	}
 	u.password = password
 	return nil
@@ -1365,9 +1385,9 @@ func (p *fakePortal) PortalTOTPConfirm(_ context.Context, key, password, code st
 	case u.pending == nil:
 		return api.ErrNotFound
 	}
-	step, ok := totp.Verify(u.pending, code, p.now(), 0)
-	if !ok {
-		return ErrCode
+	step, refused := fakeCode(u.pending, code, p.now(), 0)
+	if refused != nil {
+		return refused
 	}
 	u.secret, u.pending, u.enrolled, u.last = u.pending, nil, true, step
 	return nil
@@ -1408,12 +1428,14 @@ func (p *fakePortal) selfStep(key, password, code string) (*fakeUser, func() err
 	case password == "" || password != u.password:
 		return nil, nil, ErrPassword
 	}
-	if _, ok := totp.Verify(u.secret, code, p.now(), u.last); u.enrolled && !ok {
-		return nil, nil, ErrCode
+	if _, refused := fakeCode(u.secret, code, p.now(), u.last); u.enrolled && refused != nil {
+		return nil, nil, refused
 	}
 	return u, func() error {
-		if u.enrolled && !p.code(u, code) {
-			return ErrCode
+		if u.enrolled {
+			if refused := p.code(u, code); refused != nil {
+				return refused
+			}
 		}
 		return nil
 	}, nil
@@ -1542,8 +1564,9 @@ func (p *fakePortal) PortalRestoreAccess(_ context.Context, key, profile, code s
 		return ErrRestoreByAdmin
 	case !u.enrolled:
 		return ErrNoTOTP
-	case !p.code(u, code):
-		return ErrCode
+	}
+	if refused := p.code(u, code); refused != nil {
+		return refused
 	}
 	delete(u.inactive, profile)
 	return nil

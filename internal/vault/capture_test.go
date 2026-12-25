@@ -13,7 +13,7 @@ import (
 // password the account has.
 func TestCapturePassword(t *testing.T) {
 	ctx := context.Background()
-	f := newFixture(t)
+	f := newFixture(t, everyKind)
 	must, err := f.v.CapturePassword(ctx, bob, []byte(goodPW))
 	if err != nil || must {
 		t.Fatalf("a good password: must change %v, %v", must, err)

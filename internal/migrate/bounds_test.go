@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"aldap/internal/config"
+	"aldap/internal/directory"
 	"aldap/internal/upstream"
 )
 
@@ -186,9 +187,9 @@ func TestSource_ByteLimit(t *testing.T) {
 	}
 }
 
-// TestImport_Members: when the directory refuses the members of a new
-// group, each is tried alone: the others are added, and the refused one is
-// named.
+// TestImport_Members: a group of the file that would hold itself through a
+// group that is already here is the one that stays as it is; the others get
+// their members.
 func TestImport_Members(t *testing.T) {
 	t.Parallel()
 	const group = "dn: cn=%s,ou=groups,dc=example,dc=org\nobjectClass: groupOfNames\ncn: %s\n"
@@ -199,13 +200,47 @@ func TestImport_Members(t *testing.T) {
 		fmt.Sprintf(group+"\n"+group+"member: cn=n,ou=groups,dc=example,dc=org\n\n"+group, "x", "x", "y", "y", "n", "n")+
 		"member: cn=x,ou=groups,dc=example,dc=org\nmember: uid=ann,ou=people,dc=example,dc=org\n\n", Options{Format: FormatLDIF, Update: true})
 	i := slices.IndexFunc(rep.Created, func(it Item) bool { return it.Name == "n" })
-	if i < 0 || !slices.Equal(rep.Created[i].Added, []string{"ann"}) {
+	if i < 0 || !slices.Equal(rep.Created[i].Added, []string{"ann", "x"}) {
 		t.Fatalf("created %+v", rep.Created)
 	}
-	if len(rep.Notes) != 1 || rep.Notes[0].Name != "n" || rep.Notes[0].Reason != ReasonMembers {
-		t.Errorf("notes %+v", rep.Notes)
+	if len(rep.Skipped) != 1 || rep.Skipped[0].Name != "y" || rep.Skipped[0].Reason != ReasonCycle || len(rep.Notes) != 0 {
+		t.Errorf("skipped %+v notes %+v", rep.Skipped, rep.Notes)
 	}
-	if g := f.group(t, "n"); len(g.Members) != 1 {
-		t.Errorf("members of n: %+v", g.Members)
+	if n, y := f.group(t, "n"), f.group(t, "y"); len(n.Members) != 2 || len(y.Members) != 0 {
+		t.Errorf("members of n: %+v, of y: %+v", n.Members, y.Members)
+	}
+}
+
+// TestPlanner_AddMembers: when the directory refuses the members of a group
+// together, each is tried alone: the others are added, and the refused one
+// is named.
+func TestPlanner_AddMembers(t *testing.T) {
+	t.Parallel()
+	const group = "dn: cn=%s,ou=groups,dc=example,dc=org\nobjectClass: groupOfNames\ncn: %s\n"
+	f := newFixture(t)
+	f.apply(t, "dn: uid=ann,ou=people,dc=example,dc=org\nobjectClass: inetOrgPerson\nuid: ann\nsn: A\ncn: Ann\n\n"+
+		fmt.Sprintf(group+"member: cn=y,ou=groups,dc=example,dc=org\n\n"+group+"\n", "x", "x", "y", "y"), Options{Format: FormatLDIF})
+	ann, x, y := f.users(t)["ann"].ID, f.group(t, "x").ID, f.group(t, "y").ID
+	for _, tc := range []struct {
+		ids, want []string
+		notes     int
+	}{{[]string{x, ann}, []string{ann}, 1}, {[]string{x}, nil, 1}, {[]string{ann}, []string{ann}, 0}, {nil, nil, 0}} {
+		errKeep := errors.New("nothing is kept")
+		err := f.d.Batch("admin", func(tx *directory.Tx) error {
+			p := &planner{ctx: t.Context(), tx: tx, rep: newReport(FormatLDIF)}
+			got, err := p.addMembers(y, "y", 5, tc.ids)
+			if err != nil || !slices.Equal(got, tc.want) || len(p.rep.Notes) != tc.notes || tx.Members(y)[ann] != slices.Contains(tc.want, ann) {
+				t.Errorf("%v: added %v notes %+v %v", tc.ids, got, p.rep.Notes, err)
+			}
+			for _, n := range p.rep.Notes {
+				if n.Name != "y" || n.Line != 5 || n.Reason != ReasonMembers || n.Message == "" {
+					t.Errorf("note %+v", n)
+				}
+			}
+			return errKeep
+		})
+		if !errors.Is(err, errKeep) {
+			t.Fatal(err)
+		}
 	}
 }

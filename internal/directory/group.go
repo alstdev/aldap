@@ -1,6 +1,7 @@
 package directory
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -39,6 +40,7 @@ func (d *Directory) members(id string, cur []string, in GroupInput) ([]string, e
 	for _, m := range cur {
 		had[m] = true
 	}
+	var added []string // member groups that were not there: only a new one can close a circle
 	for _, m := range out {
 		me := d.entries[m]
 		if me == nil || me.Kind == KindOU {
@@ -47,38 +49,81 @@ func (d *Directory) members(id string, cur []string, in GroupInput) ([]string, e
 		if me.marked() && !had[m] {
 			return nil, &FieldError{Field: "member", Msg: "an entry marked for deletion cannot become a member: restore it first", Err: ErrDeleted}
 		}
-		if m == id || (me.Kind == KindGroup && id != "" && d.holds(m, id)) {
-			return nil, &FieldError{Field: "member", Msg: "a group cannot be its own member, directly or through other groups", Err: ErrCycle}
+		if m == id {
+			return nil, errOwnMember()
 		}
+		if me.Kind == KindGroup && !had[m] {
+			added = append(added, m)
+		}
+	}
+	if id != "" && d.anyHolds(added, id) {
+		return nil, errOwnMember()
 	}
 	slices.Sort(out)
 	return out, nil
 }
 
-// holds reports whether group g holds target among its members, directly
-// or through member groups. The caller holds mu.
-func (d *Directory) holds(g, target string) bool {
-	seen := map[string]bool{}
-	stack := []string{g}
-	for len(stack) > 0 {
-		cur := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		if seen[cur] {
-			continue
+func errOwnMember() error {
+	return &FieldError{Field: "member", Msg: "a group cannot be its own member, directly or through other groups", Err: ErrCycle}
+}
+
+// anyHolds reports whether one of the groups holds target among its
+// members, directly or through member groups. It walks down from the groups
+// and up from target by turns and ends with the shorter way: a long chain
+// of groups costs nothing at either of its ends. The caller holds mu.
+func (d *Directory) anyHolds(groups []string, target string) bool {
+	if len(groups) == 0 {
+		return false
+	}
+	from := map[string]bool{}
+	for _, g := range groups {
+		from[g] = true
+	}
+	down := walk{next: func(id string) []string {
+		if e := d.entries[id]; e != nil && e.Group != nil {
+			return e.Group.Members
 		}
-		seen[cur] = true
-		e := d.entries[cur]
-		if e == nil || e.Group == nil {
-			continue
+		return nil
+	}, todo: slices.Clone(groups), seen: maps.Clone(from)}
+	up := walk{next: func(id string) []string { return d.memberOf[id] }, todo: []string{target}, seen: map[string]bool{target: true}}
+	for {
+		if found, more := down.step(func(id string) bool { return id == target }); found || !more {
+			return found
 		}
-		for _, m := range e.Group.Members {
-			if m == target {
-				return true
-			}
-			stack = append(stack, m)
+		if found, more := up.step(func(id string) bool { return from[id] }); found || !more {
+			return found
 		}
 	}
-	return false
+}
+
+// walk visits what is reached from a start, one link at a step.
+type walk struct {
+	next func(id string) []string
+	todo []string // still to be opened
+	seen map[string]bool
+	open []string // the links of the one opened last
+}
+
+// step looks at the next link; found when it is the one looked for, more is
+// false when nothing is left.
+func (w *walk) step(is func(id string) bool) (found, more bool) {
+	for len(w.open) == 0 {
+		n := len(w.todo)
+		if n == 0 {
+			return false, false
+		}
+		w.open, w.todo = w.next(w.todo[n-1]), w.todo[:n-1]
+	}
+	id := w.open[0]
+	w.open = w.open[1:]
+	if is(id) {
+		return true, true
+	}
+	if !w.seen[id] {
+		w.seen[id] = true
+		w.todo = append(w.todo, id)
+	}
+	return false, true
 }
 
 // checkGroupName refuses a group name another group has (case ignored).

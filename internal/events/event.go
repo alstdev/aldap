@@ -92,6 +92,9 @@ const (
 	// BreachedListFailed reports a download that failed: the host and the
 	// reason; the previous copy stays.
 	BreachedListFailed = "breached_list_failed"
+	// BreachedListMissing reports that new passwords have to be compared
+	// with a list and there is none yet: the number of links.
+	BreachedListMissing = "breached_list_missing"
 
 	PasswordSet     = "password_set"
 	PasswordChanged = "password_changed"

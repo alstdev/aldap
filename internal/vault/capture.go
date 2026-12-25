@@ -23,7 +23,8 @@ const ViaCapture = "capture"
 // account that got a password meanwhile, own or imported, keeps it:
 // ErrHasPassword. The caller sends password_captured: it knows where the
 // sign-in came from.
-func (v *Vault) CapturePassword(ctx context.Context, a Account, password []byte) (bool, error) {
+func (v *Vault) CapturePassword(ctx context.Context, a Account, password []byte) (must bool, err error) {
+	defer v.tell(a, SecretPassword, a.Name, &err)
 	if a.Key == "" {
 		return false, errors.New("vault: account key is required")
 	}
@@ -40,7 +41,7 @@ func (v *Vault) CapturePassword(ctx context.Context, a Account, password []byte)
 	if err != nil {
 		return false, err
 	}
-	must := true
+	must = true
 	if pol, err := v.Policy(); err == nil {
 		must = v.checkNew(pol, pol.CheckOwn(password, append([]string{a.Name}, a.Names...)), a, password) != nil
 	}

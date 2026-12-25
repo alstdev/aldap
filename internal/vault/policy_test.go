@@ -24,7 +24,9 @@ func rules(err error) []Rule {
 // TestPolicy_Rules covers TESTING 76: every rule on its own and the
 // bounds of the lengths.
 func TestPolicy_Rules(t *testing.T) {
-	def := DefaultPolicy()
+	conf := Config{Policy: DefaultPolicy()}
+	everyKind(&conf)
+	def := conf.Policy
 	names := []string{"alice.adams", "Alice.Adams@example.org", "al"}
 	tests := []struct {
 		name string
@@ -59,6 +61,9 @@ func TestPolicy_Rules(t *testing.T) {
 		{"broken UTF-8", func(p *Policy) { p.ASCIIOnly = false }, "Correct-horse-battery-1\xff", []Rule{RuleEncoding}},
 		{"min_length 8", func(p *Policy) { p.MinLength = 8 }, "Abcde-12", nil},
 		{"min_length 8, seven characters", func(p *Policy) { p.MinLength = 8 }, "Abcd-12", []Rule{RuleMinLength}},
+		{"the defaults, one kind of character", func(p *Policy) { *p = DefaultPolicy() }, "qzkvwmtrxbnplcj", nil},
+		{"the defaults, one character less", func(p *Policy) { *p = DefaultPolicy() }, "qzkvwmtrxbnplc", []Rule{RuleMinLength}},
+		{"the defaults with a digit", func(p *Policy) { *p = DefaultPolicy(); p.RequireDigit = true }, "qzkvwmtrxbnplcj", []Rule{RuleDigit}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -292,7 +297,7 @@ func TestSetPassword_Policy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := newFixture(t, func(c *Config) { c.Breached = breached; c.Policy.History = 3 })
+	f := newFixture(t, everyKind, func(c *Config) { c.Breached = breached; c.Policy.History = 3 })
 	ctx := context.Background()
 
 	if got := rules(f.v.SetPassword(ctx, alice, []byte("Leaked-password-number-1"), ViaLink)); !reflect.DeepEqual(got, []Rule{RuleBreached}) {

@@ -52,7 +52,7 @@ func TestPolicy_Approval(t *testing.T) {
 		counts bool
 	}{
 		{"approve_timeout", false}, {"approve_denied", false}, {"approve_busy", false}, {"approve_paused", false}, {"approve_canceled", false}, {reasonWindowClosed, false},
-		{ReasonNotMe, true},
+		{reasonNeighbor, false}, {ReasonNotMe, true},
 	} {
 		t.Run(tc.reason, func(t *testing.T) {
 			t.Parallel()
@@ -81,14 +81,15 @@ func TestPolicy_Approval(t *testing.T) {
 	}
 }
 
-// TestPolicy_WindowClosed covers SPEC §36.5: a right password while the
-// person has not opened sign-in locks nobody, and is answered as late as a
-// wrong one, so the time does not tell that it was right.
+// TestPolicy_WindowClosed covers SPEC §36.5 and §43.2: a right password while
+// the person has not opened sign-in, and a right 2FA code of the 30 seconds
+// before or after, lock nobody and are answered as late as a wrong
+// password, so the time does not tell that they were right.
 func TestPolicy_WindowClosed(t *testing.T) {
 	t.Parallel()
 	const ip = "198.51.100.7"
 	waits := map[string][]time.Duration{}
-	for _, reason := range []string{"invalid_password", reasonWindowClosed} {
+	for _, reason := range []string{"invalid_password", reasonWindowClosed, reasonNeighbor} {
 		l, p, _, _ := newTest(t, func(r *config.Ratelimit) {
 			r.IP.MaxFailures, r.Account.MaxFailures = 100, 100
 			r.Delay.Base, r.Delay.Max = config.Duration(100*time.Millisecond), config.Duration(time.Second)
@@ -104,7 +105,9 @@ func TestPolicy_WindowClosed(t *testing.T) {
 			t.Errorf("%s: failures of the address %d, of the account %d", reason, ipN, acctN)
 		}
 	}
-	if a, b := waits["invalid_password"], waits[reasonWindowClosed]; !slices.Equal(a, b) || a[3] <= a[0] {
-		t.Errorf("a wrong password waits %v, a closed sign-in %v", a, b)
+	for _, reason := range []string{reasonWindowClosed, reasonNeighbor} {
+		if a, b := waits["invalid_password"], waits[reason]; !slices.Equal(a, b) || a[3] <= a[0] {
+			t.Errorf("a wrong password waits %v, %s %v", a, reason, b)
+		}
 	}
 }

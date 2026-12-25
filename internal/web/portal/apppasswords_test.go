@@ -131,6 +131,11 @@ func TestApps_Own(t *testing.T) {
 		t.Fatalf("the own password: %d", r.Code)
 	}
 	e.has(r, "portal.apps.own.error_main")
+	e.core.broken = []string{core.RuleOtherPassword}
+	if r = e.actSigned(pathAppPasswordNew, good); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("the console password: %d", r.Code)
+	}
+	e.has(r, "portal.new.error.console")
 	e.core.broken = nil
 	r = e.actSigned(pathAppPasswordNew, good)
 	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathHome+"?notice=app_password_set" {

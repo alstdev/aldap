@@ -78,12 +78,12 @@ func TestMergeTOTP(t *testing.T) {
 			t.Fatalf("%s: %+v %v %v", tt.key, info, ok, err)
 		}
 		if tt.secret != nil {
-			if ok, _ := f.v.CheckTOTP(tt.key, f.code(tt.secret)); !ok {
+			if state, _ := f.v.CheckTOTP(tt.key, f.code(tt.secret)); state != CodeGood {
 				t.Fatalf("%s: the console secret does not work", tt.key)
 			}
 		}
 	}
-	if ok, _ := f.v.TOTPValid(alice.Key, f.code(pageA)); ok {
+	if state, _ := f.v.TOTPValid(alice.Key, f.code(pageA)); state == CodeGood {
 		t.Fatal("the page secret of a merged account still works")
 	}
 	for _, k := range []string{legacyConsolePrefix + alice.Key, legacyConsolePrefix + bob.Key} {

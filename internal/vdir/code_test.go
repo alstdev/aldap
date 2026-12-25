@@ -36,6 +36,10 @@ func (c *fakeCodes) TOTPEnrolled(key string) (bool, error) {
 	return c.steps[key] != nil, c.err
 }
 
+// neighborCode is the right code of the 30 seconds before or after of every
+// account of the fakes.
+const neighborCode = "909090"
+
 func (c *fakeCodes) LookTOTP(key, code string) (vault.CodeState, uint64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -44,6 +48,8 @@ func (c *fakeCodes) LookTOTP(key, code string) (vault.CodeState, uint64, error) 
 	switch {
 	case c.err != nil:
 		return vault.CodeWrong, 0, c.err
+	case code == neighborCode:
+		return vault.CodeNeighbor, 0, nil
 	case !ok:
 		return vault.CodeWrong, 0, nil
 	case step <= c.last[key]:
@@ -102,6 +108,7 @@ func TestCode_DirectoryBind(t *testing.T) {
 		{"used code, wrong password", "alice.adams", "not-her-pass111111", upstream.ReasonTOTPReplayed, 0},
 		{"with the separator, by UPN", "alice.adams@test.aldap", alicePW + "@222222", "", 1},
 		{"wrong code", "alice.adams", alicePW + "@999999", upstream.ReasonTOTPInvalid, 0},
+		{"the code of the 30 seconds before or after", "alice.adams", alicePW + "@" + neighborCode, upstream.ReasonTOTPNeighbor, 0},
 		{"no code", "alice.adams", alicePW, upstream.ReasonTOTPInvalid, 0},
 		{"code only", "alice.adams", "333333", upstream.ReasonTOTPInvalid, 0},
 		{"separator and code only", "alice.adams", "@333333", upstream.ReasonTOTPInvalid, 0},

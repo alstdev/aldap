@@ -59,7 +59,7 @@ var EventKinds = []string{
 	"cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff", "api_call",
 	"startup", "shutdown", "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
 	"sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
-	"store_backup_done", "store_backup_failed", "store_backup_downloaded", "privacy_seal_failed", "privacy_log_mismatch", "ended_access_repeated", "ended_access_failed", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed",
+	"store_backup_done", "store_backup_failed", "store_backup_downloaded", "privacy_seal_failed", "privacy_log_mismatch", "ended_access_repeated", "ended_access_failed", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed", "breached_list_missing",
 	"password_set", "password_changed", "password_captured", "password_removed", "password_link_created", "password_link_used", "password_link_revoked",
 	"totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
 	"app_password_set", "app_password_revoked", "password_breached", "password_must_change", "breached_passwords_found",
@@ -145,7 +145,7 @@ func Default() *Config {
 		Migration: DefaultMigration(),
 		Vault: Vault{
 			Hash: VaultHash{Memory: 64 << 20, Time: 3, Threads: 1, MaxParallel: 4},
-			Policy: VaultPolicy{MinLength: 15, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSymbol: true,
+			Policy: VaultPolicy{MinLength: 15, MaxLength: 128,
 				ASCIIOnly: true, DenyUsername: true, DenyOrgWords: true, History: 5, BreachedRefresh: d(168 * time.Hour), ExpireWarning: d(336 * time.Hour),
 				BreachedOnSignIn: BreachedOnSignInWarn},
 			Link:      VaultLink{TTL: d(30 * time.Minute), MaxAttempts: 5},

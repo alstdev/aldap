@@ -17,7 +17,7 @@ func TestStage38b_PageAddressLimit(t *testing.T) {
 	e := newEnv(t)
 	e.rl = config.Default().Ratelimit
 	e.rl.IP.WebMaxFailures = 4
-	if err := e.s.Configure(e.web, e.rl, secret.Resolver{}); err != nil {
+	if err := e.s.Configure(e.web, e.rl, config.TOTP{}, secret.Resolver{}); err != nil {
 		t.Fatal(err)
 	}
 	lim := e.s.state.Load().lim

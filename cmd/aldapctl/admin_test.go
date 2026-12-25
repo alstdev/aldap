@@ -217,7 +217,7 @@ func newAdminDaemon(t *testing.T, w config.Web) *adminDaemon {
 	log := slog.New(slog.DiscardHandler)
 	bus := events.NewBus(events.Options{Host: "h", BufferSize: 1000, Logger: log})
 	web := webapi.New(webapi.Options{Mode: "proxy", Events: bus, Logger: log})
-	if err := web.Configure(w, config.Default().Ratelimit, secret.Default); err != nil {
+	if err := web.Configure(w, config.Default().Ratelimit, config.TOTP{}, secret.Default); err != nil {
 		t.Fatal(err)
 	}
 	lim := ratelimit.New(ratelimit.Options{Events: bus, Logger: log, Salt: []byte("s")})

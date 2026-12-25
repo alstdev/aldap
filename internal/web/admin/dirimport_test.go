@@ -431,7 +431,8 @@ func TestImport_ReportTexts(t *testing.T) {
 		rep.Passwords = core.ImportPasswords{Moved: 1, Kept: 2, Without: 3, Unsafe: []core.ImportUnsafe{
 			{Scheme: "{PBKDF2}", Reason: "unknown", Accounts: []string{"p.user"}}, {Scheme: "other", Reason: "unknown", Accounts: []string{"o.user"}},
 			{Scheme: "{CRYPT}", Reason: "cost", Accounts: []string{"c.user"}}}}
-		rep.Matched = []core.ImportItem{{Kind: user, Name: "ann", Reason: "same_login"}, {Kind: user, Name: "bob", Reason: "later"}}
+		rep.Matched = []core.ImportItem{{Kind: user, Name: "ann", Reason: "same_login"}, {Kind: user, Name: "bob", Reason: "later"},
+			{Kind: user, Name: "eve", Reason: "password_left"}, {Kind: user, Name: "mia", Reason: "password_moved"}}
 		rep.Roles = []core.ImportItem{{Kind: user, Name: "cid", Reason: "role_lost", Field: "cn=it,dc=example,dc=org"}, {Kind: user, Name: "dee", Reason: "later"}}
 		rep.Updated = []core.ImportItem{{Kind: user, Name: "eve", Fields: []string{"disabled"}, State: "disabled"}, {Kind: user, Name: "fay", Fields: []string{"expires"}, State: "expired"},
 			{Kind: group, Name: "team", Fields: []string{"member"}, Added: []string{"eve", "fay"}, AddedMore: 7}}
@@ -457,7 +458,7 @@ func TestImport_ReportTexts(t *testing.T) {
 		cat.N("import.entries.group", 2), cat.N("import.entries.ou", 1), cat.T("import.nm.more_values"), cat.T("import.nm.bad_value"),
 		cat.T("import.note.member_missing"), cat.T("import.note.member_skipped"), cat.T("import.note.members"), "uid=gone,dc=old,dc=example,dc=org",
 		cat.T("import.pw.kept"), cat.T("import.pw.no_capture"), cat.T("import.pw.unsafe_lead_other"), cat.T("import.pw.unsupported"),
-		cat.T("import.matched.title", "n", 8), cat.T("import.matched.same_login"), cat.T("import.matched.any"), cat.N("import.more", 6),
+		cat.T("import.matched.title", "n", 10), cat.T("import.matched.same_login"), cat.T("import.matched.any"), cat.T("import.matched.password_left"), cat.T("import.matched.password_moved"), cat.N("import.more", 6),
 		cat.T("import.roles.title", "n", 10), cat.T("import.roles.lost"), cat.T("import.roles.any"), "cn=it,dc=example,dc=org", cat.N("import.more", 8),
 		cat.T("import.state.disabled"), cat.T("import.state.expired"), cat.N("import.members_more", 7, "names", "eve, fay"),
 		cat.T("import.pw.cost"), cat.T("import.pw.unknown"), "{PBKDF2}", cat.T("import.heading_file", "name", "people.ldif"),

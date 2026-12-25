@@ -36,7 +36,7 @@ const directoryPage = "password = \"directory\"\n"
 // passwords and whose user page takes the password of the directory.
 func startDirectoryPage(t *testing.T, app, portal string) *pageRun {
 	t.Helper()
-	return &pageRun{panelRun: startPanelProfile(t, "vault", pageGroups+consoleEdit, pageClient(t)+"base_url = \"https://portal.example.org\"\n"+directoryPage+portal, localApp+app)}
+	return &pageRun{panelRun: startPanelProfile(t, "vault", pageGroups+consoleEdit, pageClient(t)+"base_url = \"https://portal.example.org\"\n"+directoryPage+portal+neighborCodes, localApp+app)}
 }
 
 // transition is transition_until a month from now.

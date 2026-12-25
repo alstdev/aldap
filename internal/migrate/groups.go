@@ -248,11 +248,55 @@ func (p *planner) members(job *groupJob) []string {
 	return slices.Compact(ids)
 }
 
+// innermostFirst puts a group of the file after the groups it has as
+// members, so that a group gets its members before anything of the file
+// holds it: the check for circles then costs the same for a long chain of
+// groups as for a short one. The groups that hold each other are not here
+// (cycles).
+func innermostFirst(jobs []*groupJob) []*groupJob {
+	recs := make([]*Record, len(jobs))
+	for i, j := range jobs {
+		recs[i] = j.rec
+	}
+	edges := groupEdges(recs)
+	out := make([]*groupJob, 0, len(jobs))
+	seen := make([]bool, len(jobs))
+	type frame struct{ v, e int }
+	for root := range jobs {
+		if seen[root] {
+			continue
+		}
+		seen[root] = true
+		call := []frame{{root, 0}}
+		for len(call) > 0 {
+			f := &call[len(call)-1]
+			if f.e == len(edges[f.v]) {
+				out = append(out, jobs[f.v])
+				call = call[:len(call)-1]
+				continue
+			}
+			w := edges[f.v][f.e]
+			f.e++
+			if !seen[w] {
+				seen[w] = true
+				call = append(call, frame{w, 0})
+			}
+		}
+	}
+	return out
+}
+
 // groupMembers sets the members of the groups of the file once every
 // entry of the file is here; a group that is already here is changed
-// here, with its attributes.
+// here, with its attributes. The report names them in the order of the file.
 func (p *planner) groupMembers([]*Record) error {
-	for _, job := range p.jobs {
+	updated, skipped, notes := len(p.rep.Updated), len(p.rep.Skipped), len(p.rep.Notes)
+	defer func() {
+		for _, items := range [][]Item{p.rep.Updated[updated:], p.rep.Skipped[skipped:], p.rep.Notes[notes:]} {
+			slices.SortStableFunc(items, func(a, b Item) int { return a.Line - b.Line })
+		}
+	}()
+	for _, job := range innermostFirst(p.jobs) {
 		if err := p.ctx.Err(); err != nil {
 			return err
 		}

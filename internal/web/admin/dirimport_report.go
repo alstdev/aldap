@@ -94,11 +94,12 @@ var whyKeys = map[string]string{
 	"in_use": "import.why.in_use", "depth": "import.why.depth",
 }
 
-// matchedKeys are the texts of the accounts found by the login; importRoleKeys
+// matchedKeys are the texts of the accounts found here; importRoleKeys
 // those of the changes of the roles of the console; importStateKeys those of the
 // state of a user after the import.
 var (
-	matchedKeys     = map[string]string{"same_login": "import.matched.same_login", "linked": "import.matched.linked"}
+	matchedKeys = map[string]string{"same_login": "import.matched.same_login", "linked": "import.matched.linked",
+		"password_left": "import.matched.password_left", "password_moved": "import.matched.password_moved"}
 	importRoleKeys  = map[string]string{"role_gained": "import.roles.gained", "role_lost": "import.roles.lost"}
 	importStateKeys = map[string]string{"active": "import.state.active", "disabled": "import.state.disabled", "expired": "import.state.expired"}
 )

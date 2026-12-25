@@ -212,7 +212,7 @@ func (s *Server) directoryLogin(r *http.Request, c *call, req *LoginRequest) (se
 		}
 		// The lock of the directory was counted where the wrong passwords
 		// were typed, as on the user page.
-		return nil, res.Reason, res.Reason != ReasonBlocked
+		return nil, res.Reason, res.Reason != ReasonBlocked && res.Reason != ReasonTOTPNeighbor
 	}
 	sess = &session{app: c.app, kind: KindDirectory, account: res.Admin.Name, key: res.Admin.Key, role: res.Admin.Role, ip: c.ip, agent: c.agent, coded: true}
 	if sess.cause = causeOf(res.Expired, res.Cause); sess.cause != "" {
@@ -332,12 +332,12 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 // the person may have typed the old secrets right).
 func (s *Server) emergencySession(ctx context.Context, c *call, name string, req *LoginRequest, now time.Time) (sess *session, reason string, counted bool, err error) {
 	em := c.st.emergency
-	reason, err = s.checkEmergency(ctx, em, name, req.Password, req.Code, now)
+	reason, err = s.checkEmergency(ctx, c.st, name, req.Password, req.Code, now)
 	switch {
 	case err != nil:
 		return nil, "", false, err
 	case reason != "":
-		return nil, reason, true, nil
+		return nil, reason, reason != ReasonTOTPNeighbor, nil
 	}
 	if cur := s.state.Load().emergency; cur == nil || cur.print != em.print {
 		return nil, ReasonInvalid, false, nil
@@ -366,7 +366,8 @@ func (s *Server) countFailure(c *call, name string, now time.Time) []Block {
 // wrong name costs the same as a wrong password; the code is looked at
 // only after both, so a guess never uses up a code. It returns the reason
 // of a refusal ("" = accepted) or ErrBusy.
-func (s *Server) checkEmergency(ctx context.Context, em *emergency, name, password, code string, now time.Time) (string, error) {
+func (s *Server) checkEmergency(ctx context.Context, st *state, name, password, code string, now time.Time) (string, error) {
+	em := st.emergency
 	if len(password) > maxPasswordBytes {
 		password = ""
 	}
@@ -379,21 +380,27 @@ func (s *Server) checkEmergency(ctx context.Context, em *emergency, name, passwo
 	if !nameOK || !passOK || password == "" {
 		return ReasonInvalid, nil
 	}
-	if !s.checkEmergencyCode(em, code, now) {
-		return ReasonTOTPInvalid, nil
+	if err := s.checkEmergencyCode(st, code, now); err != nil {
+		return codeReason(err), nil
 	}
 	return "", nil
 }
 
-// checkEmergencyCode accepts a code once (SPEC §19.1).
-func (s *Server) checkEmergencyCode(em *emergency, code string, now time.Time) bool {
+// checkEmergencyCode accepts a code once (SPEC §19.1): nil, ErrCode or
+// ErrCodeNeighbor.
+func (s *Server) checkEmergencyCode(st *state, code string, now time.Time) error {
 	s.emu.Lock()
 	defer s.emu.Unlock()
-	step, ok := totp.Verify(em.secret, code, now, s.lastStep)
-	if ok {
+	step, m := totp.Verify(st.emergency.secret, code, now, s.lastStep, st.tolerance)
+	switch m {
+	case totp.Accepted:
 		s.lastStep = step
+		return nil
+	case totp.Neighbor:
+		return ErrCodeNeighbor
+	default:
+		return ErrCode
 	}
-	return ok
 }
 
 // verifyPassword runs one argon2id check in a bounded number of slots and
@@ -449,26 +456,29 @@ func (s *Server) handleStepUp(w http.ResponseWriter, r *http.Request, c *call) {
 // checkCode checks a fresh 2FA code of the session and marks the session
 // as checked now. A wrong code counts like a failed sign-in; once the
 // account is locked its sessions end, so a stolen session cannot try
-// codes for long.
+// codes for long. The right code of the neighboring 30 seconds is refused
+// without being counted (SPEC §43.2).
 func (s *Server) checkCode(c *call, code string, now time.Time) bool {
 	name := sessionCounter(c.sess)
-	ok := false
+	refused := ErrCode
 	end, allowed := s.counters.begin(c.app, c.ip, name, c.st.lim, now)
 	defer end()
 	switch {
 	case !allowed:
 	case c.sess.kind == KindEmergency && c.st.emergency != nil:
-		ok = s.checkEmergencyCode(c.st.emergency, code, now)
+		refused = s.checkEmergencyCode(c.st, code, now)
 	case c.sess.kind == KindDirectory && s.o.Directory != nil:
-		ok = s.o.Directory.AdminCode(c.sess.key, code)
+		refused = s.o.Directory.AdminCode(c.sess.key, code)
 	}
-	if !ok {
-		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: c.sess.account, Key: c.sess.personKey(), Reason: ReasonStepUpInvalid,
+	if refused != nil {
+		reason := ReasonStepUpInvalid
+		if !countsCode(refused) {
+			reason = ReasonTOTPNeighbor
+		}
+		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: c.sess.account, Key: c.sess.personKey(), Reason: reason,
 			Data: map[string]any{"app": c.app, "kind": c.sess.kind}})
-		for _, b := range s.countFailure(c, name, now) {
-			if b.Target == TargetAccount {
-				s.EndSessions(c.app, c.sess.key)
-			}
+		if countsCode(refused) {
+			s.countUser(c, name, now)
 		}
 		return false
 	}

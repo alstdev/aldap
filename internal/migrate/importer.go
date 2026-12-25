@@ -43,6 +43,7 @@ type Directory interface {
 // Vault keeps the password hashes of an import.
 type Vault interface {
 	HasOwn(key string) (bool, error)
+	HasImported(key, value string) (bool, error)
 	// ImportedScheme names the scheme of a value and refuses one that
 	// ImportHash would not keep.
 	ImportedScheme(value string) (string, error)

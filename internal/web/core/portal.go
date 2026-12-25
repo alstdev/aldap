@@ -44,6 +44,9 @@ const (
 	// of the directory.
 	RuleDirectoryPassword = "directory_password"
 	RuleAppPassword       = "app_password"
+	// RuleOtherPassword refuses a password that is that of the console, and
+	// for the console the own one.
+	RuleOtherPassword = "other_password"
 )
 
 // PortalInfo is what the user page shows before a session exists.

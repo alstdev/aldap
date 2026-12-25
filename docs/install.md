@@ -107,6 +107,15 @@ Podman with Quadlet: `docs/podman.md`.
    `id_attribute`: make sure the server gets both halves of the key at the first start. Until the
    store opens for the first time, everybody of such a directory may be refused (`docs/limitations.md`).
 
+   **An update from a version before 0.100.0:**
+   - a 2FA code now works only while the authenticator app shows it, 30 seconds. Check that the server
+     takes the time from a time service (`timedatectl` shows `System clock synchronized: yes`) and tell
+     people to leave the automatic time on their phones on. Where clocks cannot be exact, set
+     `[totp] tolerance = 1` (`docs/config.md`);
+   - a new password no longer needs an upper-case letter, a lower-case letter, a digit and a symbol.
+     When your organization requires them, set `require_upper`, `require_lower`, `require_digit` and
+     `require_symbol` of `[vault.policy]` to `true`.
+
 4. Check the configuration with the new image, then restart:
 
    ```sh

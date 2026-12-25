@@ -40,6 +40,7 @@ var alertCauses = map[string]alertCause{
 	core.AlertDisk:        {"overview.alert.disk", "", "overview.alert.settings"},
 	core.AlertSeal:        {"overview.alert.seal", pathLogCheck, "overview.alert.seal_open"},
 	core.AlertEnded:       {title: "overview.alert.ended"},
+	core.AlertBreached:    {"overview.alert.breached", pathSettings + "#bp-h", "overview.alert.breached_open"},
 }
 
 // backupAhead is the reason of the alert about copies named with a time
@@ -132,6 +133,8 @@ func (h *Handler) alertDetail(r *http.Request, p *overviewPage, ov core.Overview
 		if key := endedReasons[a.Reason]; key != "" {
 			v.Text = p.T(key)
 		}
+	case core.AlertBreached:
+		v.Text = p.T("overview.alert.breached_text")
 	case core.AlertLockdown:
 		v.Text = p.T("locks.mode.on_text")
 	case core.AlertAttack:

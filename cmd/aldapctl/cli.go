@@ -266,6 +266,8 @@ func alertText(a alertView) string {
 			return "the list of deleted and blocked people has lines this server did not write: they do not count"
 		}
 		return "the list of deleted and blocked people is not written: check the volume of privacy.seal_dir"
+	case alertBreached:
+		return "no list of breached passwords yet, so new passwords are accepted without this check: aldapctl breached status"
 	case alertDisk:
 		if a.FreePercent != nil {
 			return fmt.Sprintf("disk space is running out: volume %s, %d%% free", object, *a.FreePercent)

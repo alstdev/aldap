@@ -79,6 +79,8 @@ func (c *controller) directoryConfirm(ctx context.Context, v *vaultState, u *por
 	switch {
 	case err != nil:
 		return nil, vaultAPIError(err)
+	case reason == webapi.ReasonTOTPNeighbor:
+		return nil, webapi.ErrCodeNeighbor
 	case reason != "":
 		return nil, webapi.ErrCode
 	case current == "":

@@ -21,6 +21,7 @@ func TestAlertText(t *testing.T) {
 		api.AlertDisk:        "disk space is running out: volume store, 7% free",
 		api.AlertSeal:        "the log of actions with personal data does not match: aldapctl privacy log verify",
 		api.AlertEnded:       "the list of deleted and blocked people is not written: check the volume of privacy.seal_dir",
+		api.AlertBreached:    "no list of breached passwords yet, so new passwords are accepted without this check: aldapctl breached status",
 	}
 	in := map[string]alertView{
 		api.AlertDirectory:   {Object: "corp"},

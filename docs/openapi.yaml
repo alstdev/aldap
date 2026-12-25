@@ -253,7 +253,7 @@ components:
       required: [cause, since]
       description: a state in which the server cannot work as it should or is under attack; it ends with its cause
       properties:
-        cause: { type: string, enum: [directory_down, store_locked, backup_failed, lockdown, attack, sync_held, disk_low, log_seal, ended_access], description: "a later version may add causes; log_seal and ended_access are for the scope and the role admin only" }
+        cause: { type: string, enum: [directory_down, store_locked, backup_failed, lockdown, attack, sync_held, disk_low, log_seal, ended_access, breached_list], description: "a later version may add causes; log_seal, ended_access and breached_list are for the scope and the role admin only" }
         since: { type: string, format: date-time }
         object: { type: string, description: "what the alert is about: the upstream of directory_down, the profile of sync_held, the kind of the attack, the volume of disk_low (store, backup, seals, events)" }
         reason: { type: string, description: "directory_down: refused when the directory refuses the service account; store_locked: why the store is locked; backup_failed: dir, write or rotate, stale when the copies are late, ahead when a copy is named with a time after the clock of the server; log_seal: not_set or unavailable when the seal of the day is not written, mismatch when the last check of the log found one; ended_access: unavailable when the list of deleted and blocked people cannot be written, damaged when it has lines this server did not write, missing for 7 days after the list was found gone or older than the store" }
@@ -3045,7 +3045,7 @@ components:
         line: { type: integer, description: "line of the entry in the file" }
         reason:
           type: string
-          enum: [exists, invalid, required, cycle, differs, marked, duplicate, computer, unit, kind, in_use, refused, member_missing, member_skipped, members, depth, same_login, linked, role_gained, role_lost]
+          enum: [exists, invalid, required, cycle, differs, marked, duplicate, computer, unit, kind, in_use, refused, member_missing, member_skipped, members, depth, same_login, linked, password_left, password_moved, role_gained, role_lost]
         field: { type: string }
         value: { type: string, maxLength: 256, description: "the value the file gives field when it is taken, refused or given twice" }
         message: { type: string }
@@ -3097,7 +3097,7 @@ components:
         matched:
           type: array
           items: { $ref: "#/components/schemas/DirImportItem" }
-          description: "accounts already here that the file names by the login alone: same_login (left as it is, without update) or linked (gets the source identifier, and the password when it has none)"
+          description: "accounts already here: named by the login alone, same_login (left as it is, without update) or linked (gets the source identifier, and the password when it has none); linked to the entry of the file before and without an own password, password_left (its hash is not moved, without update) or password_moved (gets it)"
         roles:
           type: array
           items: { $ref: "#/components/schemas/DirImportItem" }

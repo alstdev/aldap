@@ -225,19 +225,19 @@ func TestAudit25e_ReuseWindow_Shortened(t *testing.T) {
 	code := f.code(secret)
 	bound := []byte(goodPW + code)
 	scope := "apps\x00192.0.2.10"
-	if ok, err := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, 24*time.Hour); !ok || err != nil {
-		t.Fatalf("first bind: %v %v", ok, err)
+	if state, err := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, 24*time.Hour); state != CodeGood || err != nil {
+		t.Fatalf("first bind: %v %v", state, err)
 	}
 	f.clk.add(30 * time.Second)
-	if ok, err := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, time.Minute); !ok || err != nil {
-		t.Fatalf("the same string within the shortened window: %v %v", ok, err)
+	if state, err := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, time.Minute); state != CodeGood || err != nil {
+		t.Fatalf("the same string within the shortened window: %v %v", state, err)
 	}
 	f.clk.add(10 * time.Minute)
-	ok, err := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, time.Minute)
+	state, err := f.v.CheckTOTPReuse(alice.Key, scope, bound, code, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok {
+	if state == CodeGood {
 		t.Fatal("a string accepted 10m ago is accepted again with totp_reuse_window = 1m")
 	}
 }

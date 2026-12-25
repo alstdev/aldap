@@ -23,6 +23,7 @@ import (
 
 	"aldap/internal/events"
 	"aldap/internal/store"
+	"aldap/internal/totp"
 )
 
 // Store is what the vault needs from internal/store.
@@ -62,6 +63,9 @@ type Config struct {
 	// OrgWords collects the words of the organization from the settings
 	// in force (deny_org_words, SPEC §42.13); nil = none.
 	OrgWords func() []OrgWord
+	// CodeTolerance is [totp] tolerance: how many 30-second steps before and
+	// after the current one a 2FA code is accepted for (SPEC §43.2).
+	CodeTolerance int
 	// LinkTTL and LinkMaxAttempts are [vault.link].
 	LinkTTL         time.Duration
 	LinkMaxAttempts int
@@ -109,6 +113,9 @@ func (c Config) Validate() error {
 	}
 	if c.MaxParallel < 1 || c.MaxParallel > MaxParallel {
 		return fmt.Errorf("hash: max_parallel must be 1-%d", MaxParallel)
+	}
+	if c.CodeTolerance < 0 || c.CodeTolerance > totp.MaxTolerance {
+		return fmt.Errorf("the tolerance of 2FA codes must be 0-%d", totp.MaxTolerance)
 	}
 	if err := c.Policy.Validate(); err != nil {
 		return fmt.Errorf("policy: %w", err)
@@ -161,6 +168,9 @@ var (
 	ErrLink = errors.New("vault: the name or the code is not valid")
 	// ErrCode reports a 2FA code that does not confirm a secret.
 	ErrCode = errors.New("vault: the code is not valid")
+	// ErrCodeNeighbor is ErrCode for the right code of the step before or
+	// after the current one (CodeNeighbor).
+	ErrCodeNeighbor = fmt.Errorf("%w now: it belongs to the 30 seconds before or after", ErrCode)
 	// ErrHasPassword reports a first own password (ViaSelfEnroll) for an
 	// account that already has one.
 	ErrHasPassword = errors.New("vault: the account already has an Insigno password")

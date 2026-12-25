@@ -2,6 +2,13 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 38d, частина 2a: паролі, коди 2FA, імпорт, версія 0.100.0 (2026-12-25)
+- N9, N10, N13, N15–N18; `SPEC.md` §43.1 (види символів типово не вимагаються) і §43.2 (`[totp] tolerance`, дефолт `0`).
+- `totp.Verify` повертає `Match` (`NoMatch`, `Neighbor`, `Accepted`); відмова сусіднього кроку — `vault.ErrCodeNeighbor`, `webapi.ErrCodeNeighbor`, причина `totp_neighbor`; рахує чи ні — `countsCode` (`internal/webapi`) і `serviceReasons` (`internal/ratelimit`). Уже використаний або давніший крок рахується як хибний код.
+- Тести, що за один крок вводять кілька кодів, беруть `neighborCodes` (`cmd/aldap/own_passwords_test.go`); `startPanelProfile` додає його сам, коли застосунок має `second_factor`.
+- Тривога «списку зламаних паролів ще немає» — `breachedAlerts` (`cmd/aldap`), подія `breached_list_missing`.
+- Далі: 38d-2b — технічні логіни (§43.7), адреси за проксі, сесії людини, що отримала роль.
+
 ## Stage 38d, частина 1: закритий доступ лишається закритим, версія 0.99.0 (2026-12-25)
 - Поділ етапу на дев'ять PR — у `TASKS.md`. Тут N1–N6.
 - За яким атрибутом складено ключі — відкритий запис `keyattr/<upstream>/<атрибут>[,<колишні>]` у `BucketSettings` (`cmd/aldap/keymove.go`): його видно із замкненого сховища. Колишні ключі акаунта — `Account.LeftKeys`; сховище без цього запису — `KeyScheme.Unknown`, вхід відповідає `unavailable` (`locksUnread` у `internal/vdir`).

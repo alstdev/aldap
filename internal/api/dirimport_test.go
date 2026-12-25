@@ -29,6 +29,12 @@ func (v *importVault) ImportedScheme(value string) (string, error) {
 
 func (v *importVault) HasOwn(string) (bool, error) { return false, nil }
 
+func (v *importVault) HasImported(key, value string) (bool, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return value != "" && v.hashes[key] == value, nil
+}
+
 func (v *importVault) ImportHash(a vault.Account, value string) (bool, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()

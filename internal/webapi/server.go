@@ -471,6 +471,8 @@ type state struct {
 	portalIdle time.Duration
 	portalFull time.Duration
 	stepUp     time.Duration
+	// tolerance is [totp] tolerance, for the emergency administrator.
+	tolerance int
 	// proof is session_proof: a console session without a signature of
 	// its key for longer ends (SPEC §33.7).
 	proof time.Duration
@@ -564,13 +566,15 @@ func sleep(ctx context.Context, d time.Duration) {
 }
 
 // Configure installs the web clients, the session lifetimes of both
-// applications, the emergency administrator of [web] and the sign-in limits, which are the
-// values of [ratelimit] counted apart from the LDAP limits. The previous
+// applications, the emergency administrator of [web], the tolerance of its
+// 2FA code and the sign-in limits, which are the values of [ratelimit]
+// counted apart from the LDAP limits. The previous
 // state stays on error. Sessions of the emergency administrator end when
 // its name, hash or secret changes.
-func (s *Server) Configure(w config.Web, rl config.Ratelimit, res SecretResolver) error {
+func (s *Server) Configure(w config.Web, rl config.Ratelimit, codes config.TOTP, res SecretResolver) error {
 	st := &state{
-		idle: w.Admin.SessionIdle.D(), full: w.Admin.SessionMax.D(), stepUp: w.Admin.StepUpAfter.D(), proof: w.Admin.SessionProof.D(), permitMax: w.Admin.PermitMax.D(),
+		tolerance: codes.Tolerance,
+		idle:      w.Admin.SessionIdle.D(), full: w.Admin.SessionMax.D(), stepUp: w.Admin.StepUpAfter.D(), proof: w.Admin.SessionProof.D(), permitMax: w.Admin.PermitMax.D(),
 		portalIdle: w.Portal.SessionIdle.D(), portalFull: w.Portal.SessionMax.D(),
 		lim: limits{
 			ip:      limit{max: rl.IP.WebMaxFailures, window: rl.IP.Window.D(), lock: rl.IP.LockDuration.D()},

@@ -138,6 +138,7 @@ func (v Validator) Validate(c *Config) *Report {
 	validateSealDir(c, rep)
 	c.Trusted.validate("trusted_browsers", rep)
 	c.Approve.validate("approve", rep)
+	c.TOTP.validate("totp", rep)
 	validateApprovals(c, rep)
 	validateApproveBy(c, rep)
 	warnTrustedSystems(c, rep)
@@ -3406,6 +3407,21 @@ func (t *TrustedBrowsers) validate(path string, rep *Report) {
 		rep.errorf(path+".idle", "must be between %s and %s", MinTrustedIdle, MaxTrustedIdle)
 	case idle%(24*time.Hour) != 0:
 		rep.errorf(path+".idle", "must be whole days, a multiple of 24h")
+	}
+}
+
+// MaxTOTPTolerance bounds totp.tolerance (SPEC §43.2).
+const MaxTOTPTolerance = 1
+
+// Validate checks the section on its own.
+func (t *TOTP) Validate() error { return sectionError(t.validate, "totp") }
+
+func (t *TOTP) validate(path string, rep *Report) {
+	switch {
+	case t.Tolerance < 0 || t.Tolerance > MaxTOTPTolerance:
+		rep.errorf(path+".tolerance", "must be 0 or %d", MaxTOTPTolerance)
+	case t.Tolerance > 0:
+		rep.warnf(path+".tolerance", "%d: a 2FA code works for up to a minute and a half instead of 30 seconds; prefer 0 with exact clocks on the server and the phones", t.Tolerance)
 	}
 }
 

@@ -299,9 +299,9 @@ list is refused.
   left out of `types`; when none is left, the answer is `403`.
 - `alerts` of `GET session` and of the answers to a sign-in and to `POST step-up` are the alerts that
   hold now (SPEC §42.2). The role `admin` gets what each is about; the roles below it get `cause` and
-  `since` only, one of each cause with the earliest time, and nothing of `log_seal` and
-  `ended_access`: the log of actions with personal data and the list of deleted and blocked people
-  are for `admin`.
+  `since` only, one of each cause with the earliest time, and nothing of `log_seal`,
+  `ended_access` and `breached_list`: the log of actions with personal data, the list of deleted and
+  blocked people and the check of passwords are for `admin`.
 - A refusal has `error`, `code` and the fields a form needs, no more.
 
 What `admin` sees without the permission of the server (SPEC §33.3): every value of the key of

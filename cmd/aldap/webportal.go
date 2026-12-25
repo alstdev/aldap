@@ -536,23 +536,23 @@ func portalCaptureSignIn(ctx context.Context, capture *migrate.Capture, v *vault
 
 // PortalCode implements webapi.Portal: an account with a role in the
 // console signs in only with a code of the 2FA connected with a link.
-func (c *controller) PortalCode(key, code string) (bool, error) {
+func (c *controller) PortalCode(key, code string) error {
 	v, err := c.ownPasswords()
 	if err != nil {
-		return false, err
+		return err
 	}
 	role, linked, err := v.consoleTOTP(key)
 	if err != nil {
-		return false, vaultAPIError(err)
+		return vaultAPIError(err)
 	}
 	if role && !linked {
-		return false, nil
+		return webapi.ErrCode
 	}
-	ok, err := v.pw.CheckTOTP(key, code)
-	if errors.Is(err, vault.ErrNotFound) {
-		return false, nil // reset meanwhile: the person signs in again
+	state, err := v.pw.CheckTOTP(key, code)
+	if err != nil && !errors.Is(err, vault.ErrNotFound) {
+		return vaultAPIError(err)
 	}
-	return ok, vaultAPIError(err)
+	return codeRefusal(state) // wrong when reset meanwhile: the person signs in again
 }
 
 // PortalAccess implements webapi.Portal.
@@ -790,14 +790,11 @@ func (c *controller) PortalLinkPassword(ctx context.Context, name, link, passwor
 		confirm := func() error { return nil }
 		if need {
 			confirm = func() error {
-				ok, err := v.pw.CheckTOTP(acct.Key, code)
-				switch {
-				case err != nil:
+				state, err := v.pw.CheckTOTP(acct.Key, code)
+				if err != nil {
 					return err
-				case !ok:
-					return webapi.ErrCode
 				}
-				return nil
+				return codeRefusal(state)
 			}
 		}
 		return v.pw.SetPasswordAfter(ctx, *acct, []byte(password), vault.ViaLink, confirm)
@@ -918,22 +915,19 @@ func portalConfirm(ctx context.Context, v *vaultState, key, current, code string
 	if !enrolled {
 		return nil, nil
 	}
-	ok, err := v.pw.TOTPValid(key, code)
+	state, err := v.pw.TOTPValid(key, code)
 	if err != nil && !errors.Is(err, vault.ErrNotFound) {
 		return nil, vaultAPIError(err)
 	}
-	if !ok {
-		return nil, webapi.ErrCode
+	if err := codeRefusal(state); err != nil {
+		return nil, err
 	}
 	return func() error {
-		ok, err := v.pw.CheckTOTP(key, code)
-		switch {
-		case err != nil && !errors.Is(err, vault.ErrNotFound):
+		state, err := v.pw.CheckTOTP(key, code)
+		if err != nil && !errors.Is(err, vault.ErrNotFound) {
 			return vaultAPIError(err)
-		case !ok:
-			return webapi.ErrCode
 		}
-		return nil
+		return codeRefusal(state)
 	}, nil
 }
 
@@ -991,7 +985,7 @@ func (c *controller) PortalTOTPConfirm(ctx context.Context, key, password, code 
 	acct := vaultAccount(u.acct)
 	if err := v.pw.EnrollTOTP(acct, p.secret, code, acct.Name, vault.OriginSelf); err != nil {
 		if errors.Is(err, vault.ErrCode) {
-			return webapi.ErrCode
+			return codeError(err)
 		}
 		return vaultAPIError(err)
 	}

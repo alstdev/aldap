@@ -150,7 +150,7 @@ func newEnv(t *testing.T, opts ...envOpt) *env {
 		opt(&e.web, &e.rl, &o)
 	}
 	e.s = New(o)
-	if err := e.s.Configure(e.web, e.rl, secret.Resolver{}); err != nil {
+	if err := e.s.Configure(e.web, e.rl, config.TOTP{}, secret.Resolver{}); err != nil {
 		t.Fatal(err)
 	}
 	e.clk.after = func(now time.Time) {

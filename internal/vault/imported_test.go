@@ -122,7 +122,7 @@ func TestImportedScheme(t *testing.T) {
 func TestImportHash_ReplacedAtSignIn(t *testing.T) {
 	ctx := context.Background()
 	for _, value := range []string{sshaValue, ssha256Value, ssha512Value, argon2idVal, argon2iVal, bcryptValue} {
-		f := newFixture(t)
+		f := newFixture(t, everyKind)
 		changed, err := f.v.ImportHash(alice, value)
 		if err != nil || !changed {
 			t.Fatalf("ImportHash: %v %v", changed, err)

@@ -31,7 +31,7 @@ const (
 	ReasonTooLarge = "too_large" // the list, or all lists together, is larger than 256 MiB
 	ReasonFormat   = "format"    // the list is not in the format of breached_file
 	ReasonShrunk   = "shrunk"    // the list has less than half of the entries of the copy
-	ReasonDamaged  = "damaged"   // the stored copy cannot be read
+	ReasonDamaged  = "damaged"   // the stored copy cannot be read or is not what was downloaded
 	ReasonTimeout  = "timeout"   // no answer in time
 	ReasonNetwork  = "network"   // the connection failed
 	ReasonStore    = "store"     // the copy could not be written

@@ -217,9 +217,10 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
   entries, reason), `passwords` (moved, kept, without, `unsafe` by scheme with the accounts),
   `updated` (with the fields), `created` and `notes`; an updated or created group has the new
   members in `added`, a user `state` (`active`, `disabled`, `expired`) when it is new or changes.
-  `matched` names the accounts already here that the file names by the login alone: `same_login`
+  `matched` names accounts already here. Those the file names by the login alone: `same_login`
   (left as it is) or, with `update=true`, `linked` (gets the identifier of the source, and the
-  password when it has none). `roles` names who gets (`role_gained`) or loses (`role_lost`) a role
+  password when it has none). Those linked to the entry of the file before, without an own password,
+  for which the file has a hash: `password_left` (not moved) or, with `update=true`, `password_moved`. `roles` names who gets (`role_gained`) or loses (`role_lost`) a role
   of the console, `field` is its group. Password hashes are never in an answer.
 - End of keeping passwords at sign-in (SPEC §26.3): `PUT /v1/dir/import/capture {"until": "2026-12-31T23:59:59Z"}`
   sets it in place of `migration.capture_until`, `DELETE` returns to the configuration: `204`;

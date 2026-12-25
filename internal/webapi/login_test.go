@@ -33,7 +33,7 @@ func TestEmergencyLogin(t *testing.T) {
 	e := newEnv(t)
 	// The limits are out of the way here: TestLoginLimits covers them.
 	e.rl.IP.WebMaxFailures, e.rl.Account.MaxFailures = 1000, 1000
-	if err := e.s.Configure(e.web, e.rl, secret.Resolver{}); err != nil {
+	if err := e.s.Configure(e.web, e.rl, config.TOTP{}, secret.Resolver{}); err != nil {
 		t.Fatal(err)
 	}
 	if r := e.do(req{method: "GET", path: adminPrefix + "info", token: adminToken}); r.status != http.StatusOK || string(bytes.TrimSpace(r.body)) != `{"kinds":["emergency"],"password":"directory"}` {
@@ -559,7 +559,7 @@ func TestConfigure(t *testing.T) {
 		"missing secret": mut(func(w *config.Web) { w.Admin.EmergencyTOTPSecret = "" }),
 		"missing hash":   mut(func(w *config.Web) { w.Admin.EmergencyPasswordHash = "" }),
 	} {
-		err := e.s.Configure(w, e.rl, secret.Resolver{})
+		err := e.s.Configure(w, e.rl, config.TOTP{}, secret.Resolver{})
 		if err == nil {
 			t.Errorf("%s: accepted", name)
 			continue
@@ -574,23 +574,23 @@ func TestConfigure(t *testing.T) {
 		}
 	}
 	// A reload that leaves the emergency administrator as it is keeps the sessions.
-	if err := e.s.Configure(mut(func(w *config.Web) { w.Admin.SessionIdle = config.Duration(20 * time.Minute) }), e.rl, secret.Resolver{}); err != nil || !alive() {
+	if err := e.s.Configure(mut(func(w *config.Web) { w.Admin.SessionIdle = config.Duration(20 * time.Minute) }), e.rl, config.TOTP{}, secret.Resolver{}); err != nil || !alive() {
 		t.Fatalf("reload: %v, alive %v", err, alive())
 	}
 	// A token taken out stops working at once.
-	if err := e.s.Configure(mut(func(w *config.Web) { w.Clients = w.Clients[1:] }), e.rl, secret.Resolver{}); err != nil {
+	if err := e.s.Configure(mut(func(w *config.Web) { w.Clients = w.Clients[1:] }), e.rl, config.TOTP{}, secret.Resolver{}); err != nil {
 		t.Fatal(err)
 	}
 	if r := e.do(req{method: "GET", path: adminPrefix + "info", token: adminToken}); r.status != http.StatusUnauthorized {
 		t.Errorf("a removed client still calls: %d", r.status)
 	}
-	if err := e.s.Configure(testWeb(), e.rl, secret.Resolver{}); err != nil || !alive() {
+	if err := e.s.Configure(testWeb(), e.rl, config.TOTP{}, secret.Resolver{}); err != nil || !alive() {
 		t.Fatalf("back: %v", err)
 	}
 	// A new secret ends the sessions of the emergency administrator.
 	if err := e.s.Configure(mut(func(w *config.Web) {
 		w.Admin.EmergencyTOTPSecret = secret.Inline(totp.EncodeSecret([]byte("another-secret-of-20")))
-	}), e.rl, secret.Resolver{}); err != nil {
+	}), e.rl, config.TOTP{}, secret.Resolver{}); err != nil {
 		t.Fatal(err)
 	}
 	if alive() {
@@ -600,11 +600,11 @@ func TestConfigure(t *testing.T) {
 		t.Errorf("EmergencyTOTPSecret = %q, %v", user, ok)
 	}
 	// Removing it ends them too.
-	if err := e.s.Configure(testWeb(), e.rl, secret.Resolver{}); err != nil {
+	if err := e.s.Configure(testWeb(), e.rl, config.TOTP{}, secret.Resolver{}); err != nil {
 		t.Fatal(err)
 	}
 	l = e.login()
-	if err := e.s.Configure(mut(func(w *config.Web) { withoutEmergency(w, nil, nil) }), e.rl, secret.Resolver{}); err != nil {
+	if err := e.s.Configure(mut(func(w *config.Web) { withoutEmergency(w, nil, nil) }), e.rl, config.TOTP{}, secret.Resolver{}); err != nil {
 		t.Fatal(err)
 	}
 	if alive() {
@@ -699,7 +699,7 @@ func TestNoSecretsInOutput_Web(t *testing.T) {
 	} else {
 		add(r)
 	}
-	if err := e.s.Configure(testWeb(), e.rl, secret.Resolver{}); err != nil {
+	if err := e.s.Configure(testWeb(), e.rl, config.TOTP{}, secret.Resolver{}); err != nil {
 		t.Fatal(err)
 	}
 	evs, err := json.Marshal(e.ev.all())

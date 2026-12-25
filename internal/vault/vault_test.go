@@ -106,6 +106,11 @@ func newStore(t *testing.T) (*store.Store, string, []byte, []byte) {
 }
 
 // newFixture returns a vault over a fresh, open store with fast hashes.
+// everyKind asks for a character of every kind.
+func everyKind(c *Config) {
+	c.Policy.RequireUpper, c.Policy.RequireLower, c.Policy.RequireDigit, c.Policy.RequireSymbol = true, true, true, true
+}
+
 func newFixture(t *testing.T, mods ...func(*Config)) *fixture {
 	t.Helper()
 	st, dir, h1, h2 := newStore(t)

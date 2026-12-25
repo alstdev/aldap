@@ -24,6 +24,7 @@ var alertCauses = map[string]func(*daemon) []api.Alert{
 	api.AlertDisk:        (*daemon).diskAlerts,
 	api.AlertSeal:        (*daemon).sealAlerts,
 	api.AlertEnded:       (*daemon).endedAlerts,
+	api.AlertBreached:    (*daemon).breachedAlerts,
 }
 
 // alerts lists the alerts that hold now, in the order of their causes.

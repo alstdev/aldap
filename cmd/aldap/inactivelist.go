@@ -276,12 +276,12 @@ func (c *controller) PortalRestoreAccess(ctx context.Context, key, profile, code
 			return err
 		}
 	}
-	ok, err := v.pw.CheckTOTP(key, code)
-	switch {
-	case err != nil && !errors.Is(err, vault.ErrNotFound):
+	state, err := v.pw.CheckTOTP(key, code)
+	if err != nil && !errors.Is(err, vault.ErrNotFound) {
 		return vaultAPIError(err)
-	case !ok:
-		return webapi.ErrCode
+	}
+	if err := codeRefusal(state); err != nil {
+		return err
 	}
 	return d.restoreInactive(ctx, v, key, u.acct.Name(), profile, u.acct.Name(), api.RestoreSourcePortal)
 }

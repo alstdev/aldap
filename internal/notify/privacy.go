@@ -87,6 +87,7 @@ var notifyData = map[string][]string{
 	events.DiskOK:              {"volume", "free_percent"},
 	events.BreachedListUpdated: {"source_host", "entries"},
 	events.BreachedListFailed:  {"source_host", "reason"},
+	events.BreachedListMissing: {"sources"},
 	// The count only: password_breached and password_must_change name
 	// a person and are refused in the events of a channel (SPEC §31.9).
 	events.BreachedPasswordsFound: {"count"},

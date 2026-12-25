@@ -35,6 +35,12 @@ func (v *fakeVault) HasOwn(key string) (bool, error) {
 	return v.own[key], nil
 }
 
+func (v *fakeVault) HasImported(key, value string) (bool, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return value != "" && v.hashes[key] == value, nil
+}
+
 func (v *fakeVault) ImportedScheme(value string) (string, error) {
 	if v.costly != "" && value == v.costly {
 		return "{ARGON2}", vault.ErrHashCost
@@ -742,7 +748,7 @@ userPassword: ` + heavy + `
 	// A failing vault is counted, not fatal.
 	f.v.fail = true
 	f.v.hashes = map[string]string{}
-	rep = f.apply(t, data, Options{Format: FormatLDIF, Unit: target.ID})
+	rep = f.apply(t, data, Options{Format: FormatLDIF, Unit: target.ID, Update: true})
 	if rep.Passwords.Failed != 1 {
 		t.Errorf("failed: %+v", rep.Passwords)
 	}

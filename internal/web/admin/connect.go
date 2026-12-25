@@ -175,7 +175,7 @@ func policyText(p *ui.Page, minLength int, refusal *core.Error) string {
 		switch r {
 		case core.RuleOrgWords:
 			return p.T("connect.password.error.org_words", "words", strings.Join(refusal.Words, ", "))
-		case "other_password", "history", "breached":
+		case core.RuleOtherPassword, core.RuleAppPassword, core.RuleHistory, core.RuleBreached:
 			return p.T("connect.password.error." + r)
 		case "min_length":
 			if minLength > 0 {

@@ -104,6 +104,7 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.DiskLow:                      {"volume": "store", "free_percent": 7},
 		events.DiskOK:                       {"volume": "store", "free_percent": 21},
 		events.BreachedListUpdated:          {"source_host": "lists.example.org", "entries": 99840},
+		events.BreachedListMissing:          {"sources": 1},
 		events.BreachedListFailed:           {"source_host": "lists.example.org", "reason": "timeout"},
 		events.AppPasswordSet:               {"kind": "generated"},
 		events.AppPasswordRevoked:           {"by": "anna.admin"},

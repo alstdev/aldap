@@ -17,6 +17,8 @@ const (
 	AlertSeal = "log_seal"
 	// AlertEnded is for the role admin only (SPEC §42.12).
 	AlertEnded = "ended_access"
+	// AlertBreached is for the role admin only (SPEC §31.8).
+	AlertBreached = "breached_list"
 )
 
 // Reasons of AlertEnded and of ended_access_failed.
@@ -30,7 +32,7 @@ const (
 )
 
 // AlertCauses lists every cause in the order the alerts are shown.
-var AlertCauses = []string{AlertDirectory, AlertStoreLocked, AlertBackup, AlertLockdown, AlertAttack, AlertHeld, AlertDisk, AlertSeal, AlertEnded}
+var AlertCauses = []string{AlertDirectory, AlertStoreLocked, AlertBackup, AlertLockdown, AlertAttack, AlertHeld, AlertDisk, AlertSeal, AlertEnded, AlertBreached}
 
 // Reasons of AlertBackup besides those of store_backup_failed.
 const (
@@ -66,7 +68,9 @@ type Alert struct {
 func AlertsBelowAdmin(all []Alert) []Alert {
 	out := make([]Alert, 0, len(all))
 	for i := range all {
-		if all[i].Cause != AlertSeal && all[i].Cause != AlertEnded {
+		switch all[i].Cause {
+		case AlertSeal, AlertEnded, AlertBreached:
+		default:
 			out = append(out, all[i])
 		}
 	}

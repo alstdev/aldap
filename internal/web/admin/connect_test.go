@@ -75,6 +75,7 @@ func TestConnect_Flow(t *testing.T) {
 		{"mismatch", consoleNew, consoleNew + "x", http.StatusBadRequest, "connect.password.error.mismatch", ""},
 		{"short", consoleShort, consoleShort, http.StatusBadRequest, "", "The password is too short: use at least 16 characters."},
 		{"work password", testPassword + " work", testPassword + " work", http.StatusBadRequest, "connect.password.error.other_password", ""},
+		{"application password", testPassword + " mail", testPassword + " mail", http.StatusBadRequest, "connect.password.error.app_password", ""},
 		{"huge", strings.Repeat("a", 1025), strings.Repeat("a", 1025), http.StatusBadRequest, "connect.password.error.rules", ""},
 	} {
 		r := e.post(pathLinkPass, linkPasswordForm(tc.password, tc.repeat))

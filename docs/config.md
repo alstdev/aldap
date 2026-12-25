@@ -270,10 +270,10 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `vault.policy` | table |  | Password policy: the starting values; values changed in the administrator panel are kept in the store and take precedence. |
 | `vault.policy.min_length` | int | `15` | Least number of characters (8-128); below 15 the configuration check warns. |
 | `vault.policy.max_length` | int | `128` | Largest number of characters (min_length-1024). |
-| `vault.policy.require_upper` | bool | `true` | At least one upper-case letter. |
-| `vault.policy.require_lower` | bool | `true` | At least one lower-case letter. |
-| `vault.policy.require_digit` | bool | `true` | At least one digit. |
-| `vault.policy.require_symbol` | bool | `true` | At least one of the 32 ASCII punctuation characters. |
+| `vault.policy.require_upper` | bool | `false` | At least one upper-case letter. |
+| `vault.policy.require_lower` | bool | `false` | At least one lower-case letter. |
+| `vault.policy.require_digit` | bool | `false` | At least one digit. |
+| `vault.policy.require_symbol` | bool | `false` | At least one of the 32 ASCII punctuation characters. |
 | `vault.policy.ascii_only` | bool | `true` | Only printable ASCII characters (0x20-0x7E). Off: any UTF-8 text, compared byte for byte as the client sends it. |
 | `vault.policy.deny_username` | bool | `true` | The password must not contain the user's name (account name, the part of the UPN or mail before @; names shorter than 3 characters are not looked for), ignoring case. |
 | `vault.policy.deny_org_words` | bool | `true` | The password must not contain a word of the organization, ignoring case. The core collects the words itself: insigno and aldap; the words of [web.portal] org_name and [privacy] controller_name; the parts of the host of [web.portal] base_url and of the domain of the person's UPN and mail; the dc= parts of the root of the directory; the names of the profiles and their title. A word is 4-64 letters and digits; the last part of a host, of a domain and of the root (org, com, local) is not taken. Off: the console and the configuration check warn. |
@@ -303,6 +303,8 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `vault.nt_hash` | table |  | NT hash of the Insigno passwords of the members of one group. |
 | `vault.nt_hash.enabled` | bool | `false` | Keep the NT hash of the Insigno password of the members of group, sealed in the store, whenever a password is set, changed or kept. It is equivalent to the password; nothing reads it yet and the configuration check warns. Off deletes every NT hash. |
 | `vault.nt_hash.group` | string |  | DN of the group whose members (nested groups included) get an NT hash; required with enabled. It lies under the base_dn of exactly one upstream (vault) or under directory.local.base_dn (standalone). An account that leaves the group loses its NT hash at the next read of the members. |
+| `totp` | table |  | 2FA codes, wherever one is checked: the user page, the administrator panel, applications and the connection of 2FA. |
+| `totp.tolerance` | int | `0` | How many neighboring 30-second steps before and after the current one a 2FA code is accepted for: 0 (a code works only while the app shows it; the clocks of the server and the phones must be exact) or 1 (the configuration check warns). A right code of a neighboring step that is not accepted does not count as a failed attempt. |
 | `web` | table |  | Administrator panel and user page. |
 | `web.listen` | string |  | Listen address of the API for the web containers (administrator panel, user page); empty: off. Served over TLS only. |
 | `web.tls` | table |  | TLS of the listener; mandatory with listen. |

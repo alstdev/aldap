@@ -44,6 +44,10 @@ const (
 	// ReasonTOTPInvalid: the 2FA code after the password is wrong, used
 	// or missing.
 	ReasonTOTPInvalid Reason = "totp_invalid"
+	// ReasonTOTPNeighbor: the 2FA code is the right one of the 30 seconds
+	// before or after, which totp.tolerance leaves out (SPEC §43.2). Nobody
+	// guessed it: it counts against nobody.
+	ReasonTOTPNeighbor Reason = "totp_neighbor"
 	// ReasonTOTPReplayed: the 2FA code was used already in a profile
 	// whose passwords the directory checks (SPEC §35.2); the password was
 	// not checked.

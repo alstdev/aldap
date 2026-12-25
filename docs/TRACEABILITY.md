@@ -834,7 +834,7 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 
 | ID | Вимога (коротко) | Код | Тест(и) | Статус |
 |---|---|---|---|---|
-| 19.1-1 | RFC 6238: SHA-1, 6 цифр, крок 30 с, поточний крок ±1 | `internal/totp/totp.go` (`Code`, `Verify`) | `TestCode_RFC6238`, `TestVerify_Window`, `TestStep_Boundaries`, `TestVerify_NearEpoch` | виконано |
+| 19.1-1 | RFC 6238: SHA-1, 6 цифр, крок 30 с, поточний крок; сусідні — за `totp.tolerance` | `internal/totp/totp.go` (`Code`, `Verify`) | `TestCode_RFC6238`, `TestVerify_Window`, `TestStep_Boundaries`, `TestVerify_NearEpoch` | виконано |
 | 19.1-2 | Секрет — 160 бітів, у сховищі зашифрований | `totp.go` (`NewSecret`), `internal/vault/totp.go` (`EnrollTOTP`, `putTOTP`) | `TestNewSecret`, `TestTOTP_Enroll`, `TestNoSecretsInOutput_OwnPasswords` | виконано |
 | 19.1-3 | Використаний крок для того самого акаунта вдруге не приймається (крім §19.3) | `vault/totp.go` (`CheckTOTP`) | `TestTOTP_StepUsedOnce`, `TestVerify_Refusals` | виконано |
 | 19.1-4 | Хибні коди рахують ті самі лічильники, що й хибні паролі | `internal/webapi/counters.go`, `internal/vdir/bind.go` (`PostBind`) | `TestPortal_TwoSteps`, `TestAudit25e_CodeBurst_KeepsAccountLimit` | виконано |

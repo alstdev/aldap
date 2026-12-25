@@ -333,8 +333,12 @@ func (h *hasher) setStored(p Params) {
 // work estimates the time of a computation with p: memory times passes,
 // shared by the lanes.
 func (p Params) work() uint64 {
-	return uint64(p.Memory) * uint64(p.Time) / uint64(max(p.Threads, 1))
+	return p.passes() / uint64(max(p.Threads, 1))
 }
+
+// passes is what a computation with p takes of the processor, however many
+// lanes share it: memory times passes.
+func (p Params) passes() uint64 { return uint64(p.Memory) * uint64(p.Time) }
 
 var b64 = base64.RawStdEncoding
 

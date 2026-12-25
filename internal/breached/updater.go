@@ -82,6 +82,38 @@ type Copy struct {
 	Size int64
 	// Version changes with the content.
 	Version string
+	// Size and Sum the copy had when it was downloaded; nothing for one
+	// that is known as damaged.
+	WantSize int64
+	WantSum  string
+}
+
+// ErrChanged reports a copy that is not what was downloaded: it lost a part
+// or was changed on the disk.
+var ErrChanged = errors.New("the stored copy is not the one that was downloaded")
+
+// Read reads the copy within maxEntries. The list of a copy that is not
+// what was downloaded comes with ErrChanged: what is left of it still
+// refuses its passwords until the whole list is here again.
+func (c *Copy) Read(maxEntries int) (*vault.Breached, error) {
+	f, err := os.Open(c.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close() //nolint:errcheck // read-only
+	sum := sha256.New()
+	in := io.TeeReader(f, sum)
+	list, err := vault.ReadBreached(in, maxEntries)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := io.Copy(io.Discard, in); err != nil { // max_entries ends the reading early
+		return nil, err
+	}
+	if c.WantSize != 0 && c.Size != c.WantSize || c.WantSum != "" && hex.EncodeToString(sum.Sum(nil)) != c.WantSum {
+		return list, ErrChanged
+	}
+	return list, nil
 }
 
 // meta is kept next to each copy.
@@ -93,8 +125,10 @@ type meta struct {
 	Attempt    time.Time `json:"last_attempt,omitzero"`
 	Downloaded time.Time `json:"downloaded,omitzero"`
 	Size       int64     `json:"size"`
-	Entries    int       `json:"entries"`
-	Error      string    `json:"error,omitempty"`
+	// Sum is the SHA-256 of the copy, in hex.
+	Sum     string `json:"sha256,omitempty"`
+	Entries int    `json:"entries"`
+	Error   string `json:"error,omitempty"`
 }
 
 type source struct {
@@ -352,7 +386,7 @@ func (u *Updater) download(ctx context.Context, src *source, maxEntries int) boo
 	u.mu.Unlock()
 	m.Attempt = u.o.Now()
 	host := m.Host
-	got, entries, f := u.fetch(ctx, src.link, src.id, m, maxEntries)
+	got, now, f := u.fetch(ctx, src.link, src.id, m, maxEntries)
 	replaced := false
 	switch {
 	case f != nil:
@@ -362,9 +396,9 @@ func (u *Updater) download(ctx context.Context, src *source, maxEntries int) boo
 		m.Error, m.Success = "", m.Attempt
 	default:
 		m.Error, m.Success, m.Downloaded = "", m.Attempt, m.Attempt
-		m.ETag, m.Modified, m.Size, m.Entries = got.ETag, got.Modified, got.Size, entries
+		m.ETag, m.Modified, m.Size, m.Sum, m.Entries = got.ETag, got.Modified, got.Size, now.sum, now.entries
 		replaced = true
-		u.o.Log.Info("list of breached passwords downloaded", "host", host, "entries", entries, "bytes", got.Size)
+		u.o.Log.Info("list of breached passwords downloaded", "host", host, "entries", now.entries, "bytes", got.Size)
 	}
 	if err := u.writeMeta(src.id, m); err != nil {
 		u.o.Log.Error("state of a list of breached passwords not written", "host", host, "err", err)
@@ -392,17 +426,25 @@ func (u *Updater) download(ctx context.Context, src *source, maxEntries int) boo
 	return replaced
 }
 
+// checked is what a file of a list has.
+type checked struct {
+	entries int
+	sum     string // SHA-256, in hex
+}
+
 // fetch downloads into the .partial file, checks its format and renames
 // it over the copy; on any failure the copy stays as it was.
-func (u *Updater) fetch(ctx context.Context, link, id string, m meta, maxEntries int) (fetched, int, *Failure) {
+func (u *Updater) fetch(ctx context.Context, link, id string, m meta, maxEntries int) (fetched, checked, *Failure) {
 	had, err := checkFile(u.path(id, ".txt"), maxEntries)
-	if err != nil {
-		m.ETag, m.Modified = "", "" // no copy that can be read: an unconditional request
+	if err != nil || had.sum != m.Sum {
+		// No copy that can be read, or not the one the server would
+		// confirm: an unconditional request.
+		m.ETag, m.Modified = "", ""
 	}
 	partial := u.path(id, ".txt.partial")
 	f, err := os.OpenFile(partial, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) //nolint:gosec // G304: a file of the updater, named by the digest of the link
 	if err != nil {
-		return fetched{}, 0, fail(ReasonStore, "%v", err)
+		return fetched{}, checked{}, fail(ReasonStore, "%v", err)
 	}
 	defer os.Remove(partial) //nolint:errcheck // gone after the rename
 	u.mu.Lock()
@@ -416,38 +458,47 @@ func (u *Updater) fetch(ctx context.Context, link, id string, m meta, maxEntries
 		failure = fail(ReasonStore, "%v", err)
 	}
 	if failure != nil || got.NotModified {
-		return got, 0, failure
+		return got, checked{}, failure
 	}
-	entries, err := checkFile(partial, maxEntries)
+	now, err := checkFile(partial, maxEntries)
 	switch {
 	case err != nil:
-		return got, 0, fail(ReasonFormat, "%v", err)
-	case 2*entries < had:
+		return got, checked{}, fail(ReasonFormat, "%v", err)
+	case 2*now.entries < had.entries:
 		// Passwords do not leave such a list by half: this is another
 		// file, or a part of it.
-		return got, 0, fail(ReasonShrunk, "%d entries, the copy has %d", entries, had)
+		return got, checked{}, fail(ReasonShrunk, "%d entries, the copy has %d", now.entries, had.entries)
 	}
 	if err := os.Rename(partial, u.path(id, ".txt")); err != nil {
-		return got, 0, fail(ReasonStore, "%v", err)
+		return got, checked{}, fail(ReasonStore, "%v", err)
 	}
-	return got, entries, nil
+	return got, now, nil
 }
 
-func checkFile(path string, maxEntries int) (int, error) {
+func checkFile(path string, maxEntries int) (checked, error) {
 	f, err := os.Open(path) //nolint:gosec // G304: a file of the updater, named by the digest of the link
 	if err != nil {
-		return 0, err
+		return checked{}, err
 	}
 	defer f.Close() //nolint:errcheck // read-only
+	sum := sha256.New()
+	in := io.TeeReader(f, sum)
 	head := make([]byte, sniffed)
-	n, err := io.ReadFull(f, head)
+	n, err := io.ReadFull(in, head)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-		return 0, err
+		return checked{}, err
 	}
 	if isMarkup(head[:n]) {
-		return 0, errMarkup
+		return checked{}, errMarkup
 	}
-	return vault.CheckBreached(io.MultiReader(bytes.NewReader(head[:n]), f), maxEntries)
+	entries, err := vault.CheckBreached(io.MultiReader(bytes.NewReader(head[:n]), in), maxEntries)
+	if err != nil {
+		return checked{}, err
+	}
+	if _, err := io.Copy(io.Discard, in); err != nil { // max_entries ends the check early
+		return checked{}, err
+	}
+	return checked{entries: entries, sum: hex.EncodeToString(sum.Sum(nil))}, nil
 }
 
 // sniffed is how much http.DetectContentType looks at.
@@ -474,14 +525,15 @@ func (u *Updater) Copies() []Copy {
 		if err != nil {
 			continue
 		}
-		out = append(out, Copy{ID: src.id, Path: p, Size: st.Size(),
+		out = append(out, Copy{ID: src.id, Path: p, Size: st.Size(), WantSize: src.m.Size, WantSum: src.m.Sum,
 			Version: fmt.Sprintf("%d/%d", st.Size(), st.ModTime().UnixNano())})
 	}
 	return out
 }
 
-// Damaged reports that the copy of a link cannot be read: it counts as
-// never downloaded, and the next request asks for the whole list. The
+// Damaged reports that the copy of a link cannot be read or is not what
+// was downloaded: it counts as never downloaded, and the next request asks
+// for the whole list. The
 // download comes at once, or RetryAfter after the last one, so that a
 // disk that damages every copy starts no endless downloads.
 func (u *Updater) Damaged(id string) {

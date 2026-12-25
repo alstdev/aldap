@@ -213,6 +213,8 @@ func (v *vaultState) goodCode(key, code string) (step uint64, reason string, err
 		return 0, webapi.ReasonNotEnrolled, nil // reset meanwhile
 	case err != nil:
 		return 0, "", err
+	case state == vault.CodeNeighbor:
+		return 0, webapi.ReasonTOTPNeighbor, nil
 	case state == vault.CodeUsed:
 		return 0, webapi.ReasonTOTPReplayed, nil
 	case state != vault.CodeGood:
@@ -340,7 +342,7 @@ func (c *controller) PortalEnrolConfirm(key, code string, addr netip.Addr) error
 	acct := vaultAccount(u.acct)
 	if err := v.twofa.EnrollTOTP(acct, p.secret, code, acct.Name, vault.OriginWindow); err != nil {
 		if errors.Is(err, vault.ErrCode) {
-			return webapi.ErrCode
+			return codeError(err)
 		}
 		return vaultAPIError(err)
 	}

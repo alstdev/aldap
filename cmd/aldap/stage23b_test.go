@@ -81,9 +81,14 @@ func startPanelGroups(t *testing.T, mode, groups, extra, appExtra string) *panel
 // the directory from a directory copy.
 const replicaApp = "cache.mode = \"replica\"\ncache.sync_interval = \"1h\"\n"
 
-// startPanelProfile is startPanelGroups with the whole of [profile.app].
+// startPanelProfile is startPanelGroups with the whole of [profile.app]. The
+// tests of a second factor type several codes within one step: without a
+// [totp] of their own they accept the neighboring ones.
 func startPanelProfile(t *testing.T, mode, groups, extra, app string) *panelRun {
 	t.Helper()
+	if strings.Contains(app, "second_factor") && !strings.Contains(extra, "[totp]") {
+		extra += neighborCodes
+	}
 	clk := &webClock{t: time.Now().UTC().Truncate(time.Second)}
 	orig := vaultClock
 	vaultClock = clk.now

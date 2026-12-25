@@ -45,7 +45,7 @@ var subjects = map[string]Subject{
 	StoreBackupDownloaded: AboutServer, PrivacySealFailed: AboutServer, PrivacyLogMismatch: AboutServer, EndedAccessRepeated: AboutServer, EndedAccessFailed: AboutServer,
 	DiskLow: AboutServer, DiskOK: AboutServer,
 	SyncHeld: AboutServer, SyncApproved: AboutServer, SyncRejected: AboutServer, SyncExpiryWarning: AboutServer,
-	BreachedListUpdated: AboutServer, BreachedListFailed: AboutServer, BreachedPasswordsFound: AboutServer,
+	BreachedListUpdated: AboutServer, BreachedListFailed: AboutServer, BreachedListMissing: AboutServer, BreachedPasswordsFound: AboutServer,
 	ConsolePasswordSet: AboutServer, ConsolePasswordRemoved: AboutServer, ServerRequest: AboutServer, ConfigChanged: AboutServer,
 	AdminAction: AboutServer, AdminDenied: AboutServer, SettingsChanged: AboutServer, DirImport: AboutServer,
 	NoticePublished: AboutServer, NoticeAcknowledged: AboutServer,

@@ -35,8 +35,9 @@ const ViaImport = "import"
 const (
 	MaxImportedShaCryptRounds = 1000000
 	MaxImportedBcryptCost     = 14
-	// MaxImportedArgon2Factor bounds the memory and the work of an imported
-	// argon2 hash: this many times those of [vault.hash].
+	// MaxImportedArgon2Factor bounds the memory, the time and the use of
+	// the processor of an imported argon2 hash: this many times those of
+	// [vault.hash].
 	MaxImportedArgon2Factor = 4
 	minImportedSalt         = 4
 	// maxShaCryptPassword is the longest password SHA-crypt is computed
@@ -117,10 +118,10 @@ func (v *Vault) importedWithin(l legacyHash) error {
 	if l.kind != kindArgon2 {
 		return nil
 	}
-	own := v.h.params()
-	memory := max(own.Memory, MinMemoryKiB)
-	work := max(own.work(), Params{Memory: MinMemoryKiB, Time: MinTime, Threads: MinThreads}.work())
-	if l.params.Memory > MaxImportedArgon2Factor*memory || l.params.work() > MaxImportedArgon2Factor*work {
+	own, least := v.h.params(), Params{Memory: MinMemoryKiB, Time: MinTime, Threads: MinThreads}
+	if l.params.Memory > MaxImportedArgon2Factor*max(own.Memory, least.Memory) ||
+		l.params.work() > MaxImportedArgon2Factor*max(own.work(), least.work()) ||
+		l.params.passes() > MaxImportedArgon2Factor*max(own.passes(), least.passes()) {
 		return ErrHashCost
 	}
 	return nil
@@ -356,6 +357,19 @@ func (v *Vault) HasOwn(key string) (bool, error) {
 	switch {
 	case err == nil:
 		return !r.Imported, nil
+	case errors.Is(err, ErrNotFound):
+		return false, nil
+	}
+	return false, err
+}
+
+// HasImported reports whether value is the hash an import kept for the
+// account, still waiting for the first sign-in.
+func (v *Vault) HasImported(key, value string) (bool, error) {
+	r, err := v.password(key)
+	switch {
+	case err == nil:
+		return r.Imported && subtle.ConstantTimeCompare([]byte(r.Hash), []byte(value)) == 1, nil
 	case errors.Is(err, ErrNotFound):
 		return false, nil
 	}

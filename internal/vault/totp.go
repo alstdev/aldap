@@ -129,7 +129,7 @@ func validOrigin(o string) bool {
 }
 
 // EnrollTOTP connects 2FA: the secret is kept once code confirms it
-// (ErrCode otherwise). by names who did it: the account itself or an
+// (ErrCode or ErrCodeNeighbor otherwise). by names who did it: the account itself or an
 // administrator; origin is one of the Origin values. A secret the account
 // already has is replaced.
 func (v *Vault) EnrollTOTP(a Account, secret []byte, code, by, origin string) (err error) {
@@ -145,8 +145,12 @@ func (v *Vault) EnrollTOTP(a Account, secret []byte, code, by, origin string) (e
 	}
 	v.totpMu.Lock()
 	defer v.totpMu.Unlock()
-	step, ok := totp.Verify(secret, code, v.now(), 0)
-	if !ok {
+	step, state := v.verifyCode(secret, code, v.now(), 0)
+	switch state {
+	case CodeGood:
+	case CodeNeighbor:
+		return ErrCodeNeighbor
+	default:
 		return ErrCode
 	}
 	rec := &totpRecord{Secret: append([]byte(nil), secret...), Last: step, Enrolled: v.now().UTC(), Origin: origin}
@@ -193,31 +197,55 @@ func (v *Vault) ResetTOTP(a Account, by string) (err error) {
 }
 
 // CheckTOTP checks a code of the account and marks its step as used
-// (SPEC §19.1). An account without 2FA is ErrNotFound.
-func (v *Vault) CheckTOTP(key, code string) (bool, error) {
+// (SPEC §19.1): CodeGood, CodeNeighbor or CodeWrong. An account without 2FA
+// is ErrNotFound.
+func (v *Vault) CheckTOTP(key, code string) (CodeState, error) {
 	return v.CheckTOTPReuse(key, "", nil, code, 0)
 }
 
-// TOTPValid reports whether CheckTOTP would accept the code now, without
+// TOTPValid returns what CheckTOTP would find about the code now, without
 // marking its step as used. An account without 2FA is ErrNotFound.
-func (v *Vault) TOTPValid(key, code string) (bool, error) {
+func (v *Vault) TOTPValid(key, code string) (CodeState, error) {
 	v.totpMu.Lock()
 	defer v.totpMu.Unlock()
 	rec, err := v.totpRecord(key)
 	if err != nil {
-		return false, err
+		return CodeWrong, err
 	}
-	_, ok := totp.Verify(rec.Secret, code, v.now(), rec.Last)
-	return ok, nil
+	_, state := v.verifyCode(rec.Secret, code, v.now(), rec.Last)
+	return state, nil
 }
 
-// CodeState is what LookTOTP found about a code.
+// SecretCode checks the code of a secret that is not kept yet.
+func (v *Vault) SecretCode(secret []byte, code string) CodeState {
+	_, state := v.verifyCode(secret, code, v.now(), 0)
+	return state
+}
+
+// verifyCode is totp.Verify with the tolerance in force; step is that of a
+// good code.
+func (v *Vault) verifyCode(secret []byte, code string, now time.Time, last uint64) (step uint64, state CodeState) {
+	step, m := totp.Verify(secret, code, now, last, v.config().CodeTolerance)
+	switch m {
+	case totp.Accepted:
+		return step, CodeGood
+	case totp.Neighbor:
+		return 0, CodeNeighbor
+	default:
+		return 0, CodeWrong
+	}
+}
+
+// CodeState is what the vault found about a code.
 type CodeState int
 
-// What a code is (SPEC §35.2): wrong, of a step already used, or good for
-// one sign-in.
+// What a code is (SPEC §35.2, §43.2): wrong, the right one of the step
+// before or after the current one while the tolerance leaves it out
+// (refused, but no failed attempt), of a step already used, or good for one
+// sign-in.
 const (
 	CodeWrong CodeState = iota
+	CodeNeighbor
 	CodeUsed
 	CodeGood
 )
@@ -236,12 +264,12 @@ func (v *Vault) LookTOTP(key, code string) (state CodeState, step uint64, err er
 		return CodeWrong, 0, err
 	}
 	now := v.now()
-	if step, ok := totp.Verify(rec.Secret, code, now, rec.Last); ok {
-		return CodeGood, step, nil
+	if step, state := v.verifyCode(rec.Secret, code, now, rec.Last); state != CodeWrong {
+		return state, step, nil
 	}
-	_, used := totp.Verify(rec.Secret, code, now, 0)
+	_, unspent := v.verifyCode(rec.Secret, code, now, 0)
 	last := rec.Last > 0 && subtle.ConstantTimeCompare([]byte(totp.Code(rec.Secret, rec.Last)), []byte(code)) == 1
-	if used || last {
+	if unspent != CodeWrong || last {
 		return CodeUsed, 0, nil
 	}
 	return CodeWrong, 0, nil
@@ -272,30 +300,31 @@ func (v *Vault) UseTOTP(key string, step uint64) (bool, error) {
 // code (bound), sent again from the same scope (the profile and the
 // client address) within the window after it was accepted, is accepted
 // again without a fresh code; only an HMAC of the string is kept, in
-// memory. An account without 2FA is ErrNotFound.
-func (v *Vault) CheckTOTPReuse(key, scope string, bound []byte, code string, window time.Duration) (bool, error) {
+// memory. The states are those of CheckTOTP. An account without 2FA is
+// ErrNotFound.
+func (v *Vault) CheckTOTPReuse(key, scope string, bound []byte, code string, window time.Duration) (CodeState, error) {
 	v.totpMu.Lock()
 	defer v.totpMu.Unlock()
 	rec, err := v.totpRecord(key)
 	if err != nil {
-		return false, err
+		return CodeWrong, err
 	}
 	now := v.now()
 	if window > 0 && v.reuse.seen(key, scope, rec.Secret, bound, now, window) {
-		return true, nil
+		return CodeGood, nil
 	}
-	step, ok := totp.Verify(rec.Secret, code, now, rec.Last)
-	if !ok {
-		return false, nil
+	step, state := v.verifyCode(rec.Secret, code, now, rec.Last)
+	if state != CodeGood {
+		return state, nil
 	}
 	rec.Last = step
 	if err := v.putTOTP(key, rec); err != nil {
-		return false, err
+		return CodeWrong, err
 	}
 	if window > 0 {
 		v.reuse.remember(key, scope, rec.Secret, bound, now, now.Add(window))
 	}
-	return true, nil
+	return CodeGood, nil
 }
 
 // reuseCache remembers, per account and scope, the last accepted string

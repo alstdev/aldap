@@ -876,7 +876,7 @@ every broken one.
 |---|---|---|
 | `min_length` | 15 (8–128; below 15 is warned in vault mode) | `min_length` |
 | `max_length` | 128 (`min_length`–1024) | `max_length` |
-| `require_upper`, `require_lower`, `require_digit`, `require_symbol` | `true` | same as the key |
+| `require_upper`, `require_lower`, `require_digit`, `require_symbol` | `false`: a long password that is in no list of leaked ones is stronger than one with a character of every kind | same as the key |
 | `ascii_only` | `true`: printable ASCII only. `false`: any valid UTF-8 (`encoding` for invalid bytes) | `ascii_only` |
 | `deny_username` | `true`: the password must not contain the account name or the part of the UPN (mail) before `@`, ignoring case; names shorter than three characters are not looked for | `deny_username` |
 | `deny_org_words` | `true`: the password must not contain a word of the organization (below), ignoring case. `false` is warned by the console and by `aldap check` | `org_words` |
@@ -989,8 +989,12 @@ breached_max_entries = 0       # 0: every entry; N: the first N entries of each 
 - An answer replaces the stored copy only when it is a list: a web page (`format`) and a list with
   less than half of the entries of the copy (`shrunk`) leave the copy in force. When the shorter
   list is right, delete the link, save, and add it again: a new link has no copy to compare with.
-- A stored copy that cannot be read (`damaged`) counts as never downloaded: the whole list is
+- A stored copy that cannot be read, or whose content is not what was downloaded (`damaged`; the
+  SHA-256 of each copy is kept and compared), counts as never downloaded: the whole list is
   downloaded again, at the latest an hour after the last download.
+- While the check is on and no list is here yet, new passwords are accepted without it. The console
+  shows an alert until the first list arrives, and the event `breached_list_missing{sources}` is
+  sent once.
 - Limits: 256 MiB for each list and for all lists together with `breached_file`. A list that
   would go over the total is left out (`too_large` in its state) until the others shrink;
   `breached_max_entries` keeps the first N entries of each list by link (lists usually begin with
@@ -1213,6 +1217,7 @@ state of accounts into its copy, so `[directory] respect_lockout` applies to it.
 | the name denotes no account of the copy | `unknown_account` | address and account |
 | no 2FA connected | `totp_not_enrolled` | address |
 | the string has no code or no password, or the code is wrong | `totp_invalid` | address and account |
+| the right code of the 30 seconds before or after (`[totp] tolerance = 0`) | `totp_neighbor` | no |
 | the code was used already | `totp_replayed` | address |
 | the answer of the directory | as without a code | as without a code |
 

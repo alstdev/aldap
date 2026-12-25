@@ -162,6 +162,9 @@ func (d *Directory) checkSecondFirst(b *bindCtx, u *replicaUser, password []byte
 	case state == vault.CodeUsed:
 		b.reason = upstream.ReasonTOTPReplayed
 		return nil, next, refusal()
+	case state == vault.CodeNeighbor:
+		b.reason = upstream.ReasonTOTPNeighbor
+		return nil, next, refusal()
 	case state != vault.CodeGood:
 		b.reason = upstream.ReasonTOTPInvalid
 		return nil, next, refusal()

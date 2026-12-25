@@ -105,13 +105,13 @@ func (c *controller) PortalSystemCode(key, system, code string) (webapi.PairingC
 	if t == nil || t.Identify() != config.IdentifyPairing || !u.asked() || accountID(u.acct) == "" {
 		return webapi.PairingCode{}, fmt.Errorf("system %q: %w", system, api.ErrNotFound)
 	}
-	switch ok, err := v.twofa.CheckTOTP(key, code); {
+	switch state, err := v.twofa.CheckTOTP(key, code); {
 	case errors.Is(err, vault.ErrNotFound):
 		return webapi.PairingCode{}, webapi.ErrNoTOTP
 	case err != nil:
 		return webapi.PairingCode{}, vaultAPIError(err)
-	case !ok:
-		return webapi.PairingCode{}, webapi.ErrCode
+	case state != vault.CodeGood:
+		return webapi.PairingCode{}, codeRefusal(state)
 	}
 	out, until, err := v.systems.Issue(pairing.Account{Key: key, Name: u.acct.Name()}, t.Name)
 	if err != nil {

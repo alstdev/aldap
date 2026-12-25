@@ -19,8 +19,8 @@ import (
 // [vault.policy] says (SPEC §32.2).
 const ConsoleMinLength = 16
 
-// RuleOtherPassword is the rule broken when the console password and the
-// own password of the account are the same.
+// RuleOtherPassword is the rule broken when the console password is the
+// same as the own password of the account or that of an application.
 const RuleOtherPassword Rule = "other_password"
 
 // consoleRecord is the value of one account in the console_passwords
@@ -130,8 +130,9 @@ func (v *Vault) CheckConsolePassword(ctx context.Context, key string, password [
 
 // ConsoleHash checks a new console password of the account — the policy
 // of console passwords, the breached list, its own history, and that it
-// is not the own password (PolicyError names the broken rules) — and
-// returns its hash, for PutConsolePassword. Nothing is kept.
+// is neither the own password nor that of an application (PolicyError names
+// the broken rules) — and returns its hash, for PutConsolePassword. Nothing
+// is kept.
 func (v *Vault) ConsoleHash(ctx context.Context, a Account, password []byte) (string, error) {
 	if a.Key == "" {
 		return "", errors.New("vault: account key is required")
@@ -172,6 +173,9 @@ func (v *Vault) ConsoleHash(ctx context.Context, a Account, password []byte) (st
 			return "", &PolicyError{Rules: []Rule{RuleOtherPassword}}
 		}
 	} else if !errors.Is(err, ErrNotFound) {
+		return "", err
+	}
+	if err := v.notOfApp(ctx, a.Key, password); err != nil {
 		return "", err
 	}
 	return v.h.hash(ctx, password)

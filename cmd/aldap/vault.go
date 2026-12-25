@@ -908,6 +908,7 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 // mode no password is ever set, so the list is not read).
 func (v *vaultState) vaultConfig(cfg *config.Config) (vault.Config, error) {
 	vc := vaultSettings(cfg.Vault)
+	vc.CodeTolerance = cfg.TOTP.Tolerance
 	vc.Page = pageSettings(cfg)
 	vc.Applies = vaultApplies(cfg)
 	vc.OrgWords = func() []vault.OrgWord { return v.orgWords(cfg) }

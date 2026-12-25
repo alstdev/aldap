@@ -179,7 +179,7 @@ func (a *gatedPortal) PortalSignIn(ctx context.Context, in UserCredentials) (Use
 	return a.fakePortal.PortalSignIn(ctx, in)
 }
 
-func (a *gatedPortal) PortalCode(key, code string) (bool, error) {
+func (a *gatedPortal) PortalCode(key, code string) error {
 	a.wait()
 	return a.fakePortal.PortalCode(key, code)
 }
@@ -361,7 +361,7 @@ func TestAudit25e_EmergencyRotation_DuringSignIn(t *testing.T) {
 	time.Sleep(300 * time.Millisecond) // the sign-in waits for a password check
 	w := testWeb()
 	w.Admin.EmergencyTOTPSecret = secret.Inline(totp.EncodeSecret([]byte("another-secret-of-20")))
-	if err := e.s.Configure(w, e.rl, secret.Resolver{}); err != nil {
+	if err := e.s.Configure(w, e.rl, config.TOTP{}, secret.Resolver{}); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < cap(e.s.slots); i++ {

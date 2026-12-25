@@ -50,6 +50,27 @@ const ReasonNoPassword = "no_local_password"
 // used already, typed with the password of the directory.
 const ReasonTOTPReplayed = "totp_replayed"
 
+// ReasonTOTPNeighbor is the web_login_fail reason of the right 2FA code of
+// the 30 seconds before or after (SPEC §43.2): it is not counted.
+const ReasonTOTPNeighbor = "totp_neighbor"
+
+// codeReason is the web_login_fail reason of a refused 2FA code.
+func codeReason(err error) string {
+	if errors.Is(err, ErrCodeNeighbor) {
+		return ReasonTOTPNeighbor
+	}
+	return ReasonTOTPInvalid
+}
+
+// uncounted are the refusals of a sign-in to the page that are no failed
+// attempt: a lock of the core (all applications or the directory, SPEC
+// §38.1) is not one more failure of the page, and a code that could not be
+// checked or belongs to the neighboring 30 seconds is none.
+var uncounted = map[string]bool{ReasonBlocked: true, ReasonUnavailable: true, ReasonTOTPNeighbor: true}
+
+// countsCode reports whether a refusal counts as a failed attempt.
+func countsCode(err error) bool { return !errors.Is(err, ErrCodeNeighbor) }
+
 // ReasonConsoleRole is the web_login_fail reason of the password of the
 // directory typed by a person with a role in the console where such
 // people sign in to the page with their own password only (SPEC §35.7).
@@ -300,8 +321,9 @@ type Portal interface {
 	// the directory with a 2FA code from every person without an own
 	// password ([web.portal] password = "directory", SPEC §35.7).
 	PortalDirectoryPage() bool
-	// PortalCode checks a 2FA code of the account.
-	PortalCode(key, code string) (bool, error)
+	// PortalCode checks a 2FA code of the account: nil, ErrCode,
+	// ErrCodeNeighbor, or another error when it could not be checked.
+	PortalCode(key, code string) error
 	// PortalAccess reports whether the account may use the page now: it
 	// is in a profile whose people use it, has access in the directory and
 	// is not blocked here. A session opened with the password of the
@@ -710,10 +732,7 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		if res.Reason == "" {
 			res.Reason = ReasonInvalid
 		}
-		// A lock of the core (all applications or the directory, SPEC
-		// §38.1) is not one more failure of the page, and a code that could
-		// not be checked is none.
-		fail(res.Reason, res.Reason != ReasonBlocked && res.Reason != ReasonUnavailable)
+		fail(res.Reason, !uncounted[res.Reason])
 		return
 	}
 	sess := &session{app: c.app, kind: KindUser, account: res.User.Name, key: res.User.Key, ip: c.ip, agent: c.agent, step: res.Step, dirPassword: res.DirectoryPassword,
@@ -752,12 +771,12 @@ func (s *Server) codeAtOnce(res *UserSignIn, code string) {
 	if res.Reason != "" || res.User.Key == "" || res.Step != StepTOTP || code == "" {
 		return
 	}
-	switch ok, err := s.o.Portal.PortalCode(res.User.Key, code); {
+	switch err := s.o.Portal.PortalCode(res.User.Key, code); {
+	case errors.Is(err, ErrCode):
+		res.Reason = codeReason(err)
 	case err != nil:
 		s.log.Warn("2FA code of a user not checked", "err", err)
 		res.Reason = ReasonUnavailable
-	case !ok:
-		res.Reason = ReasonTOTPInvalid
 	default:
 		res.Step, res.Coded = afterCode(res.Required, res.Then), true
 	}
@@ -796,19 +815,19 @@ func (s *Server) handlePortalCode(w http.ResponseWriter, r *http.Request, c *cal
 	}
 	now := s.o.Now()
 	name := s.personCounter(c)
-	ok := false
+	refused := ErrCode
 	end, allowed := s.counters.begin(c.app, c.ip, name, c.st.lim, now)
 	defer end()
 	if allowed && s.o.Portal != nil {
-		var err error
-		if ok, err = s.o.Portal.PortalCode(c.sess.key, req.Code); err != nil {
-			s.log.Warn("2FA code of a user not checked", "err", err)
-			ok = false
+		if refused = s.o.Portal.PortalCode(c.sess.key, req.Code); refused != nil && !errors.Is(refused, ErrCode) {
+			s.log.Warn("2FA code of a user not checked", "err", refused)
 		}
 	}
-	if !ok {
-		s.userEvent(c, c.sess.account, ReasonTOTPInvalid)
-		s.countUser(c, name, now)
+	if refused != nil {
+		s.userEvent(c, c.sess.account, codeReason(refused))
+		if countsCode(refused) {
+			s.countUser(c, name, now)
+		}
 		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 		return
 	}
@@ -1014,8 +1033,10 @@ func (s *Server) userStep(w http.ResponseWriter, c *call, uniform bool, step fun
 	case errors.Is(err, ErrNoTOTP):
 		writeError(w, http.StatusForbidden, "no_totp", "a 2FA code is needed and 2FA is not connected")
 	case errors.Is(err, ErrCode):
-		s.userEvent(c, c.sess.account, ReasonTOTPInvalid)
-		s.countUser(c, name, now)
+		s.userEvent(c, c.sess.account, codeReason(err))
+		if countsCode(err) {
+			s.countUser(c, name, now)
+		}
 		if uniform {
 			refuse()
 		} else {

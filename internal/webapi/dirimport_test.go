@@ -21,6 +21,7 @@ func (noVault) ImportedScheme(value string) (string, error) {
 }
 
 func (noVault) HasOwn(string) (bool, error)                    { return false, nil }
+func (noVault) HasImported(string, string) (bool, error)       { return false, nil }
 func (noVault) ImportHash(vault.Account, string) (bool, error) { return true, nil }
 
 // checkFile checks a file as who with the options of a query.

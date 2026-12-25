@@ -227,11 +227,12 @@ func (c *controller) AdminSignIn(ctx context.Context, name, password, code strin
 	case vault.Wrong:
 		return webapi.SignIn{Reason: webapi.ReasonInvalid, Checked: true}, nil
 	}
-	codeOK, err := v.twofa.CheckTOTP(acct.Key(), code)
-	if err != nil {
+	switch state, err := v.twofa.CheckTOTP(acct.Key(), code); {
+	case err != nil:
 		return webapi.SignIn{}, err
-	}
-	if !codeOK {
+	case state == vault.CodeNeighbor:
+		return webapi.SignIn{Reason: webapi.ReasonTOTPNeighbor, Checked: true}, nil
+	case state != vault.CodeGood:
 		return webapi.SignIn{Reason: webapi.ReasonTOTPInvalid, Checked: true}, nil
 	}
 	if refused {
@@ -331,16 +332,44 @@ func (c *controller) adminPassword(ctx context.Context, d *daemon, v *vaultState
 
 // AdminCode implements webapi.Directory: a code of the 2FA connected with
 // a link.
-func (c *controller) AdminCode(key, code string) bool {
+func (c *controller) AdminCode(key, code string) error {
 	_, v, err := c.adminStore()
 	if err != nil {
-		return false
+		return webapi.ErrCode
 	}
 	if linked, err := v.linkedTOTP(key); err != nil || !linked {
-		return false
+		return webapi.ErrCode
 	}
-	ok, err := v.twofa.CheckTOTP(key, code)
-	return err == nil && ok
+	state, err := v.twofa.CheckTOTP(key, code)
+	if err != nil {
+		return webapi.ErrCode
+	}
+	return codeRefusal(state)
+}
+
+// codeRefusal is the refusal of a 2FA code in the web API; nil for a good
+// one.
+func codeRefusal(state vault.CodeState) error {
+	switch state {
+	case vault.CodeGood:
+		return nil
+	case vault.CodeNeighbor:
+		return webapi.ErrCodeNeighbor
+	default:
+		return webapi.ErrCode
+	}
+}
+
+// codeError maps vault.ErrCode to the refusal of the web API and leaves
+// every other error as it is.
+func codeError(err error) error {
+	switch {
+	case errors.Is(err, vault.ErrCodeNeighbor):
+		return webapi.ErrCodeNeighbor
+	case errors.Is(err, vault.ErrCode):
+		return webapi.ErrCode
+	}
+	return err
 }
 
 // AdminRole implements webapi.Directory: the role of the selection while
@@ -420,12 +449,10 @@ func enrolError(err error) error {
 	switch {
 	case errors.Is(err, vault.ErrLink), errors.Is(err, vault.ErrNotFound):
 		return webapi.ErrRefused
-	case errors.Is(err, vault.ErrCode):
-		return webapi.ErrCode
 	case errors.Is(err, store.ErrLocked):
 		return api.ErrStoreLocked
 	}
-	return err
+	return codeError(err)
 }
 
 // probeLink checks the pair of name and code of a link of a purpose and
@@ -517,12 +544,12 @@ func (c *controller) LinkPassword(ctx context.Context, name, link, password, cod
 			hash = h
 			return errProbe
 		}
-		ok, err := v.pw.CheckTOTP(acct.Key, code)
-		switch {
-		case err != nil:
+		state, err := v.pw.CheckTOTP(acct.Key, code)
+		if err == nil {
+			err = codeRefusal(state)
+		}
+		if err != nil {
 			return err
-		case !ok:
-			return webapi.ErrCode
 		}
 		return v.pw.PutConsolePassword(*acct, h, linkBy(v, acct.Key, vault.PurposeConsole))
 	})
@@ -585,8 +612,8 @@ func (c *controller) LinkAppConfirm(_ context.Context, name, link, code string) 
 		if len(p.secret) == 0 || (v.pw != nil && p.hash == "") {
 			return webapi.ErrStep // the steps before were not taken with this link
 		}
-		if _, ok := totp.Verify(p.secret, code, v.now(), 0); !ok {
-			return webapi.ErrCode
+		if err := codeRefusal(v.twofa.SecretCode(p.secret, code)); err != nil {
+			return err
 		}
 		by := linkBy(v, acct.Key, vault.PurposeConsole)
 		if v.pw != nil {
@@ -673,12 +700,12 @@ func (c *controller) ConsolePasswordChange(ctx context.Context, key, current, co
 	} else if !linked {
 		return webapi.ErrCode
 	}
-	ok, err := v.pw.CheckTOTP(key, code)
-	switch {
-	case err != nil:
+	state, err := v.pw.CheckTOTP(key, code)
+	if err != nil {
 		return vaultAPIError(err)
-	case !ok:
-		return webapi.ErrCode
+	}
+	if err := codeRefusal(state); err != nil {
+		return err
 	}
 	return vaultAPIError(v.pw.PutConsolePassword(a, hash, a.Name))
 }

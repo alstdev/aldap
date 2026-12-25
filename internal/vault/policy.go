@@ -59,8 +59,7 @@ const (
 
 // DefaultPolicy returns the defaults of SPEC §18.4.
 func DefaultPolicy() Policy {
-	return Policy{MinLength: RecommendedMinLength, MaxLength: 128, RequireUpper: true, RequireLower: true, RequireDigit: true,
-		RequireSymbol: true, ASCIIOnly: true, DenyUsername: true, DenyOrgWords: true, History: 5}
+	return Policy{MinLength: RecommendedMinLength, MaxLength: 128, ASCIIOnly: true, DenyUsername: true, DenyOrgWords: true, History: 5}
 }
 
 // Validate checks the bounds.

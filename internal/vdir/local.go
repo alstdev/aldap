@@ -40,7 +40,7 @@ type OwnPasswords interface {
 	// computes nothing.
 	Has(key string) (bool, error)
 	TOTPEnrolled(key string) (bool, error)
-	CheckTOTPReuse(key, scope string, bound []byte, code string, window time.Duration) (bool, error)
+	CheckTOTPReuse(key, scope string, bound []byte, code string, window time.Duration) (vault.CodeState, error)
 	// HasApp reports whether the account has a password for the
 	// application of profile; it computes nothing (SPEC §31.3).
 	HasApp(key, profile string) (bool, error)
@@ -684,14 +684,17 @@ func (d *Directory) checkPassword(ctx context.Context, b *bindCtx, u *replicaUse
 // checkCode checks the 2FA code of a bind whose password was right; done
 // with res is a refusal.
 func (d *Directory) checkCode(b *bindCtx, key string, password []byte, code string) (res listener.Result, done bool) {
-	ok, err := d.o.Local.Passwords.CheckTOTPReuse(key, d.rules.Name+"\x00"+b.ip, password, code, d.rules.TOTPReuseWindow)
+	state, err := d.o.Local.Passwords.CheckTOTPReuse(key, d.rules.Name+"\x00"+b.ip, password, code, d.rules.TOTPReuseWindow)
 	switch {
 	case errors.Is(err, vault.ErrNotFound):
 		b.reason = d.notEnrolled() // reset meanwhile
 		return invalidCredentials, true
 	case err != nil:
 		return d.localError(b, err), true
-	case !ok:
+	case state == vault.CodeNeighbor:
+		b.reason = upstream.ReasonTOTPNeighbor
+		return invalidCredentials, true
+	case state != vault.CodeGood:
 		b.reason = upstream.ReasonTOTPInvalid
 		return invalidCredentials, true
 	}

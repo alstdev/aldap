@@ -553,6 +553,8 @@ func (f *fakeCore) AdminLinkPassword(_ context.Context, who core.Caller, usernam
 		return false, &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "policy", Rules: []string{"org_words"}, Words: []string{"example"}}
 	case password == testPassword+" work":
 		return false, &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "policy", Rules: []string{"other_password"}}
+	case password == testPassword+" mail":
+		return false, &core.Error{Status: http.StatusBadRequest, Code: "policy", Message: "policy", Rules: []string{"app_password"}}
 	case f.enrolled && code != testCode:
 		return false, &core.Error{Status: http.StatusForbidden, Code: "invalid_code", Message: "the code was not accepted"}
 	}

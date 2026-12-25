@@ -3,6 +3,7 @@ package totp
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -52,28 +53,33 @@ func TestVerify_Window(t *testing.T) {
 		name string
 		step uint64
 		last uint64
-		ok   bool
+		// strict is what a tolerance of 0 finds, wide what 1 does.
+		strict, wide Match
 	}{
-		{"current", cur, 0, true},
-		{"previous", cur - 1, 0, true},
-		{"next", cur + 1, 0, true},
-		{"two back", cur - 2, 0, false},
-		{"two ahead", cur + 2, 0, false},
-		{"used step", cur, cur, false},
-		{"older than used", cur - 1, cur, false},
-		{"newer than used", cur + 1, cur, true},
-		{"after an older used step", cur, cur - 1, true},
+		{"current", cur, 0, Accepted, Accepted},
+		{"previous", cur - 1, 0, Neighbor, Accepted},
+		{"next", cur + 1, 0, Neighbor, Accepted},
+		{"two back", cur - 2, 0, NoMatch, NoMatch},
+		{"two ahead", cur + 2, 0, NoMatch, NoMatch},
+		{"used step", cur, cur, NoMatch, NoMatch},
+		{"used previous step", cur - 1, cur - 1, NoMatch, NoMatch},
+		{"used next step", cur + 1, cur + 1, NoMatch, NoMatch},
+		{"older than used", cur - 1, cur, NoMatch, NoMatch},
+		{"newer than used", cur + 1, cur, Neighbor, Accepted},
+		{"after an older used step", cur, cur - 1, Accepted, Accepted},
 	}
 	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			step, ok := Verify(rfcSecret, Code(rfcSecret, tc.step), now, tc.last)
-			if ok != tc.ok {
-				t.Fatalf("ok = %v, want %v", ok, tc.ok)
-			}
-			if ok && step != tc.step {
-				t.Fatalf("step = %d, want %d", step, tc.step)
-			}
-		})
+		for tolerance, want := range []Match{tc.strict, tc.wide} {
+			t.Run(fmt.Sprintf("%s, tolerance %d", tc.name, tolerance), func(t *testing.T) {
+				step, m := Verify(rfcSecret, Code(rfcSecret, tc.step), now, tc.last, tolerance)
+				if m != want {
+					t.Fatalf("match = %v, want %v", m, want)
+				}
+				if m == Accepted && step != tc.step || m != Accepted && step != 0 {
+					t.Fatalf("step = %d for %d", step, tc.step)
+				}
+			})
+		}
 	}
 }
 
@@ -95,8 +101,10 @@ func TestVerify_Refusals(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, ok := Verify(tc.secret, tc.code, now, 0); ok {
-				t.Fatal("accepted")
+			for tolerance := range MaxTolerance + 1 {
+				if _, m := Verify(tc.secret, tc.code, now, 0, tolerance); m != NoMatch {
+					t.Fatalf("tolerance %d: %v", tolerance, m)
+				}
 			}
 		})
 	}
@@ -105,11 +113,11 @@ func TestVerify_Refusals(t *testing.T) {
 // TestVerify_NearEpoch covers the steps that have no predecessor.
 func TestVerify_NearEpoch(t *testing.T) {
 	now := time.Unix(10, 0)
-	if step, ok := Verify(rfcSecret, Code(rfcSecret, 1), now, 0); !ok || step != 1 {
-		t.Fatalf("next step at the epoch: step %d ok %v", step, ok)
+	if step, m := Verify(rfcSecret, Code(rfcSecret, 1), now, 0, 1); m != Accepted || step != 1 {
+		t.Fatalf("next step at the epoch: step %d, %v", step, m)
 	}
 	// Step 0 can never be newer than "no step used yet".
-	if _, ok := Verify(rfcSecret, Code(rfcSecret, 0), now, 0); ok {
+	if _, m := Verify(rfcSecret, Code(rfcSecret, 0), now, 0, 1); m != NoMatch {
 		t.Fatal("step 0 accepted")
 	}
 }

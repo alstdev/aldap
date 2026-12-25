@@ -277,6 +277,15 @@ func TestNewPage_Rules(t *testing.T) {
 	}
 	e.has(r, "portal.new.note.username")
 	e.hasNot(r, "portal.new.note.breached", "portal.new.rule.symbol")
+	// One kind of characters an administrator asks for is one rule more.
+	e.core.set(func(f *fakeCore) { f.info.Policy.RequireDigit = true })
+	e.set(func() { e.now = e.now.Add(infoTTL + 1) })
+	r = e.post(pathLink, linkForm(testUser, testLink))
+	e.has(r, "portal.new.rule.digit")
+	if n := strings.Count(r.body, `<li class="rule"`); n != 2 {
+		t.Errorf("%d rules are listed with a digit required", n)
+	}
+	e.hasNot(r, "portal.new.rule.upper", "portal.new.rule.lower", "portal.new.rule.symbol")
 	// The list of symbols is shown as the core gives it, escaped.
 	e2 := newEnv(t)
 	r = e2.post(pathLink, linkForm(testUser, testLink))
