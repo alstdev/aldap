@@ -221,7 +221,7 @@ func (f *fakeVault) Blocks() ([]Block, error) {
 	return f.blocks, nil
 }
 
-func (f *fakeVault) BlockSet(_ context.Context, req BlockRequest, by, source string) (Block, error) {
+func (f *fakeVault) BlockSet(_ context.Context, req BlockRequest, by, source, _ string) (Block, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lastReq, f.lastBy, f.lastSrc = req, by, source
@@ -233,7 +233,7 @@ func (f *fakeVault) BlockSet(_ context.Context, req BlockRequest, by, source str
 	return b, nil
 }
 
-func (f *fakeVault) BlockRemove(_ context.Context, account, by, source string) error {
+func (f *fakeVault) BlockRemove(_ context.Context, account, by, source, _ string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lastBy, f.lastSrc = by, source

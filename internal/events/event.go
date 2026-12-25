@@ -45,6 +45,7 @@ const (
 	InsecureConfig               = "insecure_config"
 	ShadowDiff                   = "shadow_diff"
 	APICall                      = "api_call"
+	APIDenied                    = "api_denied"
 	Startup                      = "startup"
 	Shutdown                     = "shutdown"
 	StoreLocked                  = "store_locked"

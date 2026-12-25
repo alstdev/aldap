@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"time"
 
+	"aldap/internal/directory"
 	"aldap/internal/migrate"
 )
 
@@ -50,7 +51,7 @@ func (s *Server) handleDirImport(w http.ResponseWriter, r *http.Request, c *call
 		return
 	}
 	q := r.URL.Query()
-	o := migrate.Options{Format: q.Get("format"), Unit: q.Get("unit"), Guarded: !c.admin}
+	o := migrate.Options{Format: q.Get("format"), Unit: q.Get("unit"), Guarded: !c.admin, Caller: directory.Caller{IP: c.ip}}
 	switch o.Format {
 	case migrate.FormatLDIF, migrate.FormatCSV, migrate.FormatLDAP:
 	default:

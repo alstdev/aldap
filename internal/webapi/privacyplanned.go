@@ -69,7 +69,7 @@ func (s *Server) handleHeldConfirm(w http.ResponseWriter, r *http.Request, c *ca
 	if !ok {
 		return
 	}
-	if !s.checkCode(c, req.Code, s.o.Now()) {
+	if !s.checkCode(w, c, req.Code, s.o.Now()) {
 		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 		return
 	}

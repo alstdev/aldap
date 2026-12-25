@@ -23,7 +23,7 @@ func TestApprove_LockWhileWaiting(t *testing.T) {
 		reason string
 	}{
 		"account": {func(l *ratelimit.Limiter) {
-			l.Lock(ratelimit.TargetAccount, "alice.adams", time.Now().Add(time.Hour), ratelimit.SourceAPI, "by hand")
+			l.Lock(ratelimit.TargetAccount, "alice.adams", time.Now().Add(time.Hour), ratelimit.SourceAPI, "by hand", false)
 		}, ratelimit.ReasonAccountLocked},
 		"address":  {func(l *ratelimit.Limiter) { l.LockIP(approveIP, time.Now().Add(time.Hour), ratelimit.SourceAPI) }, ratelimit.ReasonIPLocked},
 		"lockdown": {func(l *ratelimit.Limiter) { l.SetLockdown(true, ratelimit.SourceAPI) }, ratelimit.ReasonLockdown},

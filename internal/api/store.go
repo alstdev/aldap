@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"aldap/internal/events"
 )
 
 // Errors of a Vault; they select the HTTP status.
@@ -32,6 +34,9 @@ var (
 	// password link for an account with a role in the panel without the
 	// role admin (SPEC §18.5).
 	ErrForbidden = errors.New("forbidden")
+	// ErrAdminOnly is ErrForbidden because the caller is below the role
+	// admin: the console reports it as admin_denied (SPEC §21.1).
+	ErrAdminOnly = fmt.Errorf("%w for this role", ErrForbidden)
 	// ErrNotAllowed: the configuration file does not let the console
 	// change this (SPEC §32.11); the message names the key that would.
 	ErrNotAllowed = errors.New("not allowed by the configuration file")
@@ -65,8 +70,11 @@ type Vault interface {
 	// directory, ErrBackupRecent within a minute of the newest copy.
 	BackupNow(ctx context.Context) (BackupCopy, error)
 	Blocks() ([]Block, error)
-	BlockSet(ctx context.Context, req BlockRequest, by, source string) (Block, error)
-	BlockRemove(ctx context.Context, account, by, source string) error
+	// BlockSet and BlockRemove act for role: only config.RoleAdmin touches
+	// an account with a role in the console or a block of an administrator
+	// (ErrAdminOnly).
+	BlockSet(ctx context.Context, req BlockRequest, by, source, role string) (Block, error)
+	BlockRemove(ctx context.Context, account, by, source, role string) error
 	// Users lists the accounts of the directory copies (server.mode =
 	// vault, or proxy with a profile that asks for a 2FA code) with their
 	// access state, never a hash or a secret.
@@ -170,6 +178,8 @@ type Block struct {
 	Source   string     `json:"source"`
 	Created  time.Time  `json:"created"`
 	Until    *time.Time `json:"until"`
+	// AdminOnly: an administrator set it, so only one lifts it.
+	AdminOnly bool `json:"admin_only,omitempty"`
 }
 
 // BlockRequest is the body of POST /v1/blocks.
@@ -213,6 +223,19 @@ func vaultError(w http.ResponseWriter, err error) {
 	default:
 		backendError(w, err)
 	}
+}
+
+// roleError answers a refused change of a block or a lock. One an account
+// with a role in the console, or what an administrator set, needs the scope
+// admin for is reported like the console does.
+func (s *Server) roleError(w http.ResponseWriter, r *http.Request, c *call, action, target string, err error) {
+	if !errors.Is(err, ErrAdminOnly) {
+		vaultError(w, err)
+		return
+	}
+	s.o.Events.Emit(events.Event{Event: events.AdminDenied, Level: events.LevelMedium, ClientIP: c.ip,
+		Data: map[string]any{"action": action, "target": target, "by": c.token}})
+	s.deny(w, r, c, http.StatusForbidden, DeniedScope, err.Error())
 }
 
 func (s *Server) vault(w http.ResponseWriter) (Vault, bool) {
@@ -375,9 +398,9 @@ func (s *Server) handleBlockCreate(w http.ResponseWriter, r *http.Request, c *ca
 		return
 	}
 	by, source := blockSource(c)
-	b, err := v.BlockSet(r.Context(), req, by, source)
+	b, err := v.BlockSet(r.Context(), req, by, source, c.role())
 	if err != nil {
-		vaultError(w, err)
+		s.roleError(w, r, c, "block", req.Account, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, b)
@@ -389,8 +412,8 @@ func (s *Server) handleBlockDelete(w http.ResponseWriter, r *http.Request, c *ca
 		return
 	}
 	by, source := blockSource(c)
-	if err := v.BlockRemove(r.Context(), r.PathValue("account"), by, source); err != nil {
-		vaultError(w, err)
+	if err := v.BlockRemove(r.Context(), r.PathValue("account"), by, source, c.role()); err != nil {
+		s.roleError(w, r, c, "unblock", r.PathValue("account"), err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

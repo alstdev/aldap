@@ -49,11 +49,16 @@ allow_cidrs = ["192.0.2.10/32"]
 Bodies are one JSON object (`Content-Type: application/json`, at most 64 KiB, unknown fields
 refused). Answers are JSON with `Cache-Control: no-store`; errors are `{"error", "code"}`.
 
+An answer to a call that checked a 2FA code of the console has the header `X-Aldap-Session` with the
+new identifier of the session (SPEC §43.8): the web container puts it into the cookie in place of the
+former one, whatever the status of the answer is. See «Sessions».
+
 A call without a valid token, from a source outside `allow_cidrs` or with the token of the other role is
-the event `api_call` (level `medium`): `method`, the prefix of the application as `path` (a path can
-hold the name of a person), `token_name` (empty without a valid token), `client_ip` and `status`. One
-source, an IPv6 source as its `/64` network, makes at most one such event a minute for a client and an
-answer; the log has every call.
+the event `api_denied` (level `medium`): `reason` (`unauthorized`, `forbidden_source`, `wrong_role`),
+`method`, the prefix of the application as `path` (a path can hold the name of a person), `token_name`
+(absent without a valid token), `client_ip`, `count` and `since`. The refusals of one source, an IPv6
+source as its `/64` network, with one reason and one client within a minute are one event, sent when
+the minute ends; the log has the first one at once.
 
 A request is decided in this order; the first rule that fails answers:
 
@@ -86,6 +91,11 @@ A token of one role opens no call of the other: the role is checked before the c
   that exist.
 - `step_up_after` (10 m; 1 m–1 h): a sensitive action later than this after the last 2FA check
   needs `POST /v1/web/admin/step-up` with a fresh code. A wrong code counts as a failed sign-in.
+- **Every accepted 2FA code gives the console session a new identifier** (SPEC §43.8), in the answer
+  header `X-Aldap-Session`; the CSRF token, the key of the browser, the permission of the server and the
+  terms stay. The former identifier is served for 10 seconds more, for calls already on the way, without
+  the confirmation: a sensitive action with it is `403 step_up_required`. After that it ends the session
+  like every replaced cookie.
 - The terms keep to NIST SP 800-63B-4 for AAL2 (a session of at most 24 hours, at most one hour
   without activity): `session_max` and `session_idle` do not go above these values, and the defaults
   are shorter. After either term the person signs in anew with all factors; the shorter way NIST
@@ -288,8 +298,15 @@ list is refused.
   sign-in, the age of passwords, the lock for inactivity, the names of the applications of a person
   and, in `standalone`, the entries of the own directory with the history of their changes.
 - `GET overview` has the counts about people only.
-- An account with a role in the console has `"restricted": true` in place of `panel_role`; its 2FA
-  and its links are left out.
+- An account with a role in the console has `"restricted": true` in place of `panel_role`; the state of
+  its 2FA and of its passwords and its links are left out of the card, the list, the filters
+  `no_password` and `no_totp`, the counts of the overview, `GET passwords/expiry` and the events
+  (SPEC §43.11).
+- The reason of a refused sign-in: `refused` stands for a reason the role does not see. For `viewer`
+  these are all the reasons about the 2FA code and the confirmation of the sign-in, so that none of
+  them tells who has no 2FA; for both roles also those about the 2FA and the passwords of an account
+  with a role in the console.
+- The technical login of an application is in no event, sign-in or lock.
 - The weak points of a person — 2FA not connected (`totp`, `no_totp`, the filter `no_totp`), a
   password found in the list of breached passwords or breaking the rules — are for `operator` and
   above; the selection of breached passwords (`GET passwords/expiry?breached=1`) is `403` for
@@ -388,7 +405,9 @@ the source of `GET dir/import` has `"hidden": true` in place of its address, bas
   key, with them one lock; another combination is `400` before the core is asked.
 - `POST locks {"target": "ip"|"account", "key", "duration", "reason"}` locks an address or an
   account by hand (`source = panel`): `duration` a positive duration up to `8760h`, `15m` without
-  it; `reason` at most 512 bytes → `201` with the lock. `GET guard` gives the protection mode
+  it; `reason` at most 512 bytes → `201` with the lock. An account with a role in the console is
+  locked by the role `admin` only, and a lock it set by hand has `"admin_only": true`: for an operator
+  `DELETE` of it is `403 forbidden` (SPEC §43.11). `GET guard` gives the protection mode
   (`lockdown`, `source`), whether the detector of unusual activity is on (`anomaly`) and, while it
   learns, `learning_until`; `POST lockdown {"state": "on"|"off"}` → `204`. `GET indicators` lists
   the suspicious addresses and accounts with their score, reasons, first and last time and

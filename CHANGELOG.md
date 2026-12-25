@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.102.0]
+- **Only an administrator blocks and unblocks an account with a role in the console**, and only an administrator lifts a block or a lock an administrator set. The same holds for a lock by hand on the page of locks and, in the API, for a token without the scope `admin`. The locks the limits set stay with the operator.
+- **Each accepted 2FA code gives the console session a new cookie**; the former one works for 10 seconds more, without the confirmation.
+- **Every call refused by the API for its token, its rights or its address is the event `api_denied`**, reads included, with the reason; the refusals of one address within a minute are one event with their number, sent when the minute ends. It takes the place of `api_call` with the status `401`, `403` or `429`.
+- **What to check during the update:**
+  - update the core and the console together: with an older console the session ends 10 seconds after a 2FA code, with an alert about a taken cookie;
+  - rules of a monitoring system that look for refused `api_call` look for `api_denied`;
+  - blocks set before the update are lifted by the role `admin` only;
+  - a system that writes dates of birth into the own directory needs a token with the scope `admin`: `dir:write` no longer changes them, in an import neither.
+- The roles below `admin` do not see the state of the 2FA and the passwords of an account with a role in the console in any list, count or event, nor the technical logins of applications. For the role `viewer` every refusal because of the 2FA has one reason, so none of them tells who has no 2FA.
+- A refusal the core decides during a call because of the role is the event `admin_denied` too.
+- The request for the permission of the server is not approved when the administrator lost the role or the browser no longer answers.
+- The answers about the end of keeping passwords hide the server of `[migration]` without the permission of the server.
+
 ## [0.101.0]
 - **Wrong passwords of a technical login no longer stop the application.** From an address the login has signed in from, with a password of `client_bind` of 20 characters or more, they are refused, one alert counts them, and the address stays open; the event `technical_login_failed` sums them up. In every other application, on the user page and in the console the name of a technical login is unknown, and guesses there do not touch the application. **Before the update** give each technical login a random password of at least 20 characters: with a shorter one, wrong passwords close the address as before.
 - **When a reverse proxy passes only its own address, people go on signing in**, share one limit of failed sign-ins, and the console and `aldapctl status` show an alert that names the proxy. Such an address does not open the window of `self_enroll_cidrs`. A form with an empty `X-Forwarded-For` is refused, like one without it.

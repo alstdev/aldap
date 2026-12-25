@@ -31,6 +31,8 @@ type Options struct {
 	// console, or an entry that has one: the caller is below the role
 	// admin.
 	Guarded bool `json:"-"`
+	// Caller is who a refusal of a guarded import is reported with.
+	Caller directory.Caller `json:"-"`
 }
 
 // Default units of a table: users without «unit» and new groups go into

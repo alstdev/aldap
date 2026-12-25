@@ -238,7 +238,7 @@ func TestStage25a_SameAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.ctl.UserBlock(ctx, "grace.green", webapi.BlockRequest{Reason: "test"}, "test"); err != nil {
+	if _, err := p.ctl.UserBlock(ctx, "grace.green", webapi.BlockRequest{Reason: "test"}, "test", "admin"); err != nil {
 		t.Fatal(err)
 	}
 	u := openUserPage(t, p.r, p.b.web, tPageToken)

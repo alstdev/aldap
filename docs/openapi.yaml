@@ -6,14 +6,16 @@ info:
   description: |
     Bearer tokens ([[api.token]]) carry scopes; admin implies every scope. The IPC
     socket ([server].ipc_socket, unix 0600) needs no token and acts as admin.
-    Every call to a locks:write or admin endpoint, refused ones included, emits
+    Every served call to a locks:write or admin endpoint emits
     api_call{method, path, token_name, client_ip, status}; so does every call under /v1/dir,
-    reads included, because the own directory holds people's data. Errors are {error, code};
+    reads included, because the own directory holds people's data. A call refused for its token,
+    its scope or its address emits api_denied{reason, method, path, token_name, count, since}
+    in place of it, one for an address, a reason and a token in a minute. Errors are {error, code};
     a refused field of the own directory adds field.
     401 (no or unknown token), 403 (insufficient_scope, forbidden_source) and
     429 (rate_limit_rps per client address) apply to every non-public operation.
     Operations with x-scope ipc are served on the IPC socket only: no token opens them
-    over TCP (403 ipc_only), and every call emits api_call.
+    over TCP (403 ipc_only), and every served call emits api_call.
     Paths under /v1/web/ are served by the [web] listener, not by [api]: the bearer token
     is the one of a [[web.client]], and x-scope names its role as web:<role>. The rules of
     these calls (headers, sessions, refusals) are in docs/web-api.md. The schemas under
@@ -186,6 +188,7 @@ components:
         source: { type: string, enum: [ratelimit, ids, api, honeytoken] }
         reason: { type: string }
         profile: { type: string, description: "the application of a lock with scope app; the profile an address lock was triggered in" }
+        admin_only: { type: boolean, description: "an administrator set the lock by hand: only the role or the scope admin removes it (SPEC §43.11)" }
     LockRequest:
       type: object
       required: [target, key]
@@ -383,6 +386,7 @@ components:
         source: { type: string, enum: [panel, api, cli, restore], description: "restore: made after the backup the store was restored from and repeated by the list of deleted and blocked people; reason is then empty, and account too until a copy of the directory knows it" }
         created: { type: string, format: date-time }
         until: { type: [string, "null"], format: date-time, description: "null: until removed" }
+        admin_only: { type: boolean, description: "only the role or the scope admin removes the block: an administrator set it, or it is older than version 0.102.0 (SPEC §43.11)" }
     User:
       type: object
       required: [account, key, dn, profiles, access, blocked, own_password, totp]
@@ -945,6 +949,7 @@ components:
         source: { type: string }
         reason: { type: string }
         profile: { type: string }
+        admin_only: { type: boolean, description: "an administrator set the lock by hand: only the role admin removes it (SPEC §43.11)" }
     WebLockRequest:
       type: object
       additionalProperties: false
@@ -3324,10 +3329,14 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Lock" } } } } }
     post:
       x-scope: locks:write
+      description: |
+        Locks an address or an account by hand. 403 insufficient_scope for an account with a
+        role in the console without the scope admin (SPEC §43.11).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LockRequest" } } } }
       responses:
         "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Lock" } } } }
         "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/locks/{target}/{key}:
     delete:
@@ -3336,13 +3345,14 @@ paths:
         Removes the locks of a key: every lock without scope and profile, the lock in one
         application with scope=app and its profile, the lock in all applications with scope=all,
         the lock in the directory with scope=directory (SPEC §38.3). 400 for any other
-        combination, 404 when no such lock is active.
+        combination, 404 when no such lock is active, 403 insufficient_scope for a lock an
+        administrator set by hand, without the scope admin (SPEC §43.11).
       parameters:
         - { name: target, in: path, required: true, schema: { type: string, enum: [ip, account] } }
         - { name: key, in: path, required: true, schema: { type: string } }
         - { name: scope, in: query, required: false, schema: { type: string, enum: [app, all, directory] } }
         - { name: profile, in: query, required: false, schema: { type: string }, description: the application of scope=app }
-      responses: { "204": { description: unlocked }, "400": { $ref: "#/components/responses/Err" }, "404": { $ref: "#/components/responses/Err" } }
+      responses: { "204": { description: unlocked }, "400": { $ref: "#/components/responses/Err" }, "403": { $ref: "#/components/responses/Err" }, "404": { $ref: "#/components/responses/Err" } }
   /v1/blocks:
     get:
       x-scope: locks:read
@@ -3357,20 +3367,25 @@ paths:
         Blocks an account in every profile. The name is looked up in every upstream; it must
         match exactly one account (404 not_found, 409 ambiguous). 409 exists when the account is
         already blocked; 503 store_locked while the store is locked, 503 unavailable when the
-        directory cannot be reached.
+        directory cannot be reached; 403 insufficient_scope for an account with a role in the
+        console without the scope admin (SPEC §43.11).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BlockRequest" } } } }
       responses:
         "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Block" } } } }
         "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/blocks/{account}:
     delete:
       x-scope: locks:write
+      description: |
+        Removes the block. 403 insufficient_scope without the scope admin for an account with a
+        role in the console and for a block an administrator set (SPEC §43.11).
       parameters:
         - { name: account, in: path, required: true, schema: { type: string }, description: "account name, block key or upstream DN" }
-      responses: { "204": { description: removed }, "404": { $ref: "#/components/responses/Err" }, "503": { $ref: "#/components/responses/Err" } }
+      responses: { "204": { description: removed }, "403": { $ref: "#/components/responses/Err" }, "404": { $ref: "#/components/responses/Err" }, "503": { $ref: "#/components/responses/Err" } }
   /v1/admins:
     get:
       x-scope: admin
@@ -4968,7 +4983,8 @@ paths:
       description: |
         Confirms the session with a fresh 2FA code before a sensitive action. A wrong code is
         403 invalid_code and counts as a failed sign-in; once the account is locked its
-        sessions end.
+        sessions end. An accepted code gives the session a new identifier, in the answer header
+        X-Aldap-Session, here and in every other call that checks a code (SPEC §43.8).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebStepUpRequest" } } } }
       responses:
         "200": { description: confirmed, content: { application/json: { schema: { $ref: "#/components/schemas/WebSession" } } } }

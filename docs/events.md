@@ -335,6 +335,25 @@ a request without an answer past 10 minutes and a permission that ended with its
 session; the core finds both at its next call or its sweep, so the event can come up to a minute
 late.
 
+## Refused calls of the API
+
+SPEC §43.9 (docs/api.md, docs/web-api.md).
+
+| `event` | level | `data` |
+|---|---|---|
+| `api_denied` | medium | `reason`, `method`, `path`, `token_name`, `count`, `since`: calls of the API, or of the API for the web containers, refused for the token, its rights or its address, reads included |
+
+- `reason`: `unauthorized` (no token or an unknown one), `forbidden_source` (the token is not for this
+  address), `insufficient_scope`, `ipc_only`, `system_only` (only a trusted system makes the call),
+  `rate_limited` or `wrong_role` (the token of the other web container).
+- `path` is the path of the endpoint, or the prefix of the application for a web container: it names
+  nobody. `token_name` is absent without a token and with an unknown one, of which no part is kept.
+- The refusals of one address (IPv6: its `/64` network), one reason and one token within a minute are one
+  event with `count`, sent when the minute that began at `since` ends. The log of the service has the
+  first of them at once.
+- A refused call has no `api_call`: until version 0.101.0 it was `api_call` with the status `401`, `403`
+  or `429`.
+
 ## Panel events
 
 SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrator's browser
@@ -343,7 +362,7 @@ SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrat
 | `event` | level | `data` |
 |---|---|---|
 | `admin_action` | medium | `action`, `target`, `by` (the administrator), `role` (`viewer`, `operator`, `admin`) |
-| `admin_denied` | medium; high for `console_role` | `action`, `target`, `by` (the administrator, or the name of the API token), `role`. A refusal by the role (SPEC §21.1): `action` is the method and the path of the call, `dir_bulk` with the action of a mass action, `birth_date` for the date of birth, or `console_role` for a change of who has a role in the console |
+| `admin_denied` | medium; high for `console_role` | `action`, `target`, `by` (the administrator, or the name of the API token), `role`. A refusal by the role (SPEC §21.1): `action` is the method and the path of the call, the action itself (`block`, `lock`, `link_create`, `totp_reset`, `require_change` and others) when the account decides, `dir_bulk` with the action of a mass action, `birth_date` for the date of birth, or `console_role` for a change of who has a role in the console |
 | `settings_changed` | medium | `keys` (names of the changed values), `by` |
 
 `action` is one of `block`, `unblock`, `link_create`, `link_revoke`, `totp_reset`,

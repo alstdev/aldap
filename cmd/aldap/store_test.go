@@ -290,18 +290,18 @@ func TestStore_FileHalvesAndBlocks(t *testing.T) {
 		t.Fatalf("status = %+v", st)
 	}
 	ctx := context.Background()
-	b, err := ctl.BlockSet(ctx, api.BlockRequest{Account: `TEST\alice.adams`, Reason: "left the company"}, "admin", api.BlockSourceCLI)
+	b, err := ctl.BlockSet(ctx, api.BlockRequest{Account: `TEST\alice.adams`, Reason: "left the company"}, "admin", api.BlockSourceCLI, "admin")
 	if err != nil || b.Account != "alice.adams" || b.Upstream != "ad" || len(b.Key) != 32 {
 		t.Fatalf("block = %+v, %v", b, err)
 	}
-	if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: "alice.adams@test.aldap", Reason: "again"}, "admin", "cli"); !errors.Is(err, api.ErrExists) {
+	if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: "alice.adams@test.aldap", Reason: "again"}, "admin", "cli", "admin"); !errors.Is(err, api.ErrExists) {
 		t.Fatalf("second block = %v", err)
 	}
 	for _, c := range []struct {
 		name string
 		want error
 	}{{"nobody", api.ErrNotFound}, {"", api.ErrBadRequest}, {"cn=x,dc=nowhere", api.ErrNotFound}} {
-		if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: c.name, Reason: "r"}, "admin", "cli"); !errors.Is(err, c.want) {
+		if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: c.name, Reason: "r"}, "admin", "cli", "admin"); !errors.Is(err, c.want) {
 			t.Errorf("block %q = %v, want %v", c.name, err, c.want)
 		}
 	}
@@ -341,18 +341,18 @@ func TestStore_FileHalvesAndBlocks(t *testing.T) {
 	if err := r2.userBind(t, "alice.adams@test.aldap", "alice.adams-pass"); ldapCode(err) != ldap.LDAPResultInvalidCredentials {
 		t.Fatalf("blocked after restart: %v", err)
 	}
-	if err := ctl.BlockRemove(ctx, "alice.adams", "admin", "cli"); err != nil {
+	if err := ctl.BlockRemove(ctx, "alice.adams", "admin", "cli", "admin"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r2.userBind(t, "alice.adams@test.aldap", "alice.adams-pass"); err != nil {
 		t.Fatalf("after unblock: %v", err)
 	}
-	if err := ctl.BlockRemove(ctx, "alice.adams", "admin", "cli"); !errors.Is(err, api.ErrNotFound) {
+	if err := ctl.BlockRemove(ctx, "alice.adams", "admin", "cli", "admin"); !errors.Is(err, api.ErrNotFound) {
 		t.Fatalf("second remove: %v", err)
 	}
 	// A block with an end lets the account in once it has passed (61).
 	until := time.Now().Add(1500 * time.Millisecond)
-	if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: "alice.adams", Reason: "short", Until: &until}, "admin", "cli"); err != nil {
+	if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: "alice.adams", Reason: "short", Until: &until}, "admin", "cli", "admin"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r2.userBind(t, "alice.adams@test.aldap", "alice.adams-pass"); ldapCode(err) != ldap.LDAPResultInvalidCredentials {
@@ -566,7 +566,7 @@ func TestNoSecretsInOutput_Store(t *testing.T) {
 	if _, err := ctl.StoreUnlock(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = ctl.BlockSet(context.Background(), api.BlockRequest{Account: "alice.adams", Reason: "r"}, "admin", "cli")
+	_, _ = ctl.BlockSet(context.Background(), api.BlockRequest{Account: "alice.adams", Reason: "r"}, "admin", "cli", "admin")
 	var out bytes.Buffer
 	cfgTOML, err := ctl.ConfigTOML()
 	if err != nil {

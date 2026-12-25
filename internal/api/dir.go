@@ -51,7 +51,7 @@ type Directory interface {
 	Bulk(in directory.BulkInput, by string) (directory.BulkResult, error)
 	// Guarded is the directory for a caller below the role admin: it
 	// refuses a change of who has a role of the console.
-	Guarded() *directory.Guarded
+	Guarded(who directory.Caller) *directory.Guarded
 }
 
 // DirList is one page of a list of the own directory.
@@ -121,7 +121,7 @@ func (s *Server) dir(w http.ResponseWriter, c *call) (Directory, bool) {
 		return nil, false
 	}
 	if !c.admin {
-		return s.o.Directory.Guarded(), true
+		return s.o.Directory.Guarded(directory.Caller{IP: c.ip}), true
 	}
 	return s.o.Directory, true
 }

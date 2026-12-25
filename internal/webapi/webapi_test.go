@@ -114,6 +114,8 @@ type env struct {
 	// lazyBrowser stops the browser of the tests from signing while the
 	// clock moves: the tests of the key of the session set it.
 	lazyBrowser bool
+	// cookies are the cookies a 2FA code replaced, with the new ones.
+	cookies map[string]string
 }
 
 type envOpt func(*config.Web, *config.Ratelimit, *Options)
@@ -189,6 +191,9 @@ type req struct {
 	contentType  string
 	agent        string
 	proxied      bool // addr is the one of a reverse proxy
+	// oldCookie sends session as it is: the browser of the tests goes on
+	// with the cookie the core gave it last after a 2FA code.
+	oldCookie bool
 }
 
 type resp struct {
@@ -244,6 +249,9 @@ func (e *env) do(q req) resp {
 		r.Header.Set(HeaderClientProxy, "1")
 	}
 	if q.session != "" {
+		for next := e.cookies[q.session]; next != "" && !q.oldCookie; next = e.cookies[q.session] {
+			q.session = next
+		}
 		r.Header.Set(HeaderSession, q.session)
 	}
 	if q.csrf != "" {
@@ -255,6 +263,12 @@ func (e *env) do(q req) resp {
 	r.Header.Set(HeaderClientAgent, cmp.Or(q.agent, "Mozilla/5.0 (test)"))
 	w := httptest.NewRecorder()
 	e.s.Handler().ServeHTTP(w, r)
+	if next := w.Header().Get(HeaderSession); next != "" && !q.oldCookie {
+		if e.cookies == nil {
+			e.cookies = map[string]string{}
+		}
+		e.cookies[q.session] = next
+	}
 	return resp{status: w.Code, body: w.Body.Bytes(), header: w.Header()}
 }
 
@@ -322,9 +336,10 @@ func TestClientAuth_EveryRoute(t *testing.T) {
 	if n := e.s.sessions.len(); n != 0 {
 		t.Errorf("%d sessions after refused calls", n)
 	}
+	e.s.denials.Flush()
 	refusals := 0
 	for _, ev := range e.ev.all() {
-		if ev.Event != events.APICall {
+		if ev.Event != events.APIDenied {
 			t.Errorf("refused web clients must not reach the sign-in: event %+v", ev)
 			continue
 		}

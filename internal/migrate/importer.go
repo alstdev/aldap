@@ -37,7 +37,7 @@ var (
 // Directory is the own directory an import changes.
 type Directory interface {
 	Batch(by string, fn func(tx *directory.Tx) error) error
-	Guarded() *directory.Guarded
+	Guarded(who directory.Caller) *directory.Guarded
 }
 
 // Vault keeps the password hashes of an import.
@@ -189,7 +189,7 @@ func (im *Importer) run(ctx context.Context, recs []*Record, o Options, by strin
 	)
 	batch := im.Dir.Batch
 	if o.Guarded {
-		batch = im.Dir.Guarded().Batch
+		batch = im.Dir.Guarded(o.Caller).Batch
 	}
 	err := batch(by, func(tx *directory.Tx) error {
 		var err error

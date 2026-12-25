@@ -212,14 +212,8 @@ func (c *controller) UserRequireChangeAs(ctx context.Context, account, kind, pro
 	if err != nil {
 		return err
 	}
-	if role != config.RoleAdmin {
-		held, err := d.panelRole(&ca.acct)
-		if err != nil {
-			return err
-		}
-		if held != "" {
-			return fmt.Errorf("%w: account %q has a role in the console; only an administrator with the role admin requires a change of its password", api.ErrForbidden, ca.acct.Name())
-		}
+	if err := d.adminOnly(&ca.acct, role, "requires a change of its password"); err != nil {
+		return err
 	}
 	if err := v.pw.RequireChange(vaultAccount(ca.acct), sk, by); err != nil {
 		if errors.Is(err, vault.ErrNotFound) {

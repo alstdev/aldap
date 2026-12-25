@@ -31,9 +31,6 @@ const (
 	ActionDirDelete  = "dir_delete"
 	ActionDirRestore = "dir_restore"
 	ActionDirBulk    = "dir_bulk"
-	// ActionBirthDate is the action of admin_denied of a refused change
-	// of the date of birth.
-	ActionBirthDate = "birth_date"
 )
 
 // Filters of the entries of a unit.
@@ -181,7 +178,7 @@ func (s *Server) own(w http.ResponseWriter, c *call) (api.Directory, bool) {
 		return nil, false
 	}
 	if roleRank[c.sess.role] < roleRank[admin] {
-		return s.o.Own.Guarded(), true
+		return s.o.Own.Guarded(directory.Caller{Role: c.sess.role, IP: c.ip}), true
 	}
 	return s.o.Own, true
 }
@@ -271,7 +268,7 @@ func confirmUntil(c *call, sess *session) time.Time {
 func (s *Server) confirmed(w http.ResponseWriter, c *call, code string) bool {
 	now := s.o.Now()
 	if code != "" {
-		if !s.checkCode(c, code, now) {
+		if !s.checkCode(w, c, code, now) {
 			writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 			return false
 		}
@@ -614,23 +611,6 @@ func nestedGroups(d api.Directory, direct []directory.Ref) ([]directory.Ref, err
 	return out, nil
 }
 
-// birthAllowed refuses another date of birth than cur below the role
-// admin (SPEC §25.3); it writes the refusal. A date sent back as it is
-// changes nothing and is left out of in.
-func (s *Server) birthAllowed(w http.ResponseWriter, c *call, in *directory.UserInput, cur string) bool {
-	if in.DateOfBirth == nil || roleRank[c.sess.role] >= roleRank[admin] {
-		return true
-	}
-	digits := func(v string) string { return strings.ReplaceAll(strings.TrimSpace(v), "-", "") }
-	if digits(*in.DateOfBirth) != digits(cur) {
-		s.denied(c, ActionBirthDate, "")
-		writeJSONStatus(w, http.StatusForbidden, dirFieldError{Error: "only an administrator changes the date of birth", Code: "role_protected", Field: "dateOfBirth"})
-		return false
-	}
-	in.DateOfBirth = nil
-	return true
-}
-
 func (s *Server) handleDirUserCreate(w http.ResponseWriter, r *http.Request, c *call) {
 	d, ok := s.own(w, c)
 	if !ok {
@@ -638,9 +618,6 @@ func (s *Server) handleDirUserCreate(w http.ResponseWriter, r *http.Request, c *
 	}
 	var in directory.UserInput
 	if !decode(w, r, &in) {
-		return
-	}
-	if !s.birthAllowed(w, c, &in, "") {
 		return
 	}
 	u, err := d.CreateUser(in, c.sess.account)
@@ -660,16 +637,6 @@ func (s *Server) handleDirUserUpdate(w http.ResponseWriter, r *http.Request, c *
 	var in directory.UserInput
 	if !decode(w, r, &in) {
 		return
-	}
-	if in.DateOfBirth != nil && roleRank[c.sess.role] < roleRank[admin] {
-		cur, err := d.User(c.params["id"])
-		if err != nil {
-			s.dirError(w, err)
-			return
-		}
-		if !s.birthAllowed(w, c, &in, cur.DateOfBirth) {
-			return
-		}
 	}
 	u, err := d.UpdateUser(c.params["id"], in, c.sess.account)
 	if err != nil {

@@ -126,7 +126,14 @@ type LockInfo struct {
 	Failures int       `json:"failures"`
 	Profile  string    `json:"profile,omitempty"`
 	Reason   string    `json:"reason,omitempty"`
+	// Admin: an administrator set it by hand; only one lifts it (SPEC
+	// §43.11).
+	Admin bool `json:"admin_only,omitempty"`
 }
+
+// ErrAdminLock refuses to lift a lock an administrator set to a caller
+// below the role admin.
+var ErrAdminLock = errors.New("an administrator set the lock by hand")
 
 type lockEntry struct {
 	key      string // the address or the account key
@@ -136,6 +143,7 @@ type lockEntry struct {
 	failures int
 	profile  string
 	reason   string
+	admin    bool // an administrator set it by hand
 }
 
 // lockReq is one lock to set.
@@ -143,6 +151,7 @@ type lockReq struct {
 	target, scope, profile, key, source, reason string
 	until                                       time.Time
 	failures                                    int
+	admin                                       bool
 }
 
 // scopeKey names the failure window, the lock and the lock history of an
@@ -509,8 +518,9 @@ func (l *Limiter) LockAccount(account string, until time.Time, source string) {
 
 // Lock locks an IP or an account everywhere with a free-text reason (API,
 // console); it reports false for an unknown target. An existing lock that
-// lasts longer is kept.
-func (l *Limiter) Lock(target, key string, until time.Time, source, reason string) bool {
+// lasts longer is kept. admin says that an administrator sets it: then only
+// one lifts it (UnlockScope).
+func (l *Limiter) Lock(target, key string, until time.Time, source, reason string, admin bool) bool {
 	switch target {
 	case TargetIP:
 	case TargetAccount:
@@ -518,7 +528,7 @@ func (l *Limiter) Lock(target, key string, until time.Time, source, reason strin
 	default:
 		return false
 	}
-	l.lock(lockReq{target: target, scope: ScopeAll, key: key, until: until, source: source, reason: reason})
+	l.lock(lockReq{target: target, scope: ScopeAll, key: key, until: until, source: source, reason: reason, admin: admin})
 	return true
 }
 
@@ -554,7 +564,12 @@ func (l *Limiter) lock(r lockReq) {
 	l.mu.Lock()
 	m, id := l.lockMap(r)
 	cur, ok := m[id]
+	// What an administrator locked stays theirs, whoever sets the later end.
+	held := ok && l.now().Before(cur.until)
+	r.admin = r.admin || held && cur.admin
 	if ok && !r.until.After(cur.until) {
+		cur.admin = r.admin
+		m[id] = cur
 		l.mu.Unlock()
 		return
 	}
@@ -564,7 +579,7 @@ func (l *Limiter) lock(r lockReq) {
 		l.log.Warn("ratelimit: lock table full, evicting the locks that expire first", "target", r.target)
 		evictBatch(m, func(a, b lockEntry) bool { return a.until.Before(b.until) })
 	}
-	m[id] = lockEntry{key: r.key, scope: r.scope, until: r.until, source: r.source, failures: r.failures, profile: r.profile, reason: r.reason}
+	m[id] = lockEntry{key: r.key, scope: r.scope, until: r.until, source: r.source, failures: r.failures, profile: r.profile, reason: r.reason, admin: r.admin}
 	// The failures are consumed by the lock: counting restarts after expiry.
 	l.consume(r, id)
 	l.mu.Unlock()
@@ -658,7 +673,7 @@ func (l *Limiter) AccountLocks(account string, now time.Time) []LockInfo {
 }
 
 func (e lockEntry) info(target string) LockInfo {
-	return LockInfo{Target: target, Key: e.key, Scope: e.scope, Until: e.until, Source: e.source, Failures: e.failures, Profile: e.profile, Reason: e.reason}
+	return LockInfo{Target: target, Key: e.key, Scope: e.scope, Until: e.until, Source: e.source, Failures: e.failures, Profile: e.profile, Reason: e.reason, Admin: e.admin}
 }
 
 // active reports whether the lock id of m is in force; l.mu must be held.
@@ -700,10 +715,34 @@ func (l *Limiter) emitUnlock(target string, e lockEntry, source string) {
 // and application (API, console); it reports whether one existed. The
 // failure windows of the key are cleared too.
 func (l *Limiter) Unlock(target, key, source string) bool {
+	ok, _ := l.unlock(target, key, source, true) //nolint:errcheck // an administrator lifts every lock
+	return ok
+}
+
+// adminLocked reports whether an administrator set one of the locks of key
+// in m that hold; l.mu must be held.
+func (l *Limiter) adminLocked(m map[string]lockEntry, key string) bool {
+	now := l.now()
+	for _, e := range m {
+		if e.key == key && e.admin && now.Before(e.until) {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *Limiter) unlock(target, key, source string, admin bool) (bool, error) {
 	var removed []lockEntry
-	l.mu.Lock()
+	locks := l.ipLocks
 	if target == TargetAccount {
-		key = normAccount(key)
+		key, locks = normAccount(key), l.acctLocks
+	}
+	l.mu.Lock()
+	if !admin && l.adminLocked(locks, key) {
+		l.mu.Unlock()
+		return false, ErrAdminLock
+	}
+	if target == TargetAccount {
 		for id, e := range l.acctLocks {
 			if e.key == key {
 				delete(l.acctLocks, id)
@@ -739,18 +778,19 @@ func (l *Limiter) Unlock(target, key, source string) bool {
 	for _, e := range removed {
 		l.emitUnlock(target, e, source)
 	}
-	return len(removed) > 0
+	return len(removed) > 0, nil
 }
 
 // UnlockScope removes the locks of an address or an account: every lock
 // when scope is empty, otherwise the one in scope (Unlock, UnlockIn).
-// It refuses an unknown scope and a profile without ScopeApp.
-func (l *Limiter) UnlockScope(target, key, scope, profile, source string) (bool, error) {
+// It refuses an unknown scope, a profile without ScopeApp and, without
+// admin, a lock an administrator set (ErrAdminLock).
+func (l *Limiter) UnlockScope(target, key, scope, profile, source string, admin bool) (bool, error) {
 	switch {
 	case scope == "" && profile == "":
-		return l.Unlock(target, key, source), nil
+		return l.unlock(target, key, source, admin)
 	case scope == ScopeApp && profile != "", (scope == ScopeAll || scope == ScopeDirectory) && profile == "":
-		return l.UnlockIn(target, key, scope, profile, source), nil
+		return l.unlockIn(target, key, scope, profile, source, admin)
 	}
 	return false, errors.New("scope must be app with a profile, all or directory")
 }
@@ -759,10 +799,15 @@ func (l *Limiter) UnlockScope(target, key, scope, profile, source string) (bool,
 // scope (with profile for ScopeApp); the failure window it consumed is
 // cleared too. It reports whether the lock existed.
 func (l *Limiter) UnlockIn(target, key, scope, profile, source string) bool {
+	ok, _ := l.unlockIn(target, key, scope, profile, source, true) //nolint:errcheck // an administrator lifts every lock
+	return ok
+}
+
+func (l *Limiter) unlockIn(target, key, scope, profile, source string, admin bool) (bool, error) {
 	if target == TargetAccount {
 		key = normAccount(key)
 	} else if target != TargetIP {
-		return false
+		return false, nil
 	}
 	if scope != ScopeApp {
 		profile = ""
@@ -771,6 +816,10 @@ func (l *Limiter) UnlockIn(target, key, scope, profile, source string) bool {
 	l.mu.Lock()
 	m, id := l.lockMap(r)
 	e, ok := m[id]
+	if ok && !admin && e.admin && l.now().Before(e.until) {
+		l.mu.Unlock()
+		return false, ErrAdminLock
+	}
 	if ok {
 		delete(m, id)
 		l.consume(r, id)
@@ -779,7 +828,7 @@ func (l *Limiter) UnlockIn(target, key, scope, profile, source string) bool {
 	if ok {
 		l.emitUnlock(target, e, source)
 	}
-	return ok
+	return ok, nil
 }
 
 // Locks lists the active locks, oldest expiry first.

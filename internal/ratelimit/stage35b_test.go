@@ -73,7 +73,7 @@ func TestAddress_DistinctAccountsOneApp(t *testing.T) {
 func TestAddress_EverywhereByHand(t *testing.T) {
 	l, _, _, cl := newTest(t, nil)
 	ps := policies(t, l, config.Default().Ratelimit, nil, "chat", "mail")
-	l.Lock(TargetIP, "198.51.100.9", cl.now().Add(time.Hour), SourceAPI, "scan")
+	l.Lock(TargetIP, "198.51.100.9", cl.now().Add(time.Hour), SourceAPI, "scan", false)
 	l.LockIP("198.51.100.10", cl.now().Add(time.Hour), "honeytoken")
 	for _, ip := range []string{"198.51.100.9", "198.51.100.10"} {
 		for _, name := range []string{"chat", "mail"} {

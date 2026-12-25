@@ -482,10 +482,10 @@ func TestWindowBucketLatency(t *testing.T) {
 func TestLimiter_LockWithReason(t *testing.T) {
 	l, _, ev, cl := newTest(t, nil)
 	until := cl.now().Add(time.Hour)
-	if !l.Lock(TargetIP, "10.0.0.7", until, SourceAPI, "ticket 42") || !l.Lock(TargetAccount, " JDoe ", until, SourceAPI, "") {
+	if !l.Lock(TargetIP, "10.0.0.7", until, SourceAPI, "ticket 42", false) || !l.Lock(TargetAccount, " JDoe ", until, SourceAPI, "", false) {
 		t.Fatal("lock refused")
 	}
-	if l.Lock("host", "x", until, SourceAPI, "") {
+	if l.Lock("host", "x", until, SourceAPI, "", false) {
 		t.Error("unknown target accepted")
 	}
 	locks := l.Locks()

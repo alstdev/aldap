@@ -35,6 +35,7 @@ func TestWebClient_PrivacyContract(t *testing.T) {
 	e, page := pageEnv(t, withPrivacy(p), fromLoopback)
 	ctx := context.Background()
 	who := core.Caller{Addr: netip.MustParseAddr(browserIP)}
+	followCookie(&who)
 
 	// The user page.
 	pc := liveClient(t, e, portalToken)

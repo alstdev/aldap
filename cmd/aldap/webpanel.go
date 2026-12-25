@@ -69,10 +69,17 @@ func (c *controller) Overview(context.Context) (webapi.Overview, error) {
 	out.Users = len(accts)
 	if v := d.state.vault; v != nil && v.pw != nil && !v.Locked() {
 		if passwords, err := v.pw.PasswordKeys(); err == nil {
+			roles, err := d.panelRoles()
+			if err != nil {
+				return out, err
+			}
 			n := 0
 			for i := range accts {
-				if passwords[accts[i].acct.Key()] {
+				if key := accts[i].acct.Key(); passwords[key] {
 					n++
+					if roles[key] == "" {
+						out.WithPasswordLower++
+					}
 				}
 			}
 			out.WithPassword = &n
@@ -403,7 +410,9 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 		}
 		row := d.userRow(&accts[i], st)
 		row.PanelRole = roles[row.Key]
-		row.NoTOTP = row.NoTOTP && (!q.Lower || row.PanelRole == "")
+		// The state of the 2FA and the passwords of an account with a role in
+		// the console is not for a role below admin.
+		sealed := q.Lower && row.PanelRole != ""
 		if q.Q != "" {
 			row.Fields = rc.userFields(&accts[i])
 		}
@@ -411,11 +420,11 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 			continue
 		}
 		for _, f := range filters {
-			if inFilter(&row, &accts[i], f, q.App) {
+			if inFilter(&row, &accts[i], f, q.App) && (!sealed || !credentialFilters[f]) {
 				counts[f]++
 			}
 		}
-		if inFilter(&row, &accts[i], q.Filter, q.App) {
+		if inFilter(&row, &accts[i], q.Filter, q.App) && (!sealed || !credentialFilters[q.Filter]) {
 			rows = append(rows, row)
 			listed = append(listed, &accts[i])
 		}
@@ -427,6 +436,10 @@ func (c *controller) UserList(_ context.Context, q webapi.UserQuery) (webapi.Use
 	}
 	return out, d.fillPage(rc, out.Users, listed[min(max(from, 0), len(listed)):])
 }
+
+// credentialFilters are the filters of the list of users about their 2FA
+// and their passwords.
+var credentialFilters = map[string]bool{webapi.FilterNoPassword: true, webapi.FilterMovedNoPassword: true, webapi.FilterNoTOTP: true}
 
 // listFilters returns the filters of the list of users and their counts
 // at zero: no password where passwords are kept here, moved users in
@@ -470,7 +483,7 @@ func (d *daemon) fillPage(rc *rowContext, rows []webapi.UserRow, accts []*copyAc
 
 // lockView renders a temporary lock.
 func lockView(l ratelimit.LockInfo) webapi.Lock {
-	return webapi.Lock{Target: l.Target, Key: l.Key, Until: l.Until.UTC(), Failures: l.Failures, Source: l.Source, Reason: l.Reason, Profile: l.Profile, Scope: l.Scope}
+	return webapi.Lock{Target: l.Target, Key: l.Key, Until: l.Until.UTC(), Failures: l.Failures, Source: l.Source, Reason: l.Reason, Profile: l.Profile, Scope: l.Scope, AdminOnly: l.Admin}
 }
 
 // copyChecked returns when the newest directory copy of the given
@@ -566,8 +579,9 @@ func (d *daemon) cardStore(v *vaultState, out *webapi.UserCard, a *dirstate.Acco
 
 // UserBlock implements webapi.Panel. An account of the copies is blocked
 // without the upstream; another name is looked up in the directory, like
-// POST /v1/blocks does.
-func (c *controller) UserBlock(ctx context.Context, account string, req webapi.BlockRequest, by string) (api.Block, error) {
+// POST /v1/blocks does. An account with a role in the console is blocked
+// by the role admin only (SPEC §43.11).
+func (c *controller) UserBlock(ctx context.Context, account string, req webapi.BlockRequest, by, role string) (api.Block, error) {
 	v, err := c.vault()
 	if err != nil {
 		return api.Block{}, err
@@ -577,15 +591,18 @@ func (c *controller) UserBlock(ctx context.Context, account string, req webapi.B
 	}
 	ca, err := c.daemon().findCopyAccount(account)
 	if errors.Is(err, api.ErrNotFound) {
-		return c.BlockSet(ctx, api.BlockRequest{Account: account, Reason: req.Reason, Until: req.Until}, by, dirstate.SourcePanel)
+		return c.BlockSet(ctx, api.BlockRequest{Account: account, Reason: req.Reason, Until: req.Until}, by, dirstate.SourcePanel, role)
 	}
 	if err != nil {
+		return api.Block{}, err
+	}
+	if err := c.daemon().adminOnly(&ca.acct, role, "blocks it"); err != nil {
 		return api.Block{}, err
 	}
 	if _, ok := v.blocks.Of(&ca.acct); ok {
 		return api.Block{}, blockError(dirstate.ErrBlocked)
 	}
-	b := dirstate.Block{Key: ca.acct.Key(), Account: ca.acct.Name(), DN: ca.acct.DN, Upstream: ca.upstream, Reason: req.Reason, By: by, Source: dirstate.SourcePanel}
+	b := dirstate.Block{Key: ca.acct.Key(), Account: ca.acct.Name(), DN: ca.acct.DN, Upstream: ca.upstream, Reason: req.Reason, By: by, Source: dirstate.SourcePanel, Role: role}
 	if req.Until != nil {
 		b.Until = *req.Until
 	}
@@ -598,8 +615,11 @@ func (c *controller) UserBlock(ctx context.Context, account string, req webapi.B
 }
 
 // UserUnblock implements webapi.Panel.
-func (c *controller) UserUnblock(ctx context.Context, account, by string) error {
+func (c *controller) UserUnblock(ctx context.Context, account, by, role string) error {
 	if ca, err := c.daemon().findCopyAccount(account); err == nil {
+		if err := c.daemon().adminOnly(&ca.acct, role, "lifts its block"); err != nil {
+			return err
+		}
 		account = ca.acct.Key()
 		if v := c.daemon().state.vault; v != nil {
 			if b, ok := v.blocks.Of(&ca.acct); ok {
@@ -607,7 +627,7 @@ func (c *controller) UserUnblock(ctx context.Context, account, by string) error 
 			}
 		}
 	}
-	return c.BlockRemove(ctx, account, by, dirstate.SourcePanel)
+	return c.BlockRemove(ctx, account, by, dirstate.SourcePanel, role)
 }
 
 // UserLinkRevoke implements webapi.Panel.
@@ -646,8 +666,9 @@ func (c *controller) Locks() []webapi.Lock {
 }
 
 // Unlock implements webapi.Panel: the key is taken in any form of the
-// name, like DELETE /v1/locks/{target}/{key}.
-func (c *controller) Unlock(target, key, scope, profile string) error {
+// name, like DELETE /v1/locks/{target}/{key}. What an administrator locked
+// by hand the role operator does not lift.
+func (c *controller) Unlock(target, key, scope, profile, role string) error {
 	key = strings.TrimSpace(key)
 	switch target {
 	case ratelimit.TargetIP:
@@ -663,7 +684,10 @@ func (c *controller) Unlock(target, key, scope, profile string) error {
 	default:
 		return fmt.Errorf("%w: target must be ip or account", api.ErrBadRequest)
 	}
-	ok, err := c.daemon().state.limiter.UnlockScope(target, key, scope, profile, ratelimit.SourcePanel)
+	ok, err := c.daemon().state.limiter.UnlockScope(target, key, scope, profile, ratelimit.SourcePanel, role == config.RoleAdmin)
+	if errors.Is(err, ratelimit.ErrAdminLock) {
+		return fmt.Errorf("%w: %w", api.ErrAdminOnly, err)
+	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", api.ErrBadRequest, err)
 	}

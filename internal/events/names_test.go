@@ -23,6 +23,8 @@ var fieldsOfData = map[string]bool{
 	"date": false, "earliest": false, "ends": false, "expires": false, "fields": false, "file": false, "first_seen": false, "id": false,
 	"ips": false, "keys": false, "last_seen": false, "oid": false, "profile": false, "seal": false, "server": false, "source": false, "source_host": false,
 	"system": false, "until": false, "upstream": false,
+	// The path of a route, not of the call: that one may name a person.
+	"method": false, "path": false, "since": false, "token_name": false,
 	// The code of a refusal, or what an administrator wrote about a block.
 	"reason": false,
 }

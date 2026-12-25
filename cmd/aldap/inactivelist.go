@@ -209,14 +209,8 @@ func (c *controller) InactivityRestoreAs(ctx context.Context, account, profile, 
 		if _, ok := d.cfg.Profiles[profile]; !ok {
 			return fmt.Errorf("application %q: %w", profile, api.ErrNotFound)
 		}
-	} else if role != config.RoleAdmin {
-		held, err := d.panelRole(&ca.acct)
-		if err != nil {
-			return err
-		}
-		if held != "" {
-			return fmt.Errorf("%w: account %q has a role in the console; only an administrator with the role admin gives it back", api.ErrForbidden, ca.acct.Name())
-		}
+	} else if err := d.adminOnly(&ca.acct, role, "gives it back"); err != nil {
+		return err
 	}
 	if v.keys.moving(ca.upstream) {
 		return errKeysMoving

@@ -446,8 +446,8 @@ func TestStage23b_DirectoryAdmins_Proxy(t *testing.T) {
 		{"operator", bob, http.MethodPost, "admins/dan.davis/link", nil, http.StatusForbidden},
 		{"operator", bob, http.MethodPut, "settings", webapi.SettingsRequest{LinkTTLS: &ttl}, http.StatusForbidden},
 		{"operator", bob, http.MethodPost, "sync/app/held", webapi.HeldDecision{Decision: api.DecisionApprove}, http.StatusForbidden},
-		{"operator", bob, http.MethodPost, "users/kate.king/block", webapi.BlockRequest{Reason: "test"}, http.StatusOK},
-		{"operator", bob, http.MethodDelete, "users/kate.king/block", nil, http.StatusNoContent},
+		{"operator", bob, http.MethodPost, "users/tina.tanner/block", webapi.BlockRequest{Reason: "test"}, http.StatusOK},
+		{"operator", bob, http.MethodDelete, "users/tina.tanner/block", nil, http.StatusNoContent},
 		{"admin", alice, http.MethodPut, "settings", webapi.SettingsRequest{LinkTTLS: &ttl}, http.StatusOK},
 	} {
 		code := ""
@@ -457,7 +457,7 @@ func TestStage23b_DirectoryAdmins_Proxy(t *testing.T) {
 		status, body := p.do(t, c.method, c.path, c.sess, c.body, nil)
 		want(t, c.who+" "+c.method+" "+c.path, status, body, c.status, code)
 	}
-	p.wantAction(t, "block kate.king bob.brown operator")
+	p.wantAction(t, "block tina.tanner bob.brown operator")
 	p.wantAction(t, "settings_change vault.link.ttl alice.adams admin")
 
 	// An account blocked here loses its session with the next call and
@@ -549,13 +549,13 @@ func TestStage23b_DirectoryAdmins_Vault(t *testing.T) {
 	}
 	// A sensitive action after a while asks for a fresh code of the panel.
 	p.pass(t, config.Default().Web.Admin.StepUpAfter.D()+time.Second, &dan, &alice)
-	status, body := p.do(t, http.MethodPost, "users/kate.king/block", dan, webapi.BlockRequest{Reason: "test"}, nil)
+	status, body := p.do(t, http.MethodPost, "users/tina.tanner/block", dan, webapi.BlockRequest{Reason: "test"}, nil)
 	want(t, "sensitive action without a fresh code", status, body, http.StatusForbidden, "step_up_required")
 	status, body = p.do(t, http.MethodPost, "step-up", dan, webapi.StepUpRequest{Code: totp.Code(userSec, totp.Step(p.b.clk.now()))}, nil)
 	want(t, "step-up with a code of the user 2FA", status, body, http.StatusForbidden, "invalid_code")
 	status, body = p.do(t, http.MethodPost, "step-up", dan, webapi.StepUpRequest{Code: p.code("dan.davis")}, nil)
 	want(t, "step-up", status, body, http.StatusOK, "")
-	status, body = p.do(t, http.MethodPost, "users/kate.king/block", dan, webapi.BlockRequest{Reason: "test"}, nil)
+	status, body = p.do(t, http.MethodPost, "users/tina.tanner/block", dan, webapi.BlockRequest{Reason: "test"}, nil)
 	want(t, "sensitive action after the step-up", status, body, http.StatusOK, "")
 	// An administrator with an app connected with a link but without a
 	// console password (as after an upgrade) has nothing to sign in with.
@@ -722,8 +722,8 @@ func TestStage23b_PanelCalls(t *testing.T) {
 		return true
 	})
 	lim := r.d.state.limiter
-	lim.Lock(ratelimit.TargetAccount, "kate.king", time.Now().Add(time.Hour), ratelimit.SourceAPI, "test")
-	lim.Lock(ratelimit.TargetIP, "203.0.113.50", time.Now().Add(time.Hour), ratelimit.SourceAPI, "test")
+	lim.Lock(ratelimit.TargetAccount, "kate.king", time.Now().Add(time.Hour), ratelimit.SourceAPI, "test", false)
+	lim.Lock(ratelimit.TargetIP, "203.0.113.50", time.Now().Add(time.Hour), ratelimit.SourceAPI, "test", false)
 	total := len(r.d.copyAccounts())
 	em := p.rescue(t)
 	var seen []string // every answer that must carry no secret

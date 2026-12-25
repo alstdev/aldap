@@ -601,7 +601,11 @@ func (c *change) fieldEvent(f *Field, action string, props []string, by string) 
 // in memory and keeps it for the end. The caller holds mu.
 func (d *Directory) commit(c change) ([]events.Event, error) {
 	if d.guarded {
-		if err := d.checkRoles(c); err != nil {
+		err := d.checkBirth(c)
+		if err == nil {
+			err = d.checkRoles(c)
+		}
+		if err != nil {
 			if d.batch != nil && d.batch.refused == nil {
 				d.batch.refused = err
 			}

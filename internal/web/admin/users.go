@@ -270,7 +270,10 @@ func (p *usersPage) row(u *core.User) userView {
 		v.Href = dirUserHref(u.ID)
 	}
 	v.Access = accessChip(cat, u, p.Now)
-	v.Password, v.App = passwordText(cat, u, p.Now), "—"
+	v.Password, v.App = "—", "—"
+	if !u.Restricted {
+		v.Password = passwordText(cat, u, p.Now)
+	}
 	switch {
 	case u.TOTP:
 		v.App = p.T("users.app.connected")
@@ -419,6 +422,9 @@ type lockView struct {
 	// removes this lock alone on the card.
 	Scope      string
 	PlaceLabel string
+	// AdminOnly: an administrator set the lock and the person who looks is
+	// none, so the page offers no button.
+	AdminOnly bool
 }
 
 // historyView is one row of the history of an account.
@@ -480,7 +486,11 @@ type userPage struct {
 	Here        string
 	BlockNote   string
 	Blocked     bool
-	Locks       []lockView
+	// BlockRefused says why an operator does not block or unblock the
+	// account: it has a role in the console, or an administrator set the
+	// block (SPEC §43.11). Empty for whoever may.
+	BlockRefused string
+	Locks        []lockView
 	// Inactivity are the locks for inactivity of the account and its
 	// applications and those that come within the warning period.
 	Inactivity []cardInactiveView
@@ -500,8 +510,8 @@ type userPage struct {
 	// HasLink reports a valid link for setting the password.
 	HasLink bool
 	// LinkAdminOnly reports an account with a role in the panel seen by
-	// an operator: only the role admin creates its password link (SPEC
-	// §18.5), so the page offers none.
+	// somebody below the role admin: only that role creates its password
+	// link (SPEC §18.5) and sees the state of its password (SPEC §43.11).
 	LinkAdminOnly bool
 	App           string
 	// Connected reports a connected authenticator app; AppAdminOnly an
@@ -689,9 +699,23 @@ func (p *userPage) account(card *core.UserCard) {
 			p.BlockNote = p.T("user.block.note", "by", by, "date", cat.DayTime(b.Created, p.Now), "reason", reason, "until", until)
 		}
 	}
+	switch {
+	case p.Admin():
+	case card.Restricted:
+		p.BlockRefused = p.T("user.block.admin_role")
+	case u.Blocked && card.Block != nil && card.Block.AdminOnly:
+		p.BlockRefused = p.T("user.block.admin_set")
+	}
+	// One button removes every lock of a key; not below the role admin
+	// when an administrator set one of them.
 	unlock := map[string]bool{}
 	for _, l := range card.Locks {
-		v := lockOf(cat, l, p.Now)
+		if l.AdminOnly && !p.Admin() {
+			unlock[l.Target+"\x00"+l.Key] = true
+		}
+	}
+	for _, l := range card.Locks {
+		v := p.lock(l)
 		v.Unlock = !unlock[l.Target+"\x00"+l.Key]
 		unlock[l.Target+"\x00"+l.Key] = true
 		p.Locks = append(p.Locks, v)
@@ -776,6 +800,13 @@ func historyText(cat *ui.Catalog, e core.Event) string {
 		return cat.T(markKey(e))
 	}
 	return eventText(cat, e)
+}
+
+// lock renders a temporary lock for the person who looks at it.
+func (p *panelPage) lock(l core.Lock) lockView {
+	v := lockOf(p.Catalog(), l, p.Now)
+	v.AdminOnly = l.AdminOnly && !p.Admin()
+	return v
 }
 
 // lockOf renders a temporary lock.

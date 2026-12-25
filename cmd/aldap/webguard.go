@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/config"
 	"aldap/internal/ratelimit"
 	"aldap/internal/webapi"
 )
@@ -38,13 +39,18 @@ func lockKeyOf(target, key string) (string, error) {
 }
 
 // Lock implements webapi.Panel: a lock by hand, like POST /v1/locks.
-func (c *controller) Lock(target, key string, d time.Duration, reason string) (webapi.Lock, error) {
+func (c *controller) Lock(target, key string, d time.Duration, reason, role string) (webapi.Lock, error) {
 	key, err := lockKeyOf(target, key)
 	if err != nil {
 		return webapi.Lock{}, err
 	}
+	if target == ratelimit.TargetAccount {
+		if err := c.LockAllowed(key, role); err != nil {
+			return webapi.Lock{}, err
+		}
+	}
 	lim := c.daemon().state.limiter
-	lim.Lock(target, key, time.Now().Add(d), ratelimit.SourcePanel, reason)
+	lim.Lock(target, key, time.Now().Add(d), ratelimit.SourcePanel, reason, role == config.RoleAdmin)
 	for _, l := range lim.Locks() {
 		if l.Target == target && l.Key == key {
 			return lockView(l), nil

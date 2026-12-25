@@ -56,7 +56,7 @@ var EventKinds = []string{
 	"bind_ok", "bind_fail", "bind_blocked", "lock", "unlock", "attack_start", "attack_summary", "attack_end",
 	"recon", "anomaly", "honeytoken", "search", "op_denied", "session_summary", "rate_limited", "tarpit",
 	"lockdown", "upstream_down", "upstream_up", "upstream_service_bind_suspended", "stale_served", "replica_sync_failed", "replica_synced",
-	"cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff", "api_call",
+	"cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff", "api_call", "api_denied",
 	"startup", "shutdown", "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
 	"sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
 	"store_backup_done", "store_backup_failed", "store_backup_downloaded", "privacy_seal_failed", "privacy_log_mismatch", "ended_access_repeated", "ended_access_failed", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed", "breached_list_missing", "technical_login_failed",

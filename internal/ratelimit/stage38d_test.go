@@ -46,7 +46,7 @@ func TestTechnicalLogin_ElsewhereUnknown(t *testing.T) {
 	}
 	l, _, _, cl := newTest(t, nil)
 	p := policies(t, l, config.Default().Ratelimit, nil, "wiki")["wiki"].SetTechnical(app, nil)
-	l.Lock(TargetAccount, app, cl.now().Add(time.Hour), SourcePanel, "by hand")
+	l.Lock(TargetAccount, app, cl.now().Add(time.Hour), SourcePanel, "by hand", false)
 	if probe(p, "10.1.0.9", app).Allowed {
 		t.Error("a lock by hand does not hold")
 	}

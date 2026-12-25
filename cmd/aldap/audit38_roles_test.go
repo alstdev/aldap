@@ -198,7 +198,7 @@ func TestAudit38_RolesByAdminOnly(t *testing.T) {
 // not change who has a role, by any of its calls; the scope admin does.
 func TestAudit38_RolesByToken(t *testing.T) {
 	p, ids := audit38Own(t)
-	g := p.r.d.state.vault.dir.Guarded()
+	g := p.r.d.state.vault.dir.Guarded(directory.Caller{})
 	other, err := g.CreateOU(directory.OUInput{Name: sptr("other"), Parent: sptr("")}, "sync")
 	if err != nil {
 		t.Fatal(err)

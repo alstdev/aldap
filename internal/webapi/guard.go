@@ -106,9 +106,9 @@ func (s *Server) handleLock(w http.ResponseWriter, r *http.Request, c *call) {
 		writeError(w, http.StatusBadRequest, "bad_request", "reason is too long")
 		return
 	}
-	l, err := p.Lock(req.Target, req.Key, d, req.Reason)
+	l, err := p.Lock(req.Target, req.Key, d, req.Reason, c.sess.role)
 	if err != nil {
-		s.panelError(w, err)
+		s.actionFailed(w, c, ActionLock, req.Target+":"+req.Key, err)
 		return
 	}
 	s.action(c, ActionLock, l.Target+":"+l.Key)

@@ -28,7 +28,7 @@ func TestStage38d_LongerBlockAfterBackup(t *testing.T) {
 	soon, later := clk.now().Add(24*time.Hour), clk.now().Add(72*time.Hour)
 	block := func(uid, reason string, until *time.Time) {
 		t.Helper()
-		if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: uid, Reason: reason, Until: until}, "admin", api.BlockSourceAPI); err != nil {
+		if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: uid, Reason: reason, Until: until}, "admin", api.BlockSourceAPI, "admin"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -39,7 +39,7 @@ func TestStage38d_LongerBlockAfterBackup(t *testing.T) {
 	backup := backupOf(t, r)
 	clk.add(time.Hour)
 	for uid, until := range map[string]*time.Time{"bea": nil, "carl": &later, "dora": &soon} {
-		if err := ctl.BlockRemove(ctx, uid, "admin", api.BlockSourceAPI); err != nil {
+		if err := ctl.BlockRemove(ctx, uid, "admin", api.BlockSourceAPI, "admin"); err != nil {
 			t.Fatal(err)
 		}
 		block(uid, "again", until)

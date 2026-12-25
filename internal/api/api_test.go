@@ -368,8 +368,9 @@ func TestScopes_EveryRoute(t *testing.T) {
 						t.Errorf("scope %s: error %+v", sc, er)
 					}
 				}
-				if sc == want && rt.Method != http.MethodGet {
-					// Undo the lock so the next call creates it again.
+				if allowed && rt.Method != http.MethodGet {
+					// Undo the lock so the next call creates it again: one
+					// that admin set is not lifted by locks:write.
 					e.lim.Unlock("ip", "192.0.2.99", "api")
 				}
 			}
@@ -396,19 +397,21 @@ func TestAudit_APICall(t *testing.T) {
 	if l.Key != "192.0.2.7" || l.Source != "api" || l.Reason != "ticket 7" || !l.Until.Equal(e.clk.now().Add(time.Hour)) {
 		t.Errorf("lock = %+v", l)
 	}
+	// The refused call is the event api_denied, not a second api_call.
+	e.s.denials.Flush()
+	if no := e.records(events.APIDenied); len(no) != 1 || no[0].Data["token_name"] != "t-events:read" || no[0].Data["reason"] != DeniedScope || no[0].Level != events.LevelMedium {
+		t.Errorf("refused call: %+v", no)
+	}
 	calls := e.records(events.APICall)
-	if len(calls) != 2 {
+	if len(calls) != 1 {
 		t.Fatalf("api_call events: %d", len(calls))
 	}
-	if d := calls[0].Data; d["token_name"] != "t-events:read" || d["status"] != http.StatusForbidden || calls[0].Level != events.LevelMedium {
-		t.Errorf("refused call audit: %+v", calls[0])
-	}
-	if d := calls[1].Data; d["method"] != "POST" || d["path"] != "/v1/locks" || d["token_name"] != "t-admin" || d["client_ip"] != "192.0.2.10" || d["status"] != http.StatusCreated {
+	if d := calls[0].Data; d["method"] != "POST" || d["path"] != "/v1/locks" || d["token_name"] != "t-admin" || d["client_ip"] != "192.0.2.10" || d["status"] != http.StatusCreated {
 		t.Errorf("api_call data = %v", d)
 	}
 	// Reads are not audited.
 	e.do("GET", "/v1/locks", tokAdmin, "")
-	if n := len(e.records(events.APICall)); n != 2 {
+	if n := len(e.records(events.APICall)); n != 1 {
 		t.Errorf("GET audited: %d", n)
 	}
 	for _, r := range e.bus.Since(0, 0) {

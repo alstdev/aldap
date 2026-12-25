@@ -576,6 +576,12 @@ func (h *Handler) panel(w http.ResponseWriter, r *http.Request, titleKey string)
 	}
 	p := &panelPage{Page: h.render.NewPage(r, h.cookies.FormToken(w, r)), Mode: sess.Mode, Account: sess.Account, CSRF: who.CSRF, who: who, sess: sess,
 		ProofIn: sess.ProofIn, Trusted: sess.Trusted, Version: shownVersion(sess.Version)}
+	p.who.Renewed = func(id string) {
+		// A 2FA code confirmed an action: the next call of this page and
+		// the browser go on with the new cookie (SPEC §43.8).
+		h.cookies.SetSessionID(w, id)
+		p.who.Session = id
+	}
 	if p.Version != h.version {
 		p.WebVersion, p.otherVersion = h.version, true
 	}

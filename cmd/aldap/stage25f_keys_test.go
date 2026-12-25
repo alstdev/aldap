@@ -107,7 +107,7 @@ func TestStage25f_IDAttributeMove(t *testing.T) {
 	}
 	r.setOwnPassword(t, "alice.adams", aliceOwn)
 	r.setOwnPassword(t, "dan.davis", danOwn)
-	if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: "bob.brown", Reason: "left"}, "admin", api.BlockSourceCLI); err != nil {
+	if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: "bob.brown", Reason: "left"}, "admin", api.BlockSourceCLI, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	link, err := ctl.UserLinkAs(ctx, "carol.clark", "admin", config.RoleAdmin)

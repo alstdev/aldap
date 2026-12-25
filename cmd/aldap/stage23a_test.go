@@ -131,6 +131,9 @@ type webRun struct {
 	sigs   chan os.Signal
 	client *http.Client
 	stop   func()
+	// cookies are the cookies of the console a 2FA code replaced, with the
+	// new ones: the calls of a test go on like a browser.
+	cookies map[string]string
 }
 
 func (b *webBench) start(t *testing.T) *webRun {
@@ -220,6 +223,9 @@ func (r *webRun) call(t *testing.T, method, path string, c webCall) (int, []byte
 		req.Header.Set(webapi.HeaderClientProxy, "1")
 	}
 	if c.session != "" {
+		for next := r.cookies[c.session]; next != ""; next = r.cookies[c.session] {
+			c.session = next
+		}
 		req.Header.Set(webapi.HeaderSession, c.session)
 	}
 	if c.csrf != "" {
@@ -236,6 +242,12 @@ func (r *webRun) call(t *testing.T, method, path string, c webCall) (int, []byte
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
+	if next := resp.Header.Get(webapi.HeaderSession); next != "" {
+		if r.cookies == nil {
+			r.cookies = map[string]string{}
+		}
+		r.cookies[c.session] = next
+	}
 	raw, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, raw
 }

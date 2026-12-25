@@ -405,7 +405,7 @@ func TestStage23c_UserPage(t *testing.T) {
 	// sign-in, its link and its password; another account is not touched.
 	p.r.setOwnPassword(t, "kate.king", kateOwn)
 	kate := p.pageSignIn(t, "kate.king", kateOwn)
-	if _, err := p.ctl.UserBlock(ctx, "grace.green", webapi.BlockRequest{Reason: "test"}, "test"); err != nil {
+	if _, err := p.ctl.UserBlock(ctx, "grace.green", webapi.BlockRequest{Reason: "test"}, "test", "admin"); err != nil {
 		t.Fatal(err)
 	}
 	status, body = page(http.MethodGet, "account", grace, nil, nil)
@@ -423,7 +423,7 @@ func TestStage23c_UserPage(t *testing.T) {
 	if !p.alive(t, kate) {
 		t.Fatal("the block of one account ended the session of another")
 	}
-	if err := p.ctl.UserUnblock(ctx, "grace.green", "test"); err != nil {
+	if err := p.ctl.UserUnblock(ctx, "grace.green", "test", "admin"); err != nil {
 		t.Fatal(err)
 	}
 	if p.alive(t, grace) {

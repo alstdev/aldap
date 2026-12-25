@@ -91,12 +91,18 @@ const (
 // internal/api, which select the answer.
 type Panel interface {
 	Overview(ctx context.Context) (Overview, error)
+	// TechnicalLogin reports whether a name is the DN of client_bind of an
+	// application, whatever its spelling.
+	TechnicalLogin(name string) bool
 	// Alerts lists the alerts that hold now (SPEC §42.2).
 	Alerts() []api.Alert
 	UserList(ctx context.Context, q UserQuery) (UserPage, error)
 	UserCard(ctx context.Context, account string) (UserCard, error)
-	UserBlock(ctx context.Context, account string, req BlockRequest, by string) (api.Block, error)
-	UserUnblock(ctx context.Context, account, by string) error
+	// UserBlock and UserUnblock act for role: only the role admin blocks
+	// an account with a role in the console, lifts its block or a block an
+	// administrator set (api.ErrAdminOnly, SPEC §43.11).
+	UserBlock(ctx context.Context, account string, req BlockRequest, by, role string) (api.Block, error)
+	UserUnblock(ctx context.Context, account, by, role string) error
 	// UserLinkAs creates the link for setting a password (vault only) for
 	// an administrator of the console with the given role: for an account
 	// with a role in the console only the role admin may (SPEC §18.5,
@@ -129,7 +135,9 @@ type Panel interface {
 	// Unlock removes the locks of an address or an account: every lock
 	// when scope is empty, otherwise the one in scope (app with profile,
 	// all, directory).
-	Unlock(target, key, scope, profile string) error
+	// ErrAdminOnly: an administrator set the lock by hand and role is
+	// below admin.
+	Unlock(target, key, scope, profile, role string) error
 	Blocks() ([]api.Block, error)
 	// Approvals lists the requests of people to confirm a sign-in that
 	// wait, oldest first; ApprovalCancel ends one, so the sign-in is
@@ -226,7 +234,9 @@ type Panel interface {
 	CheckUpstreams() error
 	// Lock locks an address or an account by hand for d, like
 	// POST /v1/locks; the key is taken in any form of the name.
-	Lock(target, key string, d time.Duration, reason string) (Lock, error)
+	// ErrAdminOnly: the account has a role in the console and role is
+	// below admin.
+	Lock(target, key string, d time.Duration, reason, role string) (Lock, error)
 	// Guard reports the protection mode and the learning of the usual
 	// activity.
 	Guard() Guard
@@ -280,6 +290,9 @@ type Overview struct {
 	// own passwords, or the store is locked).
 	Users        int  `json:"users"`
 	WithPassword *int `json:"with_password,omitempty"`
+	// WithPasswordLower is WithPassword for a role below admin: without the
+	// accounts with a role in the console.
+	WithPasswordLower int `json:"-"`
 	// GuardPercent is directory.guard_percent: the share of lost accounts
 	// above which an update of the copy is held.
 	GuardPercent int   `json:"guard_percent"`
@@ -406,9 +419,9 @@ type UserQuery struct {
 	App     string
 	Page    int
 	PerPage int
-	// Lower: a role below admin asks. The 2FA of an account with a role in
-	// the console is for the role admin only, so such an account is not
-	// among those without 2FA (SPEC §42.1).
+	// Lower: a role below admin asks. The state of the 2FA and the passwords
+	// of an account with a role in the console is for the role admin only,
+	// so such an account is in no filter of them (SPEC §43.11).
 	Lower bool
 }
 
@@ -539,6 +552,8 @@ type Lock struct {
 	// in Profile), all (every application) or directory (every
 	// application that checks the directory password).
 	Scope string `json:"scope,omitempty"`
+	// AdminOnly: an administrator set it by hand, so only one lifts it.
+	AdminOnly bool `json:"admin_only,omitempty"`
 }
 
 // Scopes of a lock (Lock.Scope, the scope query of an unlock).
@@ -735,6 +750,15 @@ func (s *Server) denied(c *call, action, target string) {
 	s.o.Events.Emit(events.Event{Event: events.AdminDenied, Level: events.LevelMedium, ClientIP: c.ip, Data: data})
 }
 
+// actionFailed answers a failed action. One the core refused because of the role
+// of the session is reported like one the route refuses.
+func (s *Server) actionFailed(w http.ResponseWriter, c *call, action, target string, err error) {
+	if errors.Is(err, api.ErrAdminOnly) {
+		s.denied(c, action, target)
+	}
+	s.panelError(w, err)
+}
+
 // action reports a change of state made in the panel (SPEC §21.1).
 func (s *Server) action(c *call, action, target string) {
 	s.o.Events.Emit(events.Event{Event: events.AdminAction, Level: events.LevelMedium, ClientIP: c.ip,
@@ -751,12 +775,15 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, c *call)
 		s.panelError(w, err)
 		return
 	}
+	if out.WithPassword != nil && c.lowerRole() {
+		out.WithPassword = &out.WithPasswordLower
+	}
 	if s.ownPasswords() {
 		// The overview warns about a list that is out of date (SPEC
 		// §31.8).
 		st := p.BreachedStatus()
 		out.Breached = &st
-		if ages, err := p.PasswordExpiry(r.Context(), api.ExpiryQuery{Console: true, NoConsole: c.lowerRole()}); err == nil {
+		if ages, err := p.PasswordExpiry(r.Context(), api.ExpiryQuery{Console: true, Lower: c.lowerRole()}); err == nil {
 			if ages.On {
 				out.PasswordAge = &OverviewAge{Expiring: ages.Expiring, Expired: ages.Expired}
 			}
@@ -862,9 +889,9 @@ func (s *Server) handleUserBlock(w http.ResponseWriter, r *http.Request, c *call
 		writeError(w, http.StatusBadRequest, "bad_request", "until must be in the future")
 		return
 	}
-	b, err := p.UserBlock(r.Context(), c.params["account"], req, c.sess.account)
+	b, err := p.UserBlock(r.Context(), c.params["account"], req, c.sess.account, c.sess.role)
 	if err != nil {
-		s.panelError(w, err)
+		s.actionFailed(w, c, ActionBlock, c.params["account"], err)
 		return
 	}
 	s.action(c, ActionBlock, b.Account)
@@ -878,7 +905,7 @@ func (s *Server) change(w http.ResponseWriter, c *call, action, target string, d
 		return
 	}
 	if err := do(p); err != nil {
-		s.panelError(w, err)
+		s.actionFailed(w, c, action, target, err)
 		return
 	}
 	s.action(c, action, target)
@@ -887,7 +914,7 @@ func (s *Server) change(w http.ResponseWriter, c *call, action, target string, d
 
 func (s *Server) handleUserUnblock(w http.ResponseWriter, r *http.Request, c *call) {
 	acct := c.params["account"]
-	s.change(w, c, ActionUnblock, acct, func(p Panel) error { return p.UserUnblock(r.Context(), acct, c.sess.account) })
+	s.change(w, c, ActionUnblock, acct, func(p Panel) error { return p.UserUnblock(r.Context(), acct, c.sess.account, c.sess.role) })
 }
 
 func (s *Server) handleUserLink(w http.ResponseWriter, r *http.Request, c *call) {
@@ -897,7 +924,7 @@ func (s *Server) handleUserLink(w http.ResponseWriter, r *http.Request, c *call)
 	}
 	l, err := p.UserLinkAs(r.Context(), c.params["account"], c.sess.account, c.sess.role)
 	if err != nil {
-		s.panelError(w, err)
+		s.actionFailed(w, c, ActionLinkCreate, c.params["account"], err)
 		return
 	}
 	s.action(c, ActionLinkCreate, l.Account)
@@ -1043,7 +1070,7 @@ func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request, c *call) {
 	if profile != "" {
 		what += ":" + profile
 	}
-	s.change(w, c, ActionUnlock, what, func(p Panel) error { return p.Unlock(target, key, scope, profile) })
+	s.change(w, c, ActionUnlock, what, func(p Panel) error { return p.Unlock(target, key, scope, profile, c.sess.role) })
 }
 
 // unlockScopeValid reports whether scope and profile name every lock of a
@@ -1114,7 +1141,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, c *call) {
 			s.refuseView(w, c, "events", "")
 			return
 		}
-		eq.Keep = personEvent(weak)
+		eq.Keep = s.personEvent(weak)
 	}
 	out := p.Events(eq)
 	if out == nil {

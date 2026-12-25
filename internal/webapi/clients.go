@@ -3,14 +3,11 @@ package webapi
 import (
 	"crypto/sha256"
 	"crypto/subtle"
-	"fmt"
 	"net/http"
 	"net/netip"
 	"strings"
-	"sync"
-	"time"
 
-	"aldap/internal/events"
+	"aldap/internal/api"
 )
 
 // Applications behind the API: the role of a web client and the prefix
@@ -80,43 +77,11 @@ func (c *client) allowedFrom(ip string) bool {
 	return false
 }
 
-// Bounds of the events of refused web clients: one for a source, a client
-// and an answer in a minute; the log has every call.
-const (
-	refusalEvery = time.Minute
-	maxRefusals  = 1024
-	// maxMethod bounds the method in the event: any word is one.
-	maxMethod = 16
-)
-
-// refusals remembers when a refusal was last an event.
-type refusals struct {
-	mu sync.Mutex
-	at map[string]time.Time
-}
-
-// first reports whether the refusal named by key is the first of its minute.
-func (f *refusals) first(key string, now time.Time) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if at, ok := f.at[key]; ok && now.Sub(at) < refusalEvery {
-		return false
-	}
-	if f.at == nil || len(f.at) >= maxRefusals {
-		f.at = map[string]time.Time{}
-	}
-	f.at[key] = now
-	return true
-}
-
-// refusedClient reports a call without a valid token of a web client, from
-// an address outside its allow_cidrs or with the token of the other role.
-// The event names the application and not the call: a path can hold the name
-// of a person.
-func (s *Server) refusedClient(r *http.Request, client, source string, status int) {
-	if !s.refused.first(fmt.Sprintf("%s %s %d", ipKey(source), client, status), s.o.Now()) {
-		return
-	}
+// refusedClient counts a call without a valid token of a web client, from
+// an address outside its allow_cidrs or with the token of the other role for
+// the event api_denied (SPEC §43.9). The event names the application and not
+// the call: a path can hold the name of a person.
+func (s *Server) refusedClient(r *http.Request, client, source, reason string) {
 	path := "/"
 	switch appOf(r.URL.Path) {
 	case AppAdmin:
@@ -124,8 +89,7 @@ func (s *Server) refusedClient(r *http.Request, client, source string, status in
 	case AppPortal:
 		path = portalPrefix
 	}
-	s.o.Events.Emit(events.Event{Event: events.APICall, Level: events.LevelMedium, ClientIP: source,
-		Data: map[string]any{"method": r.Method[:min(len(r.Method), maxMethod)], "path": path, "token_name": client, "client_ip": source, "status": status}})
+	s.denials.Add(api.Denial{Reason: reason, Method: r.Method, Path: path, Token: client, IP: source})
 }
 
 // appOf returns the application a path belongs to ("" = none).

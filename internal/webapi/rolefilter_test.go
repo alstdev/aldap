@@ -98,10 +98,10 @@ func TestPersonRecord_Shown(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := personEvent(false)(&tc.rec); got != tc.viewer {
+			if got := (&Server{}).personEvent(false)(&tc.rec); got != tc.viewer {
 				t.Errorf("viewer: %v, want %v", got, tc.viewer)
 			}
-			if got := personEvent(true)(&tc.rec); got != tc.operator {
+			if got := (&Server{}).personEvent(true)(&tc.rec); got != tc.operator {
 				t.Errorf("operator: %v, want %v", got, tc.operator)
 			}
 		})

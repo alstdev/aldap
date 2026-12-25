@@ -64,7 +64,7 @@ func (s *Server) handleSignins(w http.ResponseWriter, r *http.Request, c *call) 
 		return
 	}
 	if c.lowerRole() {
-		q.Keep = personEvent(c.seesWeakness())
+		q.Keep = s.personEvent(c.seesWeakness())
 	}
 	out, err := p.SignIns(r.Context(), q, false)
 	if err != nil {
@@ -88,7 +88,7 @@ func (s *Server) handleSigninExport(w http.ResponseWriter, r *http.Request, c *c
 		writeError(w, http.StatusBadRequest, "bad_request", msg)
 		return
 	}
-	if !s.checkCode(c, req.Code, s.o.Now()) {
+	if !s.checkCode(w, c, req.Code, s.o.Now()) {
 		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 		return
 	}

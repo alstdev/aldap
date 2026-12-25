@@ -211,6 +211,10 @@ func (d *Directory) blockedEvent(b *bindCtx, v ratelimit.Verdict) {
 	ev.Account, ev.Key = strings.TrimSpace(b.name), d.recordKey(b)
 	ev.Reason = v.Reason
 	ev.Data = map[string]any{"reason": v.Reason}
+	if d.clientBindName(b.name) {
+		// Only the role admin of the console sees technical logins.
+		ev.Data["bind_kind"] = string(listener.BindClient)
+	}
 	if v.Scope != "" {
 		ev.Data["scope"] = v.Scope
 		if v.Scope == ratelimit.ScopeApp {

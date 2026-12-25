@@ -121,7 +121,7 @@ func TestStage38b_RestoreKeepsPeopleOut(t *testing.T) {
 	ctx, ctl := context.Background(), r.controller()
 	block := func(uid string, until *time.Time) {
 		t.Helper()
-		if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: uid, Reason: "left the company", Until: until}, "admin", api.BlockSourceAPI); err != nil {
+		if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: uid, Reason: "left the company", Until: until}, "admin", api.BlockSourceAPI, "admin"); err != nil {
 			t.Fatalf("block %s: %v", uid, err)
 		}
 	}
@@ -138,7 +138,7 @@ func TestStage38b_RestoreKeepsPeopleOut(t *testing.T) {
 	block("blake", nil)
 	soon := clk.now().Add(90 * 24 * time.Hour)
 	block("tim", &soon)
-	if err := ctl.BlockRemove(ctx, "bea", "admin", api.BlockSourceAPI); err != nil {
+	if err := ctl.BlockRemove(ctx, "bea", "admin", api.BlockSourceAPI, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	yes := true
@@ -226,7 +226,7 @@ func TestStage38b_RestoreKeepsPeopleOut(t *testing.T) {
 	}
 
 	// What an administrator decides now counts: nothing is repeated again.
-	if err := r2.controller().BlockRemove(ctx, "blake", "admin", api.BlockSourceAPI); err != nil {
+	if err := r2.controller().BlockRemove(ctx, "blake", "admin", api.BlockSourceAPI, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := v2.dir.RestoreUser(id["mark"], "admin"); err != nil {
@@ -360,7 +360,7 @@ func TestStage38b_LockedRestoreKeepsBlocks(t *testing.T) {
 	waitFor(t, func() bool { return ctl.StoreStatus().State == api.StoreUnlocked && copySynced(ctl, "app") })
 	r.d.state.vault.ended.pass()
 	backup := backupOf(t, r)
-	if _, err := ctl.BlockSet(context.Background(), api.BlockRequest{Account: "bob.brown", Reason: "left the company"}, "admin", api.BlockSourceAPI); err != nil {
+	if _, err := ctl.BlockSet(context.Background(), api.BlockRequest{Account: "bob.brown", Reason: "left the company"}, "admin", api.BlockSourceAPI, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	r.d.stop()
@@ -399,7 +399,7 @@ func TestStage38b_LockedRestoreKeepsBlocks(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Account != "bob.brown" || list[0].DN == "" || list[0].Upstream != "ad" || list[0].Source != dirstate.SourceRestore {
 		t.Errorf("blocks: %+v %v", list, err)
 	}
-	if err := ctl2.BlockRemove(context.Background(), "bob.brown", "admin", api.BlockSourceAPI); err != nil {
+	if err := ctl2.BlockRemove(context.Background(), "bob.brown", "admin", api.BlockSourceAPI, "admin"); err != nil {
 		t.Errorf("unblock by the name: %v", err)
 	}
 }

@@ -42,11 +42,24 @@ wiring in `cmd/aldap/control.go`.
   `403 forbidden_source`; missing scope → `403 insufficient_scope`.
 - `rate_limit_rps` is a token bucket per client address, for IPv6 per `/64` network (`429` + `Retry-After: 1`); `0` disables it.
   The IPC socket is not limited.
-- Every call to a `locks:write`, `admin`, `dir:read` or `dir:write` endpoint, refused ones included, emits
+- Every served call to a `locks:write`, `admin`, `dir:read` or `dir:write` endpoint emits
   `api_call{method, path, token_name, client_ip, status}` (level `medium` for status ≥ 400). IPC calls
   carry `token_name = "ipc"`, `client_ip = "local"`.
+- Every refusal by the token, its rights, its address or `rate_limit_rps`, on reads too, is the event
+  `api_denied{reason, method, path, token_name, count, since}` (level `medium`) in place of
+  `api_call` (SPEC §43.9). `reason`: `unauthorized`, `forbidden_source`, `insufficient_scope`,
+  `ipc_only`, `system_only` or `rate_limited`. `path` is the path of the endpoint, without names of
+  people. `token_name` is absent without a token and with an unknown one: no part of it is kept. The
+  refusals of one address (for IPv6 its `/64` network), one reason and one token within a minute are
+  one event with their number, sent when the minute ends; the log has the first one at once.
+- **Accounts with a role in the console** (SPEC §43.11): a token without the scope `admin` has the
+  limits of the role `operator`. `POST /v1/blocks`, `DELETE /v1/blocks/{account}` and
+  `POST /v1/locks` for such an account, and removing a block or a lock an administrator set, are
+  `403 insufficient_scope` with the events `admin_denied` and `api_denied`. The IPC socket acts as
+  `admin`. A block set before version 0.102.0 has no mark of who set it and is removed with the scope
+  `admin`.
 - Calls with the scope `ipc` in `docs/openapi.yaml` are served on the IPC socket only: over TCP
-  every token, `admin` included, gets `403 ipc_only`. Each call emits `api_call`.
+  every token, `admin` included, gets `403 ipc_only`. Each served call emits `api_call`.
 - Tokens, scopes, CIDRs, the rate limit and the metrics settings follow a reload. A reload also reads
   the files of the certificate, of its key and of `client_ca` again, and `[tls]` `min_version`: new
   connections get them (the log says «certificate loaded again»); a pair that does not fit leaves the
@@ -230,6 +243,9 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
 - Who has a role in the console (SPEC §21.1): a token without the scope `admin` gets `403
   role_protected` for a change of the groups of `[web.admin]`, of the groups nested in them or of an
   entry with a role; event `admin_denied`.
+- The date of birth (SPEC §43.11): a token without the scope `admin` gets the same `403
+  role_protected` for a change of `dateOfBirth`, an import included; the same date sent back is no
+  change.
 
 ### Privacy
 

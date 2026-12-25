@@ -278,6 +278,10 @@ lower case.
 | Block | `POST /v1/blocks {"account", "reason", "until"}` | `aldapctl user block <account> --reason TEXT [--for 24h]` |
 | Unblock | `DELETE /v1/blocks/{account}` | `aldapctl user unblock <account>` |
 
+An account with a role in the console is blocked and unblocked by the role `admin`, a token with the
+scope `admin` or `aldapctl` only, and so is the block an administrator set lifted (SPEC §43.11). A
+block set before version 0.102.0 counts as an administrator's.
+
 `account` is `sAMAccountName` (`uid`), a UPN (`mail`), `DOMAIN\user` or a DN; it must name exactly
 one entry under the subtrees of the profiles of an upstream (`404` none, `409` several). `reason` is
 required (at most 500 characters). Events: `local_block_set`, `local_block_removed` (`by`, `reason`,

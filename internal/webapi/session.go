@@ -173,16 +173,22 @@ const (
 	// after the browser first used the new one; it never extends the
 	// session.
 	oldCookieGrace = 30 * time.Second
+	// confirmGrace is how long the cookie a session had before a 2FA code
+	// confirmed an action is still accepted, for a call that was on its way
+	// (SPEC §43.8).
+	confirmGrace = 10 * time.Second
 	// maxOldCookies bounds the replaced cookies kept per session: all those
 	// of the longest session whose page signs as often as it can, at half
 	// of the shortest session_proof.
 	maxOldCookies = int(config.WebMaxSessionMax / (config.WebMinSessionProof / 2))
 )
 
-// oldCookie is a replaced cookie of a session.
+// oldCookie is a replaced cookie of a session. verified is the last 2FA
+// check when it was replaced: a later one never counts for it.
 type oldCookie struct {
-	s     *session
-	until time.Time
+	s        *session
+	until    time.Time
+	verified time.Time
 }
 
 // found is the answer of sessions.get.
@@ -481,7 +487,9 @@ func (t *sessions) get(app, id, ip string, now time.Time, quiet bool) found {
 		return found{}
 	}
 	if now.Before(o.until) {
-		return found{sess: *o.s, sid: o.s.cur, ok: true, grace: true}
+		f := found{sess: *o.s, sid: o.s.cur, ok: true, grace: true}
+		f.sess.verified = o.verified
+		return f
 	}
 	t.endLocked(o.s)
 	delete(t.old, k)
@@ -491,6 +499,13 @@ func (t *sessions) get(app, id, ip string, now time.Time, quiet bool) found {
 // retireLocked makes the newer cookie of s the one in force; the previous
 // one is kept as replaced, accepted for oldCookieGrace.
 func (t *sessions) retireLocked(s *session, now time.Time) {
+	t.replacedLocked(s, s.cur, now.Add(oldCookieGrace))
+	s.cur, s.hasNewer = s.newer, false
+}
+
+// replacedLocked keeps the cookie k of s as a replaced one accepted until
+// then.
+func (t *sessions) replacedLocked(s *session, k [sha256.Size]byte, until time.Time) {
 	if s.olds >= maxOldCookies {
 		var first [sha256.Size]byte
 		var at time.Time
@@ -504,10 +519,9 @@ func (t *sessions) retireLocked(s *session, now time.Time) {
 			s.olds--
 		}
 	}
-	t.old[s.cur] = oldCookie{s: s, until: now.Add(oldCookieGrace)}
+	t.old[k] = oldCookie{s: s, until: until, verified: s.verified}
 	s.olds++
-	delete(t.m, s.cur)
-	s.cur, s.hasNewer = s.newer, false
+	delete(t.m, k)
 }
 
 // useIssuedLocked makes the cookie k of the user page, used for the first
@@ -536,7 +550,7 @@ func (t *sessions) useIssuedLocked(s *session, k [sha256.Size]byte, now time.Tim
 	for _, old := range replaced {
 		delete(t.m, old)
 		until := now.Add(oldCookieGrace)
-		t.old[old] = oldCookie{s: s, until: until}
+		t.old[old] = oldCookie{s: s, until: until, verified: s.verified}
 		s.past = append(s.past[:len(s.past):len(s.past)], issuedCookie{key: old, at: until})
 	}
 	for len(s.past) > 0 && (len(s.past) > maxPast || !now.Before(s.past[0].at)) {
@@ -673,13 +687,31 @@ func (s *session) csrfOK(presented string) bool {
 	return subtle.ConstantTimeCompare(sum[:], s.csrf[:]) == 1
 }
 
-// markVerified records a fresh 2FA check of the session.
-func (t *sessions) markVerified(k [sha256.Size]byte, now time.Time) {
-	t.mu.Lock()
-	if s, ok := t.m[k]; ok {
-		s.verified = now
+// confirm records a fresh 2FA check of the console session of k and gives
+// the session a new cookie, in force at once (SPEC §43.8). The former ones
+// are replaced: a call on its way with them is served for confirmGrace, but
+// the check does not count for it, and a later one ends the session like
+// every replaced cookie. The session keeps its key and its CSRF token.
+func (t *sessions) confirm(k [sha256.Size]byte, now time.Time) (id string, s *session, err error) {
+	if id, err = t.token(); err != nil {
+		return "", nil, err
 	}
-	t.mu.Unlock()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	s, ok := t.m[k]
+	if !ok {
+		return "", nil, errStale
+	}
+	until := now.Add(confirmGrace)
+	if s.hasNewer {
+		t.replacedLocked(s, s.newer, until)
+		s.hasNewer = false
+	}
+	t.replacedLocked(s, s.cur, until)
+	s.cur, s.verified = sha256.Sum256([]byte(id)), now
+	t.m[s.cur] = s
+	c := *s
+	return id, &c, nil
 }
 
 // setStep moves a session of the user page to its next step once the

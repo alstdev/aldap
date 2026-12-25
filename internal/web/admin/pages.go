@@ -101,7 +101,7 @@ func (h *Handler) locksPage(w http.ResponseWriter, r *http.Request, base *panelP
 		p.Suspects = append(p.Suspects, suspectOf(cat, in, p.Now))
 	}
 	for _, l := range locks {
-		v := lockOf(cat, l, p.Now)
+		v := p.lock(l)
 		v.Summary = "—"
 		switch {
 		case l.Failures > 0:
@@ -152,7 +152,7 @@ var eventGroups = []struct {
 	{value: "passwords", key: "events.show.passwords", types: []string{"password_set", "password_changed", "password_removed", "password_captured", "password_link_created", "password_link_used",
 		"password_link_revoked", "totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
 		"app_password_set", "app_password_revoked", "password_breached", "password_must_change", "breached_passwords_found"}},
-	{value: "administrators", key: "events.show.admins", admin: true, types: []string{"admin_action", "server_request", "config_changed", "settings_changed", "dir_changed", "dir_import", "api_call", "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning"}},
+	{value: "administrators", key: "events.show.admins", admin: true, types: []string{"admin_action", "server_request", "config_changed", "settings_changed", "dir_changed", "dir_import", "api_call", "api_denied", "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning"}},
 	{value: "service", key: "events.show.service", admin: true, types: []string{"startup", "shutdown", "config_reload", "insecure_config", "upstream_down", "upstream_up", "upstream_service_bind_suspended",
 		"stale_served", "replica_synced", "replica_sync_failed", "cert_expiring", "cert_renewed", "store_locked", "store_unlocked", "store_keys_migrated",
 		"store_backup_done", "store_backup_failed", "store_backup_downloaded", "privacy_seal_failed", "privacy_log_mismatch", "ended_access_repeated", "ended_access_failed", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed", "breached_list_missing", "technical_login_failed"}},

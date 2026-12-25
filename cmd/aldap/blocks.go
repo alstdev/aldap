@@ -12,6 +12,7 @@ import (
 	"github.com/go-ldap/ldap/v3"
 
 	"aldap/internal/api"
+	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
 	"aldap/internal/ldapfilter"
@@ -106,7 +107,7 @@ func (c *controller) Blocks() ([]api.Block, error) {
 
 // BlockSet implements api.Vault: the name must resolve to exactly one
 // account of the directories the profiles serve.
-func (c *controller) BlockSet(ctx context.Context, req api.BlockRequest, by, source string) (api.Block, error) {
+func (c *controller) BlockSet(ctx context.Context, req api.BlockRequest, by, source, role string) (api.Block, error) {
 	v, err := c.vault()
 	if err != nil {
 		return api.Block{}, err
@@ -118,7 +119,10 @@ func (c *controller) BlockSet(ctx context.Context, req api.BlockRequest, by, sou
 	if err != nil {
 		return api.Block{}, err
 	}
-	b := dirstate.Block{Key: acct.key, Account: acct.account, DN: acct.dn, Upstream: acct.upstream, Reason: req.Reason, By: by, Source: source}
+	if err := c.daemon().adminOnlyKey(acct.key, acct.account, role, "blocks it"); err != nil {
+		return api.Block{}, err
+	}
+	b := dirstate.Block{Key: acct.key, Account: acct.account, DN: acct.dn, Upstream: acct.upstream, Reason: req.Reason, By: by, Source: source, Role: role}
 	if req.Until != nil {
 		b.Until = *req.Until
 	}
@@ -132,7 +136,7 @@ func (c *controller) BlockSet(ctx context.Context, req api.BlockRequest, by, sou
 
 // BlockRemove implements api.Vault: account is the account name, the
 // block key or the upstream DN.
-func (c *controller) BlockRemove(ctx context.Context, account, by, source string) error {
+func (c *controller) BlockRemove(ctx context.Context, account, by, source, role string) error {
 	v, err := c.vault()
 	if err != nil {
 		return err
@@ -143,6 +147,12 @@ func (c *controller) BlockRemove(ctx context.Context, account, by, source string
 			return api.ErrStoreLocked
 		}
 		return fmt.Errorf("block %q: %w", account, api.ErrNotFound)
+	}
+	if v.Locked() {
+		return api.ErrStoreLocked
+	}
+	if err := c.daemon().blockLiftable(&b, role); err != nil {
+		return err
 	}
 	if err := v.blocks.Remove(b.Key, by, source); err != nil {
 		return blockError(err)
@@ -168,7 +178,7 @@ func blockError(err error) error {
 }
 
 func blockView(b dirstate.Block) api.Block {
-	out := api.Block{Account: b.Account, Key: b.Key, DN: b.DN, Upstream: b.Upstream, Reason: b.Reason, By: b.By, Source: b.Source, Created: b.Created}
+	out := api.Block{Account: b.Account, Key: b.Key, DN: b.DN, Upstream: b.Upstream, Reason: b.Reason, By: b.By, Source: b.Source, Created: b.Created, AdminOnly: b.Role != config.RoleOperator}
 	if !b.Until.IsZero() {
 		u := b.Until
 		out.Until = &u

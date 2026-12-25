@@ -29,7 +29,7 @@ func TestStage38b_SigninKeys(t *testing.T) {
 	}
 	_ = r.userBind(t, `TEST\alice.adams`, "wrong-password")
 	_ = r.userBind(t, "nobody@test.aldap", "wrong-password")
-	if !r.d.state.limiter.Lock(ratelimit.TargetAccount, "alice.adams", time.Now().Add(time.Hour), ratelimit.SourceAPI, "") {
+	if !r.d.state.limiter.Lock(ratelimit.TargetAccount, "alice.adams", time.Now().Add(time.Hour), ratelimit.SourceAPI, "", false) {
 		t.Fatal("not locked")
 	}
 	_ = r.userBind(t, "alice.adams@test.aldap", aliceOwn)

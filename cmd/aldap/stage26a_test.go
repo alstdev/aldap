@@ -244,7 +244,7 @@ func TestStage26a_StandaloneOverAccountStore(t *testing.T) {
 	vaultMode(t)
 	k := newStoreKeys(t)
 	r := startDaemon(t, k.fileTOML())
-	if _, err := r.controller().BlockSet(context.Background(), api.BlockRequest{Account: "alice.adams", Reason: "test"}, "test", api.BlockSourceAPI); err != nil {
+	if _, err := r.controller().BlockSet(context.Background(), api.BlockRequest{Account: "alice.adams", Reason: "test"}, "test", api.BlockSourceAPI, "admin"); err != nil {
 		t.Fatalf("block: %v", err)
 	}
 	stopStandalone(r)

@@ -272,9 +272,29 @@ func (t *sessions) expireRequests(now time.Time) []requestNote {
 	return t.expireLocked(now)
 }
 
+// standing is what a request rests on when it is approved: the browser of
+// the session proved its key within proof, and allowed tells that its
+// account still has the role admin (SPEC §33.4).
+type standing struct {
+	proof   time.Duration
+	allowed bool
+}
+
+// endedLocked makes the request r invalid and returns the refusal when its
+// session is no longer the one that asked; notes grow by the event.
+func (t *sessions) endedLocked(r *serverRequest, st standing, notes []requestNote, now time.Time) ([]requestNote, error) {
+	if st.allowed && now.Sub(r.s.proved) <= st.proof {
+		return notes, nil
+	}
+	r.state, r.expires = api.RequestInvalid, now.Add(requestTTL)
+	return append(notes, requestNote{action: RequestInvalidated, kind: r.kind, account: r.account, ip: r.ip}),
+		fmt.Errorf("request %s…: %w", r.code[:requestCodeShown], api.ErrSessionEnded)
+}
+
 // approve gives the session of the request of code its permission until
-// now+d, d at most max (0 = max).
-func (t *sessions) approve(code string, d, maxPermit time.Duration, now time.Time) (*serverRequest, []requestNote, error) {
+// now+d, d at most max (0 = max). A session that is no longer the one that
+// asked gets none: the request becomes invalid.
+func (t *sessions) approve(code string, d, maxPermit time.Duration, st standing, now time.Time) (*serverRequest, []requestNote, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	notes := t.expireLocked(now)
@@ -288,6 +308,10 @@ func (t *sessions) approve(code string, d, maxPermit time.Duration, now time.Tim
 		return nil, notes, fmt.Errorf("%w: request %s… is not of the kind session", api.ErrBadRequest, r.code[:requestCodeShown])
 	case d > maxPermit:
 		return nil, notes, fmt.Errorf("%w: for is longer than [web.admin] permit_max (%s)", api.ErrBadRequest, maxPermit)
+	}
+	notes, err := t.endedLocked(r, st, notes, now)
+	if err != nil {
+		return nil, notes, err
 	}
 	if d == 0 {
 		d = maxPermit
@@ -395,10 +419,8 @@ func (t *sessions) request(code string, now time.Time) (serverRequest, []request
 // applied and returns a copy of it: a second approve or a reject waits
 // for nothing and is refused.
 //
-// The session must still be the one that asked: its browser proved its key
-// within proof, and allowed tells that its account still has the role
-// admin. Otherwise the request becomes invalid.
-func (t *sessions) claimChange(code string, proof time.Duration, allowed bool, now time.Time) (serverRequest, []requestNote, error) {
+// The session must still be the one that asked, like in approve.
+func (t *sessions) claimChange(code string, st standing, now time.Time) (serverRequest, []requestNote, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	notes := t.expireLocked(now)
@@ -410,10 +432,10 @@ func (t *sessions) claimChange(code string, proof time.Duration, allowed bool, n
 		return serverRequest{}, notes, fmt.Errorf("request %s…: %w", r.code[:requestCodeShown], api.ErrAnswered)
 	case r.kind != api.RequestChange:
 		return serverRequest{}, notes, fmt.Errorf("%w: request %s… is not of the kind change", api.ErrBadRequest, r.code[:requestCodeShown])
-	case !allowed || now.Sub(r.s.proved) > proof:
-		r.state, r.expires = api.RequestInvalid, now.Add(requestTTL)
-		return serverRequest{}, append(notes, requestNote{action: RequestInvalidated, kind: r.kind, account: r.account, ip: r.ip}),
-			fmt.Errorf("request %s…: %w", r.code[:requestCodeShown], api.ErrSessionEnded)
+	}
+	notes, err := t.endedLocked(r, st, notes, now)
+	if err != nil {
+		return serverRequest{}, notes, err
 	}
 	r.busy = true
 	return *r, notes, nil
@@ -477,8 +499,8 @@ func (t *sessions) changeOf(sid [32]byte, now time.Time) *api.ChangeRequest {
 }
 
 // ownRequest returns the newest request of the kind session of the
-// session of sid that is not approved: the console shows its code or its
-// refusal.
+// session of sid that waits for an answer or was rejected: the console
+// shows its code or its refusal.
 func (t *sessions) ownRequest(sid [32]byte) *serverRequest {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -488,7 +510,7 @@ func (t *sessions) ownRequest(sid [32]byte) *serverRequest {
 	}
 	var out *serverRequest
 	for _, r := range t.reqs {
-		if r.s == s && r.kind == api.RequestSession && r.state != api.RequestApproved && (out == nil || r.created.After(out.created)) {
+		if r.s == s && r.kind == api.RequestSession && (r.state == api.RequestPending || r.state == api.RequestRejected) && (out == nil || r.created.After(out.created)) {
 			out = r
 		}
 	}
@@ -705,13 +727,21 @@ func (s *Server) ApproveRequest(ctx context.Context, code string, d time.Duratio
 	if r.kind == api.RequestChange {
 		return s.approveChange(ctx, &r, d, by)
 	}
-	st := s.state.Load()
-	got, notes, err := s.sessions.approve(code, d, st.permitMax, now)
+	got, notes, err := s.sessions.approve(code, d, s.state.Load().permitMax, s.standingOf(&r), now)
 	s.emitBy(notes, by)
 	if err != nil {
 		return api.ServerRequest{}, err
 	}
 	return got.view(true), nil
+}
+
+// standingOf tells what the session of a request may do now.
+func (s *Server) standingOf(r *serverRequest) standing {
+	st := standing{proof: s.state.Load().proof, allowed: r.s.kind != KindDirectory}
+	if !st.allowed && s.o.Directory != nil {
+		st.allowed = s.o.Directory.AdminRole(r.key) == config.RoleAdmin
+	}
+	return st
 }
 
 // approveChange applies the draft of a request of the kind change, once:
@@ -724,11 +754,7 @@ func (s *Server) approveChange(ctx context.Context, asked *serverRequest, d time
 	if s.o.Drafts == nil {
 		return api.ServerRequest{}, api.ErrNoStore
 	}
-	allowed := asked.s.kind != KindDirectory
-	if !allowed && s.o.Directory != nil {
-		allowed = s.o.Directory.AdminRole(asked.key) == config.RoleAdmin
-	}
-	r, notes, err := s.sessions.claimChange(asked.code, s.state.Load().proof, allowed, s.o.Now())
+	r, notes, err := s.sessions.claimChange(asked.code, s.standingOf(asked), s.o.Now())
 	s.emitBy(notes, by)
 	if err != nil {
 		return api.ServerRequest{}, err

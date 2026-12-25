@@ -124,6 +124,16 @@ Podman with Quadlet: `docs/podman.md`.
      addresses of the proxies. The log of the start names each network;
    - update the core and the web containers together.
 
+   **An update from a version before 0.102.0:**
+   - update the core and the console together: an older console does not take the new identifier the
+     core gives a session after each 2FA code, so 10 seconds later the session ends with an alert about a
+     taken cookie;
+   - a rule of a monitoring system that looks for `api_call` with the status `401` or `403` looks for
+     `api_denied` instead; the event comes at the end of the minute, with the number of the refusals;
+   - an operator no longer blocks or unblocks an account with a role in the console, and a system with a
+     token of `locks:write` neither. The blocks that exist are lifted by the role `admin`;
+   - a system that writes dates of birth into the own directory needs a token with the scope `admin`.
+
 4. Check the configuration with the new image, then restart:
 
    ```sh

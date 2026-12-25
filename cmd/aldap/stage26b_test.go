@@ -386,7 +386,7 @@ func TestStage26b_OwnDirectoryCore(t *testing.T) {
 		t.Errorf("page sign-in of a disabled account: %+v %v", res, err)
 	}
 	// A block names an account of the own directory.
-	if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: "bob", Reason: "test"}, "test", api.BlockSourceAPI); err != nil {
+	if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: "bob", Reason: "test"}, "test", api.BlockSourceAPI, "admin"); err != nil {
 		t.Fatalf("block: %v", err)
 	}
 	r.setOwnPassword(t, "bob", annOwn)
@@ -404,7 +404,7 @@ func TestStage26b_OwnDirectoryCore(t *testing.T) {
 	if got := ownMembers(t, c); slices.Contains(got, "cn=bob,"+ownVirtualUsers) {
 		t.Errorf("a blocked account is a member: %v", got)
 	}
-	if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: "nobody", Reason: "test"}, "test", api.BlockSourceAPI); err == nil {
+	if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: "nobody", Reason: "test"}, "test", api.BlockSourceAPI, "admin"); err == nil {
 		t.Error("a block for an unknown name")
 	}
 	// No transition period: nothing to check a directory password against.

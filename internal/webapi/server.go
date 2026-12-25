@@ -494,8 +494,8 @@ type Server struct {
 
 	sessions *sessions
 	counters *counters
-	// refused limits the events of calls without the right client token.
-	refused refusals
+	// denials counts the calls without the right client token.
+	denials *api.Denials
 	// networks are the addresses people signed in to the user page from.
 	networks *networks
 	// proxies are the web containers that name a proxy as the browser.
@@ -545,7 +545,7 @@ func New(o Options) *Server {
 	if o.Mode == "" {
 		o.Mode = "proxy"
 	}
-	s := &Server{o: o, log: o.Logger, routes: routeTable, slots: make(chan struct{}, hashSlots)}
+	s := &Server{o: o, log: o.Logger, routes: routeTable, slots: make(chan struct{}, hashSlots), denials: api.NewDenials(o.Events, o.Logger, o.Now)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.state.Store(&state{idle: config.WebMinSessionIdle, full: config.WebMinSessionIdle, stepUp: config.WebMinStepUpAfter,
 		proof: config.WebMinSessionProof, portalIdle: config.WebMinSessionIdle, portalFull: config.WebMinSessionIdle})
@@ -739,15 +739,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	source := remoteIP(r)
 	cl := matchClient(st.clients, bearer(r))
 	if cl == nil {
-		s.log.Warn("web api call without a valid client token", "source", source, "path", r.URL.Path)
-		s.refusedClient(r, "", source, http.StatusUnauthorized)
+		s.refusedClient(r, "", source, api.DeniedUnauthorized)
 		w.Header().Set("WWW-Authenticate", `Bearer realm="aldap-web"`)
 		writeError(w, http.StatusUnauthorized, "unauthorized", "a valid web client token is required")
 		return
 	}
 	if !cl.allowedFrom(source) {
-		s.log.Warn("web api call from an address outside allow_cidrs", "client", cl.name, "source", source)
-		s.refusedClient(r, cl.name, source, http.StatusForbidden)
+		s.refusedClient(r, cl.name, source, api.DeniedSource)
 		writeError(w, http.StatusForbidden, "forbidden_source", "the token is not allowed from this address")
 		return
 	}
@@ -757,8 +755,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cl.role != app {
-		s.log.Warn("web api call with the token of another role", "client", cl.name, "role", cl.role, "path", r.URL.Path)
-		s.refusedClient(r, cl.name, source, http.StatusForbidden)
+		s.refusedClient(r, cl.name, source, api.DeniedWebRole)
 		writeError(w, http.StatusForbidden, "wrong_role", "the token does not open the calls of this application")
 		return
 	}
@@ -1089,4 +1086,5 @@ func (s *Server) Shutdown(ctx context.Context) {
 		}
 	}
 	s.wg.Wait()
+	s.denials.Flush()
 }

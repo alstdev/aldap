@@ -282,7 +282,7 @@ func TestStage38b_AnonymisedLock(t *testing.T) {
 	v := r.d.state.vault
 	r.setOwnPassword(t, "jdoe", "Correct-Horse-Battery-7")
 	r.syncCopy(t)
-	if !r.d.state.limiter.Lock(ratelimit.TargetAccount, "jdoe", clk.now().Add(time.Hour), ratelimit.SourceAPI, "") {
+	if !r.d.state.limiter.Lock(ratelimit.TargetAccount, "jdoe", clk.now().Add(time.Hour), ratelimit.SourceAPI, "", false) {
 		t.Fatal("not locked")
 	}
 	kept(t, v, `"event":"lock"`, "jdoe")

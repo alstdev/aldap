@@ -218,6 +218,10 @@ type Caller struct {
 	// for a call without a session.
 	Session string
 	CSRF    string
+	// Renewed gets the new identifier of the session when the core gives it
+	// one with an answer (a 2FA code confirmed an action): the cookie of the
+	// browser is replaced with the same page.
+	Renewed func(session string)
 }
 
 // Options configure a Client.
@@ -391,6 +395,9 @@ func (c *Client) open(ctx context.Context, hc *http.Client, who Caller, method, 
 	if err != nil {
 		// The error of net/http names the URL, never the token.
 		return nil, fmt.Errorf("%w: %s %s: %w", ErrUnavailable, method, path, unwrapURL(err))
+	}
+	if id := resp.Header.Get(headerSession); id != "" && who.Renewed != nil {
+		who.Renewed(id) // with a refusal of the action too: the code was right
 	}
 	if resp.StatusCode < 300 {
 		return resp, nil

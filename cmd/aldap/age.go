@@ -308,11 +308,17 @@ func (c *controller) PasswordExpiry(ctx context.Context, q api.ExpiryQuery) (api
 	if err != nil {
 		return out, vaultAPIError(err)
 	}
+	var roles map[string]string
+	if q.Lower {
+		if roles, err = d.panelRoles(); err != nil {
+			return out, err
+		}
+	}
 	refs := d.copyRefs()
 	sent := map[string]bool{}
 	for _, s := range set {
 		ref, ok := refs[s.Key]
-		if !ok || q.NoConsole && s.Kind == vault.AgeConsole {
+		if !ok || q.Lower && (s.Kind == vault.AgeConsole || roles[s.Key] != "") {
 			continue
 		}
 		e, state := v.expiryOf(l, s, ref, now, q.Console)

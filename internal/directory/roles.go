@@ -1,9 +1,10 @@
 package directory
 
 // This file: the changes a caller below the role admin may make (SPEC
-// §21.1, §25.8). The role groups of [web.admin] are ordinary groups of
+// §21.1, §25.8, §43.11). The role groups of [web.admin] are ordinary groups of
 // this directory, so a change of them, of a group nested in them or of an
-// entry that holds a role is a change of who administers the server.
+// entry that holds a role is a change of who administers the server. The
+// date of birth is the administrator's too.
 
 import (
 	"errors"
@@ -18,9 +19,11 @@ import (
 // entry that has one, to a caller below the role admin.
 var ErrRole = errors.New("the entry gives or has a role of the console: only an administrator changes it")
 
-// RoleError is ErrRole with the DN of the entry of the change.
+// RoleError is ErrRole with the DN of the entry of the change and the
+// action the event admin_denied names.
 type RoleError struct {
 	Target string
+	Action string
 }
 
 func (e *RoleError) Error() string { return ErrRole.Error() }
@@ -28,9 +31,12 @@ func (e *RoleError) Error() string { return ErrRole.Error() }
 // Unwrap returns ErrRole.
 func (e *RoleError) Unwrap() error { return ErrRole }
 
-// ActionConsoleRole is the action of the event admin_denied of a change
-// refused with ErrRole.
-const ActionConsoleRole = "console_role"
+// Actions of the event admin_denied of a change refused with ErrRole: who
+// has a role of the console, and the date of birth (SPEC §25.3).
+const (
+	ActionConsoleRole = "console_role"
+	ActionBirthDate   = "birth_date"
+)
 
 // roleHolders lists by role group what gives or has its role: the group,
 // the groups nested in it and their users, those marked for deletion too.
@@ -76,8 +82,27 @@ func (d *Directory) checkHolders(holders map[string]map[string]bool, ids []strin
 	for _, held := range holders {
 		for _, id := range ids {
 			if held[id] {
-				return &RoleError{Target: d.dnOf(d.entries[id])}
+				return &RoleError{Target: d.dnOf(d.entries[id]), Action: ActionConsoleRole}
 			}
+		}
+	}
+	return nil
+}
+
+// checkBirth refuses c when it changes the date of birth of a user: a date
+// sent back as it is changes nothing. The caller holds mu.
+func (d *Directory) checkBirth(c change) error {
+	for _, e := range c.put {
+		if e.User == nil {
+			continue
+		}
+		var before string
+		target := d.dnOf(e)
+		if old := d.entries[e.ID]; old != nil && old.User != nil {
+			before, target = old.User.DateOfBirth, d.dnOf(old)
+		}
+		if e.User.DateOfBirth != before {
+			return &FieldError{Field: "dateOfBirth", Msg: "only an administrator changes it", Err: &RoleError{Target: target, Action: ActionBirthDate}}
 		}
 	}
 	return nil
@@ -108,7 +133,7 @@ func (d *Directory) checkRoles(c change) error {
 	d.rollback(d.batch, 0)
 	d.batch = outer
 	if !maps.EqualFunc(before, after, maps.Equal[map[string]bool, map[string]bool]) {
-		return &RoleError{Target: target}
+		return &RoleError{Target: target, Action: ActionConsoleRole}
 	}
 	return nil
 }
@@ -119,18 +144,26 @@ func (d *Directory) checkRoles(c change) error {
 // changes nothing and is reported with admin_denied. The role is checked
 // against the entries the change is made to.
 type Guarded struct {
-	d *Directory
+	d   *Directory
+	who Caller
+}
+
+// Caller is who a refused change is reported with: the role in the console
+// ("" for a token of the API) and the address.
+type Caller struct {
+	Role, IP string
 }
 
 // Guarded returns the directory for a caller below the role admin.
-func (d *Directory) Guarded() *Guarded { return &Guarded{d: d} }
+func (d *Directory) Guarded(who Caller) *Guarded { return &Guarded{d: d, who: who} }
 
 // Guarded returns g.
-func (g *Guarded) Guarded() *Guarded { return g }
+func (g *Guarded) Guarded(Caller) *Guarded { return g }
 
 // guard runs fn with the lock held and the roles guarded, and reports the
 // events of the change or its refusal.
-func guard[T any](d *Directory, by string, fn func() (T, []events.Event, error)) (T, error) {
+func guard[T any](g *Guarded, by string, fn func() (T, []events.Event, error)) (T, error) {
+	d := g.d
 	v, evs, err := func() (T, []events.Event, error) {
 		d.mu.Lock()
 		d.guarded = true
@@ -141,17 +174,22 @@ func guard[T any](d *Directory, by string, fn func() (T, []events.Event, error))
 		return fn()
 	}()
 	d.emit(evs)
-	d.denied(err, by)
+	g.denied(err, by)
 	return v, err
 }
 
 // denied reports a change refused with ErrRole.
-func (d *Directory) denied(err error, by string) {
+func (g *Guarded) denied(err error, by string) {
 	var re *RoleError
-	if errors.As(err, &re) {
-		d.o.Events.Emit(events.Event{Event: events.AdminDenied, Level: events.LevelHigh,
-			Data: map[string]any{"action": ActionConsoleRole, "target": re.Target, "by": by}})
+	if !errors.As(err, &re) {
+		return
 	}
+	data := map[string]any{"action": re.Action, "target": re.Target, "by": by}
+	if g.who.Role != "" {
+		data["role"] = g.who.Role
+	}
+	g.d.o.Events.Emit(events.Event{Event: events.AdminDenied, Level: events.LevelHigh, ClientIP: g.who.IP, Data: data})
+	g.d.o.Logger.Warn("change of the own directory refused by the role", "action", re.Action, "by", by, "role", g.who.Role, "client_ip", g.who.IP)
 }
 
 // OUs lists the organizational units.
@@ -180,17 +218,17 @@ func (g *Guarded) Field(name string) (Field, error) { return g.d.Field(name) }
 
 // CreateOU is Directory.CreateOU.
 func (g *Guarded) CreateOU(in OUInput, by string) (OU, error) {
-	return guard(g.d, by, func() (OU, []events.Event, error) { return g.d.createOU(in, by) })
+	return guard(g, by, func() (OU, []events.Event, error) { return g.d.createOU(in, by) })
 }
 
 // UpdateOU is Directory.UpdateOU.
 func (g *Guarded) UpdateOU(id string, in OUInput, by string) (OU, error) {
-	return guard(g.d, by, func() (OU, []events.Event, error) { return g.d.updateOU(id, in, by) })
+	return guard(g, by, func() (OU, []events.Event, error) { return g.d.updateOU(id, in, by) })
 }
 
 // DeleteOU is Directory.DeleteOU.
 func (g *Guarded) DeleteOU(id string, version *int64, by string) error {
-	_, err := guard(g.d, by, func() (struct{}, []events.Event, error) {
+	_, err := guard(g, by, func() (struct{}, []events.Event, error) {
 		evs, err := g.d.deleteOU(id, version, by)
 		return struct{}{}, evs, err
 	})
@@ -199,47 +237,47 @@ func (g *Guarded) DeleteOU(id string, version *int64, by string) error {
 
 // CreateUser is Directory.CreateUser.
 func (g *Guarded) CreateUser(in UserInput, by string) (User, error) {
-	return guard(g.d, by, func() (User, []events.Event, error) { return g.d.createUser(in, by) })
+	return guard(g, by, func() (User, []events.Event, error) { return g.d.createUser(in, by) })
 }
 
 // UpdateUser is Directory.UpdateUser.
 func (g *Guarded) UpdateUser(id string, in UserInput, by string) (User, error) {
-	return guard(g.d, by, func() (User, []events.Event, error) { return g.d.updateUser(id, in, by, nil) })
+	return guard(g, by, func() (User, []events.Event, error) { return g.d.updateUser(id, in, by, nil) })
 }
 
 // CreateGroup is Directory.CreateGroup.
 func (g *Guarded) CreateGroup(in GroupInput, by string) (Group, error) {
-	return guard(g.d, by, func() (Group, []events.Event, error) { return g.d.createGroup(in, by) })
+	return guard(g, by, func() (Group, []events.Event, error) { return g.d.createGroup(in, by) })
 }
 
 // UpdateGroup is Directory.UpdateGroup.
 func (g *Guarded) UpdateGroup(id string, in GroupInput, by string) (Group, error) {
-	return guard(g.d, by, func() (Group, []events.Event, error) { return g.d.updateGroup(id, in, by) })
+	return guard(g, by, func() (Group, []events.Event, error) { return g.d.updateGroup(id, in, by) })
 }
 
 // CreateField is Directory.CreateField.
 func (g *Guarded) CreateField(in FieldInput, by string) (Field, error) {
-	return guard(g.d, by, func() (Field, []events.Event, error) { return g.d.createField(in, by) })
+	return guard(g, by, func() (Field, []events.Event, error) { return g.d.createField(in, by) })
 }
 
 // UpdateField is Directory.UpdateField.
 func (g *Guarded) UpdateField(name string, in FieldInput, by string) (Field, error) {
-	return guard(g.d, by, func() (Field, []events.Event, error) { return g.d.updateField(name, in, by) })
+	return guard(g, by, func() (Field, []events.Event, error) { return g.d.updateField(name, in, by) })
 }
 
 // DeleteField is Directory.DeleteField.
 func (g *Guarded) DeleteField(name string, confirm *int, by string) (Field, error) {
-	return guard(g.d, by, func() (Field, []events.Event, error) { return g.d.deleteField(name, confirm, by) })
+	return guard(g, by, func() (Field, []events.Event, error) { return g.d.deleteField(name, confirm, by) })
 }
 
 // RestoreField is Directory.RestoreField.
 func (g *Guarded) RestoreField(name, by string) (Field, error) {
-	return guard(g.d, by, func() (Field, []events.Event, error) { return g.d.restoreField(name, by) })
+	return guard(g, by, func() (Field, []events.Event, error) { return g.d.restoreField(name, by) })
 }
 
 // viewed runs a mark or a restore and returns the entry as view shows it.
 func viewed[T any](g *Guarded, by string, view func(*entry) T, fn func() (*entry, []events.Event, error)) (T, error) {
-	return guard(g.d, by, func() (T, []events.Event, error) {
+	return guard(g, by, func() (T, []events.Event, error) {
 		e, evs, err := fn()
 		if err != nil {
 			var zero T
@@ -272,12 +310,12 @@ func (g *Guarded) RestoreGroup(id, by string) (Group, error) {
 // Batch is Directory.Batch; one refused change refuses the whole batch.
 func (g *Guarded) Batch(by string, fn func(tx *Tx) error) error {
 	err := g.d.runBatch(by, true, fn)
-	g.d.denied(err, by)
+	g.denied(err, by)
 	return err
 }
 
 // Bulk is Directory.Bulk; a list with an entry that has a role is refused
 // before it is confirmed.
 func (g *Guarded) Bulk(in BulkInput, by string) (BulkResult, error) {
-	return guard(g.d, by, func() (BulkResult, []events.Event, error) { return g.d.bulk(in, by) })
+	return guard(g, by, func() (BulkResult, []events.Event, error) { return g.d.bulk(in, by) })
 }

@@ -58,7 +58,7 @@ func TestTrustedSystemDoc(t *testing.T) {
 	}
 
 	src := ""
-	for _, f := range []string{"api.go", "approvals.go", "trusted.go"} {
+	for _, f := range []string{"api.go", "approvals.go", "denials.go", "trusted.go"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

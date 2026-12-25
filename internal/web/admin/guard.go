@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"errors"
 	"math"
 	"net/http"
 	"net/url"
@@ -159,10 +160,15 @@ func (h *Handler) lock(w http.ResponseWriter, r *http.Request) {
 	}
 	cat := p.Catalog()
 	form := lockForm{Account: target == core.TargetAccount, Key: key, Reason: reason, For: durations(cat, lockFor, d.String())}
+	protected := false
 	refuse := func() {
-		form.KeyError = cat.T("locks.add.ip_error")
-		if form.Account {
+		switch {
+		case protected:
+			form.KeyError = cat.T("locks.add.admin_error")
+		case form.Account:
 			form.KeyError = cat.T("locks.add.account_error")
+		default:
+			form.KeyError = cat.T("locks.add.ip_error")
 		}
 		h.locksPage(w, r, p, &form, http.StatusUnprocessableEntity)
 	}
@@ -172,6 +178,10 @@ func (h *Handler) lock(w http.ResponseWriter, r *http.Request) {
 	}
 	switch h.run(w, r, p, pathLocks, func() error {
 		_, err := h.core.AdminLock(r.Context(), p.who, target, key, d, reason)
+		if form.Account && p.Operator() && !p.Admin() && errors.Is(err, core.ErrForbidden) {
+			// The form takes any name; this one has a role in the console.
+			protected, err = true, core.ErrInvalid
+		}
 		return err
 	}) {
 	case done:

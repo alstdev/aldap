@@ -961,6 +961,7 @@ func TestWebClient_DirContract(t *testing.T) {
 	ctx := context.Background()
 	l := o.sessions[admin]
 	who := core.Caller{Addr: netip.MustParseAddr(browserIP), Session: l.Session, CSRF: l.CSRF}
+	followCookie(&who)
 	same := func(name string, got any, err error, path string) {
 		t.Helper()
 		if err != nil {

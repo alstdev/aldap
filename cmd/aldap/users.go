@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"aldap/internal/api"
-	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/privacy"
@@ -387,14 +386,8 @@ func (c *controller) UserLinkAs(ctx context.Context, account, by, role string) (
 	if !ca.local && !ca.admin {
 		return api.UserLink{}, fmt.Errorf("%w: account %q is in no profile with auth = \"local\"", api.ErrBadRequest, ca.acct.Name())
 	}
-	if role != config.RoleAdmin {
-		held, err := d.panelRole(&ca.acct)
-		if err != nil {
-			return api.UserLink{}, err
-		}
-		if held != "" {
-			return api.UserLink{}, fmt.Errorf("%w: account %q has a role in the panel; only an administrator with the role admin creates its password link in the panel", api.ErrForbidden, ca.acct.Name())
-		}
+	if err := d.adminOnly(&ca.acct, role, "creates its password link in the console"); err != nil {
+		return api.UserLink{}, err
 	}
 	l, err := v.pw.CreateLink(vaultAccount(ca.acct), vault.PurposePassword, by)
 	if err != nil {
@@ -438,14 +431,8 @@ func (c *controller) UserTOTPResetAs(ctx context.Context, account, by, role stri
 	if err != nil {
 		return err
 	}
-	if role != config.RoleAdmin {
-		held, err := d.panelRole(&ca.acct)
-		if err != nil {
-			return err
-		}
-		if held != "" {
-			return fmt.Errorf("%w: account %q has a role in the console; only an administrator with the role admin resets its 2FA in the console", api.ErrForbidden, ca.acct.Name())
-		}
+	if err := d.adminOnly(&ca.acct, role, "resets its 2FA in the console"); err != nil {
+		return err
 	}
 	if err := v.twofa.ResetTOTP(vaultAccount(ca.acct), by); err != nil {
 		if errors.Is(err, vault.ErrNotFound) {

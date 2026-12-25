@@ -446,7 +446,7 @@ func (s *Server) handleStepUp(w http.ResponseWriter, r *http.Request, c *call) {
 		return
 	}
 	now := s.o.Now()
-	if !s.checkCode(c, req.Code, now) {
+	if !s.checkCode(w, c, req.Code, now) {
 		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 		return
 	}
@@ -454,11 +454,12 @@ func (s *Server) handleStepUp(w http.ResponseWriter, r *http.Request, c *call) {
 }
 
 // checkCode checks a fresh 2FA code of the session and marks the session
-// as checked now. A wrong code counts like a failed sign-in; once the
+// as checked now; the session gets a new identifier, which the header
+// HeaderSession of the answer carries (SPEC §43.8). A wrong code counts like a failed sign-in; once the
 // account is locked its sessions end, so a stolen session cannot try
 // codes for long. The right code of the neighboring 30 seconds is refused
 // without being counted (SPEC §43.2).
-func (s *Server) checkCode(c *call, code string, now time.Time) bool {
+func (s *Server) checkCode(w http.ResponseWriter, c *call, code string, now time.Time) bool {
 	name := sessionCounter(c.sess)
 	refused := ErrCode
 	end, allowed := s.counters.begin(c.app, c.ip, name, c.st.lim, now)
@@ -482,7 +483,13 @@ func (s *Server) checkCode(c *call, code string, now time.Time) bool {
 		}
 		return false
 	}
-	s.sessions.markVerified(c.sid, now)
-	c.sess.verified = now
+	id, sess, err := s.sessions.confirm(c.sid, now)
+	if err != nil {
+		// The session ended meanwhile, or there are no random bytes.
+		s.log.Warn("the session did not take the confirmation", "account", c.sess.account, "err", err)
+		return false
+	}
+	c.sess, c.sid = sess, sess.cur
+	w.Header().Set(HeaderSession, id)
 	return true
 }

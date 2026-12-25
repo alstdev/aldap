@@ -65,9 +65,13 @@ func TestAdminTOTP_IPCOnly(t *testing.T) {
 		t.Errorf("TCP without a token: %d", w.Code)
 	}
 
+	e.s.denials.Flush()
+	if no := e.records(events.APIDenied); len(no) != 3 {
+		t.Errorf("api_denied events: %+v, want one for each token and one without", no)
+	}
 	calls := e.records(events.APICall)
-	if len(calls) != 4 {
-		t.Fatalf("api_call events: %d, want 4", len(calls))
+	if len(calls) != 1 {
+		t.Fatalf("api_call events: %d, want 1", len(calls))
 	}
 	if d := calls[0].Data; d["path"] != "/v1/admin/totp" || d["token_name"] != "ipc" || d["client_ip"] != "local" || d["status"] != http.StatusOK {
 		t.Errorf("audit of the IPC call: %v", d)

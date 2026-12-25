@@ -219,6 +219,7 @@ func TestWebClient_AdminContract(t *testing.T) {
 	c := liveClient(t, e, adminToken)
 	ctx := context.Background()
 	who := core.Caller{Addr: netip.MustParseAddr(browserIP), Agent: "Mozilla/5.0 (test)\x00é"}
+	followCookie(&who)
 
 	info, err := c.AdminInfo(ctx, who)
 	if err != nil {

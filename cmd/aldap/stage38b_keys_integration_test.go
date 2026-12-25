@@ -260,13 +260,13 @@ func TestStage38b_BlockHoldsWhileKeysMove(t *testing.T) {
 	if card, err := ctl.UserCard(t.Context(), "bob.brown"); err != nil || card.Block == nil || card.Block.Key != dirstate.IDKey("E-bob.brown") {
 		t.Errorf("card of a blocked account: %+v, %v", card.Block, err)
 	}
-	if err := ctl.UserUnblock(t.Context(), "bob.brown", "admin"); err != nil {
+	if err := ctl.UserUnblock(t.Context(), "bob.brown", "admin", "admin"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.plainBind(t, "bob.brown", "bob.brown-pass"); err != nil {
 		t.Errorf("after the block was lifted: %v", err)
 	}
-	if err := ctl.UserUnblock(t.Context(), "dan.davis", "admin"); err != nil {
+	if err := ctl.UserUnblock(t.Context(), "dan.davis", "admin", "admin"); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.plainBind(t, "dan.davis", "dan.davis-pass"); err != nil {

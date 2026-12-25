@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/ids"
 	"aldap/internal/metrics"
@@ -130,12 +131,23 @@ type ApplyResult struct {
 	Backup string `json:"backup,omitempty"`
 }
 
+// LockGuard tells who may lock an account by hand (SPEC §43.11).
+type LockGuard interface {
+	// LockAllowed refuses a role below admin (ErrAdminOnly) for an account
+	// with a role in the console; key is the account as the sign-ins count
+	// it.
+	LockAllowed(key, role string) error
+}
+
 // Options wire a Server to the process-wide models.
 type Options struct {
 	Backend Backend
 	Bus     *events.Bus
 	Limiter *ratelimit.Limiter
-	IDs     *ids.Engine
+	// LockGuard refuses a lock by hand of an account with a role in the
+	// console; nil: no account has one.
+	LockGuard LockGuard
+	IDs       *ids.Engine
 	// Metrics serves /metrics (nil = 404).
 	Metrics *metrics.Metrics
 	// Vault serves the store and the ALDAP blocks (nil = no [store]).
@@ -407,6 +419,9 @@ type Server struct {
 
 	// copying is held while a copy of the store is downloaded.
 	copying sync.Mutex
+
+	// denials counts the refused calls for the event api_denied.
+	denials *Denials
 }
 
 // New creates a server without tokens; Configure installs them.
@@ -433,7 +448,7 @@ func New(o Options) *Server {
 	if o.StreamBacklog <= 0 {
 		o.StreamBacklog = 1000
 	}
-	s := &Server{o: o, log: o.Logger, started: o.Now()}
+	s := &Server{o: o, log: o.Logger, started: o.Now(), denials: NewDenials(o.Events, o.Logger, o.Now)}
 	s.maxStreams.Store(DefaultMaxStreams)
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.auth.Store(&authState{buckets: newBuckets(0)})
@@ -510,6 +525,10 @@ type call struct {
 	// admin marks a call on the IPC socket or with a token of the scope
 	// admin.
 	admin bool
+	// route is the call, denied tells that it was refused and counted for
+	// the event api_denied instead of api_call.
+	route  route
+	denied bool
 	// system names the token of a trusted system in the calls of
 	// approvals:read and approvals:decide; empty for a token with admin
 	// and on the IPC socket.
@@ -524,6 +543,16 @@ func (c *call) actor() privacy.Actor {
 		a.IP = c.ip
 	}
 	return a
+}
+
+// role is the role of the console a call acts with on the accounts that
+// have one: a token without the scope admin counts as operator (SPEC
+// §43.11).
+func (c *call) role() string {
+	if c.admin {
+		return config.RoleAdmin
+	}
+	return config.RoleOperator
 }
 
 // audited reports whether the log of events has an api_call of the call.
@@ -543,10 +572,10 @@ func (c *call) audited(rt route, status int) bool {
 // wrap applies the rate limit, authentication, scope and audit to a route.
 func (s *Server) wrap(k kind, rt route) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c := &call{kind: k, ip: remoteIP(r)}
+		c := &call{kind: k, ip: remoteIP(r), route: rt}
 		rec := &recorder{ResponseWriter: w, status: http.StatusOK}
 		defer func() {
-			if c.audited(rt, rec.status) {
+			if !c.denied && c.audited(rt, rec.status) {
 				s.audit(r, c, rec.status)
 			}
 		}()
@@ -569,15 +598,13 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, scop
 		}
 		c.token, c.admin = "ipc", true
 		if scope == ScopeApprovalsDecide {
-			writeError(w, http.StatusForbidden, "system_only", "only a trusted system passes answers of people on")
-			return false
+			return s.deny(w, r, c, http.StatusForbidden, DeniedSystemOnly, "only a trusted system passes answers of people on")
 		}
 		return true
 	}
 	if !st.buckets.take(c.ip, s.o.Now()) {
 		w.Header().Set("Retry-After", "1")
-		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
-		return false
+		return s.deny(w, r, c, http.StatusTooManyRequests, DeniedRate, "too many requests")
 	}
 	if scope == ScopeMetrics {
 		if !st.metricsEnabled {
@@ -595,22 +622,18 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, scop
 	t := st.match(bearer(r))
 	if t == nil {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="aldap"`)
-		writeError(w, http.StatusUnauthorized, "unauthorized", "a valid bearer token is required")
-		return false
+		return s.deny(w, r, c, http.StatusUnauthorized, DeniedUnauthorized, "a valid bearer token is required")
 	}
 	c.token, c.admin = t.name, t.scopes[ScopeAdmin]
 	if !t.allowedFrom(c.ip) {
-		writeError(w, http.StatusForbidden, "forbidden_source", "the token is not allowed from this address")
-		return false
+		return s.deny(w, r, c, http.StatusForbidden, DeniedSource, "the token is not allowed from this address")
 	}
 	if scope == ScopeIPC {
 		// No scope opens the call over TCP, admin included.
-		writeError(w, http.StatusForbidden, "ipc_only", "this call is served on the IPC socket only")
-		return false
+		return s.deny(w, r, c, http.StatusForbidden, DeniedIPCOnly, "this call is served on the IPC socket only")
 	}
 	if !t.has(scope) {
-		writeError(w, http.StatusForbidden, "insufficient_scope", "the token lacks scope "+scope)
-		return false
+		return s.deny(w, r, c, http.StatusForbidden, DeniedScope, "the token lacks scope "+scope)
 	}
 	if (scope == ScopeApprovalsRead || scope == ScopeApprovalsDecide) && !t.scopes[ScopeAdmin] {
 		c.system = t.name
@@ -618,8 +641,21 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, scop
 	return true
 }
 
+// deny refuses a call for its token, its right or its address and counts it
+// for the event api_denied; it returns false.
+func (s *Server) deny(w http.ResponseWriter, r *http.Request, c *call, status int, reason, msg string) bool {
+	c.denied = true
+	d := Denial{Reason: reason, Method: r.Method, Path: c.route.Path, Token: c.token, IP: c.ip}
+	if c.kind == kindIPC {
+		d.IP = ""
+	}
+	s.denials.Add(d)
+	writeError(w, status, reason, msg)
+	return false
+}
+
 // audit emits api_call for locks:write, admin and the own directory
-// endpoints (SPEC §7, §25.8), refused attempts included.
+// endpoints (SPEC §7, §25.8).
 func (s *Server) audit(r *http.Request, c *call, status int) {
 	ip := c.ip
 	if c.kind == kindIPC {
@@ -830,4 +866,5 @@ func (s *Server) Shutdown(ctx context.Context) {
 		}
 	}
 	s.wg.Wait()
+	s.denials.Flush()
 }

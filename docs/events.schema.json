@@ -19,7 +19,7 @@
         "rate_limited", "tarpit", "lockdown",
         "upstream_down", "upstream_up", "upstream_service_bind_suspended", "stale_served", "replica_sync_failed", "replica_synced",
         "cert_expiring", "cert_renewed", "config_reload", "insecure_config", "shadow_diff",
-        "api_call", "startup", "shutdown",
+        "api_call", "api_denied", "startup", "shutdown",
         "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
         "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
         "store_backup_done", "store_backup_failed", "store_backup_downloaded", "privacy_seal_failed", "privacy_log_mismatch", "ended_access_repeated", "ended_access_failed", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed", "breached_list_missing", "technical_login_failed",
@@ -477,6 +477,26 @@
             "properties": {
               "source_host": { "type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[^/?#@\\s]+$" },
               "reason": { "enum": ["address", "redirect", "tls", "status", "too_large", "format", "shrunk", "damaged", "timeout", "network", "store"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "api_denied" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["reason", "method", "path", "count", "since"],
+            "additionalProperties": false,
+            "properties": {
+              "reason": { "enum": ["unauthorized", "forbidden_source", "insufficient_scope", "ipc_only", "system_only", "rate_limited", "wrong_role"] },
+              "method": { "type": "string", "maxLength": 16 },
+              "path": { "type": "string" },
+              "token_name": { "type": "string" },
+              "count": { "type": "integer", "minimum": 1 },
+              "since": { "type": "string" }
             }
           }
         }
@@ -1225,7 +1245,8 @@
             "type": "object",
             "properties": {
               "scope": { "enum": ["app", "all", "directory"] },
-              "profile": { "type": "string" }
+              "profile": { "type": "string" },
+              "bind_kind": { "enum": ["client"] }
             }
           }
         },

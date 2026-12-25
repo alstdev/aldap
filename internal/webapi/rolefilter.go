@@ -113,8 +113,9 @@ type reader struct {
 	s *Server
 	// weak: the role sees the weak points of people.
 	weak bool
-	// roles remembers which account names have a role in the console.
-	roles map[string]bool
+	// roles remembers which account names have a role in the console, logins
+	// which are the technical login of an application.
+	roles, logins map[string]bool
 }
 
 // hasRole reports whether an account name denotes an account with a role
@@ -132,13 +133,27 @@ func (v *reader) hasRole(name string) bool {
 	return has
 }
 
+// technical reports whether an account name is the technical login of an
+// application: only the role admin sees these.
+func (v *reader) technical(name string) bool {
+	if v.s.o.Panel == nil || !strings.ContainsRune(name, '=') {
+		return false
+	}
+	is, known := v.logins[name]
+	if !known {
+		is = v.s.o.Panel.TechnicalLogin(name)
+		v.logins[name] = is
+	}
+	return is
+}
+
 // Fields that several calls answer with.
 const (
 	recordFields = `ts id seq event level profile client_ip account account_hash reason failures
 		detail.app detail.count detail.last detail.scope detail.kind detail.by detail.decision detail.action`
 	linkFields  = `purpose by created expires`
-	blockFields = `account key dn reason by source created until`
-	lockFields  = `target key until failures source reason profile scope`
+	blockFields = `account key dn reason by source created until admin_only`
+	lockFields  = `target key until failures source reason profile scope admin_only`
 	// rowFields are the fields of an account in the list and on the card.
 	// Of the applications only the names are shown.
 	rowFields = `account key dn upn profiles access left expires blocked own_password link.purpose link.by link.created link.expires
@@ -342,7 +357,7 @@ func (s *Server) shown(c *call, rt *route, status int, body []byte) ([]byte, err
 
 // roleAnswer is an answer as a role below admin sees it.
 func (s *Server) roleAnswer(c *call, view compiledView, doc any) any {
-	v := &reader{s: s, weak: c.seesWeakness(), roles: map[string]bool{}}
+	v := &reader{s: s, weak: c.seesWeakness(), roles: map[string]bool{}, logins: map[string]bool{}}
 	if view.rows != nil {
 		doc = view.rows(v, doc)
 	}
@@ -434,19 +449,20 @@ func earlier(a, b string) bool {
 	return errA == nil && errB == nil && ta.Before(tb)
 }
 
-// weaknessFields are the fields of an account with its weak points.
-var weaknessFields = fieldsOf(cardWeakness)
+// credentialFields are the fields of an account with the state of its 2FA
+// and its passwords.
+var credentialFields = fieldsOf(`totp no_totp totp_link totp_by_link own_password password_set link password app_passwords`)
 
-// account changes an account of the list or a card. The weak points of an
-// account with a role in the console are for the role admin only; the mark
-// restricted says that its actions are.
+// account changes an account of the list or a card. The state of the 2FA
+// and the passwords of an account with a role in the console is for the role
+// admin only (SPEC §43.11); the mark restricted says that its actions are.
 func (v *reader) account(doc any) any {
 	m, ok := doc.(map[string]any)
 	if !ok {
 		return doc
 	}
 	if role := text(m, "panel_role"); role != "" {
-		drop(m, weaknessFields)
+		drop(m, credentialFields)
 		m["restricted"] = true
 	}
 	for _, name := range []string{"history", "sign_ins"} {
@@ -477,8 +493,12 @@ func drop(m map[string]any, f fields) {
 }
 
 // lock leaves the reason and the source of a lock made by hand; a
-// detector writes a code there that tells about an attack.
+// detector writes a code there that tells about an attack. The lock of a
+// technical login is left out.
 func (v *reader) lock(m map[string]any) bool {
+	if v.technical(text(m, "key")) {
+		return false
+	}
 	if src := text(m, "source"); src != ratelimit.SourcePanel && src != ratelimit.SourceAPI {
 		delete(m, "source")
 		delete(m, "reason")
@@ -492,17 +512,25 @@ func (v *reader) expiring(doc any) any {
 	return each(doc, func(m map[string]any) bool { return text(m, "kind") != vault.AgeConsole })
 }
 
-// records keeps the events about people with what their line needs.
+// records keeps the events about people with what their line needs. Of an
+// account with a role in the console it leaves out what tells the state of
+// its 2FA and its passwords.
 func (v *reader) records(doc any) any {
 	return each(doc, func(m map[string]any) bool {
 		data, _ := m["data"].(map[string]any) //nolint:errcheck // absent in some records
 		rec := personRecord{event: text(m, "event"), reason: text(m, "reason"), data: func(k string) string { return text(data, k) }}
-		weak := v.weak && !v.hasRole(text(m, "account"))
-		if !rec.shown(weak) {
+		account := text(m, "account")
+		role := v.hasRole(account)
+		if !rec.shown(v.weak && !role) || role && credentialEvents[rec.event] || v.technical(account) {
 			return false
 		}
-		if weakReasons[rec.reason] && !weak || rec.event == events.Lock || rec.event == events.Unlock {
+		switch class := reasonClasses[rec.reason]; {
+		case rec.event == events.Lock || rec.event == events.Unlock:
 			delete(m, "reason")
+		case rec.reason == "" || class == reasonOrdinary:
+		case class == reasonCode && v.weak && !role, class == reasonPassword && !role:
+		default:
+			m["reason"] = ReasonRefused
 		}
 		m["detail"] = data
 		delete(m, "data")
@@ -516,9 +544,55 @@ func text(m map[string]any, name string) string {
 	return s
 }
 
-// weakReasons are the reasons of a refused sign-in that tell a weak point
-// of a person: 2FA not connected.
-var weakReasons = map[string]bool{ReasonNotEnrolled: true, ReasonTOTPRequired: true}
+// ReasonRefused stands in the answers to the roles below admin for a reason
+// of a refused sign-in that is not for the role.
+const ReasonRefused = "refused"
+
+// reasonClass tells which roles below admin see a reason of a refused
+// sign-in; the others get ReasonRefused.
+type reasonClass int
+
+const (
+	// reasonUnknown: a reason the list does not name; nobody sees it.
+	reasonUnknown reasonClass = iota
+	// reasonOrdinary: every role sees it.
+	reasonOrdinary
+	// reasonCode is about the second factor: whether it is connected and
+	// how it was refused. The role viewer gets ReasonRefused for all of
+	// them, so that it does not tell who has no 2FA; of an account with a
+	// role in the console the role operator gets it too.
+	reasonCode
+	// reasonPassword is about the state of a password. Of an account with a
+	// role in the console only the role admin sees it.
+	reasonPassword
+)
+
+// reasonClasses is the one list of the reasons; it names every reason of
+// bind_fail, bind_blocked and web_login_fail (docs/events.schema.json).
+var reasonClasses = map[string]reasonClass{
+	"invalid_password": reasonOrdinary, "unknown_account": reasonOrdinary, "disabled": reasonOrdinary, "locked_in_ad": reasonOrdinary,
+	"expired": reasonOrdinary, "anonymous": reasonOrdinary, "upstream_error": reasonOrdinary, "blocked_local": reasonOrdinary,
+	"store_locked": reasonOrdinary, "keys_moving": reasonOrdinary, "busy": reasonOrdinary, "store_error": reasonOrdinary,
+	"service_refused": reasonOrdinary, "not_member": reasonOrdinary, "account_inactive": reasonOrdinary, "app_inactive": reasonOrdinary,
+	"ip_locked": reasonOrdinary, "account_locked": reasonOrdinary, "negative_cache": reasonOrdinary, "lockdown": reasonOrdinary, "rate_limited": reasonOrdinary,
+	ReasonInvalid: reasonOrdinary, ReasonBlocked: reasonOrdinary, ReasonUnavailable: reasonOrdinary, ReasonNoAccess: reasonOrdinary,
+	ReasonLinkInvalid: reasonOrdinary, ReasonConsoleRole: reasonOrdinary, "no_session_key": reasonOrdinary,
+
+	ReasonNotEnrolled: reasonCode, ReasonTOTPRequired: reasonCode, ReasonTOTPInvalid: reasonCode, "totp_neighbor": reasonCode, "totp_replayed": reasonCode,
+	ReasonStepUpInvalid: reasonCode, "approve_not_enrolled": reasonCode, "approve_timeout": reasonCode, "approve_denied": reasonCode, "approve_busy": reasonCode,
+	"approve_paused": reasonCode, "approve_canceled": reasonCode, "approve_window_closed": reasonCode,
+
+	"must_change": reasonPassword, "no_local_password": reasonPassword, "no_app_password": reasonPassword, "password_expired": reasonPassword,
+	ReasonNoConsolePassword: reasonPassword,
+}
+
+// credentialEvents tell the state of the 2FA and the passwords of a person.
+var credentialEvents = map[string]bool{
+	events.PasswordSet: true, events.PasswordChanged: true, events.PasswordCaptured: true, events.PasswordRemoved: true,
+	events.PasswordLinkCreated: true, events.PasswordLinkUsed: true, events.PasswordLinkRevoked: true, events.PasswordMustChange: true,
+	events.AppPasswordSet: true, events.AppPasswordRevoked: true, events.SelfEnrolled: true,
+	events.TOTPEnrolled: true, events.TOTPMerged: true, events.TOTPSelfEnrolled: true,
+}
 
 // personRecord is an event as the rule for the lower roles reads it.
 type personRecord struct {
@@ -547,10 +621,11 @@ func (p *personRecord) shown(weak bool) bool {
 
 // personEvent is the rule for a record of the buffer or of the history, so
 // a selection holds as many records as asked for.
-func personEvent(weak bool) func(r *events.Record) bool {
+func (s *Server) personEvent(weak bool) func(r *events.Record) bool {
+	v := &reader{s: s, logins: map[string]bool{}}
 	return func(r *events.Record) bool {
 		p := personRecord{event: r.Event, reason: r.Reason, data: func(k string) string { return text(r.Data, k) }}
-		return p.shown(weak)
+		return p.shown(weak) && !v.technical(r.Account)
 	}
 }
 
@@ -575,26 +650,31 @@ var withoutPermit = map[string]func(doc any) any{
 	"POST sign-ins/export": func(doc any) any { return change(doc, "records", plainRecords) },
 	// The page names the server of the import; its address, base and
 	// filters are the configuration.
-	"GET dir/import": func(doc any) any {
-		return change(doc, "source", func(src any) any {
-			m, ok := src.(map[string]any)
-			if !ok {
-				return src
-			}
-			for _, name := range []string{"url", "base_dn", "user_filter", "group_filter", "target_ou"} {
-				m[name] = ""
-			}
-			m["hidden"] = true
-			return m
-		})
-	},
-	"GET indicators": plainIndicators,
+	"GET dir/import":            plainImport,
+	"PUT dir/import/capture":    plainImport,
+	"DELETE dir/import/capture": plainImport,
+	"GET indicators":            plainIndicators,
 	"GET overview": func(doc any) any {
 		change(doc, "warnings", func(l any) any {
 			return each(l, func(m map[string]any) bool { delete(m, "message"); return true })
 		})
 		return change(doc, "events", plainRecords)
 	},
+}
+
+// plainImport leaves out where the import reads from and with what filters.
+func plainImport(doc any) any {
+	return change(doc, "source", func(src any) any {
+		m, ok := src.(map[string]any)
+		if !ok {
+			return src
+		}
+		for _, name := range []string{"url", "base_dn", "user_filter", "group_filter", "target_ou"} {
+			m[name] = ""
+		}
+		m["hidden"] = true
+		return m
+	})
 }
 
 // change changes one field of an object.

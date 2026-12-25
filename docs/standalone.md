@@ -681,7 +681,8 @@ password signs in with the password of the server, which then becomes the Insign
 
 The routes are in docs/api.md and docs/openapi.yaml. Scopes: `dir:read` reads, `dir:write` changes
 (it does not include reading), `admin` does both. Every call to `/v1/dir`, reads included, is
-written to the audit log (`api_call`). Outside `standalone` every route answers
+written to the audit log (`api_call`; a refused one is `api_denied`). The date of birth and whatever
+concerns the roles of the console change with the scope `admin` only. Outside `standalone` every route answers
 `404 not_standalone`.
 
 A refused change names the field: `{"error": …, "code": "invalid"|"exists", "field": "mail"}`.

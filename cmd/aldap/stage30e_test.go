@@ -452,7 +452,7 @@ func TestStage30e_Vault(t *testing.T) {
 	for _, name := range []string{"alice.adams", "bob.brown", "dan.davis", "kate.king", "olga.owens"} {
 		r.setOwnPassword(t, name, aliceOwn)
 	}
-	if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: "kate.king", Reason: "test"}, "test", api.BlockSourceAPI); err != nil {
+	if _, err := ctl.BlockSet(ctx, api.BlockRequest{Account: "kate.king", Reason: "test"}, "test", api.BlockSourceAPI, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	keys := map[string]string{}

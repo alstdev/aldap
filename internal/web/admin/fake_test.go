@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -51,6 +52,11 @@ var testNow = time.Date(2026, 12, 10, 10, 45, 0, 0, time.UTC)
 // with the data of the mockups.
 type fakeCore struct {
 	mu sync.Mutex
+	// renewed is the cookie of the session after a 2FA code ("" = the one
+	// of the sign-in): the former one is refused at once (SPEC §43.8).
+	renewed string
+	// lockErr refuses every lock by hand.
+	lockErr error
 	// sessions are the open sessions of the administrator.
 	sessions []core.OpenSession
 	// seals is the state of the seals of the log of actions with personal
@@ -304,6 +310,7 @@ func (f *fakeCore) session(who core.Caller, write bool) error {
 	if f.keys != nil {
 		want = f.keys.sid
 	}
+	want = cmp.Or(f.renewed, want)
 	if !f.signedIn || who.Session != want {
 		return &core.Error{Status: http.StatusUnauthorized, Code: "session_required", Message: "sign in again"}
 	}
@@ -746,6 +753,7 @@ func (f *fakeCore) AdminUser(_ context.Context, who core.Caller, account string)
 func shownTo(role string, c core.UserCard) core.UserCard {
 	if role != core.RoleAdmin && c.PanelRole != "" {
 		c.PanelRole, c.Restricted, c.TOTP, c.NoTOTP, c.TOTPByLink, c.Link, c.TOTPLink = "", true, false, false, false, nil, nil
+		c.OwnPassword, c.PasswordSet, c.Password, c.AppPasswords = false, nil, nil, nil
 	}
 	return c
 }
@@ -886,7 +894,8 @@ func (f *fakeCore) AdminStepUp(_ context.Context, who core.Caller, code string) 
 	if code != testCode {
 		return coreError(http.StatusForbidden, "invalid_code")
 	}
-	f.set(func(f *fakeCore) { f.stale = false })
+	f.set(func(f *fakeCore) { f.stale, f.renewed = false, "confirmed-"+cmp.Or(f.renewed, testSession)[:40] })
+	who.Renewed(f.renewed)
 	return nil
 }
 
@@ -1401,6 +1410,9 @@ func (f *fakeCore) AdminLock(_ context.Context, who core.Caller, target, key str
 	}
 	if _, err := netip.ParseAddr(key); target == core.TargetIP && err != nil {
 		return core.Lock{}, coreError(http.StatusBadRequest, "bad_request")
+	}
+	if f.lockErr != nil {
+		return core.Lock{}, f.lockErr
 	}
 	l := core.Lock{Target: target, Key: key, Until: time.Now().Add(d), Source: "panel", Reason: reason}
 	f.mu.Lock()

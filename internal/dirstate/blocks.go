@@ -67,14 +67,17 @@ type Block struct {
 	Key string `json:"key"`
 	// Account is the account name as the directory spells it
 	// (sAMAccountName or uid); DN and Upstream are where it was found.
-	Account  string    `json:"account"`
-	DN       string    `json:"dn"`
-	Upstream string    `json:"upstream"`
-	Reason   string    `json:"reason"`
-	By       string    `json:"by"`
-	Source   string    `json:"source"`
-	Created  time.Time `json:"created"`
-	Until    time.Time `json:"until,omitzero"`
+	Account  string `json:"account"`
+	DN       string `json:"dn"`
+	Upstream string `json:"upstream"`
+	Reason   string `json:"reason"`
+	By       string `json:"by"`
+	Source   string `json:"source"`
+	// Role is the role of who set it, admin or operator; "" in a block of
+	// a version before 0.102.0 and in one a restore brought back.
+	Role    string    `json:"role,omitempty"`
+	Created time.Time `json:"created"`
+	Until   time.Time `json:"until,omitzero"`
 	// Pending marks a key whose record cannot be read yet (store locked).
 	Pending bool `json:"-"`
 }

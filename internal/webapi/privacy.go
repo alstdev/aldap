@@ -361,7 +361,7 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request, c *call) 
 	if !ok {
 		return
 	}
-	if !s.checkCode(c, req.Code, s.o.Now()) {
+	if !s.checkCode(w, c, req.Code, s.o.Now()) {
 		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 		return
 	}
@@ -389,7 +389,7 @@ func (s *Server) handleAcks(w http.ResponseWriter, r *http.Request, c *call) {
 		writeError(w, http.StatusBadRequest, "bad_request", "choose one version or one person")
 		return
 	}
-	if !s.checkCode(c, req.Code, s.o.Now()) {
+	if !s.checkCode(w, c, req.Code, s.o.Now()) {
 		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 		return
 	}

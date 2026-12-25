@@ -1,4 +1,4 @@
-{{define "account-block"}}{{if .Operator}}{{if .Blocked}}<form method="post" action="/users/unblock">
+{{define "account-block"}}{{if .Operator}}{{if .BlockRefused}}<span class="small muted">{{.BlockRefused}}</span>{{else if .Blocked}}<form method="post" action="/users/unblock">
 {{template "csrf" .}}
 <input type="hidden" name="account" value="{{.DN}}">
 <button class="btn-plain" type="submit">{{.T "user.unblock"}}</button>
@@ -28,7 +28,8 @@
 <h2 id="lk-h">{{.T "user.locks.title"}}</h2>
 {{if gt (len .Locks) 1}}{{range .Locks}}<span class="strong">{{.Summary}}</span>
 {{if .Place}}<span class="small">{{.Place}}</span>
-{{end}}{{if $.Operator}}<form method="post" action="/locks/remove">
+{{end}}{{if and $.Operator .AdminOnly}}<span class="small muted">{{$.T "locks.admin_only"}}</span>
+{{else if $.Operator}}<form method="post" action="/locks/remove">
 {{template "csrf" $}}
 <input type="hidden" name="account" value="{{$.DN}}">
 <input type="hidden" name="target" value="{{.Target}}">
@@ -49,14 +50,15 @@
 {{if .Place}}<span class="small">{{.Place}}</span>
 {{end}}{{else}}<span>{{.T "user.locks.none"}}</span>
 {{end}}<span class="small muted">{{.T "user.locks.note"}}</span>
-{{if .Operator}}{{range .Locks}}<form method="post" action="/locks/remove">
+{{if .Operator}}{{range .Locks}}{{if .AdminOnly}}<span class="small muted">{{$.T "locks.admin_only"}}</span>
+{{else}}<form method="post" action="/locks/remove">
 {{template "csrf" $}}
 <input type="hidden" name="account" value="{{$.DN}}">
 <input type="hidden" name="target" value="{{.Target}}">
 <input type="hidden" name="key" value="{{.Key}}">
 <button class="btn-plain" type="submit">{{$.T "user.unlock"}}</button>
 </form>
-{{end}}{{end}}{{end}}
+{{end}}{{end}}{{end}}{{end}}
 </section>{{end}}
 
 {{define "card-inactivity"}}<section class="card" aria-labelledby="in-h">
@@ -75,7 +77,7 @@
 
 {{define "card-password"}}<section class="card" aria-labelledby="pw-h">
 <h2 id="pw-h">{{.T "user.password.title"}}</h2>
-{{if .PasswordMarks}}<div class="title-row"><span class="strong">{{.Password}}</span>{{range .PasswordMarks}}{{template "chip" .}}{{end}}</div>{{else}}<span class="strong">{{.Password}}</span>{{end}}
+{{if .LinkAdminOnly}}<span>{{.T "user.password.admin_only"}}</span>{{else if .PasswordMarks}}<div class="title-row"><span class="strong">{{.Password}}</span>{{range .PasswordMarks}}{{template "chip" .}}{{end}}</div>{{else}}<span class="strong">{{.Password}}</span>{{end}}
 {{if .PasswordNote}}<span class="small muted">{{.PasswordNote}}</span>
 {{end}}{{if and .Console .Console.Password}}<span class="small muted">{{.T "console.password.not_here"}}</span>
 {{end}}{{if .Operator}}<span class="small muted">{{if .LinkAdminOnly}}{{.T "user.link.admin_only"}}{{else}}{{.T "user.link.text"}}{{end}}</span>

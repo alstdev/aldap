@@ -175,7 +175,7 @@ func TestStage36e_Lost(t *testing.T) {
 		keys[name] = p.r.ownAccount(t, name).Key
 	}
 	for _, name := range []string{"kate.king", "olga.owens"} {
-		if _, err := p.ctl.BlockSet(ctx, api.BlockRequest{Account: name, Reason: "test"}, "test", api.BlockSourceAPI); err != nil {
+		if _, err := p.ctl.BlockSet(ctx, api.BlockRequest{Account: name, Reason: "test"}, "test", api.BlockSourceAPI, "admin"); err != nil {
 			t.Fatal(err)
 		}
 	}

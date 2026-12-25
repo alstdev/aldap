@@ -140,6 +140,8 @@ type Block struct {
 	Source   string     `json:"source"`
 	Created  time.Time  `json:"created"`
 	Until    *time.Time `json:"until"`
+	// AdminOnly: only an administrator lifts it (SPEC §43.11).
+	AdminOnly bool `json:"admin_only,omitempty"`
 }
 
 // Lock is one temporary lock of an address or an account.
@@ -153,6 +155,8 @@ type Lock struct {
 	Profile  string    `json:"profile,omitempty"`
 	// Scope is where the lock applies: app, all or directory.
 	Scope string `json:"scope,omitempty"`
+	// AdminOnly: an administrator set it, and only one lifts it.
+	AdminOnly bool `json:"admin_only,omitempty"`
 }
 
 // Guard is the state of the protection of the sign-ins: the protection

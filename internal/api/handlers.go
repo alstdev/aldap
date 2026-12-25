@@ -179,10 +179,12 @@ type lock struct {
 	Source   string    `json:"source"`
 	Reason   string    `json:"reason,omitempty"`
 	Profile  string    `json:"profile,omitempty"`
+	// AdminOnly: an administrator set it by hand, so only one lifts it.
+	AdminOnly bool `json:"admin_only,omitempty"`
 }
 
 func lockOf(l ratelimit.LockInfo) lock {
-	return lock{Target: l.Target, Key: l.Key, Scope: l.Scope, Until: l.Until.UTC(), Failures: l.Failures, Source: l.Source, Reason: l.Reason, Profile: l.Profile}
+	return lock{Target: l.Target, Key: l.Key, Scope: l.Scope, Until: l.Until.UTC(), Failures: l.Failures, Source: l.Source, Reason: l.Reason, Profile: l.Profile, AdminOnly: l.Admin}
 }
 
 func (s *Server) handleLocks(w http.ResponseWriter, _ *http.Request, _ *call) {
@@ -226,7 +228,7 @@ type lockRequest struct {
 	Reason   string `json:"reason"`
 }
 
-func (s *Server) handleLockCreate(w http.ResponseWriter, r *http.Request, _ *call) {
+func (s *Server) handleLockCreate(w http.ResponseWriter, r *http.Request, c *call) {
 	var req lockRequest
 	if !decodeJSON(w, r, &req, false) {
 		return
@@ -247,8 +249,13 @@ func (s *Server) handleLockCreate(w http.ResponseWriter, r *http.Request, _ *cal
 		writeError(w, http.StatusBadRequest, "bad_request", "reason is longer than 512 bytes")
 		return
 	}
-	source := ratelimit.SourceAPI
-	s.o.Limiter.Lock(req.Target, key, s.o.Now().Add(d), source, req.Reason)
+	if req.Target == ratelimit.TargetAccount && s.o.LockGuard != nil {
+		if err := s.o.LockGuard.LockAllowed(key, c.role()); err != nil {
+			s.roleError(w, r, c, "lock", req.Target+":"+key, err)
+			return
+		}
+	}
+	s.o.Limiter.Lock(req.Target, key, s.o.Now().Add(d), ratelimit.SourceAPI, req.Reason, c.admin)
 	for _, l := range s.o.Limiter.Locks() {
 		if l.Target == req.Target && l.Key == key {
 			writeJSON(w, http.StatusCreated, lockOf(l))
@@ -259,7 +266,7 @@ func (s *Server) handleLockCreate(w http.ResponseWriter, r *http.Request, _ *cal
 	writeError(w, http.StatusServiceUnavailable, "lock_table_full", "the lock could not be recorded")
 }
 
-func (s *Server) handleLockDelete(w http.ResponseWriter, r *http.Request, _ *call) {
+func (s *Server) handleLockDelete(w http.ResponseWriter, r *http.Request, c *call) {
 	target := r.PathValue("target")
 	key, err := lockKey(target, r.PathValue("key"))
 	if err != nil {
@@ -267,7 +274,11 @@ func (s *Server) handleLockDelete(w http.ResponseWriter, r *http.Request, _ *cal
 		return
 	}
 	q := r.URL.Query()
-	ok, err := s.o.Limiter.UnlockScope(target, key, q.Get("scope"), q.Get("profile"), ratelimit.SourceAPI)
+	ok, err := s.o.Limiter.UnlockScope(target, key, q.Get("scope"), q.Get("profile"), ratelimit.SourceAPI, c.admin)
+	if errors.Is(err, ratelimit.ErrAdminLock) {
+		s.roleError(w, r, c, "unlock", target+":"+key, fmt.Errorf("%w: %w", ErrAdminOnly, err))
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return

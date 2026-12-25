@@ -192,7 +192,8 @@ func TestDir_Flow(t *testing.T) {
 	schematest.Check(t, e.bus.Since(0, 0)...)
 }
 
-// TestDir_Audit: every call under /v1/dir emits api_call, reads included;
+// TestDir_Audit: every served call under /v1/dir emits api_call, reads
+// included, and a refused one api_denied;
 // the query string, which can hold a name, is not in it.
 func TestDir_Audit(t *testing.T) {
 	e, _ := newDirEnv(t)
@@ -203,13 +204,17 @@ func TestDir_Audit(t *testing.T) {
 		t.Fatalf("IPC create: %d %s", w.Code, w.Body.String())
 	}
 	calls := e.records(events.APICall)
-	if len(calls) != 3 {
+	if len(calls) != 2 {
 		t.Fatalf("api_call events: %d", len(calls))
+	}
+	e.s.denials.Flush()
+	if no := e.records(events.APIDenied); len(no) != 1 || no[0].Data["path"] != "/v1/dir/groups" || no[0].Data["token_name"] != "t-"+ScopeEventsRead {
+		t.Errorf("api_denied: %+v", no)
 	}
 	want := []struct {
 		path, token string
 		status      float64
-	}{{"/v1/dir/users", "t-" + ScopeDirRead, 200}, {"/v1/dir/groups", "t-" + ScopeEventsRead, 403}, {"/v1/dir/ous", "ipc", 201}}
+	}{{"/v1/dir/users", "t-" + ScopeDirRead, 200}, {"/v1/dir/ous", "ipc", 201}}
 	for i, c := range calls {
 		if c.Data["path"] != want[i].path || c.Data["token_name"] != want[i].token || toFloat(c.Data["status"]) != want[i].status {
 			t.Errorf("api_call %d: %+v", i, c.Data)

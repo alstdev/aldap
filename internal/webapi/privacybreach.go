@@ -129,7 +129,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request, c *call)
 		writeError(w, http.StatusBadRequest, "bad_request", "lang is en or uk")
 		return
 	}
-	if !s.checkCode(c, req.Code, s.o.Now()) {
+	if !s.checkCode(w, c, req.Code, s.o.Now()) {
 		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
 		return
 	}

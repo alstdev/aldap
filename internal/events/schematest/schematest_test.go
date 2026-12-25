@@ -73,6 +73,7 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.ConfigChanged:                {"origin": "console", "keys": []string{"ratelimit.ip.window", "upstream.ad.bind_password"}, "by": "a.admin"},
 		events.WebBlocked:                   {"app": "admin", "target": "account", "key": "alice", "until": "2026-10-19T10:15:00Z"},
 		events.AdminAction:                  {"action": "block", "target": "dan", "by": "alice", "role": "operator"},
+		events.APIDenied:                    {"reason": "insufficient_scope", "method": "GET", "path": "/v1/locks", "token_name": "mon", "count": 3, "since": "2026-07-20T10:00:00Z"},
 		events.AdminDenied:                  {"action": "console_role", "target": "cn=ops,ou=groups,dc=example,dc=org", "by": "alice", "role": "operator"},
 		events.SettingsChanged:              {"keys": []string{"vault.link.ttl"}, "by": "alice"},
 		events.DirChanged:                   {"kind": "user", "action": "update", "target": "uid=dan,ou=people,dc=example,dc=org", "fields": []string{"mail"}, "by": "alice"},

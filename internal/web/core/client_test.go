@@ -120,6 +120,38 @@ func TestClient_RequestHeaders(t *testing.T) {
 	}
 }
 
+// TestClient_RenewedSession: the new cookie of a session after a 2FA code
+// reaches the caller, with a refusal of the action too (SPEC §43.8).
+func TestClient_RenewedSession(t *testing.T) {
+	t.Parallel()
+	status, next := http.StatusOK, "next"
+	_, c := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		if next != "" {
+			w.Header().Set("X-Aldap-Session", next)
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"error":"no","code":"conflict"}`))
+	})
+	who, got := browser, ""
+	who.Renewed = func(id string) { got = id }
+	if err := c.AdminStepUp(context.Background(), who, "123456"); err != nil || got != "next" {
+		t.Errorf("a right code: %v, new cookie %q", err, got)
+	}
+	status, next, got = http.StatusConflict, "again", ""
+	if err := c.AdminStepUp(context.Background(), who, "123456"); err == nil || got != "again" {
+		t.Errorf("a refusal after a right code: %v, new cookie %q", err, got)
+	}
+	status, next, got = http.StatusForbidden, "", "unchanged"
+	if err := c.AdminStepUp(context.Background(), who, "000000"); err == nil || got != "unchanged" {
+		t.Errorf("a wrong code: %v, cookie %q", err, got)
+	}
+	// A caller that keeps no cookie gets no call.
+	next = "again"
+	if err := c.AdminStepUp(context.Background(), browser, "123456"); err == nil {
+		t.Error("the refusal is lost")
+	}
+}
+
 func TestClient_AnonymousCall(t *testing.T) {
 	t.Parallel()
 	var got http.Header

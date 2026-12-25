@@ -327,6 +327,8 @@ func (d *fakeDir) ConsolePasswordChange(_ context.Context, key, current, code, p
 // fakePanel is a Panel that records the actions and answers with fixed
 // data; err, when set, is returned by every call that can fail.
 type fakePanel struct {
+	// technical is the DN of the technical login of an application.
+	technical string
 	// password is the name of the password of the directory.
 	password string
 	mu       sync.Mutex
@@ -422,14 +424,14 @@ func (p *fakePanel) UserCard(_ context.Context, account string) (UserCard, error
 	return UserCard{UserRow: UserRow{User: api.User{Account: account}}}, p.note("user %s", account)
 }
 
-func (p *fakePanel) UserBlock(_ context.Context, account string, req BlockRequest, by string) (api.Block, error) {
+func (p *fakePanel) UserBlock(_ context.Context, account string, req BlockRequest, by, _ string) (api.Block, error) {
 	p.mu.Lock()
 	p.lastBlock = req
 	p.mu.Unlock()
 	return api.Block{Account: account, Reason: req.Reason, By: by, Until: req.Until}, p.note("block %s by %s", account, by)
 }
 
-func (p *fakePanel) UserUnblock(_ context.Context, account, by string) error {
+func (p *fakePanel) UserUnblock(_ context.Context, account, by, _ string) error {
 	return p.note("unblock %s by %s", account, by)
 }
 
@@ -471,12 +473,14 @@ func (p *fakePanel) UserRequireChangeAs(_ context.Context, account, kind, profil
 	return p.note("require-change %s %s %s by %s as %s", account, kind, profile, by, role)
 }
 
+func (p *fakePanel) TechnicalLogin(name string) bool { return name == p.technical && name != "" }
+
 func (p *fakePanel) Locks() []Lock {
 	_ = p.note("locks")
 	return nil
 }
 
-func (p *fakePanel) Unlock(target, key, scope, profile string) error {
+func (p *fakePanel) Unlock(target, key, scope, profile, _ string) error {
 	return p.note("%s", strings.Join(slices.DeleteFunc([]string{"unlock", target, key, scope, profile}, func(s string) bool { return s == "" }), " "))
 }
 
@@ -651,7 +655,7 @@ func (p *fakePanel) LostAdmins() ([]LostAdmin, error) { return nil, p.note("lost
 
 func (p *fakePanel) CheckUpstreams() error { return p.note("check_upstreams") }
 
-func (p *fakePanel) Lock(target, key string, d time.Duration, reason string) (Lock, error) {
+func (p *fakePanel) Lock(target, key string, d time.Duration, reason, _ string) (Lock, error) {
 	return Lock{Target: target, Key: key, Until: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC).Add(d), Source: "panel", Reason: reason},
 		p.note("lock %s %s %s %q", target, key, d, reason)
 }

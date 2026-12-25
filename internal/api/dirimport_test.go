@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
@@ -151,6 +153,39 @@ func TestDirImport_CheckThenApply(t *testing.T) {
 	}
 	if strings.Contains(string(out), importHash[6:30]) || strings.Contains(w.Body.String(), importHash[6:30]) {
 		t.Fatal("the hash is in an event or an answer")
+	}
+}
+
+// TestStage38d_ImportBirthDate: an import changes a date of birth with the
+// scope admin only (SPEC §43.11), and the refusal is an event without the
+// date.
+func TestStage38d_ImportBirthDate(t *testing.T) {
+	t.Parallel()
+	e, d, _ := newImportEnv(t)
+	ldif := strings.Replace(importLDIF, "userPassword: "+importHash+"\n", "dateOfBirth: 19900514\n", 1)
+	run := func(token string) *httptest.ResponseRecorder {
+		q := url.Values{"format": {"ldif"}}
+		w := e.do("POST", importPath(q), token, ldif)
+		if w.Code == http.StatusOK {
+			q.Set("apply", "true")
+			q.Set("confirm", decode[importAnswer](t, w).Confirm)
+			w = e.do("POST", importPath(q), token, ldif)
+		}
+		return w
+	}
+	if w := run(tokDirW); w.Code != http.StatusForbidden || decode[apiError](t, w).Code != "role_protected" {
+		t.Errorf("token of dir:write: %d %s", w.Code, w.Body.String())
+	}
+	if hasUser(t, d, "ann") {
+		t.Fatal("a refused import changed the directory")
+	}
+	if w := run(tokAdmin); w.Code != http.StatusOK || !hasUser(t, d, "ann") {
+		t.Errorf("token of admin: %d %s", w.Code, w.Body.String())
+	}
+	for _, ev := range e.bus.Since(0, 0) {
+		if strings.Contains(fmt.Sprint(ev.Data), "1990") {
+			t.Errorf("the event has the date: %+v", ev)
+		}
 	}
 }
 

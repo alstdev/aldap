@@ -170,7 +170,7 @@ See [`api.md`](api.md). Security-relevant points: constant-time token check over
 token values kept in memory; `admin` implies all scopes; `allow_cidrs` per token; per-client rate limit;
 TLS mandatory beyond loopback (validated in the configuration and on the bound address at start); IPC
 socket `0600`, never reachable with wider permissions; `api_call` for every `locks:write`/`admin` call,
-refused ones included; `GET /v1/config` masks inline secrets; `PUT /v1/config` never leaves a half-written
+`api_denied` for every call refused for its token, its rights or its address; `GET /v1/config` masks inline secrets; `PUT /v1/config` never leaves a half-written
 file (atomic rename) and keeps a backup of the previous one.
 
 ## Who has access to the server

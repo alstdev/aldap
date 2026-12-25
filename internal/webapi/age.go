@@ -27,7 +27,7 @@ func (s *Server) handlePasswordExpiry(w http.ResponseWriter, r *http.Request, c 
 		s.panelError(w, err)
 		return
 	}
-	q.Console, q.NoConsole = true, c.lowerRole()
+	q.Console, q.Lower = true, c.lowerRole()
 	switch r.URL.Query().Get("breached") {
 	case "":
 	case "1":

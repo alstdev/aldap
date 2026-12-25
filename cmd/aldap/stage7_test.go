@@ -221,10 +221,14 @@ func TestStage7_ScopesAndAudit(t *testing.T) {
 	if code, b := s.do(t, http.MethodPost, "/v1/locks", tAdminToken, `{"target":"account","key":"jdoe","reason":"test"}`); code != http.StatusCreated {
 		t.Fatalf("admin: %d %s", code, b)
 	}
+	// The refused call is api_denied at the end of its minute (SPEC §43.9);
+	// the log names it at once.
 	calls := s.events(t, events.APICall)
-	if len(calls) != 2 || calls[0].Data["token_name"] != "siem" || calls[0].Data["status"] != float64(403) ||
-		calls[1].Data["token_name"] != "ops" || calls[1].Data["status"] != float64(201) || calls[1].Data["client_ip"] != "127.0.0.1" {
+	if len(calls) != 1 || calls[0].Data["token_name"] != "ops" || calls[0].Data["status"] != float64(201) || calls[0].Data["client_ip"] != "127.0.0.1" {
 		t.Errorf("api_call = %+v", calls)
+	}
+	if out := s.logs.String(); !strings.Contains(out, "api call refused") || !strings.Contains(out, "insufficient_scope") || !strings.Contains(out, "siem") {
+		t.Errorf("the refused call is not in the log:\n%s", out)
 	}
 	// Status, readiness, metrics and the masked configuration.
 	if code, b := s.do(t, http.MethodGet, "/v1/status", tAdminToken, ""); code != http.StatusOK || !strings.Contains(string(b), `"locks_active":1`) {

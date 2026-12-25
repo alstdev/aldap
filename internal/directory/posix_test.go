@@ -490,7 +490,7 @@ func TestNumbers_LowIsForAdmins(t *testing.T) {
 	f := newFixture(t)
 	people := f.ouID(t, "ou=people,dc=example,dc=org")
 	groups := f.ouID(t, "ou=groups,dc=example,dc=org")
-	g := f.d.Guarded()
+	g := f.d.Guarded(Caller{})
 	low := func(name string, err error, field string) {
 		t.Helper()
 		if !isField(err, field, ErrLowNumber) || !errors.Is(err, ErrInvalid) {

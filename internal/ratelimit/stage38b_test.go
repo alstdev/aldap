@@ -161,7 +161,7 @@ func TestTechnicalLogin_InFlight(t *testing.T) {
 	if v := p.PreBind("10.1.0.9", app, l.HashPassword([]byte("right"))); !v.Allowed {
 		t.Errorf("another address waits for them: %+v", v)
 	}
-	l.Lock(TargetAccount, app, cl.now().Add(time.Hour), SourceAPI, "by hand")
+	l.Lock(TargetAccount, app, cl.now().Add(time.Hour), SourceAPI, "by hand", false)
 	if v := probe(p, "10.1.0.9", app); v.Allowed {
 		t.Error("a lock by hand does not hold")
 	}
@@ -351,7 +351,7 @@ func TestRecord_NoAnswer(t *testing.T) {
 // TestClosed: a look at the locks that counts nothing.
 func TestClosed(t *testing.T) {
 	for name, set := range map[string]func(l *Limiter, until time.Time){
-		"account":  func(l *Limiter, until time.Time) { l.Lock(TargetAccount, "frank", until, SourceAPI, "") },
+		"account":  func(l *Limiter, until time.Time) { l.Lock(TargetAccount, "frank", until, SourceAPI, "", false) },
 		"address":  func(l *Limiter, until time.Time) { l.LockIP("10.0.0.6", until, SourceAPI) },
 		"lockdown": func(l *Limiter, _ time.Time) { l.SetLockdown(true, SourceAPI) },
 	} {
