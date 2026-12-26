@@ -102,7 +102,7 @@ a key in IndexedDB counts like a cookie.
 |---|---|---|
 | Directive 2002/58/EC, Art. 5(3) ⁉️ | Storing information in the device of a user, or reading it, needs clear information and consent, unless it is strictly necessary for a service the user has asked for | The session cookie and the key of the session: the sign-in the person asked for. The key of a trusted browser: the two rows below |
 | WP29 Opinion 04/2012 (WP 194), security of the user ⁉️ | Storage set to make a requested service more secure, for example to detect abuse of the sign-in, needs no consent within a limited time | The mode `learn`: the record serves only the protection of the sign-in, ends after `idle` without sign-ins and is used for nothing else; the person is told first (§39.10) |
-| WP29 Opinion 04/2012 (WP 194), sign-in that lasts ⁉️ | A token that keeps a person signed in between sessions of the browser is not exempt: the person chooses it, for example with a box in the form | The mode `on` (Stage 40): the person adds the browser or confirms it (§39.4, §39.9). In `learn` the key signs nobody in |
+| WP29 Opinion 04/2012 (WP 194), sign-in that lasts ⁉️ | A token that keeps a person signed in between sessions of the browser is not exempt: the person chooses it, for example with a box in the form | The mode `on` (Stage 42): the person adds the browser or confirms it (§39.4, §39.9). In `learn` the key signs nobody in |
 
 ⁉️ The rows give the content as secondary sources describe it. A company with people in the EU reads
 the official texts, or asks a lawyer, before it relies on them.
