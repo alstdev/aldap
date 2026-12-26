@@ -134,6 +134,13 @@ Podman with Quadlet: `docs/podman.md`.
      token of `locks:write` neither. The blocks that exist are lifted by the role `admin`;
    - a system that writes dates of birth into the own directory needs a token with the scope `admin`.
 
+   **An update from a version before 0.103.0:**
+   - every file the configuration names is a regular file: certificates, keys and CA bundles of at most
+     4 MiB, the file of a mock application of at most 16 MiB, templates of `template_dir` of at most
+     64 KiB each. A larger file, a pipe or a device stops the start with its name;
+   - after the update, look at the notices of the console: values of the console that do not apply are
+     listed there, each group with its reason.
+
 4. Check the configuration with the new image, then restart:
 
    ```sh

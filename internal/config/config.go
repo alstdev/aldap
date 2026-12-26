@@ -78,7 +78,7 @@ type TLS struct {
 	Mode              string   `toml:"mode" doc:"builtin-ca (certificates issued by the built-in CA) or external (cert and key given)."`
 	CADir             string   `toml:"ca_dir" doc:"Directory of the built-in CA (ca.crt, ca.key 0600)."`
 	AutoInit          bool     `toml:"auto_init" doc:"Create the built-in CA on first start when missing."`
-	Cert              string   `toml:"cert" doc:"Server certificate path for mode = external."`
+	Cert              string   `toml:"cert" doc:"Server certificate path for mode = external; a file of at most 4MiB, like key."`
 	Key               string   `toml:"key" doc:"Server private key path for mode = external (path is not a secret, content is)."`
 	AutoRenewBefore   Duration `toml:"auto_renew_before" doc:"Reissue the built-in server certificate this long before expiry."`
 	ExpiryAlertBefore Duration `toml:"expiry_alert_before" doc:"Emit cert_expiring this long before expiry."`
@@ -86,7 +86,7 @@ type TLS struct {
 	KeyType           string   `toml:"key_type" doc:"Key type of certificates issued by the built-in CA: ecdsa-p256 or rsa-2048."`
 	MinVersion        string   `toml:"min_version" doc:"Minimum TLS version: 1.2 or 1.3."`
 	ClientAuth        string   `toml:"client_auth" doc:"Client certificates: none, request or require (mTLS)."`
-	ClientCA          string   `toml:"client_ca" doc:"CA bundle used to verify client certificates."`
+	ClientCA          string   `toml:"client_ca" doc:"CA bundle used to verify client certificates, at most 4MiB."`
 }
 
 // Store holds [store]: the directory of the encrypted store and its key
@@ -195,7 +195,7 @@ type Approve struct {
 type Migration struct {
 	URL              string            `toml:"url" doc:"Server to move from: ldaps://host:636, or ldap://host:389 upgraded with StartTLS (required). Empty: no import from a server and no keeping of passwords."`
 	Kind             string            `toml:"kind" doc:"ad (Active Directory) or generic."`
-	TLSCAFile        string            `toml:"tls_ca_file" doc:"CA bundle used to verify the certificate of the server (default: system roots)."`
+	TLSCAFile        string            `toml:"tls_ca_file" doc:"CA bundle used to verify the certificate of the server (default: system roots), at most 4MiB."`
 	TLSServerName    string            `toml:"tls_server_name" doc:"Expected certificate name when it differs from the host."`
 	BindDN           string            `toml:"bind_dn" doc:"Account that reads the server; it needs no right to change it."`
 	BindPassword     secret.Inline     `toml:"bind_password" doc:"Password of bind_dn, inline (warned)."`
@@ -354,7 +354,7 @@ type VaultPolicy struct {
 	// BreachedMaxEntries keeps the first N entries of every list.
 	BreachedMaxEntries int `toml:"breached_max_entries" doc:"Take only the first N entries of every list of breached_urls (0 = all); lists usually begin with the most frequent passwords. breached_file is always read whole."`
 	// BreachedCAFile verifies the servers of BreachedURLs.
-	BreachedCAFile string `toml:"breached_ca_file" doc:"PEM file of the certificate authorities that sign the servers of breached_urls; empty: the system ones. Certificate verification cannot be turned off."`
+	BreachedCAFile string `toml:"breached_ca_file" doc:"PEM file of the certificate authorities that sign the servers of breached_urls, at most 4MiB; empty: the system ones. Certificate verification cannot be turned off."`
 	// BreachedAllowPrivate allows internal addresses for BreachedURLs.
 	BreachedAllowPrivate bool `toml:"breached_allow_private" doc:"Allow breached_urls to reach internal addresses (loopback, private, link-local, shared, reserved, cloud metadata). Only in this file, never from the console; the configuration check warns."`
 	// MaxAge, ConsoleMaxAge and ExpireWarning are the age of passwords
@@ -626,7 +626,7 @@ type Upstream struct {
 	Kind                  string        `toml:"kind" doc:"ad (Active Directory specifics enabled) or generic."`
 	StartTLS              bool          `toml:"starttls" doc:"Upgrade ldap:// connections with StartTLS."`
 	StartTLSRequired      bool          `toml:"starttls_required" doc:"Refuse to work when StartTLS cannot be negotiated."`
-	TLSCAFile             string        `toml:"tls_ca_file" doc:"CA bundle used to verify the upstream certificate."`
+	TLSCAFile             string        `toml:"tls_ca_file" doc:"CA bundle used to verify the upstream certificate, at most 4MiB."`
 	TLSInsecureSkipVerify bool          `toml:"tls_insecure_skip_verify" doc:"Disable certificate verification. Logged as a warning on every start and reported as insecure_config."`
 	TLSServerName         string        `toml:"tls_server_name" doc:"SNI and expected certificate name when it differs from the host."`
 	BindDN                string        `toml:"bind_dn" doc:"Service account DN used for searches (read-only)."`
@@ -965,7 +965,7 @@ type TLSOverride struct {
 
 // Mock holds mock mode settings ([profile.<name>.mock]).
 type Mock struct {
-	File string `toml:"file" doc:"TOML or CSV file with the entries served in mock mode."`
+	File string `toml:"file" doc:"TOML or CSV file with the entries served in mock mode, at most 16MiB."`
 }
 
 // Attrs holds the attribute policy ([profile.<name>.attrs]).
@@ -1149,7 +1149,7 @@ type SyslogSink struct {
 	Address  string `toml:"address" doc:"Syslog server: host:port, or the path of the socket for unix."`
 	Facility string `toml:"facility" doc:"Syslog facility."`
 	// TLSCAFile and AllowPlaintext are SPEC §42.9.
-	TLSCAFile      string `toml:"tls_ca_file" doc:"network = tls: CA bundle used to verify the server; empty uses the system roots."`
+	TLSCAFile      string `toml:"tls_ca_file" doc:"network = tls: CA bundle used to verify the server, at most 4MiB; empty uses the system roots."`
 	AllowPlaintext bool   `toml:"allow_plaintext" doc:"Send events to another host without encryption (warned, reported as insecure_config)."`
 }
 
@@ -1167,7 +1167,7 @@ type Webhook struct {
 	HMACSecretEnv  string        `toml:"hmac_secret_env" doc:"Environment variable holding the HMAC key."`
 	Headers        Headers       `toml:"headers" doc:"Extra request headers; values render \"***\". Credentials belong in headers_file."`
 	HeadersFile    string        `toml:"headers_file" doc:"File with a TOML table of extra request headers (credentials such as Authorization); merged with headers, a name in both is an error."`
-	TLSCAFile      string        `toml:"tls_ca_file" doc:"CA bundle used to verify the destination."`
+	TLSCAFile      string        `toml:"tls_ca_file" doc:"CA bundle used to verify the destination, at most 4MiB."`
 	AllowPlaintext bool          `toml:"allow_plaintext" doc:"Accept an http:// url of another host (warned, reported as insecure_config)."`
 	QueueSize      int           `toml:"queue_size" doc:"Pending events kept when the destination is slow."`
 	OnOverflow     string        `toml:"on_overflow" doc:"drop_oldest or block when the queue is full."`
@@ -1198,7 +1198,7 @@ type Channel struct {
 	Type        string   `toml:"type" doc:"telegram, virola or ntfy (webhook templates), email or webhook."`
 	Events      []string `toml:"events" doc:"Event types delivered; lock_account and lock_ip select lock events by target."`
 	MinLevel    string   `toml:"min_level" doc:"Minimum event level delivered: low, medium or high."`
-	TemplateDir string   `toml:"template_dir" doc:"Directory overriding the built-in message templates."`
+	TemplateDir string   `toml:"template_dir" doc:"Directory overriding the built-in message templates: at most 500 files *.tmpl of at most 64KiB each."`
 	// AllowPlaintext is SPEC §42.9.
 	AllowPlaintext bool `toml:"allow_plaintext" doc:"Accept an http:// address or tls = none of another host (warned, reported as insecure_config)."`
 
@@ -1218,7 +1218,7 @@ type Channel struct {
 	RoomID                int64         `toml:"room_id" doc:"virola: destination room id."`
 	UserID                int64         `toml:"user_id" doc:"virola: destination user id."`
 	PathTemplate          string        `toml:"path_template" doc:"virola: request path under base_url; {room_id} or {user_id} is substituted. Empty: /api/v1/rooms/{room_id}/messages or /api/v1/users/{user_id}/messages (Virola Web API)."`
-	TLSCAFile             string        `toml:"tls_ca_file" doc:"virola: CA bundle used to verify the server."`
+	TLSCAFile             string        `toml:"tls_ca_file" doc:"virola: CA bundle used to verify the server, at most 4MiB."`
 	TLSInsecureSkipVerify bool          `toml:"tls_insecure_skip_verify" doc:"virola: disable certificate verification (warned)."`
 
 	// ntfy
@@ -1296,7 +1296,7 @@ type API struct {
 	Listen       string     `toml:"listen" doc:"Listen address."`
 	TLS          APITLS     `toml:"tls" doc:"TLS; mandatory when listen is not loopback."`
 	ClientAuth   string     `toml:"client_auth" doc:"mTLS: none or require."`
-	ClientCA     string     `toml:"client_ca" doc:"CA bundle used to verify client certificates."`
+	ClientCA     string     `toml:"client_ca" doc:"CA bundle used to verify client certificates, at most 4MiB."`
 	RateLimitRPS int        `toml:"rate_limit_rps" doc:"Requests per second per client."`
 	MaxStreams   int        `toml:"max_streams" doc:"Maximum open SSE event streams (/v1/events/stream) at once."`
 	Metrics      Metrics    `toml:"metrics" doc:"Prometheus metrics."`

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.103.0]
+- **When an address of the API set in the console cannot be opened at a start, only that address is left out**; the certificates of the clients, their CA and the TLS set in the console stay. When these cannot be used, the API does not open on the network at all, instead of opening with the settings of the file alone; LDAP, the IPC socket and the console work.
+- **The console names every group of its values that does not apply**, each with its reason, and the event `config_reload` holds all the reasons.
+- **The console warns where an application takes the Insigno password**: on the form of its changes, on the page of `profile.<name>.password` and on the form of a new application. The default and the sign-in do not change.
+- A link of `events.webhook` and `notify.channel`, which may hold a token, shows its scheme and host only in the draft, on the page of the key and in the list of the values of the console. A table whose link was not touched keeps the whole one.
+- The draft checks the certificate of the API and the CA of its clients, reads every file it names before the change is confirmed, writes nothing to the disk, and does not take an address the core itself has open for a busy one.
+- **What to check during the update:**
+  - files the configuration names are regular files of a bounded size: 4 MiB for certificates, keys and CA bundles, 16 MiB for the file of a mock application, 64 KiB for a template of `template_dir` and 500 templates in it. A larger file, a pipe or a device stops the start with its name;
+  - a link that ends with `/…` is an error of `aldap check`: it was copied from a page that shortens links.
+
 ## [0.102.0]
 - **Only an administrator blocks and unblocks an account with a role in the console**, and only an administrator lifts a block or a lock an administrator set. The same holds for a lock by hand on the page of locks and, in the API, for a token without the scope `admin`. The locks the limits set stay with the operator.
 - **Each accepted 2FA code gives the console session a new cookie**; the former one works for 10 seconds more, without the confirmation.

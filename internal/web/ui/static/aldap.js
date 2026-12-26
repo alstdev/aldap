@@ -1018,6 +1018,27 @@
       }
     });
   }
+  // A warning about some values of a field shows while the field has one of
+  // them; the server writes the page with the state of the value in force.
+  var warnBoxes = document.querySelectorAll('[data-warn-field]');
+  var warnSetUp = function (box) {
+    var field = document.getElementById(box.getAttribute('data-warn-field'));
+    if (!field) {
+      return;
+    }
+    var values = box.getAttribute('data-warn-values').split(' ');
+    var show = function () {
+      box.hidden = values.indexOf(field.value.trim()) === -1;
+    };
+    field.addEventListener('input', show);
+    field.addEventListener('change', show);
+    // Going back can bring another choice into the field than the page has.
+    window.addEventListener('pageshow', show);
+    show();
+  };
+  for (var w = 0; w < warnBoxes.length; w++) {
+    warnSetUp(warnBoxes[w]);
+  }
   // A form with data-autosave keeps what is typed in the draft of the
   // console while the administrator types (SPEC §33.6): the form goes to
   // the panel a moment after the last change, and the line under the

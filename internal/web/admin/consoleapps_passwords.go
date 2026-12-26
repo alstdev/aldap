@@ -8,6 +8,7 @@ package admin
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,10 @@ var appTakes = []struct{ value, key string }{
 	{core.AppTakesMainOrProfile, "capp.takes.main_or_per_profile"},
 }
 
+// takesMain are the choices with the Insigno password: the form warns that
+// a program may keep it (SPEC §43.12).
+var takesMain = []string{core.AppTakesMain, core.AppTakesMainOrProfile}
+
 // appSetBy are the ways the password of an application is set, with
 // their texts.
 var appSetBy = []struct{ value, key string }{
@@ -46,6 +51,10 @@ type passwordsView struct {
 	AppOptions            []optionView
 	// MaxAge is the age of the password of the application in days.
 	MaxAge valueView
+	// WarnValues are the choices the form warns about, by a space; Warned:
+	// the choice shown is one of them.
+	WarnValues string
+	Warned     bool
 }
 
 // choiceOf is a value of a choice of the form: the one sent, else the one
@@ -86,9 +95,10 @@ func (p *panelPage) ageText(seconds int64) string {
 // passwordsOf builds the part of the form about the passwords; age is
 // the age as it was typed, "" for the value of sent or in force.
 func (p *panelPage) passwordsOf(file, stored, sent core.AppValues, age string) *passwordsView {
-	v := &passwordsView{}
+	v := &passwordsView{WarnValues: strings.Join(takesMain, " ")}
 	v.Password, v.PasswordOptions = p.choiceOf(orText(strOr(file.Password), core.AppTakesMain), stored.Password, sent.Password, appTakes)
 	v.AppPassword, v.AppOptions = p.choiceOf(orText(strOr(file.AppPassword), core.AppGenerated), stored.AppPassword, sent.AppPassword, appSetBy)
+	v.Warned = slices.ContainsFunc(v.PasswordOptions, func(o optionView) bool { return o.Checked && slices.Contains(takesMain, o.Value) })
 	var fileAge int64
 	if file.AppPasswordMaxAgeS != nil {
 		fileAge = *file.AppPasswordMaxAgeS

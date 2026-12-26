@@ -395,7 +395,7 @@ func checkBreachedSettings(cfg *config.Config, o, cur vault.PolicyOverride) erro
 	}
 	if o.BreachedURLs != nil {
 		for i, l := range *o.BreachedURLs {
-			if isShownForm(l) {
+			if config.IsHiddenLink(l) {
 				return fmt.Errorf("%w: vault.policy.breached_urls[%d]: a shortened link: type the whole link", api.ErrBadRequest, i)
 			}
 		}
@@ -437,12 +437,6 @@ func shownLinks(links []string) []string {
 func sameBreached(a, b vault.PolicyOverride) bool {
 	return reflect.DeepEqual(a.BreachedURLs, b.BreachedURLs) && reflect.DeepEqual(a.BreachedRefresh, b.BreachedRefresh) &&
 		reflect.DeepEqual(a.BreachedMaxEntries, b.BreachedMaxEntries)
-}
-
-// isShownForm reports a link in the form the settings show it, never a
-// whole link: a line left so that no link in force matched it.
-func isShownForm(link string) bool {
-	return strings.HasSuffix(link, "/…") || link == "https://…"
 }
 
 // restoreLinks replaces each line that is the shown form of a link at the

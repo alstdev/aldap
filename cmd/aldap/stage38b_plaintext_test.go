@@ -96,8 +96,8 @@ func TestStage38b_PlaintextOfConsole(t *testing.T) {
 	r2.d.stop()
 	r2.d.state.close()
 	r3 := restart(t, r2)
-	if len(r3.d.cfg.Notify.Channels) != 1 || r3.d.console.invalid != "" {
-		t.Errorf("with the permission: %d channels, %q", len(r3.d.cfg.Notify.Channels), r3.d.console.invalid)
+	if len(r3.d.cfg.Notify.Channels) != 1 || len(r3.d.console.reasons()) != 0 {
+		t.Errorf("with the permission: %d channels, %q", len(r3.d.cfg.Notify.Channels), r3.d.console.reasons())
 	}
 	plainReported(t, r3, "notify.channel[0].allow_plaintext")
 	if !strings.Contains(r3.logs.String(), "notify.channel[0].allow_plaintext") {

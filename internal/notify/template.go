@@ -8,15 +8,18 @@ import (
 	"fmt"
 	"html"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"text/template"
 	"time"
 
 	"aldap/internal/events"
+	"aldap/internal/secret"
 )
 
 //go:embed templates/*.tmpl
@@ -146,22 +149,30 @@ func parse(name, text string) (*template.Template, error) {
 // body_template of the channel (empty = built-in subject / record JSON).
 func loadTemplates(dir, subject, body string) (*templates, error) {
 	t := &templates{set: map[string]*template.Template{}, custom: map[string]bool{}}
-	if err := t.load(builtinFS, "templates", false); err != nil {
-		return nil, err
+	builtin, err := fs.Glob(builtinFS, "templates/*.tmpl")
+	if err != nil {
+		return nil, fmt.Errorf("templates: %w", err)
 	}
-	if dir != "" {
-		fi, err := os.Stat(dir)
+	for _, p := range builtin {
+		raw, err := builtinFS.ReadFile(p)
 		if err != nil {
-			return nil, fmt.Errorf("template_dir: %w", err)
+			return nil, fmt.Errorf("templates: %w", err)
 		}
-		if !fi.IsDir() {
-			return nil, fmt.Errorf("template_dir: %s is not a directory", dir)
-		}
-		if err := t.load(os.DirFS(dir), ".", true); err != nil {
+		if err := t.add(strings.TrimSuffix(filepath.Base(p), ".tmpl"), raw, false); err != nil {
 			return nil, err
 		}
 	}
-	var err error
+	if dir != "" {
+		files, err := ReadTemplates(dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range slices.Sorted(maps.Keys(files)) {
+			if err := t.add(name, files[name], true); err != nil {
+				return nil, err
+			}
+		}
+	}
 	t.subject = t.set[tmplSubject]
 	if subject != "" {
 		if t.subject, err = parse("subject_template", subject); err != nil {
@@ -176,25 +187,49 @@ func loadTemplates(dir, subject, body string) (*templates, error) {
 	return t, nil
 }
 
-func (t *templates) load(fsys fs.FS, dir string, custom bool) error {
-	names, err := fs.Glob(fsys, filepath.ToSlash(filepath.Join(dir, "*.tmpl")))
+// add parses the template name of text; custom marks one of template_dir.
+func (t *templates) add(name string, text []byte, custom bool) error {
+	tpl, err := parse(name, string(text))
 	if err != nil {
 		return fmt.Errorf("templates: %w", err)
 	}
-	for _, p := range names {
-		raw, err := fs.ReadFile(fsys, p)
-		if err != nil {
-			return fmt.Errorf("templates: %w", err)
-		}
-		name := strings.TrimSuffix(filepath.Base(p), ".tmpl")
-		tpl, err := parse(name, string(raw))
-		if err != nil {
-			return fmt.Errorf("templates: %w", err)
-		}
-		t.set[name] = tpl
-		t.custom[name] = custom
-	}
+	t.set[name], t.custom[name] = tpl, custom
 	return nil
+}
+
+// Bounds of template_dir: there are fewer kinds of events than files, and
+// a message is a few lines.
+const (
+	MaxTemplates     = 500
+	MaxTemplateBytes = 64 << 10
+)
+
+// ReadTemplates reads the files *.tmpl of dir by the name of the template:
+// at most MaxTemplates regular files of at most MaxTemplateBytes each.
+func ReadTemplates(dir string) (map[string][]byte, error) {
+	fi, err := os.Stat(dir)
+	if err != nil {
+		return nil, fmt.Errorf("template_dir: %w", err)
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("template_dir: %s is not a directory", dir)
+	}
+	names, err := fs.Glob(os.DirFS(dir), "*.tmpl")
+	if err != nil {
+		return nil, fmt.Errorf("template_dir: %w", err)
+	}
+	if len(names) > MaxTemplates {
+		return nil, fmt.Errorf("template_dir: %s has more than %d templates", dir, MaxTemplates)
+	}
+	out := make(map[string][]byte, len(names))
+	for _, name := range names {
+		raw, err := secret.ReadRegular(filepath.Join(dir, name), MaxTemplateBytes)
+		if err != nil {
+			return nil, fmt.Errorf("template_dir: %w", err)
+		}
+		out[strings.TrimSuffix(name, ".tmpl")] = raw
+	}
+	return out, nil
 }
 
 // render executes the template of d.Event (digest for digests, default

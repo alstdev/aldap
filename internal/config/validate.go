@@ -1347,9 +1347,13 @@ func checkHTTPURL(rep *Report, path, raw string) {
 		rep.errorf(path, "required")
 		return
 	}
+	if IsHiddenLink(raw) {
+		rep.errorf(path, "is a shortened link: give the whole one")
+		return
+	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		rep.errorf(path, "%q must be an http(s) URL", raw)
+		rep.errorf(path, "must be an http(s) URL") // the link may hold a token
 	}
 }
 

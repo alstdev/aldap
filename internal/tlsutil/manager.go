@@ -117,6 +117,28 @@ func New(o Options) (*Manager, error) {
 	return m, nil
 }
 
+// Check reports what New would fail on with o. It writes nothing: a CA New
+// would create is not created.
+func Check(o Options) error {
+	if _, err := ParseKeyType(string(o.KeyType)); err != nil {
+		return err
+	}
+	if _, err := baseConfig(o); err != nil {
+		return err
+	}
+	switch o.Mode {
+	case ModeBuiltinCA, "":
+		if _, err := LoadCA(o.CADir); err != nil && (!o.AutoInit || !errors.Is(err, ErrNoCA)) {
+			return err
+		}
+		return nil
+	case ModeExternal:
+		_, err := LoadServerCert(o.Cert, o.Key)
+		return err
+	}
+	return fmt.Errorf("unknown tls mode %q", o.Mode)
+}
+
 func baseConfig(o Options) (*tls.Config, error) {
 	tc := &tls.Config{MinVersion: tls.VersionTLS12}
 	switch o.MinVersion {

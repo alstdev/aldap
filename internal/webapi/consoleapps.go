@@ -54,6 +54,13 @@ const (
 	// notification channels are left out: one sends without encryption to
 	// another host and does not allow it (SPEC §42.9). The others apply.
 	UnappliedPlaintext = "plaintext"
+	// UnappliedAPIAddress: an address of the API the core could not open
+	// at its start is left out (SPEC §33.6). The others apply.
+	UnappliedAPIAddress = "api_address"
+	// UnappliedAPIClosed: the certificate of the API, the CA of its clients
+	// or its address cannot be used, so the API is not open on TCP
+	// (SPEC §33.6).
+	UnappliedAPIClosed = "api_closed"
 )
 
 // ConsoleInfo is what the configuration file lets the console change and

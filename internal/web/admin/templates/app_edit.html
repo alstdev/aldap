@@ -48,7 +48,8 @@
 <div class="field grid-full">
 <label for="password">{{$.T "capp.field.password"}}</label>
 <span class="hint" id="password-hint">{{.Password.Hint}}</span>
-<select class="input" id="password" name="password" aria-describedby="password-hint"{{if eq $.FirstError "password"}} autofocus{{end}}>{{range .PasswordOptions}}<option value="{{.Value}}"{{if .Checked}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+<select class="input" id="password" name="password" aria-describedby="password-hint password-warn"{{if eq $.FirstError "password"}} autofocus{{end}}>{{range .PasswordOptions}}<option value="{{.Value}}"{{if .Checked}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+<div id="password-warn" aria-live="polite"><div class="warn-box" data-warn-field="password" data-warn-values="{{.WarnValues}}"{{if not .Warned}} hidden{{end}}>{{template "icon-warning"}}<span>{{$.T "capp.field.password_warning"}}</span></div></div>
 {{if .Password.Set}}<div><button class="btn-plain btn-small" type="submit" name="reset" value="password">{{$.T "capp.reset"}}</button></div>
 {{end}}</div>
 <div class="field grid-full">

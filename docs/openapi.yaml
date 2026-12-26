@@ -849,7 +849,7 @@ components:
       type: object
       required: [kind]
       properties:
-        kind: { type: string, enum: [group, transition, edit, app, app_name, app_listen, invalid, plaintext] }
+        kind: { type: string, enum: [group, transition, edit, app, app_name, app_listen, invalid, plaintext, api_address, api_closed] }
         group: { type: string, description: the group of settings (kind group) }
         profile: { type: string, description: the application (the other kinds but invalid) }
         key: { type: string, description: "the setting of the configuration file that lets the value apply; with read_only, the setting to remove" }

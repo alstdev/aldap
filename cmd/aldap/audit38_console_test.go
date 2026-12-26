@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/changes"
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/store"
@@ -235,8 +236,8 @@ func TestAudit38_ListenAddress(t *testing.T) {
 	}
 	defer busy.Close()
 	r2 := l.again(t)
-	if r2.d.cfg.API.Enabled || r2.d.console.invalid == "" {
-		t.Errorf("api.enabled %v, reported %q", r2.d.cfg.API.Enabled, r2.d.console.invalid)
+	if r2.d.cfg.API.Enabled || len(r2.d.console.reasons()) != 1 {
+		t.Errorf("api.enabled %v, reported %q", r2.d.cfg.API.Enabled, r2.d.console.reasons())
 	}
 	if time.Duration(r2.d.cfg.Server.ShutdownTimeout) != 7*time.Second {
 		t.Errorf("the other values of the console are left out too: %v", r2.d.cfg.Server.ShutdownTimeout)
@@ -359,5 +360,10 @@ func TestAudit38_CaptureUntil(t *testing.T) {
 	want(t, "approve", status, raw, http.StatusOK, "")
 	if got := inForce(); !got.Equal(sooner) {
 		t.Errorf("in force: %v, want %v", got, sooner)
+	}
+	// The log of the values has the end the change replaced.
+	list, _, err := p.r.d.state.vault.values.log.List(changes.Query{Field: key, Limit: 1})
+	if err != nil || len(list) != 1 || !strings.Contains(list[0].From, now.Add(-time.Minute).Format("2006-01-02T15:04")) || !strings.Contains(list[0].To, sooner.Format("2006-01-02T15:04")) {
+		t.Errorf("the log of the values: %+v, %v", list, err)
 	}
 }

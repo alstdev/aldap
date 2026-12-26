@@ -14,8 +14,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"time"
+
+	"aldap/internal/secret"
 )
 
 // SignatureHeader carries the HMAC-SHA256 of the request body ("sha256=<hex>").
@@ -79,7 +80,7 @@ func NewWebhookSink(o WebhookOptions) (*WebhookSink, error) {
 	}
 	tr = tr.Clone()
 	if o.TLSCAFile != "" {
-		pem, err := os.ReadFile(o.TLSCAFile)
+		pem, err := secret.ReadRegular(o.TLSCAFile, secret.MaxPEMBytes)
 		if err != nil {
 			return nil, fmt.Errorf("events: webhook tls_ca_file: %w", err)
 		}

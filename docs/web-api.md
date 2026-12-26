@@ -564,7 +564,7 @@ change; without a permission the console only shows. `GET session` has `console`
 administrator has not closed it, `notice`.
 
 - `notice.items` lists the values kept in the store that do not apply, each with its `kind`
-  (`group`, `transition`, `edit`, `app`, `app_name`, `app_listen`, `invalid`, `plaintext`: the values for the sinks of events and the notification channels alone, SPEC §42.9), the group or the
+  (`group`, `transition`, `edit`, `app`, `app_name`, `app_listen`, `invalid`, `plaintext`: the values for the sinks of events and the notification channels alone, SPEC §42.9; `api_address`: an address of the API the core could not open at its start; `api_closed`: the API is not open on TCP, SPEC §33.6), the group or the
   application, `key` — the setting of the configuration file that lets it apply (with
   `read_only`, the setting to remove) — and `value`, what to add to the list `key` names.
   `POST console/notice/close {"fingerprint"}` closes the notice for this set only (`204`); a set

@@ -25,6 +25,8 @@ const (
 	UnappliedAppListen  = "app_listen"
 	UnappliedInvalid    = "invalid"
 	UnappliedPlaintext  = "plaintext"
+	UnappliedAPIAddress = "api_address"
+	UnappliedAPIClosed  = "api_closed"
 )
 
 // Groups of settings the configuration file lets the console change.

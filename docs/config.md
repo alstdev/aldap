@@ -39,7 +39,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `tls.mode` | string | `"builtin-ca"` | builtin-ca (certificates issued by the built-in CA) or external (cert and key given). |
 | `tls.ca_dir` | string | `"/var/lib/aldap/ca"` | Directory of the built-in CA (ca.crt, ca.key 0600). |
 | `tls.auto_init` | bool | `true` | Create the built-in CA on first start when missing. |
-| `tls.cert` | string |  | Server certificate path for mode = external. |
+| `tls.cert` | string |  | Server certificate path for mode = external; a file of at most 4MiB, like key. |
 | `tls.key` | string |  | Server private key path for mode = external (path is not a secret, content is). |
 | `tls.auto_renew_before` | duration | `720h0m0s` | Reissue the built-in server certificate this long before expiry. |
 | `tls.expiry_alert_before` | duration | `336h0m0s` | Emit cert_expiring this long before expiry. |
@@ -47,7 +47,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `tls.key_type` | string | `"ecdsa-p256"` | Key type of certificates issued by the built-in CA: ecdsa-p256 or rsa-2048. |
 | `tls.min_version` | string | `"1.2"` | Minimum TLS version: 1.2 or 1.3. |
 | `tls.client_auth` | string | `"none"` | Client certificates: none, request or require (mTLS). |
-| `tls.client_ca` | string |  | CA bundle used to verify client certificates. |
+| `tls.client_ca` | string |  | CA bundle used to verify client certificates, at most 4MiB. |
 | `ratelimit` | table |  | Global rate limiting and locking; a profile may override any key. |
 | `ratelimit.enabled` | bool | `true` | Enable rate limiting and locks. |
 | `ratelimit.negative_cache_ttl` | duration | `1m0s` | Remember a failed (account, password hash) pair this long and do not retry it upstream. |
@@ -145,7 +145,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `events.syslog.network` | string | `"udp"` | tls (RFC 5425), udp, tcp or unix. udp and tcp are not encrypted: another host than this one is refused without allow_plaintext. |
 | `events.syslog.address` | string |  | Syslog server: host:port, or the path of the socket for unix. |
 | `events.syslog.facility` | string | `"auth"` | Syslog facility. |
-| `events.syslog.tls_ca_file` | string |  | network = tls: CA bundle used to verify the server; empty uses the system roots. |
+| `events.syslog.tls_ca_file` | string |  | network = tls: CA bundle used to verify the server, at most 4MiB; empty uses the system roots. |
 | `events.syslog.allow_plaintext` | bool | `false` | Send events to another host without encryption (warned, reported as insecure_config). |
 | `events.webhook[]` | array of tables |  | Webhook sinks ([[events.webhook]]). |
 | `events.webhook[].name` | string |  | Unique sink name. |
@@ -163,7 +163,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `events.webhook[].hmac_secret_env` | string |  | Environment variable holding the HMAC key. |
 | `events.webhook[].headers` | table of secret | `{}` | Extra request headers; values render "***". Credentials belong in headers_file. |
 | `events.webhook[].headers_file` | string |  | File with a TOML table of extra request headers (credentials such as Authorization); merged with headers, a name in both is an error. |
-| `events.webhook[].tls_ca_file` | string |  | CA bundle used to verify the destination. |
+| `events.webhook[].tls_ca_file` | string |  | CA bundle used to verify the destination, at most 4MiB. |
 | `events.webhook[].allow_plaintext` | bool | `false` | Accept an http:// url of another host (warned, reported as insecure_config). |
 | `events.webhook[].queue_size` | int | `10000` | Pending events kept when the destination is slow. |
 | `events.webhook[].on_overflow` | string | `"drop_oldest"` | drop_oldest or block when the queue is full. |
@@ -175,7 +175,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `notify.channel[].type` | string |  | telegram, virola or ntfy (webhook templates), email or webhook. |
 | `notify.channel[].events` | []string | `["attack_start", "attack_summary", "attack_end", "lock_account", "upstream_down", "upstream_up", "upstream_service_bind_suspended", "cert_expiring", "honeytoken", "lockdown", "store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "ended_access_repeated", "ended_access_failed", "breached_list_failed", "breached_passwords_found", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned", "breach_created", "breach_reminder", "web_session_ended", "approval_decided", "approval_paused", "config_changed", "totp_self_enrolled"]` | Event types delivered; lock_account and lock_ip select lock events by target. |
 | `notify.channel[].min_level` | string | `"low"` | Minimum event level delivered: low, medium or high. |
-| `notify.channel[].template_dir` | string |  | Directory overriding the built-in message templates. |
+| `notify.channel[].template_dir` | string |  | Directory overriding the built-in message templates: at most 500 files *.tmpl of at most 64KiB each. |
 | `notify.channel[].allow_plaintext` | bool | `false` | Accept an http:// address or tls = none of another host (warned, reported as insecure_config). |
 | `notify.channel[].bot_token` | secret |  | telegram: bot token, inline (warned). |
 | `notify.channel[].bot_token_file` | string |  | telegram: file holding the bot token. |
@@ -190,7 +190,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `notify.channel[].room_id` | int | `0` | virola: destination room id. |
 | `notify.channel[].user_id` | int | `0` | virola: destination user id. |
 | `notify.channel[].path_template` | string |  | virola: request path under base_url; {room_id} or {user_id} is substituted. Empty: /api/v1/rooms/{room_id}/messages or /api/v1/users/{user_id}/messages (Virola Web API). |
-| `notify.channel[].tls_ca_file` | string |  | virola: CA bundle used to verify the server. |
+| `notify.channel[].tls_ca_file` | string |  | virola: CA bundle used to verify the server, at most 4MiB. |
 | `notify.channel[].tls_insecure_skip_verify` | bool | `false` | virola: disable certificate verification (warned). |
 | `notify.channel[].server` | string |  | ntfy: server URL; messages are published as JSON to its root. |
 | `notify.channel[].topic` | string |  | ntfy: topic name (letters, digits, - and _, up to 64). |
@@ -226,7 +226,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `api.tls.cert` | string |  | Certificate path. |
 | `api.tls.key` | string |  | Private key path. |
 | `api.client_auth` | string | `"none"` | mTLS: none or require. |
-| `api.client_ca` | string |  | CA bundle used to verify client certificates. |
+| `api.client_ca` | string |  | CA bundle used to verify client certificates, at most 4MiB. |
 | `api.rate_limit_rps` | int | `50` | Requests per second per client. |
 | `api.max_streams` | int | `64` | Maximum open SSE event streams (/v1/events/stream) at once. |
 | `api.metrics` | table |  | Prometheus metrics. |
@@ -284,7 +284,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `vault.policy.breached_urls` | []string | `[]` | Links (https://, at most 16) to lists of breached passwords in the format of breached_file; the core downloads them, refreshes them every breached_refresh and keeps the last good copy of each in the store directory. With breached_file or instead of it. A link never appears in the log, the events or the errors: only its host. |
 | `vault.policy.breached_refresh` | duration | `168h0m0s` | How often the lists of breached_urls are downloaded again (1h-8760h); a failed download is tried again after an hour. |
 | `vault.policy.breached_max_entries` | int | `0` | Take only the first N entries of every list of breached_urls (0 = all); lists usually begin with the most frequent passwords. breached_file is always read whole. |
-| `vault.policy.breached_ca_file` | string |  | PEM file of the certificate authorities that sign the servers of breached_urls; empty: the system ones. Certificate verification cannot be turned off. |
+| `vault.policy.breached_ca_file` | string |  | PEM file of the certificate authorities that sign the servers of breached_urls, at most 4MiB; empty: the system ones. Certificate verification cannot be turned off. |
 | `vault.policy.breached_allow_private` | bool | `false` | Allow breached_urls to reach internal addresses (loopback, private, link-local, shared, reserved, cloud metadata). Only in this file, never from the console; the configuration check warns. |
 | `vault.policy.max_age` | duration | `0s` | Age after which the Insigno password is no longer accepted (24h-87600h; 0s = no limit, the default). NIST SP 800-63B-4 asks not to require periodic changes, only a change on evidence of compromise; the configuration check warns about a limit. |
 | `vault.policy.console_max_age` | duration | `0s` | Age after which a password of the console is no longer accepted (24h-87600h; 0s = no limit, the default); after it the console lets the administrator in only to change it. |
@@ -386,7 +386,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `migration` | table |  | Directory server the own directory is moved from (server.mode = standalone): it is only read, for the import and for keeping passwords at sign-in. |
 | `migration.url` | string |  | Server to move from: ldaps://host:636, or ldap://host:389 upgraded with StartTLS (required). Empty: no import from a server and no keeping of passwords. |
 | `migration.kind` | string | `"generic"` | ad (Active Directory) or generic. |
-| `migration.tls_ca_file` | string |  | CA bundle used to verify the certificate of the server (default: system roots). |
+| `migration.tls_ca_file` | string |  | CA bundle used to verify the certificate of the server (default: system roots), at most 4MiB. |
 | `migration.tls_server_name` | string |  | Expected certificate name when it differs from the host. |
 | `migration.bind_dn` | string |  | Account that reads the server; it needs no right to change it. |
 | `migration.bind_password` | secret |  | Password of bind_dn, inline (warned). |
@@ -404,7 +404,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `upstream.<name>.kind` | string | `"ad"` | ad (Active Directory specifics enabled) or generic. |
 | `upstream.<name>.starttls` | bool | `false` | Upgrade ldap:// connections with StartTLS. |
 | `upstream.<name>.starttls_required` | bool | `false` | Refuse to work when StartTLS cannot be negotiated. |
-| `upstream.<name>.tls_ca_file` | string |  | CA bundle used to verify the upstream certificate. |
+| `upstream.<name>.tls_ca_file` | string |  | CA bundle used to verify the upstream certificate, at most 4MiB. |
 | `upstream.<name>.tls_insecure_skip_verify` | bool | `false` | Disable certificate verification. Logged as a warning on every start and reported as insecure_config. |
 | `upstream.<name>.tls_server_name` | string |  | SNI and expected certificate name when it differs from the host. |
 | `upstream.<name>.bind_dn` | string |  | Service account DN used for searches (read-only). |
@@ -471,7 +471,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.totp_reuse_window` | duration | `0s` | With second_factor = totp or totp_or_approve: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h; auth = local only). 0s: every bind needs a fresh code. |
 | `profile.<name>.transition_until` | string |  | End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an Insigno password is checked by the directory. Empty: no transition period. A date set in the console takes precedence while console = "edit". |
 | `profile.<name>.mock` | table |  | Mock mode source. |
-| `profile.<name>.mock.file` | string |  | TOML or CSV file with the entries served in mock mode. |
+| `profile.<name>.mock.file` | string |  | TOML or CSV file with the entries served in mock mode, at most 16MiB. |
 | `profile.<name>.virtual_base` | string |  | DN the client sees; all DNs are rewritten under it and bases outside it get noSuchObject. |
 | `profile.<name>.bases` | []string | `[]` | Real upstream subtrees searched for users. |
 | `profile.<name>.sources[]` | array of tables |  | Real upstream subtrees, each with an optional filter of its own AND-ed to filter: a source narrows the selection, never widens it. A bases entry is a source without a filter; bases and sources combine. Not settable from the environment. |

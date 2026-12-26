@@ -177,19 +177,31 @@ func ReadRegular(path string, limit int64) ([]byte, error) {
 // readRegular reads at most limit+1 bytes of a regular file so that a
 // device, a pipe or an oversized file can neither block nor fill memory.
 func readRegular(path string, limit int64) ([]byte, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: the one reader of files named by the configuration; kind and size are checked below
+	f, err := OpenRegular(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close() //nolint:errcheck // read-only
-	fi, err := f.Stat()
+	return io.ReadAll(io.LimitReader(f, limit+1))
+}
+
+// OpenRegular opens the regular file at path for reading; any other kind of
+// file is ErrNotRegular, and a pipe does not make it wait. The caller bounds
+// what it reads.
+func OpenRegular(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: the one reader of files named by the configuration; the kind is checked below, the size by the caller
 	if err != nil {
 		return nil, err
 	}
-	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s: %w", path, ErrNotRegular)
+	fi, err := f.Stat()
+	if err == nil && !fi.Mode().IsRegular() {
+		err = fmt.Errorf("%s: %w", path, ErrNotRegular)
 	}
-	return io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		_ = f.Close() //nolint:errcheck // read-only
+		return nil, err
+	}
+	return f, nil
 }
 
 func (r Resolver) stat() func(string) (fs.FileInfo, error) {

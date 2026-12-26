@@ -460,3 +460,45 @@ func TestBrowser_ConsoleGuide(t *testing.T) {
 		t.Errorf("the link: %s", b.Eval(`location.href`))
 	}
 }
+
+// TestBrowser_PasswordWarning is TESTING 505: the warning about the Insigno
+// password follows the choice in the form of the changes of an application
+// and the value typed into the page of its key.
+func TestBrowser_PasswordWarning(t *testing.T) {
+	const key = "profile.wiki.password"
+	e, base, spki := consoleSite(t)
+	e.core.realKeys(60)
+	e.core.set(func(f *fakeCore) {
+		appsMockupState(f)
+		f.con.passwords = map[string]core.AppValues{"wiki": {Password: ptr(core.AppTakesMain), AppPassword: ptr(core.AppGenerated), AppPasswordMaxAgeS: ptr(int64(0))}}
+		f.drafts.keys = map[string]core.KeyInfo{
+			key:                 {Key: key, Type: "string", Value: `"per_profile"`, Critical: true},
+			"profile.wiki.auth": {Key: "profile.wiki.auth", Type: "string", Value: `"local"`, Critical: true},
+		}
+		f.permit = fakePermit{state: core.PermitActive, until: testNow.Add(30 * time.Minute), config: samplePermitConfig()}
+	})
+	b := webtest.StartBrowser(t, testHost, spki)
+	b.Open(base + pathSignIn)
+	fillSignIn(b)
+	b.Submit("otp")
+	text := e.text("capp.field.password_warning")
+	steps := func(page, field string, opened bool, values map[string]bool) {
+		t.Helper()
+		b.Open(base + page)
+		if got := shows(t, b, text); got != opened {
+			t.Errorf("%s as opened: shown %v\n%s", page, got, b.Eval(`document.body.innerText`))
+		}
+		for range 2 { // there and back again
+			for value, want := range values {
+				b.Fill(field, value)
+				if got := shows(t, b, text); got != want {
+					t.Errorf("%s, %q: shown %v", page, value, got)
+				}
+			}
+		}
+	}
+	choices := map[string]bool{core.AppTakesMain: true, core.AppTakesPerProfile: false, core.AppTakesMainOrProfile: true}
+	steps(pathAppEdit+"?name=wiki", fPassword, true, choices)
+	choices[" main "], choices["mai"], choices[""] = true, false, false
+	steps(editHref(key), "value", false, choices)
+}

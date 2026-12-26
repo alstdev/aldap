@@ -36,6 +36,8 @@ func TestStage38b_PEMFileKind(t *testing.T) {
 		{"client CA, a pipe", func() error { _, err := LoadCertPool(pipe); return err }, secret.ErrNotRegular},
 		{"client CA, a huge file", func() error { _, err := LoadCertPool(huge); return err }, secret.ErrTooLarge},
 		{"built-in CA, a pipe", func() error { _, err := LoadCA(dir); return err }, secret.ErrNotRegular},
+		{"certificate, a pipe", func() error { _, err := LoadServerCert(pipe, huge); return err }, secret.ErrNotRegular},
+		{"certificate, a huge file", func() error { _, err := LoadServerCert(huge, pipe); return err }, secret.ErrTooLarge},
 	} {
 		done := make(chan error, 1)
 		go func() { done <- c.read() }()

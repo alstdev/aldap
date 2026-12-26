@@ -7,7 +7,6 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/go-ldap/ldap/v3"
 
 	"aldap/internal/ldapfilter"
+	"aldap/internal/secret"
 	"aldap/internal/upstream"
 )
 
@@ -38,18 +38,40 @@ type mockEntry struct {
 // ErrMockFile reports an unreadable or malformed mock file.
 var ErrMockFile = errors.New("mock file")
 
+// MaxMockBytes bounds a mock file: about a hundred thousand invented users.
+const MaxMockBytes = 16 << 20
+
+// ReadMock reads the content of a mock file: a regular file of at most
+// MaxMockBytes with the extension .toml or .csv.
+func ReadMock(path string) ([]byte, error) {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".toml", ".csv":
+	default:
+		return nil, fmt.Errorf("%w %s: use a .toml or .csv file", ErrMockFile, path)
+	}
+	data, err := secret.ReadRegular(path, MaxMockBytes)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrMockFile, err)
+	}
+	return data, nil
+}
+
 // LoadMock reads a mock file; the format follows the extension (.toml or
 // .csv). defaultBase is used when the file sets no base_dn.
 func LoadMock(path, defaultBase string) (*Mock, error) {
 	m := &Mock{base: defaultBase}
 	var rows []map[string]any
+	data, err := ReadMock(path)
+	if err != nil {
+		return nil, err
+	}
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".toml":
 		var doc struct {
 			BaseDN string           `toml:"base_dn"`
 			Users  []map[string]any `toml:"users"`
 		}
-		md, err := toml.DecodeFile(path, &doc)
+		md, err := toml.Decode(string(data), &doc)
 		if err != nil {
 			return nil, fmt.Errorf("%w %s: %w", ErrMockFile, path, err)
 		}
@@ -61,10 +83,6 @@ func LoadMock(path, defaultBase string) (*Mock, error) {
 		}
 		rows = doc.Users
 	case ".csv":
-		data, err := os.ReadFile(path) //nolint:gosec // G304: the file of invented users of the configuration
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrMockFile, err)
-		}
 		recs, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
 		if err != nil {
 			return nil, fmt.Errorf("%w %s: %w", ErrMockFile, path, err)
@@ -81,8 +99,6 @@ func LoadMock(path, defaultBase string) (*Mock, error) {
 			}
 			rows = append(rows, row)
 		}
-	default:
-		return nil, fmt.Errorf("%w %s: use a .toml or .csv file", ErrMockFile, path)
 	}
 	if m.base == "" {
 		return nil, fmt.Errorf("%w %s: base_dn is required (set it in the file or as the profile's first base)", ErrMockFile, path)

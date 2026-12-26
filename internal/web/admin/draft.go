@@ -11,6 +11,7 @@ package admin
 // The panel decides nothing: the core checks every call.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -182,6 +183,11 @@ type configEditPage struct {
 	// Hint and Guide are the hint of approve_mode and the link to its
 	// explanation (SPEC §33.10); empty for the other keys.
 	Hint, Guide string
+	// WarnValues are the values the page warns about, by a space, for the
+	// key of the passwords an application takes (SPEC §43.12); Warned: the
+	// value shown is one of them.
+	WarnValues string
+	Warned     bool
 	// InDraft: the draft holds the key.
 	InDraft bool
 	// Saved says that the key went into the draft; NeedPermit that the
@@ -265,7 +271,24 @@ func (h *Handler) fillEdit(w http.ResponseWriter, r *http.Request, p *configEdit
 	if typed != "" {
 		p.Text = typed
 	}
+	h.warnTakes(r.Context(), p)
 	return true
+}
+
+// warnTakes adds the warning about the Insigno password to the key of the
+// passwords an application takes (SPEC §43.12). An application that does
+// not check them itself has no password of its own to choose; without the
+// permission of the server the page cannot tell and warns.
+func (h *Handler) warnTakes(ctx context.Context, p *configEditPage) {
+	rest, ok := strings.CutPrefix(p.Key, "profile.")
+	name, key := strings.CutSuffix(rest, ".password")
+	if !ok || !key || !profileOK(name) || !p.Vault() {
+		return
+	}
+	auth, err := h.core.AdminConfigKey(ctx, p.who, "profile."+name+".auth")
+	if errors.Is(err, core.ErrPermit) || err == nil && auth.Value == `"local"` {
+		p.WarnValues, p.Warned = strings.Join(takesMain, " "), slices.Contains(takesMain, strings.TrimSpace(p.Text))
+	}
 }
 
 // draftSave puts one key into the draft. The script sends the form while
@@ -320,6 +343,7 @@ func (h *Handler) draftSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if e.NeedPermit || e.Error != "" && !p.Permit.Active() {
 		e.Locked, e.Text, e.Kind = true, text, kind
+		h.warnTakes(r.Context(), e)
 		h.render.Render(w, http.StatusOK, "configedit", e)
 		return
 	}

@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +17,7 @@ import (
 
 	"aldap/internal/config"
 	"aldap/internal/metrics"
+	"aldap/internal/secret"
 )
 
 // ldapConn is the subset of *ldap.Conn the package uses; tests substitute fakes.
@@ -39,7 +39,7 @@ type dialFunc func(ctx context.Context, srv ServerURL) (ldapConn, error)
 func buildTLSConfig(cfg *config.Upstream) (*tls.Config, error) {
 	tc := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: cfg.TLSServerName}
 	if cfg.TLSCAFile != "" {
-		pem, err := os.ReadFile(cfg.TLSCAFile)
+		pem, err := secret.ReadRegular(cfg.TLSCAFile, secret.MaxPEMBytes)
 		if err != nil {
 			return nil, fmt.Errorf("tls_ca_file: %w", err)
 		}

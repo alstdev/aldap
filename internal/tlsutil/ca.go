@@ -430,9 +430,17 @@ func publicKeysEqual(a, b crypto.PublicKey) bool {
 	return false
 }
 
-// LoadServerCert reads an external certificate chain and key.
+// LoadServerCert reads an external certificate chain and key: regular files
+// of at most secret.MaxPEMBytes.
 func LoadServerCert(certPath, keyPath string) (tls.Certificate, error) {
-	c, err := tls.LoadX509KeyPair(certPath, keyPath)
+	var pair [2][]byte
+	for i, path := range []string{certPath, keyPath} {
+		var err error
+		if pair[i], err = secret.ReadRegular(path, secret.MaxPEMBytes); err != nil {
+			return tls.Certificate{}, fmt.Errorf("load certificate: %w", err)
+		}
+	}
+	c, err := tls.X509KeyPair(pair[0], pair[1])
 	if err != nil {
 		return tls.Certificate{}, fmt.Errorf("load certificate: %w", err)
 	}

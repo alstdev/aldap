@@ -54,6 +54,9 @@ type runtimeState struct {
 	// consoleInvalid is why values of the console do not apply, as last
 	// reported.
 	consoleInvalid atomic.Pointer[string]
+	// apiStart is what the start left out of the values of the console
+	// for the API; nil when nothing.
+	apiStart atomic.Pointer[apiStart]
 	// vault is the store of a configuration with [store] (nil without).
 	vault *vaultState
 	// web is the web API once it started (after the first generation):
@@ -304,7 +307,7 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 	if o.State == nil {
 		cfg, console = startConsole(cfg, state, o, log)
 	} else {
-		cfg, console = applyConsole(cfg, state.vault, o.Secrets, log, nil)
+		cfg, console = reloadConsole(cfg, state, o, log)
 	}
 	state.ids.Reconfigure(cfg.Intrusion)
 	state.lockdownAuto.Store(cfg.Ratelimit.Lockdown.Auto)
@@ -314,7 +317,7 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 	if err := state.notify.Configure(cfg.Notify); err != nil {
 		return nil, err
 	}
-	consoleFailed(state, console.invalid)
+	consoleFailed(state, console)
 	warnings := withPlain(rep.Warnings, cfg)
 	for _, w := range warnings {
 		if !slices.Contains(rep.Warnings, w) {

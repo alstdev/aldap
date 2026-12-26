@@ -59,6 +59,83 @@ func ShownLinks(key, text string) string {
 	return string(b)
 }
 
+// IsHiddenLink reports a link in the form ShownLink and HideLinks show it:
+// never a whole link.
+func IsHiddenLink(link string) bool {
+	return strings.HasSuffix(link, hiddenLink) || link == strings.TrimPrefix(hiddenLink, "/")
+}
+
+// KeepLinks puts the links of an array of tables back that were shown
+// without their path (SPEC §31.8): text is the JSON text of a new value of
+// key, from the values it was made of, the first that has the link wins. A
+// table takes the link of the table of the same name, or of the same place
+// when neither has a name, and only when its own link is exactly the shown
+// form of it; every other link stays as it was typed.
+func KeepLinks(key, text string, from ...string) string {
+	field, ok := linkField(key)
+	var want []map[string]any
+	if !ok || !strings.Contains(text, "…") && !strings.Contains(text, `\u2026`) || json.Unmarshal([]byte(text), &want) != nil {
+		return text
+	}
+	kept := false
+	for i, item := range want {
+		link := textOf(item, field)
+		if !IsHiddenLink(link) {
+			continue
+		}
+		for _, f := range from {
+			if whole, ok := linkOf(f, field, textOf(item, "name"), i); ok {
+				if shown, ok := ShownLink(whole); ok && shown == link && !IsHiddenLink(whole) {
+					item[field], kept = whole, true
+					break
+				}
+			}
+		}
+	}
+	if !kept {
+		return text
+	}
+	b, err := json.Marshal(want)
+	if err != nil {
+		return text
+	}
+	return string(b)
+}
+
+// linkField is the key of the links in the tables of the array key.
+func linkField(key string) (string, bool) {
+	for _, p := range linkPatterns {
+		if array, field, ok := strings.Cut(p, "[]."); ok && array == key {
+			return field, true
+		}
+	}
+	return "", false
+}
+
+// linkOf is the link of the table with this name in the array text, or of
+// the table at place i when neither has a name.
+func linkOf(text, field, name string, i int) (string, bool) {
+	var items []map[string]any
+	if json.Unmarshal([]byte(text), &items) != nil {
+		return "", false
+	}
+	for j, item := range items {
+		if textOf(item, "name") == name && (name != "" || i == j) {
+			link, ok := item[field].(string)
+			return link, ok
+		}
+	}
+	return "", false
+}
+
+// textOf is the text of a field of a table, empty when it has none.
+func textOf(item map[string]any, field string) string {
+	if s, ok := item[field].(string); ok {
+		return s
+	}
+	return ""
+}
+
 // holdsLinks reports a key with links in its value or under it.
 func holdsLinks(key string) bool {
 	key = strings.ReplaceAll(stripIndexes(key), "[]", "")

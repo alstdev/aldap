@@ -123,6 +123,7 @@ var unappliedKeys = map[string]struct{ key, readOnly string }{
 	core.UnappliedEdit: {"console.pinned.edit", "console.pinned.edit_ro"}, core.UnappliedApp: {"console.pinned.app", "console.pinned.app_ro"},
 	core.UnappliedAppName: {"console.pinned.app_name", ""}, core.UnappliedAppListen: {"console.pinned.app_listen", ""},
 	core.UnappliedInvalid: {"console.pinned.invalid", ""}, core.UnappliedPlaintext: {"console.pinned.plaintext", ""},
+	core.UnappliedAPIAddress: {"console.pinned.api_address", ""}, core.UnappliedAPIClosed: {"console.pinned.api_closed", ""},
 }
 
 // groupKeys name the groups of settings.

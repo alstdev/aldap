@@ -340,6 +340,13 @@ Everything typed for the configuration goes into the draft of the account, kept 
   for a list, `name = value` per line for a table of texts, and JSON for the other tables and
   arrays of tables. A secret has an empty password field and its value is never shown. Under the
   field the page says when the key is critical and when it applies after a restart of the core.
+- A link of `events.webhook` and `notify.channel` shows its scheme and host only, `https://host/…`,
+  on the page of the key, in the draft and in the list of the values of the console: the rest may
+  hold a token (SPEC §31.8). A table whose shortened link was not touched keeps the whole one, by
+  its `name`. Another link is typed whole.
+- The draft reads the files it names, the way the core does: a CA, a certificate and its key, the
+  templates of a channel, the file of a mock application. A finding says what is wrong with the
+  file and shows nothing of it.
 - While the administrator types, the script sends the form a moment after the last change and
   when the page is left; the line under the field says whether the draft took it. «Save» does the
   same without the script and shows the page again with what was typed. After the permission

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"aldap/internal/netguard"
+	"aldap/internal/secret"
 )
 
 // Reasons of a failed download, as breached_list_failed carries them.
@@ -88,7 +89,7 @@ type Client struct {
 func NewClient(o ClientOptions) (*Client, error) {
 	tc := &tls.Config{MinVersion: tls.VersionTLS12}
 	if o.CAFile != "" {
-		pem, err := os.ReadFile(o.CAFile)
+		pem, err := secret.ReadRegular(o.CAFile, secret.MaxPEMBytes)
 		if err != nil {
 			return nil, fmt.Errorf("breached_ca_file: %w", err)
 		}

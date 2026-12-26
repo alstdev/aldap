@@ -37,15 +37,40 @@ type consoleState struct {
 	// invalid is why no value of the console applies: together with the
 	// file they fail the checks.
 	invalid string
-	// plain: invalid is only about the values for the sinks of events and
-	// for the notification channels, which are left out; the others apply.
-	plain bool
+	// left are the values left out alone, each group with its reason; the
+	// others apply.
+	left []leftOut
+}
+
+// leftOut is a group of values of the console that does not apply while
+// the others do.
+type leftOut struct {
+	// kind is the kind of webapi.Unapplied the console shows.
+	kind string
+	// keys reports a key of the group.
+	keys func(key string) bool
+	why  string
+}
+
+// isLeft reports a key of one of the groups.
+func isLeft(left []leftOut, key string) bool {
+	return slices.ContainsFunc(left, func(l leftOut) bool { return l.keys(key) })
 }
 
 // applies reports whether a value of the console that the file allows
 // applies.
-func (c *consoleState) applies(key string) bool {
-	return c.invalid == "" || c.plain && !isPlainKey(key)
+func (c *consoleState) applies(key string) bool { return c.invalid == "" && !isLeft(c.left, key) }
+
+// reasons are the reasons of the values that do not apply.
+func (c *consoleState) reasons() []string {
+	if c.invalid != "" {
+		return []string{c.invalid}
+	}
+	out := make([]string, 0, len(c.left))
+	for _, l := range c.left {
+		out = append(out, l.why)
+	}
+	return out
 }
 
 // keyReadOnly is the setting that forbids every change in the console.
@@ -91,13 +116,11 @@ func consoleValues(v *vaultState) (set consoleSet, ok bool, err error) {
 // checks. The values of level 3 go on the file first (SPEC §33.6), the
 // applications and the values of §32.11 on top.
 //
-// Values of keys that skip names, when it is given, are left out.
-func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, log *slog.Logger, skip func(key string) bool) (cfg *config.Config, st consoleState) {
-	st.file = file
+// The values of the groups of left stay out.
+func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, log *slog.Logger, left []leftOut) (cfg *config.Config, st consoleState) {
+	st.file, st.left = file, left
 	values, err := levelValues(file, v, log)
-	if skip != nil {
-		maps.DeleteFunc(values, func(key, _ string) bool { return skip(key) })
-	}
+	maps.DeleteFunc(values, func(key, _ string) bool { return isLeft(left, key) })
 	if err != nil {
 		log.Error("the values of the console cannot be read: the configuration file applies alone", "err", err)
 		st.invalid = "the values of the console cannot be read from the store"
@@ -123,11 +146,7 @@ func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, l
 		// A sink or a channel of an older version without the permission of
 		// SPEC §42.9 leaves out these values alone, not the others with them.
 		log.Error("the values of the console for the sinks of events and the notification channels are left out: a connection to another host is not encrypted", "err", err)
-		cfg, st = applyConsole(file, v, secrets, log, func(key string) bool { return isPlainKey(key) || skip != nil && skip(key) })
-		if st.invalid == "" {
-			st.invalid, st.plain = err.Error(), true
-		}
-		return cfg, st
+		return applyConsole(file, v, secrets, log, append(slices.Clone(left), leftOut{kind: webapi.UnappliedPlaintext, keys: isPlainKey, why: err.Error()}))
 	}
 	if err != nil {
 		log.Error("the values of the console do not apply: together with the configuration file they fail the checks", "err", err)
@@ -369,11 +388,11 @@ func (c *controller) unapplied(d *daemon) ([]webapi.Unapplied, error) {
 		}
 	}
 	out = append(out, unappliedApps(file, apps)...)
-	switch {
-	case d.console.plain:
-		out = append(out, webapi.Unapplied{Kind: webapi.UnappliedPlaintext, Detail: d.console.invalid})
-	case d.console.invalid != "":
-		out = append(out, webapi.Unapplied{Kind: webapi.UnappliedInvalid, Detail: d.console.invalid})
+	if d.console.invalid != "" {
+		return append(out, webapi.Unapplied{Kind: webapi.UnappliedInvalid, Detail: d.console.invalid}), nil
+	}
+	for _, l := range d.console.left {
+		out = append(out, webapi.Unapplied{Kind: l.kind, Detail: l.why})
 	}
 	return out, nil
 }

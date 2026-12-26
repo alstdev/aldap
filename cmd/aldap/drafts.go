@@ -128,11 +128,12 @@ func (c *controller) draftView(d *daemon, v *vaultState, dr cfgstore.Draft) (api
 		text := dr.Values[key]
 		// A secret inside a value shows as ***; a value of a key the file
 		// no longer has shows nothing.
+		// A link shows without the path, which may hold a token (SPEC §31.8).
 		shown, _ := file.ShownValue(key, text)
-		e := api.DraftEntry{Key: key, Value: shown, Remove: text == "", Origin: d.cfg.KeyOrigin(key)}
+		e := api.DraftEntry{Key: key, Value: config.ShownLinks(key, shown), Remove: text == "", Origin: d.cfg.KeyOrigin(key)}
 		if cur, err := valueInForce(d.cfg, v, key); err == nil {
 			// A table the file no longer has shows no value in force.
-			e.Current = cur
+			e.Current = config.ShownLinks(key, cur)
 		}
 		k, err := file.ConsoleKey(key)
 		if err != nil {
@@ -158,15 +159,16 @@ func (c *controller) draftView(d *daemon, v *vaultState, dr cfgstore.Draft) (api
 		values[key] = text
 	}
 	if len(issues) == 0 {
-		issues = c.checkWithValues(d, v, values)
+		issues = c.checkWithValues(d, v, values, dr.Keys())
 	}
 	out.Errors = issues
 	return out, nil
 }
 
 // checkWithValues runs the checks of aldap check over the file with
-// values and with the applications and values of §32.11 on top.
-func (c *controller) checkWithValues(d *daemon, v *vaultState, values map[string]string) []config.Issue {
+// values and with the applications and values of §32.11 on top, and reads
+// the files the keys of changed name.
+func (c *controller) checkWithValues(d *daemon, v *vaultState, values map[string]string, changed []string) []config.Issue {
 	file := d.fileConfig()
 	merged, err := file.WithConsoleValues(values)
 	if err != nil {
@@ -181,7 +183,7 @@ func (c *controller) checkWithValues(d *daemon, v *vaultState, values map[string
 	}
 	issues := config.Validator{StrictFiles: true, Secrets: c.o.Secrets}.Validate(merged).Errors
 	if len(issues) == 0 {
-		issues = append(foreignFiles(merged, values), c.checkAddresses(d, merged, values)...)
+		issues = slices.Concat(foreignFiles(merged, values), unreadableFiles(merged, changed), c.checkAddresses(d, merged, values))
 	}
 	return issues
 }
@@ -216,11 +218,9 @@ func (c *controller) checkAddresses(d *daemon, merged *config.Config, values map
 	if !slices.ContainsFunc(sortedKeys(values), apiStartKey) {
 		return nil
 	}
-	var open []string
+	var open []apiAddress
 	if cur := c.apiOpen.Load(); cur != nil {
-		for _, a := range apiAddresses(cur) {
-			open = append(open, a[1])
-		}
+		open = apiAddresses(cur)
 	}
 	if err := probeAPI(d, merged, open); err != nil {
 		return []config.Issue{{Msg: err.Error()}}
@@ -238,7 +238,7 @@ func (c *controller) ConfigKey(key string) (api.KeyInfo, error) {
 	}
 	out := api.KeyInfo{Key: key, Type: k.Type, Origin: d.cfg.KeyOrigin(key), Secret: k.Secret, Critical: k.Critical, Restart: k.Restart}
 	if text, err := valueInForce(d.cfg, d.state.vault, key); err == nil && !k.Secret {
-		out.Value = text
+		out.Value = config.ShownLinks(key, text)
 	}
 	return out, nil
 }
@@ -356,7 +356,7 @@ func (c *controller) saveDraft(d *daemon, v *vaultState, account, name string, d
 		}
 		dr.Values[key] = ""
 	default:
-		dr.Values[key] = dv.Value
+		dr.Values[key] = keepLinks(d, v, key, dv.Value, dr.Values[key])
 	}
 	if _, had := dr.Base[key]; !had && !dv.Drop {
 		dr.Base[key] = keyDigest(d.cfg, v, key)
@@ -375,6 +375,17 @@ func (c *controller) saveDraft(d *daemon, v *vaultState, account, name string, d
 		return cfgstore.Draft{}, err
 	}
 	return dr, nil
+}
+
+// keepLinks puts back the links the console showed shortened and the
+// administrator left as they were: of the draft before this change, else of
+// the value in force.
+func keepLinks(d *daemon, v *vaultState, key, text, draft string) string {
+	cur, err := valueInForce(d.cfg, v, key)
+	if err != nil {
+		cur = ""
+	}
+	return config.KeepLinks(key, text, draft, cur)
 }
 
 // openDraft returns the draft of the account with its salt, or a new
@@ -513,6 +524,7 @@ func (c *controller) applyDraft(ctx context.Context, account, by, ip string, che
 	if err != nil {
 		return webapi.DraftApplied{}, err
 	}
+	before, secret := valuesBefore(d.cfg, v, view.Entries)
 	now := vaultClock().UTC()
 	var set []cfgstore.Value
 	var drop, restart []string
@@ -541,13 +553,22 @@ func (c *controller) applyDraft(ctx context.Context, account, by, ip string, che
 		}
 	}
 	keys := dr.Keys()
-	before := make(map[string]string, len(view.Entries))
-	secret := map[string]bool{}
-	for _, e := range view.Entries {
-		before[e.Key], secret[e.Key] = e.Current, e.Secret
-	}
 	c.configChanged(v, changedByConsole, keys, before, secret, true, by, ip)
 	return webapi.DraftApplied{Keys: keys, Restart: restart}, nil
+}
+
+// valuesBefore are the values in force of the keys of a draft, but for the
+// secrets, and which keys are secrets. The draft shows its links shortened,
+// so they are read again, before the change applies.
+func valuesBefore(cfg *config.Config, v *vaultState, entries []api.DraftEntry) (before map[string]string, secret map[string]bool) {
+	before, secret = make(map[string]string, len(entries)), make(map[string]bool, len(entries))
+	for _, e := range entries {
+		if text, err := valueInForce(cfg, v, e.Key); err == nil && !e.Secret {
+			before[e.Key] = text
+		}
+		secret[e.Key] = e.Secret
+	}
+	return before, secret
 }
 
 // applicable refuses a draft that cannot apply as it is: a key that
@@ -899,7 +920,7 @@ func (c *controller) ConsoleValues() ([]api.ConsoleValue, error) {
 	for _, key := range keys {
 		val := vals[key]
 		shown, _ := file.ShownValue(key, val.Value)
-		cv := api.ConsoleValue{Key: key, Value: shown, Changed: val.Changed.UTC(), By: val.By}
+		cv := api.ConsoleValue{Key: key, Value: config.ShownLinks(key, shown), Changed: val.Changed.UTC(), By: val.By}
 		k, err := file.ConsoleKey(key)
 		cv.Applies = err == nil && !file.Web.Admin.ConsoleReadOnly && d.console.applies(key)
 		if err == nil && k.Secret {
