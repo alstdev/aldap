@@ -225,8 +225,15 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   an LDAP directory other than AD, with `[[upstream]] id_attribute` empty, the Insigno password, the
   2FA, the password link, the Insigno block and every other record of an account are kept under the SHA-256 of its
   canonical DN, and an account created again with the same DN inherits them, the sign-in history
-  included. An account renamed or moved in the directory leaves them behind. `aldap check` and the
-  overview warn; set `id_attribute` (`docs/vault.md`).
+  included. An account renamed or moved in the directory leaves them behind, except an Insigno block and
+  a lock for inactivity, which follow the entry where the directory gives `entryUUID`, `nsUniqueId` or
+  `ipaUniqueID`; where it gives none, an alert names the blocked people without an entry. `aldap check`
+  and the overview warn; set `id_attribute` (`docs/vault.md`).
+- **A change of `id_attribute` needs the values of the former attribute:** an account whose entry has
+  none any more keeps its Insigno block and its lock for inactivity, but not its password and 2FA. While the
+  store is locked, such an account is refused as long as anybody of the directory is blocked. A lock whose
+  account neither the entry nor the last copy tells no longer holds; an alert gives the number of such
+  locks (`docs/vault.md`).
 - **The copy of data leaves out sign-ins it cannot tie to the account:** a record of the sign-in
   history made before version 0.89.0, and one of a name no copy of the directory knew, has a name
   only, and the login may have been another person's. The console shows such records by the name;

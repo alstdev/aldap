@@ -121,6 +121,12 @@ type Options struct {
 	// without records, and every bind that needs them answers unavailable.
 	// Nil: while Keys is Moving.
 	Waits func() bool
+	// Settle completes the keys that Keys read from an entry with what the
+	// store knows of the directory (dirstate.Account.LastKey); Noted lists
+	// the record keys noted for the entry of an account, under which a lock
+	// for inactivity may be while the entry has another DN now. Nil: nothing.
+	Settle func(a *dirstate.Account)
+	Noted  func(a *dirstate.Account) []string
 }
 
 // Inactivity is the lock for inactivity (*inactivity.Tracker): Refusal is

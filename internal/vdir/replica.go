@@ -33,8 +33,11 @@ type replicaData struct {
 	// byKey indexes users by account key (dirstate.Account.Key), byUp by
 	// the canonical upstream DN. A user without a key (NoID) is in
 	// neither byKey nor the indexes of the binds.
-	byKey map[string]int
-	byUp  map[string]int
+	// byEntry indexes them by what names their entries for good
+	// (dirstate.Account.Entry), where the directory says it.
+	byKey   map[string]int
+	byUp    map[string]int
+	byEntry map[string]int
 	// byName, byAlias and byDN index users for the binds of an auth =
 	// "local" profile: by the lower-cased account name (sAMAccountName,
 	// uid), the lower-cased userPrincipalName (mail) and the canonical
@@ -85,12 +88,16 @@ type replicaUser struct {
 // is shared by every search and bind of the profile and only read.
 func (rd *replicaData) index() {
 	rd.byKey, rd.byUp = make(map[string]int, len(rd.users)), make(map[string]int, len(rd.users))
+	rd.byEntry = map[string]int{}
 	rd.byName, rd.byAlias, rd.byDN = map[string][]int{}, map[string][]int{}, map[string][]int{}
 	for i := range rd.users {
 		u := &rd.users[i]
 		u.full.freeze()
 		if dn, err := ldapfilter.ParseDN(u.up); err == nil {
 			rd.byUp[dn.Canonical()] = i
+		}
+		if u.acct.Entry != "" {
+			rd.byEntry[u.acct.Entry] = i
 		}
 		rd.respelled = rd.respelled || u.acct.GUID == "" && dirstate.FormerDNKey(u.up) != ""
 		if u.acct.NoID {
@@ -124,6 +131,19 @@ func (rd *replicaData) lookupEntry(guid, dn string, ad bool) *replicaUser {
 		return &rd.users[i]
 	}
 	return nil
+}
+
+// keepKey carries over from the copy before the key of an account whose
+// entry has no single value of id_attribute any more (Account.LastKey).
+func (rd *replicaData) keepKey(a *dirstate.Account) {
+	if rd == nil || !a.NoID || a.LastKey != "" {
+		return
+	}
+	if u := rd.lookupEntry("", a.DN, false); u != nil {
+		if a.LastKey = u.acct.LastKey; u.acct.ID != "" {
+			a.LastKey = u.acct.Key()
+		}
+	}
 }
 
 // lookup returns the user with this account key.
@@ -207,9 +227,11 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 		memberOf = mem
 	}
 	rd := &replicaData{mem: mem, users: make([]replicaUser, 0, len(users)), keys: keys, synced: true}
+	before, _ := d.replicaData() //nolint:errcheck // none before the first sync
 	for _, e := range users {
 		rdn := d.virtualRDN(e)
 		acct := d.serviceFields(e, keys)
+		before.keepKey(&acct)
 		if disabled[canonicalDN(e.DN)] {
 			acct.MarkDisabled()
 		}

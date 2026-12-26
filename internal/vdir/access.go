@@ -84,12 +84,12 @@ func withAttrs(attrs, extra []string) []string {
 func (d *Directory) serviceFields(e upstream.Entry, keys dirstate.KeyScheme) dirstate.Account {
 	a := dirstate.Account{GUID: d.entryGUID(e), DN: e.DN}
 	if d.o.Access == nil {
-		keys.Apply(&a, e.Get)
+		d.applyKeys(&a, e, keys)
 		return a
 	}
 	if d.rules.Kind != "ad" {
 		a.SAM, a.UPN = e.First(attrUID), e.First(attrMail)
-		keys.Apply(&a, e.Get)
+		d.applyKeys(&a, e, keys)
 		if d.o.Access.Own {
 			a.SetOwnState(e.Get)
 		}
@@ -103,6 +103,18 @@ func (d *Directory) serviceFields(e upstream.Entry, keys dirstate.KeyScheme) dir
 		a.Lockout = dirstate.ParseInt(e.First(dirstate.AttrLockoutTime))
 	}
 	return a
+}
+
+// applyKeys sets the record keys of an account of a generic directory from
+// its entry (KeyScheme.Apply, Options.Settle).
+func (d *Directory) applyKeys(a *dirstate.Account, e upstream.Entry, keys dirstate.KeyScheme) {
+	if d.rules.Kind == "ad" {
+		return
+	}
+	keys.Apply(a, e.Get)
+	if d.o.Settle != nil {
+		d.o.Settle(a)
+	}
 }
 
 // keyScheme is how the records of the accounts of a generic upstream are
@@ -136,7 +148,7 @@ func (d *Directory) withKeyAttrs(attrs []string) []string {
 // the DN. The entry was read with withKeyAttrs.
 func (d *Directory) entryAccount(e upstream.Entry) dirstate.Account {
 	a := dirstate.Account{GUID: d.entryGUID(e), DN: e.DN}
-	d.keyScheme().Apply(&a, e.Get)
+	d.applyKeys(&a, e, d.keyScheme())
 	return a
 }
 
@@ -259,6 +271,35 @@ func ReplicaAccount(data any, key string) (dirstate.Account, bool) {
 		return u.acct, true
 	}
 	return dirstate.Account{}, false
+}
+
+// ReplicaAccountOfEntry returns the service fields of the user of a copy of
+// the profile whose entry is entry (dirstate.Account.Entry).
+func ReplicaAccountOfEntry(data any, entry string) (dirstate.Account, bool) {
+	rd, ok := data.(*replicaData)
+	if !ok || rd == nil {
+		return dirstate.Account{}, false
+	}
+	if i, ok := rd.byEntry[entry]; ok {
+		return rd.users[i].acct, true
+	}
+	return dirstate.Account{}, false
+}
+
+// LastAccounts returns the service fields of the users of a copy written by
+// EncodeReplica, whatever configuration of the profile it was made for, and
+// the scheme it was read with. That of a former version does not tell it:
+// the scheme is the zero one.
+func LastAccounts(b []byte) ([]dirstate.Account, dirstate.KeyScheme, error) {
+	var f replicaFile
+	if err := gob.NewDecoder(bytes.NewReader(b)).Decode(&f); err != nil {
+		return nil, dirstate.KeyScheme{}, fmt.Errorf("decode replica: %w", err)
+	}
+	out := make([]dirstate.Account, 0, len(f.Users))
+	for i := range f.Users {
+		out = append(out, f.Users[i].Acct)
+	}
+	return out, f.Keys, nil
 }
 
 // ReplicaAccountsWithMail returns the service fields of the users of a copy
@@ -389,6 +430,9 @@ type replicaFile struct {
 	Groups     []fileGroup
 	UserGroups map[string][]string
 	RDNs       map[string]int
+	// Keys is the scheme the copy was read with (SPEC §16.1). A copy written
+	// before it existed decodes with the zero scheme, whose Entries is false.
+	Keys dirstate.KeyScheme
 }
 
 type fileUser struct {
@@ -422,7 +466,7 @@ func (d *Directory) EncodeReplica(data any) ([]byte, error) {
 	if !ok || rd == nil {
 		return nil, errNoReplica
 	}
-	f := replicaFile{Format: replicaFormat, Users: make([]fileUser, len(rd.users))}
+	f := replicaFile{Format: replicaFormat, Users: make([]fileUser, len(rd.users)), Keys: rd.keys}
 	for i, u := range rd.users {
 		f.Users[i] = fileUser{RDN: u.rdn, DN: u.full.dn, Attrs: u.full.attrs, GUID: u.guid, Up: u.up, Acct: u.acct}
 	}

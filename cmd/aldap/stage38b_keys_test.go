@@ -165,7 +165,7 @@ func TestAccountBuckets_Move(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newKeyMover(&vaultState{st: st, blocks: blocks})
-	p, err := m.plan("ad", map[string]string{from: to}, map[string]bool{other: true})
+	p, err := m.plan("ad", map[string]string{from: to}, nil, map[string]bool{other: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -286,8 +286,7 @@ func (d *daemon) accountsAt(ctx context.Context, name string, scheme dirstate.Ke
 		r, err := up.Search(ctx, upstream.SearchRequest{Base: dn, Scope: upstream.ScopeBase, Filter: ldapfilter.True(),
 			Attrs: append([]string{"uid", "mail"}, scheme.Attrs()...), SizeLimit: 1})
 		if err != nil {
-			var le *ldap.Error
-			if errors.As(err, &le) && le.ResultCode == ldap.LDAPResultNoSuchObject {
+			if noEntry(err) {
 				continue
 			}
 			return nil, err
@@ -299,6 +298,15 @@ func (d *daemon) accountsAt(ctx context.Context, name string, scheme dirstate.Ke
 		}
 	}
 	return out, nil
+}
+
+// noEntry reports whether the directory answered that it has no entry with
+// a DN for the service account: none at all, one it may not read, or one of
+// another server.
+func noEntry(err error) bool {
+	var le *ldap.Error
+	return errors.As(err, &le) && slices.Contains([]uint16{ldap.LDAPResultNoSuchObject, ldap.LDAPResultInvalidDNSyntax,
+		ldap.LDAPResultInsufficientAccessRights, ldap.LDAPResultReferral}, le.ResultCode)
 }
 
 // read is keySource.read.
@@ -370,16 +378,61 @@ func (d *daemon) recordAlerts() []api.Alert {
 }
 
 func (k *keyMover) alerts() []api.Alert {
+	locked := k.v.inactive.LockedKeys()
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	now := k.v.now()
 	var out []api.Alert
 	for _, name := range sortedKeys(k.ups) {
-		for _, s := range k.ups[name].shared {
+		ku := k.ups[name]
+		for _, s := range ku.shared {
 			if now.Before(s.At.Add(keyAlertTerm)) {
 				out = append(out, api.Alert{Since: s.At, Object: strings.Join(s.Accounts, ", "), Reason: api.RecordsShared, Accounts: len(s.Accounts)})
 			}
 		}
+		if n := lockedOf(ku.left, locked); n > 0 && now.Before(ku.at.Add(keyAlertTerm)) {
+			out = append(out, api.Alert{Since: ku.at, Object: name, Reason: api.RecordsLocksLeft, Accounts: n})
+		}
+		if a, ok := blocksGone(ku.gone); ok {
+			out = append(out, a)
+		}
 	}
 	return out
+}
+
+// lockedOf counts the keys of left with a lock for inactivity.
+func lockedOf(left []string, locked map[string]bool) int {
+	n := 0
+	for _, key := range left {
+		if locked[key] {
+			n++
+		}
+	}
+	return n
+}
+
+// goneNames is how many accounts the alert about blocks without an entry
+// names.
+const goneNames = 20
+
+// blocksGone is the alert about the blocks without an entry in the
+// directory.
+func blocksGone(gone map[string]goneBlock) (api.Alert, bool) {
+	if len(gone) == 0 {
+		return api.Alert{}, false
+	}
+	a := api.Alert{Reason: api.RecordsBlockGone, Accounts: len(gone)}
+	names := make([]string, 0, len(gone))
+	for _, g := range gone {
+		names = append(names, g.account)
+		if a.Since.IsZero() || g.at.Before(a.Since) {
+			a.Since = g.at
+		}
+	}
+	slices.Sort(names)
+	if len(names) > goneNames {
+		names = append(names[:goneNames], "…")
+	}
+	a.Object = strings.Join(names, ", ")
+	return a, true
 }

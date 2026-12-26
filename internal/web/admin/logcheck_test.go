@@ -171,6 +171,19 @@ func TestLogCheck_Access(t *testing.T) {
 	if want := cat.T("overview.alert.records_shared", "accounts", "other.one, vera.hill"); !strings.Contains(r.body, want) {
 		t.Errorf("the alert does not name the people: want %q", want)
 	}
+	for _, c := range []struct {
+		alert core.Alert
+		want  string
+	}{
+		{core.Alert{Object: "corp", Reason: "locks_left", Accounts: 3}, cat.T("overview.alert.records_locks_left", "directory", "corp", "count", "3")},
+		{core.Alert{Object: "bob.brown", Reason: "block_gone", Accounts: 1}, cat.T("overview.alert.records_block_gone", "accounts", "bob.brown")},
+	} {
+		c.alert.Cause, c.alert.Since = core.AlertRecords, testNow
+		e.core.set(func(f *fakeCore) { f.alerts = []core.Alert{c.alert} })
+		if r = e.get(pathHome); !strings.Contains(r.body, c.want) || strings.Contains(c.want, "{") {
+			t.Errorf("%s: want %q", c.alert.Reason, c.want)
+		}
+	}
 	r = e.get(pathLogCheck)
 	if r.Code != http.StatusOK {
 		t.Fatalf("without the section: %d", r.Code)

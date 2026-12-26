@@ -62,6 +62,16 @@ type Account struct {
 	// Unsure: the store is locked and does not tell how it keys the
 	// records (KeyScheme.Unknown).
 	Unsure bool `json:"unsure,omitempty"`
+	// FormerUnknown: the records are moving, and the entry has no single
+	// value of the attribute they are still keyed by. LastKey is the key the
+	// last copy before had for the account with this DN, when its entry does
+	// not tell it any more (FormerUnknown, NoID); only a block and a lock are
+	// looked for under it: the DN may have been given to another account.
+	FormerUnknown bool   `json:"former_unknown,omitempty"`
+	LastKey       string `json:"last_key,omitempty"`
+	// Entry names the entry for good, whatever DN it gets (EntryID); ""
+	// when the directory does not say.
+	Entry string `json:"entry,omitempty"`
 }
 
 // Key is the key of the records of the account: the hex objectGUID, else

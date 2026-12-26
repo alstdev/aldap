@@ -263,8 +263,8 @@ The state and its reason are in `aldapctl store status`, `GET /v1/store` and `st
 ## Insigno blocks
 
 An Insigno block closes an account in every profile while the directory keeps it enabled. Stored in
-the store; the record key is `hex(objectGUID)` on AD, otherwise the SHA-256 of the canonical DN in
-lower case.
+the store under the key of the account («Record keys»). It stays with a person whose entry the directory
+renames or moves («Renamed entries»).
 
 - bind: refused with `invalidCredentials` (`bind_fail{reason=blocked_local}`) before the password is
   checked with the directory; a UPN bind is pinned to the DN its lookup found, so another entry with
@@ -618,8 +618,8 @@ are kept under a key of the account, never under its name:
 The keys are the same in `proxy` with `[store]`, where the blocks are kept under them.
 
 Without `id_attribute`, an account created again with the DN of a former one takes its records, and an
-account renamed or moved in the directory leaves them behind:
-`aldap check` and the overview warn. `id_attribute` for `kind = "ad"` is a configuration error. An
+account renamed or moved in the directory leaves its password, 2FA and history behind («Renamed
+entries»): `aldap check` and the overview warn. `id_attribute` for `kind = "ad"` is a configuration error. An
 account of a generic directory with no value of `id_attribute`, or with several, gets no records:
 its binds of an `auth = "local"` profile are refused, and the overview counts such accounts.
 
@@ -644,12 +644,31 @@ Setting, changing or removing `id_attribute` moves the records:
 
 An Insigno block and a lock for inactivity hold all the time: until the move is done an account is
 looked for under both keys, in applications of `auth = "upstream"` too, and also when the setting is
-changed while the store is locked.
+changed while the store is locked. When an entry has no value of the former attribute any more, the
+key comes from the last copy of the directory in the store and from the DN the block was set with; only
+blocks and locks for inactivity move by it. Keep the values of the former attribute in the directory until
+the records have moved: without them a password or 2FA stays behind, and while the store is locked such
+an account is refused as long as anybody of the directory is blocked. Locks for inactivity nobody can be
+found for are counted by the alert «Account records without an owner» for seven days: check who should
+not have access and block these people.
 
 Changing `id_attribute` back moves the records back the same way.
 
 In `proxy` the core reads the entries of blocked accounts that are in no copy of the directory from
 the directory itself; when it does not answer, the move is tried again after a minute.
+
+### Renamed entries
+
+An Insigno block and a lock for inactivity stay with a person whose entry the directory renames or
+moves, also without `id_attribute`: next to them the store keeps a hash of the value that names the
+entry for good (`entryUUID`, `nsUniqueId` or `ipaUniqueID`, whichever the directory gives the service
+account). After the next sync the block shows the present DN. Somebody who gets the former DN is not
+blocked by it. The hash leaves the store with the block or the lock.
+
+A directory that gives none of these attributes cannot say that an entry was renamed. When it has no
+entry with the DN of a block any more, the alert «Account records without an owner» names the person until
+the block is lifted: block the person again if the entry has another name now, or lift the block if the
+person is gone. An entry that is in no copy of the directory is looked up once an hour.
 
 ### Records of versions before 0.109.0
 

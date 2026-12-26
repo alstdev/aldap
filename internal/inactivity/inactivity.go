@@ -304,6 +304,18 @@ func (t *Tracker) Unread(profile string) bool {
 // new ones, whose accounts are in a copy of the directory again: they can
 // be lifted then. It returns how many moved.
 func (t *Tracker) Adopt(pairs map[string]string) (int, error) {
+	return t.rekey(pairs, func(key string) bool { return t.left[key] })
+}
+
+// Follow moves the locks of the accounts whose entries have another DN now
+// from the former keys of pairs to the new ones. It returns how many moved.
+func (t *Tracker) Follow(pairs map[string]string) (int, error) {
+	return t.rekey(pairs, func(string) bool { return true })
+}
+
+// rekey moves the locks under those keys of pairs that may says; may is
+// called with mu held.
+func (t *Tracker) rekey(pairs map[string]string, may func(key string) bool) (int, error) {
 	if t == nil || len(pairs) == 0 {
 		return 0, nil
 	}
@@ -314,7 +326,7 @@ func (t *Tracker) Adopt(pairs map[string]string) (int, error) {
 	if !t.pending {
 		for k := range t.locks {
 			before, account := SplitKey(k)
-			if to := pairs[account]; to != "" && to != account && t.left[account] {
+			if to := pairs[account]; to != "" && to != account && may(account) {
 				moves[k] = before + to
 			}
 		}

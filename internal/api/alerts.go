@@ -30,9 +30,18 @@ const (
 	AlertRecords = "account_records"
 )
 
-// RecordsShared is a reason of AlertRecords: several accounts had the
-// records in common, so they belong to nobody now.
-const RecordsShared = "shared"
+// Reasons of AlertRecords.
+const (
+	// RecordsShared: several accounts had the records in common, so they
+	// belong to nobody now.
+	RecordsShared = "shared"
+	// RecordsLocksLeft: locks for inactivity stayed under the keys of a
+	// former id_attribute, and nobody can tell whose they are.
+	RecordsLocksLeft = "locks_left"
+	// RecordsBlockGone: the directory has no entry with the DN of a block
+	// that only the DN ties to its account.
+	RecordsBlockGone = "block_gone"
+)
 
 // Reasons of AlertEnded and of ended_access_failed.
 const (
@@ -63,12 +72,13 @@ type Alert struct {
 	// Object is what the alert is about: the name of the directory
 	// ([upstream]), the profile, the kind of the attack, the volume (store,
 	// backup, events, seals), the web application (portal, admin), or the
-	// accounts of AlertRecords.
+	// accounts of AlertRecords (of RecordsLocksLeft the directory).
 	Object string `json:"object,omitempty"`
 	// Reason says why: refused for a directory that refuses the service
 	// account, the reason of store_locked or of store_backup_failed,
 	// SealNotSet, SealUnavailable or SealMismatch, or EndedUnavailable,
-	// EndedDamaged or EndedMissing, or RecordsShared.
+	// EndedDamaged or EndedMissing, or RecordsShared, RecordsLocksLeft or
+	// RecordsBlockGone.
 	Reason string `json:"reason,omitempty"`
 	// Accounts and Addresses count what an attack touches; Accounts is also
 	// the number of the accounts of AlertRecords.

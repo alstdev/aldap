@@ -35,14 +35,14 @@ const (
 func (r *running) addPerson(t *testing.T, dn, uid, number string) {
 	t.Helper()
 	n := &testdir.Entry{DN: dn}
-	for _, a := range r.dc.Dir.Lookup(bobDN).Clone().Attrs {
+	for _, a := range r.dc.Dir.Lookup(aliceDN).Clone().Attrs {
 		switch strings.ToLower(a.Name) {
 		case "distinguishedname", "objectguid", "memberof", "entryuuid":
 		default:
 			n.Add(a.Name, a.Values...)
 		}
 	}
-	for attr, v := range map[string]string{"sAMAccountName": uid, "uid": uid, "employeeNumber": number, "userPrincipalName": uid + "@test.aldap", "mail": uid + "@test.aldap", "displayName": uid} {
+	for attr, v := range map[string]string{"sAMAccountName": uid, "uid": uid, "employeeNumber": number, "userPrincipalName": uid + "@test.aldap", "mail": uid + "@test.aldap", "displayName": uid, "userPassword": uid + "-pass"} {
 		n.Set(attr, v)
 	}
 	r.upsert(t, n)

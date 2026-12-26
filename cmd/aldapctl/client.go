@@ -359,6 +359,9 @@ const (
 
 	backupStale = "stale"
 	backupAhead = "ahead"
+
+	recordsLocksLeft = "locks_left"
+	recordsBlockGone = "block_gone"
 )
 
 // alertView is one alert of /v1/status (SPEC §42.2).

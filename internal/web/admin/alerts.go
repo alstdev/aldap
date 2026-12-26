@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"aldap/internal/web/core"
 )
@@ -86,7 +87,9 @@ var reasonTexts = map[string]map[string]string{
 }
 
 // recordReasons say what is wrong with the records of accounts.
-var recordReasons = map[string]string{"shared": "overview.alert.records_shared"}
+var recordReasons = map[string]string{
+	"shared": "overview.alert.records_shared", "locks_left": "overview.alert.records_locks_left", "block_gone": "overview.alert.records_block_gone",
+}
 
 // alertPages name the web application of the alert about a proxy.
 var alertPages = map[string]string{"portal": "signins.app.portal", "admin": "signins.app.admin"}
@@ -144,7 +147,7 @@ func (h *Handler) alertDetail(r *http.Request, p *overviewPage, ov core.Overview
 		}
 	case core.AlertRecords:
 		if key := recordReasons[a.Reason]; key != "" {
-			v.Text = p.T(key, "accounts", a.Object)
+			v.Text = p.T(key, "accounts", a.Object, "directory", a.Object, "count", strconv.Itoa(a.Accounts))
 		}
 	case core.AlertBreached:
 		v.Text = p.T("overview.alert.breached_text")

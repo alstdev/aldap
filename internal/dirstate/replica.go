@@ -55,6 +55,20 @@ func SaveReplica(st ReplicaStore, profile string, r ReplicaRecord) error {
 // copy or one of another configuration is ErrNoCopy; a damaged record is
 // store.ErrCorrupted; a locked store is store.ErrLocked.
 func LoadReplica(st ReplicaStore, profile, fingerprint string) (ReplicaRecord, error) {
+	r, err := LastReplica(st, profile)
+	if err != nil {
+		return ReplicaRecord{}, err
+	}
+	if r.Fingerprint == "" || r.Fingerprint != fingerprint {
+		return ReplicaRecord{}, fmt.Errorf("copy of %s was made for another configuration: %w", profile, ErrNoCopy)
+	}
+	return r, nil
+}
+
+// LastReplica is LoadReplica for the last copy of the profile, whatever
+// configuration it was made for: it still tells the keys its accounts had
+// (SPEC §16.1).
+func LastReplica(st ReplicaStore, profile string) (ReplicaRecord, error) {
 	b, err := st.Get(store.BucketReplica, profile)
 	if errors.Is(err, store.ErrNotFound) {
 		return ReplicaRecord{}, ErrNoCopy
@@ -66,8 +80,8 @@ func LoadReplica(st ReplicaStore, profile, fingerprint string) (ReplicaRecord, e
 	if err := gob.NewDecoder(bytes.NewReader(b)).Decode(&r); err != nil {
 		return ReplicaRecord{}, fmt.Errorf("copy of %s: %w", profile, store.ErrCorrupted)
 	}
-	if r.Format != replicaRecordFormat || r.Fingerprint == "" || r.Fingerprint != fingerprint {
-		return ReplicaRecord{}, fmt.Errorf("copy of %s was made for another configuration: %w", profile, ErrNoCopy)
+	if r.Format != replicaRecordFormat {
+		return ReplicaRecord{}, fmt.Errorf("copy of %s has another format: %w", profile, ErrNoCopy)
 	}
 	return r, nil
 }

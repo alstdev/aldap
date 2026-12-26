@@ -3,6 +3,7 @@ package testdir
 import (
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -66,17 +67,30 @@ func (d *Directory) Upsert(e *Entry) error {
 	if err != nil {
 		return err
 	}
-	key := dn.Canonical()
-	if old, ok := d.byDN[key]; ok {
-		for i := range d.entries {
-			if d.entries[i] == old {
-				d.entries = append(d.entries[:i], d.entries[i+1:]...)
-				break
-			}
-		}
-		delete(d.byDN, key)
-	}
+	d.drop(dn.Canonical())
 	return d.add(e)
+}
+
+// Remove deletes the entry with the DN, if there is one.
+func (d *Directory) Remove(dn string) error {
+	p, err := ldapfilter.ParseDN(dn)
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.drop(p.Canonical())
+	return nil
+}
+
+// drop deletes the entry with this canonical DN.
+func (d *Directory) drop(key string) {
+	old, ok := d.byDN[key]
+	if !ok {
+		return
+	}
+	d.entries = slices.DeleteFunc(d.entries, func(e *Entry) bool { return e == old })
+	delete(d.byDN, key)
 }
 
 // Lookup returns the entry with the DN (case-insensitive), or nil.

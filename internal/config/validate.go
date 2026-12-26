@@ -646,8 +646,10 @@ func (c *Config) keysByID() bool {
 
 // validateIDAttributes warns about the key of the records of generic
 // accounts (SPEC §3, §16.1): without id_attribute an account created again
-// with the DN of a former one takes its records, and a block is lost with
-// the DN; without [store] nothing is kept, so the attribute has no effect.
+// with the DN of a former one takes its records, and one whose DN changes
+// loses them, except a block where the directory names the entry for good
+// (dirstate.Account.Entry); without [store] nothing is kept, so the
+// attribute has no effect.
 func validateIDAttributes(c *Config, rep *Report) {
 	for _, name := range sortedKeys(c.Upstreams) {
 		u := c.Upstreams[name]
@@ -657,7 +659,7 @@ func validateIDAttributes(c *Config, rep *Report) {
 		path := "upstream." + name + ".id_attribute"
 		switch {
 		case c.keysByID() && u.IDAttribute == "":
-			rep.warnf(path, "empty: the records of an account (Insigno password, 2FA, block) are keyed by its DN, so an account created again with the DN of a former one takes them, and an account whose DN changes loses them; set an attribute with a stable unique value, such as entryUUID")
+			rep.warnf(path, "empty: the records of an account (Insigno password, 2FA, block) are keyed by its DN, so an account created again with the DN of a former one takes them, and an account whose DN changes loses them, a block too unless the directory gives entryUUID, nsUniqueId or ipaUniqueID; set an attribute with a stable unique value, such as entryUUID")
 		case !c.keysByID() && u.IDAttribute != "":
 			rep.warnf(path, "has effect only with [store] in server.mode = proxy or vault")
 		}

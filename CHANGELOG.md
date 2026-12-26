@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.110.0]
+- **An Insigno block and a lock for inactivity follow a person whose entry the directory renames or moves**, also without `id_attribute`: for a generic directory that gives the service account `entryUUID`, `nsUniqueId` or `ipaUniqueID`, in `vault` and in `proxy` with `[store]`. The list of blocks shows the present DN.
+- **Both hold through a change of `id_attribute`** also for people whose entries have no value of the former attribute any more.
+- The alert «Account records without an owner» has two more reasons: the directory has no entry with the DN of a block, and locks for inactivity nobody can be found for after a change of `id_attribute`.
+- **What to check during the update:**
+  - a generic directory without `id_attribute`: let the service account read `entryUUID` (OpenLDAP), `nsUniqueId` (389 Directory Server) or `ipaUniqueID` (FreeIPA); the entries of people blocked before the update are read once after the start;
+  - «Overview» or `aldapctl status` may name people who are blocked under a DN the directory does not have any more: block them again if the entry has another name now, or lift the block.
+
 ## [0.109.0]
 - **`id_attribute` of a generic directory has effect in `proxy` mode with `[store]` too**: an Insigno block holds after `server.mode` is changed in either direction, and for a person moved to another place of the directory. `aldap check` and «Overview» warn there as well when the attribute is empty.
 - **Accounts whose names hold a comma, a plus sign, an equals sign or a backslash have keys of their own** in the store, in the groups and in the copies of the directory.

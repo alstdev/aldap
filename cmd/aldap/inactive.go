@@ -305,6 +305,9 @@ func (v *vaultState) sweepInactive() {
 		}
 		v.ev.Emit(ev)
 	}
+	if len(locked) > 0 {
+		v.keys.kick() // what names the entries of the accounts is noted
+	}
 }
 
 // afterText writes a limit as the configuration does: 2160h, 36h30m.

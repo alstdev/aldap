@@ -181,7 +181,7 @@ func TestStage38d_LocksOfAnAbsentAccountHold(t *testing.T) {
 			refused("before the move")
 			r.moveKeys(t)
 			refused("after the move")
-			want := dirstate.KeyScheme{Attr: "employeeNumber", Former: "uid"}
+			want := dirstate.KeyScheme{Attr: "employeeNumber", Former: "uid", Entries: true}
 			if what == "block" {
 				want.Former = ""
 				if list, err := v.blocks.List(); err != nil || len(list) != 1 || list[0].Key != dirstate.IDKey("E-dan.davis") {

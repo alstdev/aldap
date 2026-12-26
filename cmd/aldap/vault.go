@@ -237,7 +237,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	v.keys = newKeyMover(v)
 	v.ended = newEndedAccess(v, cfg.Privacy.SealDir)
 	v.ctx, v.cancel = context.WithCancel(context.Background())
-	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log, Changed: v.ended.wake})
+	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log, Changed: v.blocksChanged, Noted: v.keys.noted})
 	v.plog = privacy.NewLog(st, vaultClock)
 	v.activity = dirstate.NewActivity(st, vaultClock)
 	v.logins = dirstate.NewLogins(st, vaultClock)
@@ -591,13 +591,18 @@ func (v *vaultState) setLocked(reason string) {
 	v.ev.Emit(events.Event{Event: events.StoreLocked, Level: events.LevelHigh, Data: map[string]any{"reason": reason}})
 }
 
+// blocksChanged is dirstate.Options.Changed.
+func (v *vaultState) blocksChanged() {
+	v.ended.wake()
+	v.keys.kick() // what names the entry of the account is noted
+}
+
 // unlocked reads the full block records and reports the change.
 func (v *vaultState) unlocked() {
 	v.mu.Lock()
 	v.reason = ""
 	log := v.log
 	v.mu.Unlock()
-	v.loadInactive()
 	v.loadLogins()
 	v.startLog()
 	v.ev.Emit(events.Event{Event: events.StoreUnlocked, Level: events.LevelLow, Data: map[string]any{"reason": reasonUnlocked}})
@@ -607,6 +612,9 @@ func (v *vaultState) unlocked() {
 	v.keys.load()
 	v.rebuildLost()
 	v.loadReplicas()
+	// Until the copies on disk told the former keys of the accounts, a lock
+	// for inactivity known by its key alone holds for those it may be of.
+	v.loadInactive()
 	v.rereadBreached()
 	v.noteAges()
 	v.noteInactive()
@@ -878,6 +886,7 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 		up, keys := p.Upstream, v.keys
 		o.Keys = func() dirstate.KeyScheme { return keys.scheme(up) }
 		o.Waits = func() bool { return keys.moving(up) }
+		o.Settle, o.Noted = func(a *dirstate.Account) { keys.settle(up, a) }, keys.noted
 		v.inactiveOptions(p, &o)
 		switch {
 		case v.own != nil:
@@ -885,7 +894,7 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 			// period applies (SPEC §25.7).
 			// A user moved from the server of [migration] is checked there
 			// until migration.capture_until (SPEC §26.3).
-			o.Access, o.Keys = &vdir.AccessOptions{Own: true}, ownKeys
+			o.Access, o.Keys, o.Settle, o.Noted = &vdir.AccessOptions{Own: true}, ownKeys, nil, nil
 			o.Approvals = d.approvalsOf(p)
 			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return time.Time{} }, Capture: d.capturer(), Change: d.passwordChanger(),
 				Activity: func(key string) { v.touch(key, false) }, Expired: v.passwordExpired, MustChange: v.passwordRequired,

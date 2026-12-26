@@ -38,8 +38,7 @@ type replicaDisk struct {
 
 	mu      sync.Mutex
 	pending *cache.Snapshot // applied before the copy on disk was read
-	// read is set once load read the copy on disk or found none usable.
-	read bool
+	read    bool            // load read the copy on disk or found none usable
 }
 
 // save is cache.ReplicaOptions.OnApply. A copy applied before the copy on
@@ -140,6 +139,31 @@ func (p *replicaDisk) load() {
 	}
 }
 
+// recall takes from the copy on disk, whatever configuration it was made
+// for, the keys its accounts had, before a new copy replaces it: while the
+// records move, an entry may not tell its former key any more (SPEC §16.1).
+func (p *replicaDisk) recall() {
+	if p.memory || p.keysOnly || p.v.st.Locked() {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	rec, err := dirstate.LastReplica(p.v.st, p.profile)
+	if errors.Is(err, dirstate.ErrNoCopy) {
+		return
+	}
+	var accts []dirstate.Account
+	var keys dirstate.KeyScheme
+	if err == nil {
+		accts, keys, err = vdir.LastAccounts(rec.Data)
+	}
+	if err != nil {
+		p.v.logger().Warn("directory copy on disk not read: locks for inactivity may stay under former keys", "profile", p.profile, "err", err)
+		return
+	}
+	p.v.keys.remember(p.upstream, keys, accts)
+}
+
 // wasRead reports whether load looked for the copy on disk; a copy that is
 // only in memory has none.
 func (p *replicaDisk) wasRead() bool {
@@ -221,6 +245,11 @@ func (v *vaultState) loadReplicas() {
 	v.repMu.Lock()
 	disks := append([]*replicaDisk(nil), v.replicas...)
 	v.repMu.Unlock()
+	for _, p := range disks {
+		if v.keys.scheme(p.upstream).Moving {
+			p.recall()
+		}
+	}
 	for _, p := range disks {
 		p.load()
 	}

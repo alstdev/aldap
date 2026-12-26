@@ -27,11 +27,16 @@ func (d *Directory) storedKey(a *dirstate.Account) string {
 }
 
 // inactiveRefusal is the reason the lock for inactivity refuses the
-// account by: its key, the former one while the records move, the one a
-// former version gave its DN, or a key of an earlier scheme the lock stayed
-// under (SPEC §16.1).
+// account by: its key, the former one while the records move (told by its
+// entry or by the last copy), a key noted for its entry, the one a former
+// version gave its DN, or a key of an earlier scheme the lock stayed under
+// (SPEC §16.1).
 func (d *Directory) inactiveRefusal(a *dirstate.Account) upstream.Reason {
-	for _, key := range []string{a.Key(), a.PrevKey} {
+	keys := []string{a.Key(), a.PrevKey, a.LastKey}
+	if d.o.Noted != nil {
+		keys = append(keys, d.o.Noted(a)...)
+	}
+	for _, key := range keys {
 		if key == "" {
 			continue
 		}
@@ -70,7 +75,8 @@ func (d *Directory) locksUnread() bool {
 // or whose access to this application was taken away for it, before the
 // password goes to the directory (SPEC §34). While the lock is in use an
 // account it cannot look up, not resolved or without a value of
-// id_attribute, is refused as unknown.
+// id_attribute, is refused as unknown. So is one whose former key nobody
+// can tell while the locked store has such locks (SPEC §16.1).
 func (d *Directory) inactiveCheck(b *bindCtx) *listener.Result {
 	if !d.inactiveActive() {
 		return nil
@@ -83,6 +89,10 @@ func (d *Directory) inactiveCheck(b *bindCtx) *listener.Result {
 	b.inactiveKey = d.storedKey(&a)
 	if r := d.inactiveRefusal(&a); r != "" {
 		b.reason = r
+		return refusal()
+	}
+	if a.FormerUnknown && a.LastKey == "" && d.o.Inactive.Unread(d.rules.Name) {
+		b.reason = upstream.ReasonStoreLocked
 		return refusal()
 	}
 	return nil

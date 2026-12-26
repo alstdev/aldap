@@ -315,13 +315,18 @@ type accountJSON struct {
 
 	LeftKeys []string `json:"left_keys,omitempty"`
 	Unsure   bool     `json:"unsure,omitempty"`
+
+	FormerUnknown bool   `json:"former_unknown,omitempty"`
+	LastKey       string `json:"last_key,omitempty"`
+	Entry         string `json:"entry,omitempty"`
 }
 
 // MarshalJSON writes the objectGUID in hex: JSON strings cannot carry
 // arbitrary bytes.
 func (a Account) MarshalJSON() ([]byte, error) {
 	return json.Marshal(accountJSON{GUID: hex.EncodeToString([]byte(a.GUID)), DN: a.DN, SAM: a.SAM, UPN: a.UPN, UAC: a.UAC, Expires: a.Expires, Lockout: a.Lockout,
-		ID: a.ID, NoID: a.NoID, PrevKey: a.PrevKey, LeftKeys: a.LeftKeys, Unsure: a.Unsure})
+		ID: a.ID, NoID: a.NoID, PrevKey: a.PrevKey, LeftKeys: a.LeftKeys, Unsure: a.Unsure,
+		FormerUnknown: a.FormerUnknown, LastKey: a.LastKey, Entry: a.Entry})
 }
 
 // UnmarshalJSON reads what MarshalJSON writes.
@@ -335,6 +340,7 @@ func (a *Account) UnmarshalJSON(b []byte) error {
 		return fmt.Errorf("account guid: %w", err)
 	}
 	*a = Account{GUID: string(guid), DN: j.DN, SAM: j.SAM, UPN: j.UPN, UAC: j.UAC, Expires: j.Expires, Lockout: j.Lockout,
-		ID: j.ID, NoID: j.NoID, PrevKey: j.PrevKey, LeftKeys: j.LeftKeys, Unsure: j.Unsure}
+		ID: j.ID, NoID: j.NoID, PrevKey: j.PrevKey, LeftKeys: j.LeftKeys, Unsure: j.Unsure,
+		FormerUnknown: j.FormerUnknown, LastKey: j.LastKey, Entry: j.Entry}
 	return nil
 }

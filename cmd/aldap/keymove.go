@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"aldap/internal/api"
@@ -282,6 +283,11 @@ type keySource struct {
 	// at reads the accounts at the DNs from the directory itself; a DN
 	// without an entry has none.
 	at func(ctx context.Context, upstream string, scheme dirstate.KeyScheme, dns []string) ([]dirstate.Account, error)
+	// find looks for single accounts in what accounts lists, without going
+	// through all of them, by their present key and by their entry; ready is
+	// false until each was read from the directory with the attribute of
+	// scheme.
+	find func(upstream string, scheme dirstate.KeyScheme) (find keyFinder, ready bool)
 }
 
 // keyUpstream is the state of one generic upstream.
@@ -296,9 +302,15 @@ type keyUpstream struct {
 	guessed bool
 	// held is set when the typo guard kept the records where they are.
 	held *keyHeld
-	// text and shared are keyRecord.Text and keyRecord.Shared.
+	// text, shared and at are keyRecord.Text, keyRecord.Shared and
+	// keyRecord.At.
 	text   int
 	shared []sharedRecords
+	at     time.Time
+	// gone are the blocks without an entry in the directory, asked when the
+	// directory was last asked for the entry of such a block, by key.
+	gone  map[string]goneBlock
+	asked map[string]time.Time
 }
 
 // keyHeld describes a move the guard did not do: too many accounts have
@@ -309,7 +321,7 @@ type keyHeld struct {
 
 // take reads the stored record of the upstream.
 func (ku *keyUpstream) take(rec keyRecord) {
-	ku.from, ku.left, ku.former, ku.text, ku.shared = rec.Attr, rec.Left, rec.Former, rec.Text, rec.Shared
+	ku.from, ku.left, ku.former, ku.text, ku.shared, ku.at = rec.Attr, rec.Left, rec.Former, rec.Text, rec.Shared, rec.At
 }
 
 // keyMover keeps the schemes of the generic upstreams and moves records.
@@ -320,12 +332,18 @@ type keyMover struct {
 	mu  sync.Mutex
 	ups map[string]*keyUpstream
 	src *keySource
+	// last are the keys the accounts of an upstream had in the copies kept
+	// in the store before their records began to move, by EntryKey.
+	last map[string]map[string]string
 	// moveMu runs one check at a time.
 	moveMu sync.Mutex
+
+	notes   entryNotes
+	waiting atomic.Bool // later has a check to come
 }
 
 func newKeyMover(v *vaultState) *keyMover {
-	return &keyMover{v: v, ups: map[string]*keyUpstream{}}
+	return &keyMover{v: v, ups: map[string]*keyUpstream{}, last: map[string]map[string]string{}}
 }
 
 // configure takes the generic upstreams of a started configuration; the
@@ -335,6 +353,7 @@ func (k *keyMover) configure(cfg *config.Config, src *keySource) {
 	if k == nil {
 		return
 	}
+	k.recall(cfg)
 	k.mu.Lock()
 	ups := map[string]*keyUpstream{}
 	if cfg.Server.Mode != "standalone" {
@@ -342,7 +361,7 @@ func (k *keyMover) configure(cfg *config.Config, src *keySource) {
 			if u == nil || u.Kind != "generic" {
 				continue
 			}
-			ku := &keyUpstream{attr: u.IDAttribute}
+			ku := &keyUpstream{attr: u.IDAttribute, gone: map[string]goneBlock{}, asked: map[string]time.Time{}}
 			if old := k.ups[name]; old != nil {
 				*ku = *old
 				ku.attr, ku.held = u.IDAttribute, nil
@@ -355,6 +374,20 @@ func (k *keyMover) configure(cfg *config.Config, src *keySource) {
 	k.load()
 }
 
+// recall takes the last keys of the accounts whose records cfg moves from
+// the copies of the running generation, before anybody is looked for by the
+// new scheme.
+func (k *keyMover) recall(cfg *config.Config) {
+	k.v.repMu.Lock()
+	disks := slices.Clone(k.v.replicas)
+	k.v.repMu.Unlock()
+	for _, p := range disks {
+		if u := cfg.Upstreams[p.upstream]; u != nil && u.Kind == "generic" && u.IDAttribute != k.scheme(p.upstream).Attr {
+			p.recall()
+		}
+	}
+}
+
 // load reads the stored schemes once the store is unlocked, asks for new
 // syncs of the upstreams whose records must move, and moves those ready.
 func (k *keyMover) load() {
@@ -362,6 +395,7 @@ func (k *keyMover) load() {
 		return
 	}
 	k.guess()
+	k.readNotes()
 	if k.v.st.Locked() {
 		return
 	}
@@ -490,7 +524,7 @@ func (k *keyMover) scheme(upstream string) dirstate.KeyScheme {
 		return dirstate.KeyScheme{}
 	}
 	s := dirstate.KeyScheme{Attr: ku.attr, Moving: !ku.known || ku.attr != ku.from, Unknown: !ku.known && !ku.guessed, Former: ku.former,
-		OldText: !ku.known || ku.text < keyText}
+		OldText: !ku.known || ku.text < keyText, Entries: true}
 	if s.Moving {
 		s.From = ku.from
 	}
@@ -517,28 +551,14 @@ func (k *keyMover) kick() {
 func (k *keyMover) check() {
 	k.moveMu.Lock()
 	defer k.moveMu.Unlock()
-	k.mu.Lock()
-	var names, texts, settled []string
-	for name, ku := range k.ups {
-		switch {
-		case ku.known && ku.attr != ku.from:
-			names = append(names, name)
-		case ku.known && ku.text < keyText:
-			texts = append(texts, name)
-		case ku.known && len(ku.left) > 0:
-			settled = append(settled, name)
-		}
-	}
-	src := k.src
-	k.mu.Unlock()
+	names, texts, src := k.due()
 	if src == nil || k.v.st.Locked() {
 		return
 	}
-	sort.Strings(names)
 	for _, name := range names {
 		scheme := k.scheme(name)
 		accts, ready := src.accounts(name, scheme)
-		if !ready {
+		if !ready || !src.read(name) {
 			continue
 		}
 		if accts, ready = k.withBlocked(name, scheme, accts, src); !ready {
@@ -546,17 +566,60 @@ func (k *keyMover) check() {
 		}
 		k.move(name, scheme, accts, src.everyone(name))
 	}
-	sort.Strings(texts)
 	for _, name := range texts {
 		if accts, ready := src.accounts(name, k.scheme(name)); ready && src.read(name) {
 			k.respell(name, accts, src.others(name))
 		}
 	}
-	for _, name := range settled {
-		scheme := k.scheme(name)
-		if accts, ready := src.accounts(name, scheme); ready {
+	k.settled(src)
+}
+
+// due lists the upstreams whose records have to move to the keys of another
+// scheme and those whose records have to move to the present form of the DN.
+func (k *keyMover) due() (names, texts []string, src *keySource) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for _, name := range sortedKeys(k.ups) {
+		switch ku := k.ups[name]; {
+		case ku.known && ku.attr != ku.from:
+			names = append(names, name)
+		case ku.known && ku.text < keyText:
+			texts = append(texts, name)
+		}
+	}
+	return names, texts, k.src
+}
+
+// settled keeps the records of the upstreams that do not move: what stayed
+// under a former key, and the blocks and locks of renamed entries.
+func (k *keyMover) settled(src *keySource) {
+	k.mu.Lock()
+	var left, names []string
+	gone := 0
+	for _, name := range sortedKeys(k.ups) {
+		if ku := k.ups[name]; ku.known && !ku.waits() {
+			names = append(names, name)
+			gone += len(ku.gone)
+			if len(ku.left) > 0 {
+				left = append(left, name)
+			}
+		}
+	}
+	k.mu.Unlock()
+	for _, name := range left {
+		if accts, ready := src.accounts(name, k.scheme(name)); ready {
 			k.adopt(name, accts)
 		}
+	}
+	h, ok := k.held()
+	if !ok || len(names) == 0 || len(h.blocks)+len(h.locks)+len(k.notes.all())+gone == 0 {
+		return
+	}
+	for _, name := range names {
+		k.follow(name, k.scheme(name), h, src)
+	}
+	if h, ok = k.held(); ok {
+		k.dropNotes(h)
 	}
 }
 
@@ -609,7 +672,7 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 	}
 	pairs, shared := keyPairs(accts)
 	k.flushHistory(pairs)
-	p, err := k.plan(name, pairs, everyone)
+	p, err := k.plan(name, pairs, k.closedPairs(name, accts, pairs, everyone), everyone)
 	if err != nil {
 		log.Error("account records not moved to new keys", "upstream", name, "err", err)
 		return
@@ -701,6 +764,7 @@ func (k *keyMover) shift(name string, rec *keyRecord, former string, p movePlan,
 		ku.take(*rec)
 		ku.held = nil
 	}
+	delete(k.last, name)
 	k.mu.Unlock()
 	k.leftBlocks()
 	return len(moved), nil
@@ -777,6 +841,47 @@ func keyPairs(accts []dirstate.Account) (pairs map[string]string, shared map[str
 	return pairs, shared
 }
 
+// closedPairs maps the former keys of the blocks and the locks for
+// inactivity to the new ones where pairs cannot tell them: what is noted
+// for an entry goes with it, whoever has its former DN now; of an account
+// whose entry does not tell the former key any more, the last copy and the
+// DN of the block do. Nothing else moves by it: the DN may have been given
+// to another account, which must not get a password.
+func (k *keyMover) closedPairs(name string, accts []dirstate.Account, pairs map[string]string, everyone map[string]bool) map[string]string {
+	blocks := map[string][]string{} // key of the DN → keys of blocks
+	if list, err := k.v.blocks.List(); err == nil {
+		for i := range list {
+			if b := &list[i]; b.DN != "" && (b.Upstream == "" || b.Upstream == name) {
+				dn := dirstate.AccountKey("", b.DN)
+				blocks[dn] = append(blocks[dn], b.Key)
+			}
+		}
+	}
+	closed := map[string]string{}
+	for i := range accts {
+		a := &accts[i]
+		if !a.FormerUnknown || a.Key() == "" {
+			continue
+		}
+		k.settle(name, a)
+		for _, from := range append(blocks[a.EntryKey()], a.LastKey) {
+			if _, ok := pairs[from]; from != "" && !ok && !everyone[from] {
+				closed[from] = a.Key()
+			}
+		}
+	}
+	for i := range accts {
+		if a := &accts[i]; a.Entry != "" && a.Key() != "" {
+			for _, from := range k.notes.entry(a.Entry) {
+				if !everyone[from] {
+					closed[from] = a.Key()
+				}
+			}
+		}
+	}
+	return closed
+}
+
 // movePlan is what a move does.
 type movePlan struct {
 	moves []store.Move
@@ -813,24 +918,18 @@ func mergeLeft(left, more []string) []string {
 }
 
 // plan lists the moves of the records whose account key is a former key of
-// pairs and the keys of the records of upstream no known account matches:
+// pairs, of a block or a lock first one of closed (closedPairs), and the
+// keys of the records of upstream no known account matches:
 // keys of the form of a DN or an id_attribute key (the objectGUID keys of
 // Active Directory are shorter) and blocks of no other upstream.
-func (k *keyMover) plan(upstream string, pairs map[string]string, everyone map[string]bool) (movePlan, error) {
+func (k *keyMover) plan(upstream string, pairs, closed map[string]string, everyone map[string]bool) (movePlan, error) {
 	p := movePlan{accounts: map[[2]string]string{}, signIns: map[string]string{}}
 	left := map[string]bool{}
 	targets := map[string]bool{}
 	for _, to := range pairs {
 		targets[to] = true
 	}
-	other := map[string]bool{} // blocks of another upstream
-	if list, err := k.v.blocks.List(); err == nil {
-		for _, b := range list {
-			if b.Upstream != "" && b.Upstream != upstream {
-				other[b.Key] = true
-			}
-		}
-	}
+	other := k.otherBlocks(upstream)
 	for i := range accountBuckets {
 		bucket := &accountBuckets[i]
 		recs, err := bucket.records(k.v.st)
@@ -839,6 +938,9 @@ func (k *keyMover) plan(upstream string, pairs map[string]string, everyone map[s
 		}
 		for _, r := range recs {
 			to, ok := pairs[r.account]
+			if c := closed[r.account]; c != "" && bucket.refuses() {
+				to, ok = c, true
+			}
 			switch {
 			case ok && to != r.account:
 				m := bucket.move(r, to)
@@ -860,6 +962,19 @@ func (k *keyMover) plan(upstream string, pairs map[string]string, everyone map[s
 	p.moves = append(p.moves, privacy.MovedHeld(pairs))
 	p.left = slices.Sorted(maps.Keys(left))
 	return p, nil
+}
+
+// otherBlocks lists the keys of the blocks of the other upstreams.
+func (k *keyMover) otherBlocks(upstream string) map[string]bool {
+	other := map[string]bool{}
+	if list, err := k.v.blocks.List(); err == nil {
+		for i := range list {
+			if up := list[i].Upstream; up != "" && up != upstream {
+				other[list[i].Key] = true
+			}
+		}
+	}
+	return other
 }
 
 // keyStatus is the state of the record keys of a generic upstream.
@@ -998,7 +1113,58 @@ func (d *daemon) keySource() *keySource {
 			g.reps = append(g.reps, sp)
 		}
 	}
-	return &keySource{accounts: g.accounts, everyone: g.everyone, resync: g.resync, others: g.others, respelled: g.respelled, read: g.read, at: d.accountsAt}
+	return &keySource{accounts: g.accounts, everyone: g.everyone, resync: g.resync, others: g.others, respelled: g.respelled, read: g.read, at: d.accountsAt, find: g.find}
+}
+
+// find is keySource.find. A copy read while the records moved to the keys of
+// scheme tells those keys and the entries as well.
+func (g *genKeys) find(up string, scheme dirstate.KeyScheme) (keyFinder, bool) {
+	tells := func(ks dirstate.KeyScheme) bool { return ks.Attr == scheme.Attr && ks.Entries }
+	var copies []any
+	for _, sp := range g.reps {
+		if sp.cfg.Upstream != up {
+			continue
+		}
+		snap := sp.cache.replica.Snapshot()
+		if snap == nil {
+			return keyFinder{}, false
+		}
+		if ks, synced := vdir.ReplicaKeyScheme(snap.Data); !synced || !tells(ks) {
+			return keyFinder{}, false
+		}
+		copies = append(copies, snap.Data)
+	}
+	var admins []dirstate.Admin
+	if g.adminUp == up {
+		list, ks, ok := g.v.selectionKeys()
+		if !ok || !tells(ks) {
+			return keyFinder{}, false
+		}
+		admins = list
+	}
+	in := func(copied func(data any) (dirstate.Account, bool), is func(a *dirstate.Account) bool) (dirstate.Account, bool) {
+		for _, data := range copies {
+			if a, ok := copied(data); ok {
+				return a, true
+			}
+		}
+		for i := range admins {
+			if is(&admins[i].Account) {
+				return admins[i].Account, true
+			}
+		}
+		return dirstate.Account{}, false
+	}
+	return keyFinder{
+		key: func(key string) (dirstate.Account, bool) {
+			return in(func(data any) (dirstate.Account, bool) { return vdir.ReplicaAccount(data, key) },
+				func(a *dirstate.Account) bool { return a.Key() == key })
+		},
+		entry: func(entry string) (dirstate.Account, bool) {
+			return in(func(data any) (dirstate.Account, bool) { return vdir.ReplicaAccountOfEntry(data, entry) },
+				func(a *dirstate.Account) bool { return a.Entry == entry })
+		},
+	}, true
 }
 
 // accounts unites the accounts of the copies of up and of the selection;

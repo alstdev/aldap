@@ -57,6 +57,8 @@ func TestAlertText(t *testing.T) {
 		{alertView{Cause: api.AlertEnded, Reason: api.EndedDamaged}, "the list of deleted and blocked people has lines this server did not write"},
 		{alertView{Cause: api.AlertEnded, Reason: api.EndedMissing}, "the list of deleted and blocked people was gone or older than the store"},
 		{alertView{Cause: api.AlertSeal, Reason: api.SealUnavailable}, "the seal of the logs is not written: check the volume of privacy.seal_dir"},
+		{alertView{Cause: api.AlertRecords, Object: "corp", Reason: api.RecordsLocksLeft, Accounts: 3}, "directory corp: id_attribute changed, and nobody can tell whose 3 locks for inactivity are"},
+		{alertView{Cause: api.AlertRecords, Object: "bob.brown", Reason: api.RecordsBlockGone, Accounts: 1}, "the directory has no entry with the DN these people were blocked with: bob.brown"},
 		{alertView{Cause: "newer", Object: "x\x1b[2J"}, "newer "},
 	} {
 		if got := alertText(c.a); !strings.HasPrefix(got, c.want) || strings.Contains(got, "\x1b") {

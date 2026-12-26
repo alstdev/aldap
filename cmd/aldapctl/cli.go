@@ -279,13 +279,24 @@ func alertText(a alertView) string {
 	case alertProxy:
 		return fmt.Sprintf("web container %s: the address of a proxy, %s, arrives instead of the addresses of people, who share one limit of failed sign-ins: let the proxy send X-Forwarded-For, or take the address out of trusted_proxies", object, safeField(a.Address))
 	case alertRecords:
-		return fmt.Sprintf("several people had their records in common: %s; the records belong to nobody now: set the Insigno passwords of these people and connect their 2FA again", object)
+		return recordsText(a, object)
 	case alertDisk:
 		if a.FreePercent != nil {
 			return fmt.Sprintf("disk space is running out: volume %s, %d%% free", object, *a.FreePercent)
 		}
 	}
 	return strings.TrimSpace(safeField(a.Cause) + " " + object)
+}
+
+// recordsText is alertText of records of accounts.
+func recordsText(a alertView, object string) string {
+	switch a.Reason {
+	case recordsLocksLeft:
+		return fmt.Sprintf("directory %s: id_attribute changed, and nobody can tell whose %d locks for inactivity are: these people can sign in again; block those who must not have access", object, a.Accounts)
+	case recordsBlockGone:
+		return fmt.Sprintf("the directory has no entry with the DN these people were blocked with: %s; if an entry was renamed or moved, block the person again; if the person is gone, lift the block", object)
+	}
+	return fmt.Sprintf("several people had their records in common: %s; the records belong to nobody now: set the Insigno passwords of these people and connect their 2FA again", object)
 }
 
 // sealText and endedText say what is wrong with the seals of the logs and

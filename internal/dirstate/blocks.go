@@ -35,6 +35,7 @@ type Store interface {
 	Put(bucket, key string, value []byte) error
 	PutMany(bucket string, records map[string][]byte) error
 	Delete(bucket, key string) error
+	Update(bucket string, puts map[string][]byte, deletes []string) error
 	ForEach(bucket string, fn func(key string, value []byte) error) error
 }
 
@@ -159,6 +160,22 @@ type KeyScheme struct {
 	// OldText says that records keyed by a DN are still under the key a
 	// former version gave it (FormerDNKey), where that is another one.
 	OldText bool
+	// Entries says that Attrs and Apply read what names an entry for good
+	// (Account.Entry): a block and a lock are found by it when the entry gets
+	// another DN.
+	Entries bool
+}
+
+// entryAttrs are the attributes with which a directory other than Active
+// Directory names an entry for good: entryUUID of RFC 4530, nsUniqueId of
+// 389 Directory Server and ipaUniqueID of FreeIPA.
+var entryAttrs = []string{"entryUUID", "nsUniqueId", "ipaUniqueID"}
+
+// EntryID is Account.Entry of an entry with this value of one of
+// entryAttrs: a hash, unlike every record key.
+func EntryID(value string) string {
+	sum := sha256.Sum256([]byte("entry\x00" + value))
+	return hex.EncodeToString(sum[:])
 }
 
 // Respelling reports that the records of the accounts whose DN had another
@@ -186,11 +203,14 @@ func (k KeyScheme) Attrs() []string {
 	if k.Moving && k.From != "" && !strings.EqualFold(k.From, k.Attr) {
 		out = append(out, k.From)
 	}
+	if k.Entries {
+		out = append(out, entryAttrs...)
+	}
 	return append(out, k.former()...)
 }
 
-// Apply sets ID, NoID, PrevKey, LeftKeys and Unsure of a kind = "generic"
-// account from the values of its entry.
+// Apply sets ID, NoID, PrevKey, LeftKeys, Unsure, FormerUnknown and Entry of
+// a kind = "generic" account from the values of its entry.
 func (k KeyScheme) Apply(a *Account, values func(attr string) []string) {
 	if k.Attr != "" {
 		if v := values(k.Attr); len(v) == 1 && v[0] != "" {
@@ -204,6 +224,14 @@ func (k KeyScheme) Apply(a *Account, values func(attr string) []string) {
 			a.LeftKeys = append(a.LeftKeys, IDKey(v[0]))
 		}
 	}
+	if k.Entries {
+		for _, attr := range entryAttrs {
+			if v := values(attr); len(v) == 1 && v[0] != "" {
+				a.Entry = EntryID(v[0])
+				break
+			}
+		}
+	}
 	if !k.Moving {
 		return
 	}
@@ -215,6 +243,8 @@ func (k KeyScheme) Apply(a *Account, values func(attr string) []string) {
 		}
 	} else if v := values(k.From); len(v) == 1 && v[0] != "" {
 		a.PrevKey = IDKey(v[0])
+	} else {
+		a.FormerUnknown = true
 	}
 }
 
@@ -233,6 +263,10 @@ type Options struct {
 	// Changed is called after a block is set or lifted; it must not wait
 	// for anything.
 	Changed func()
+	// Noted lists the record keys noted for the entry of an account: its
+	// block may be under one of them, while the entry has another DN now
+	// (SPEC §16.1). Nil: none.
+	Noted func(a *Account) []string
 }
 
 // Blocks is the set of ALDAP blocks with an in-memory index; it is safe
@@ -242,8 +276,9 @@ type Blocks struct {
 	ev  events.Sink
 	log *slog.Logger
 	now func() time.Time
-	// changed is Options.Changed.
+	// changed and noted are Options.Changed and Options.Noted.
 	changed func()
+	noted   func(a *Account) []string
 
 	mu    sync.RWMutex
 	byKey map[string]Block
@@ -253,9 +288,12 @@ type Blocks struct {
 
 // New returns the blocks of st; call Load before use.
 func New(st Store, o Options) *Blocks {
-	b := &Blocks{st: st, ev: o.Events, log: o.Logger, now: o.Now, changed: o.Changed, byKey: map[string]Block{}, byDN: map[string]string{}}
+	b := &Blocks{st: st, ev: o.Events, log: o.Logger, now: o.Now, changed: o.Changed, noted: o.Noted, byKey: map[string]Block{}, byDN: map[string]string{}}
 	if b.changed == nil {
 		b.changed = func() {}
+	}
+	if b.noted == nil {
+		b.noted = func(*Account) []string { return nil }
 	}
 	if b.ev == nil {
 		b.ev = events.Discard
@@ -401,6 +439,50 @@ func (b *Blocks) Describe(key, account, dn, upstream string) error {
 	return nil
 }
 
+// Follow gives the block under the record key from the present key, name and
+// DN of its account, whose entry the directory renamed or moved (SPEC
+// §16.1). When the account has a block there too, the one that ends later
+// stays. It does nothing without such a block and emits no event: the
+// account is blocked before and after.
+func (b *Blocks) Follow(from string, a *Account) error {
+	to := a.Key()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	blk, ok := b.byKey[from]
+	if !ok || blk.Pending || to == "" || to == from {
+		return nil
+	}
+	if b.st.Locked() {
+		return ErrLocked
+	}
+	blk.Key, blk.DN = to, a.DN
+	if a.SAM != "" || a.UPN != "" {
+		blk.Account = a.Name()
+	}
+	if old, ok := b.byKey[to]; ok && old.Active(b.now()) && !blk.outlasts(&old) {
+		blk = old
+	}
+	raw, err := json.Marshal(blk)
+	if err != nil {
+		return err
+	}
+	if err := b.st.Update(store.BucketBlocks, map[string][]byte{to: raw}, []string{from}); err != nil {
+		return fmt.Errorf("blocks: %w", err)
+	}
+	delete(b.byKey, from)
+	for dn, k := range b.byDN {
+		if k == from {
+			delete(b.byDN, dn)
+		}
+	}
+	b.byKey[to] = blk
+	if blk.DN != "" {
+		b.byDN[canonicalDN(blk.DN)] = to
+	}
+	b.changed()
+	return nil
+}
+
 // Blocked reports whether the account with this objectGUID or, without
 // one (""), this upstream DN is blocked now, for a caller that knows
 // nothing more about it. A block kept under the value of id_attribute is
@@ -433,8 +515,12 @@ func (b *Blocks) BlockedAccount(a *Account) bool {
 // under its former key, because the account was in no copy when the records
 // moved, still holds by that key and by the DN (SetLeft). An account
 // without the value (NoID) is known by its DN alone; any other one is keyed
-// by objectGUID or DN. While the locked store does not tell how the records
-// are keyed (Unsure), a block known by its key alone holds for everybody.
+// by objectGUID or DN. A block noted with the entry (Options.Noted) holds
+// whatever DN the entry has now. While the records move, an account whose
+// entry does not tell its former key any more (FormerUnknown) is found by
+// the DN of the block. While the store is locked, a block known by its key
+// alone holds for such an account, and for everybody when the store does
+// not tell how the records are keyed (Unsure).
 func (b *Blocks) Of(a *Account) (Block, bool) {
 	now := b.now()
 	b.mu.RLock()
@@ -443,7 +529,7 @@ func (b *Blocks) Of(a *Account) (Block, bool) {
 		return Block{}, false
 	}
 	blk, ok := b.of(a, now)
-	if !ok && a.Unsure {
+	if !ok && (a.Unsure || a.FormerUnknown) {
 		return b.pendingUnknown()
 	}
 	return blk, ok
@@ -451,13 +537,18 @@ func (b *Blocks) Of(a *Account) (Block, bool) {
 
 // of is Of for an account whose keys are known; the caller holds mu.
 func (b *Blocks) of(a *Account, now time.Time) (Block, bool) {
-	if a.PrevKey != "" {
-		if blk, ok := b.ofKey(a.PrevKey, now); ok {
+	for _, k := range []string{a.PrevKey, a.LastKey} {
+		if blk, ok := b.ofKey(k, now); ok && k != "" {
 			return blk, true
 		}
 	}
 	for _, k := range a.LeftKeys {
 		if blk, ok := b.ofKey(k, now); ok && (blk.Pending || b.left[k]) {
+			return blk, true
+		}
+	}
+	for _, k := range b.noted(a) {
+		if blk, ok := b.ofKey(k, now); ok {
 			return blk, true
 		}
 	}
@@ -474,8 +565,8 @@ func (b *Blocks) of(a *Account, now time.Time) (Block, bool) {
 	if blk, ok := b.ofDNKeys(a.DN, now); ok {
 		return blk, true
 	}
-	if len(b.left) > 0 {
-		if k := b.byDN[canonicalDN(a.DN)]; b.left[k] {
+	if len(b.left) > 0 || a.FormerUnknown {
+		if k := b.byDN[canonicalDN(a.DN)]; b.left[k] || a.FormerUnknown {
 			return b.ofKey(k, now)
 		}
 	}
