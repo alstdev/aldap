@@ -160,7 +160,7 @@ func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindNa
 		b.reason = upstream.ReasonUpstreamError
 		return unavailable()
 	}
-	if d.keyScheme().Moving {
+	if d.keysWait() {
 		// The records move to new keys (SPEC §16.1): every account gets
 		// the same answer until they are under the keys of the copy.
 		b.reason = upstream.ReasonKeysMoving

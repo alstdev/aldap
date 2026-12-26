@@ -140,13 +140,14 @@ func TestStage38d_LocksHoldWhileTheStoreIsLocked(t *testing.T) {
 }
 
 // TestStage38d_LocksOfAnAbsentAccountHold: dan.davis is in no copy when
-// id_attribute is set and when it changes again, so his records stay under
-// their former keys. The block and the lock for inactivity still refuse
-// him; once a copy has him, the lock moves to the new key and can be lifted
-// (SPEC §16.1).
+// id_attribute is set and when it changes again, so the records stay under
+// their former keys; only a block whose entry the directory still has moves
+// with it. The block and the lock for inactivity still refuse the person;
+// once a copy has the account, the lock moves to the new key and can be
+// lifted (SPEC §16.1).
 func TestStage38d_LocksOfAnAbsentAccountHold(t *testing.T) {
 	const without = "(&(objectClass=user)(!(uid=dan.davis)))"
-	for _, what := range []string{"block", "inactivity"} {
+	for _, what := range []string{"block", "block, entry gone", "inactivity"} {
 		t.Run(what, func(t *testing.T) {
 			genericEnv(t)
 			t.Setenv("ALDAP_PROFILE_APP_FILTER", without)
@@ -157,8 +158,12 @@ func TestStage38d_LocksOfAnAbsentAccountHold(t *testing.T) {
 			r.syncCopy(t)
 			waitFor(t, func() bool { return strings.Contains(r.logs.String(), `"event":"store_keys_migrated"`) })
 			v, key := r.d.state.vault, dirstate.IDKey("dan.davis")
-			if what == "block" {
-				if err := v.blocks.Set(dirstate.Block{Key: key, Account: "dan.davis", DN: danDN, Upstream: "ad", Reason: "left"}); err != nil {
+			if what != "inactivity" {
+				dn := danDN
+				if what != "block" {
+					dn = "CN=Dan Davis,OU=Former,DC=test,DC=aldap"
+				}
+				if err := v.blocks.Set(dirstate.Block{Key: key, Account: "dan.davis", DN: dn, Upstream: "ad", Reason: "left"}); err != nil {
 					t.Fatal(err)
 				}
 			} else {
@@ -176,13 +181,20 @@ func TestStage38d_LocksOfAnAbsentAccountHold(t *testing.T) {
 			refused("before the move")
 			r.moveKeys(t)
 			refused("after the move")
-			if got, want := v.keys.scheme("ad"), (dirstate.KeyScheme{Attr: "employeeNumber", Former: "uid"}); got != want {
+			want := dirstate.KeyScheme{Attr: "employeeNumber", Former: "uid"}
+			if what == "block" {
+				want.Former = ""
+				if list, err := v.blocks.List(); err != nil || len(list) != 1 || list[0].Key != dirstate.IDKey("E-dan.davis") {
+					t.Errorf("the block after the move: %+v, %v", list, err)
+				}
+			}
+			if got := v.keys.scheme("ad"); got != want {
 				t.Errorf("the scheme %+v, want %+v", got, want)
 			}
 			if err := r.plainBind(t, "alice.adams", "alice.adams-pass"); err != nil {
 				t.Errorf("alice.adams: %v", err)
 			}
-			if what == "block" {
+			if what != "inactivity" {
 				return
 			}
 			// The account comes into a copy: an administrator lifts the lock.

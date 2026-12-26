@@ -875,6 +875,9 @@ func wipe(bs ...[]byte) {
 func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.Options {
 	if v := d.state.vault; v != nil {
 		o.Blocks, o.Store = v.blocks, v
+		up, keys := p.Upstream, v.keys
+		o.Keys = func() dirstate.KeyScheme { return keys.scheme(up) }
+		o.Waits = func() bool { return keys.moving(up) }
 		v.inactiveOptions(p, &o)
 		switch {
 		case v.own != nil:
@@ -882,17 +885,14 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 			// period applies (SPEC §25.7).
 			// A user moved from the server of [migration] is checked there
 			// until migration.capture_until (SPEC §26.3).
-			o.Access = &vdir.AccessOptions{Own: true, Keys: ownKeys}
+			o.Access, o.Keys = &vdir.AccessOptions{Own: true}, ownKeys
 			o.Approvals = d.approvalsOf(p)
 			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return time.Time{} }, Capture: d.capturer(), Change: d.passwordChanger(),
 				Activity: func(key string) { v.touch(key, false) }, Expired: v.passwordExpired, MustChange: v.passwordRequired,
 				SignedIn: v.signedIn, EndsWithSeparator: v.endsWithSeparator, Shadow: v.shadowAge(name, p.Password)}
 			return o
 		case v.vaultMode():
-			up, keys := p.Upstream, v.keys
-			o.Access = &vdir.AccessOptions{RespectLockout: d.cfg.Directory.RespectLockout,
-				Keys:            func() dirstate.KeyScheme { return keys.scheme(up) },
-				IncludeDisabled: p.IncludeDisabled, Lost: v.lostReason}
+			o.Access = &vdir.AccessOptions{RespectLockout: d.cfg.Directory.RespectLockout, IncludeDisabled: p.IncludeDisabled, Lost: v.lostReason}
 		case p.DirectoryCode():
 			// The copy names the account the 2FA is kept under and knows its
 			// access state (SPEC §35.1). Searches answer as without them: the

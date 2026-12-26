@@ -1,7 +1,8 @@
 package main
 
 // This file: the key scheme of the records of the accounts of kind =
-// "generic" upstreams in vault mode (SPEC §3 id_attribute, §16.1). When
+// "generic" upstreams, with [store] in the modes vault and proxy (SPEC §3
+// id_attribute, §16.1). When
 // id_attribute is set, changed or removed, every record of an account
 // (accountBuckets) moves to the keys of the new scheme after the first
 // complete sync of every copy of the upstream, in one transaction with the
@@ -11,6 +12,7 @@ package main
 // inactivity hold all the time: they are looked for under both keys.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,6 +55,18 @@ type keyRecord struct {
 	// attributes of the schemes those keys are of (KeyScheme.Former).
 	Left   []string `json:"left,omitempty"`
 	Former string   `json:"former,omitempty"`
+	// Text is the form of the DN in the keys made of one: keyText, or 0 for
+	// the one before 0.109.0 (dirstate.FormerDNKey).
+	Text int `json:"text,omitempty"`
+	// Shared are the accounts whose records nobody has any more: several
+	// had one key in the former form, so nobody could tell whose they are.
+	Shared []sharedRecords `json:"shared,omitempty"`
+}
+
+// sharedRecords are records that several accounts had in common.
+type sharedRecords struct {
+	At       time.Time `json:"at"`
+	Accounts []string  `json:"accounts"`
 }
 
 // keyAttrPrefix names the record that says in its key, which is readable
@@ -258,6 +272,16 @@ type keySource struct {
 	everyone func(upstream string) map[string]bool
 	// resync asks for new syncs of the copies of an upstream.
 	resync func(upstream string)
+	// others lists the keys, of now and before, of the accounts of the other
+	// generic upstreams.
+	others func(upstream string) map[string]string
+	// respelled tells whether a former version gave the DN of an account of
+	// the upstream another key; read, whether the copies of the upstream kept
+	// in the store were read.
+	respelled, read func(upstream string) bool
+	// at reads the accounts at the DNs from the directory itself; a DN
+	// without an entry has none.
+	at func(ctx context.Context, upstream string, scheme dirstate.KeyScheme, dns []string) ([]dirstate.Account, error)
 }
 
 // keyUpstream is the state of one generic upstream.
@@ -272,12 +296,20 @@ type keyUpstream struct {
 	guessed bool
 	// held is set when the typo guard kept the records where they are.
 	held *keyHeld
+	// text and shared are keyRecord.Text and keyRecord.Shared.
+	text   int
+	shared []sharedRecords
 }
 
 // keyHeld describes a move the guard did not do: too many accounts have
 // no value of the attribute or several.
 type keyHeld struct {
 	NoID, Total int
+}
+
+// take reads the stored record of the upstream.
+func (ku *keyUpstream) take(rec keyRecord) {
+	ku.from, ku.left, ku.former, ku.text, ku.shared = rec.Attr, rec.Left, rec.Former, rec.Text, rec.Shared
 }
 
 // keyMover keeps the schemes of the generic upstreams and moves records.
@@ -296,22 +328,24 @@ func newKeyMover(v *vaultState) *keyMover {
 	return &keyMover{v: v, ups: map[string]*keyUpstream{}}
 }
 
-// configure takes the generic upstreams of a started configuration in
-// vault mode; the stored scheme of an upstream still configured is kept.
+// configure takes the generic upstreams of a started configuration; the
+// stored scheme of an upstream still configured is kept. The own directory
+// of server.mode = standalone keys its accounts by entryUUID (ownKeys).
 func (k *keyMover) configure(cfg *config.Config, src *keySource) {
 	if k == nil {
 		return
 	}
 	k.mu.Lock()
 	ups := map[string]*keyUpstream{}
-	if cfg.Server.Mode == "vault" {
+	if cfg.Server.Mode != "standalone" {
 		for name, u := range cfg.Upstreams {
 			if u == nil || u.Kind != "generic" {
 				continue
 			}
 			ku := &keyUpstream{attr: u.IDAttribute}
 			if old := k.ups[name]; old != nil {
-				ku.from, ku.known, ku.left, ku.former = old.from, old.known, old.left, old.former
+				*ku = *old
+				ku.attr, ku.held = u.IDAttribute, nil
 			}
 			ups[name] = ku
 		}
@@ -336,7 +370,7 @@ func (k *keyMover) load() {
 	k.mu.Lock()
 	for name, ku := range k.ups {
 		if ku.known {
-			if ku.attr != ku.from {
+			if ku.waits() {
 				resync = append(resync, name)
 			}
 			continue
@@ -346,11 +380,12 @@ func (k *keyMover) load() {
 			k.v.logger().Error("key scheme of the records not read: the accounts of the directory wait", "upstream", name, "err", err)
 			continue
 		}
-		ku.from, ku.left, ku.former, ku.known = rec.Attr, rec.Left, rec.Former, true
+		ku.take(rec)
+		ku.known = true
 		if !rec.At.IsZero() || rec.Attr != "" {
 			noted[name] = rec
 		}
-		if ku.attr != ku.from {
+		if ku.waits() {
 			resync = append(resync, name)
 		}
 	}
@@ -454,7 +489,8 @@ func (k *keyMover) scheme(upstream string) dirstate.KeyScheme {
 	if ku == nil {
 		return dirstate.KeyScheme{}
 	}
-	s := dirstate.KeyScheme{Attr: ku.attr, Moving: !ku.known || ku.attr != ku.from, Unknown: !ku.known && !ku.guessed, Former: ku.former}
+	s := dirstate.KeyScheme{Attr: ku.attr, Moving: !ku.known || ku.attr != ku.from, Unknown: !ku.known && !ku.guessed, Former: ku.former,
+		OldText: !ku.known || ku.text < keyText}
 	if s.Moving {
 		s.From = ku.from
 	}
@@ -462,9 +498,11 @@ func (k *keyMover) scheme(upstream string) dirstate.KeyScheme {
 }
 
 // moving reports whether the accounts of an upstream wait for their
-// records.
+// records: until the records moved to the keys of the scheme, and, when a
+// former version gave the DN of one of them another key, until those moved.
 func (k *keyMover) moving(upstream string) bool {
-	return k.scheme(upstream).Moving
+	s := k.scheme(upstream)
+	return s.Moving || s.Respelling() && k.respelled(upstream)
 }
 
 // kick checks in the background whether a move can run.
@@ -480,11 +518,13 @@ func (k *keyMover) check() {
 	k.moveMu.Lock()
 	defer k.moveMu.Unlock()
 	k.mu.Lock()
-	var names, settled []string
+	var names, texts, settled []string
 	for name, ku := range k.ups {
 		switch {
 		case ku.known && ku.attr != ku.from:
 			names = append(names, name)
+		case ku.known && ku.text < keyText:
+			texts = append(texts, name)
 		case ku.known && len(ku.left) > 0:
 			settled = append(settled, name)
 		}
@@ -501,7 +541,16 @@ func (k *keyMover) check() {
 		if !ready {
 			continue
 		}
+		if accts, ready = k.withBlocked(name, scheme, accts, src); !ready {
+			continue
+		}
 		k.move(name, scheme, accts, src.everyone(name))
+	}
+	sort.Strings(texts)
+	for _, name := range texts {
+		if accts, ready := src.accounts(name, k.scheme(name)); ready && src.read(name) {
+			k.respell(name, accts, src.others(name))
+		}
 	}
 	for _, name := range settled {
 		scheme := k.scheme(name)
@@ -523,7 +572,7 @@ func (k *keyMover) adopt(name string, accts []dirstate.Account) {
 		if to == "" {
 			continue
 		}
-		for _, from := range append([]string{dirstate.AccountKey("", accts[i].DN)}, accts[i].LeftKeys...) {
+		for _, from := range append([]string{dirstate.AccountKey("", accts[i].DN), dirstate.FormerDNKey(accts[i].DN)}, accts[i].LeftKeys...) {
 			if locked[from] && from != to {
 				pairs[from] = to
 			}
@@ -558,34 +607,63 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 			"upstream", name, "attribute", scheme.Attr, "without", noID, "accounts", len(accts))
 		return
 	}
-	pairs := keyPairs(accts)
-	if h := k.v.history; h != nil {
-		// The sign-ins on their way to the store go there with the new keys.
-		h.h.Move(pairs)
-		if err := h.h.Flush(); err != nil {
-			log.Warn("sign-in history: records not written before the move", "err", err)
-		}
-	}
+	pairs, shared := keyPairs(accts)
+	k.flushHistory(pairs)
 	p, err := k.plan(name, pairs, everyone)
 	if err != nil {
 		log.Error("account records not moved to new keys", "upstream", name, "err", err)
 		return
 	}
-	rec := keyRecord{Attr: scheme.Attr, At: k.v.now().UTC(), Left: p.left}
+	rec := keyRecord{Attr: scheme.Attr, At: k.v.now().UTC(), Left: p.left, Text: keyText}
+	rec.Shared = k.sharedNow(name)
+	for _, key := range p.left {
+		if n := shared[key]; len(n) > 0 {
+			rec.Shared = append(rec.Shared, sharedRecords{At: rec.At, Accounts: slices.Sorted(slices.Values(n))})
+		}
+	}
 	if len(rec.Left) > 0 {
 		rec.Former = formerAttrs(scheme.Former, scheme.From)
 	}
-	raw, err := json.Marshal(rec)
+	moved, err := k.shift(name, &rec, formerAttrs(scheme.Former, scheme.From), p, pairs)
 	if err != nil {
 		log.Error("account records not moved to new keys", "upstream", name, "err", err)
 		return
+	}
+	k.v.ev.Emit(events.Event{Event: events.StoreKeysMigrated, Level: events.LevelMedium, Upstream: name,
+		Data: map[string]any{"upstream": name, "moved": moved, "left": len(rec.Left)}})
+	log.Info("account records moved to new keys", "upstream", name, "moved", moved, "left", len(rec.Left))
+}
+
+// flushHistory sends the sign-ins on their way to the store there with the
+// new keys of pairs.
+func (k *keyMover) flushHistory(pairs map[string]string) {
+	h := k.v.history
+	if h == nil {
+		return
+	}
+	h.h.Move(pairs)
+	if err := h.h.Flush(); err != nil {
+		k.v.logger().Warn("sign-in history: records not written before the move", "err", err)
+	}
+}
+
+// shift does the moves of p and writes rec, the scheme they lead to, in one
+// transaction; then what the process keeps of the records is read again. A
+// record whose new key is taken stays, and rec names its key with former,
+// the attributes of the schemes before. pairs are the new keys of the
+// accounts by their former ones. It returns how many accounts moved.
+func (k *keyMover) shift(name string, rec *keyRecord, former string, p movePlan, pairs map[string]string) (int, error) {
+	log := k.v.logger()
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		return 0, err
 	}
 	var done, taken []store.Move
 	err = k.v.alone(func() error {
 		var err error
 		done, taken, err = k.v.st.MoveKeysThen(p.moves, []store.Record{{Bucket: store.BucketSettings, Key: keySettingPrefix + name, Value: raw}},
 			func(tx *store.Tx, done []store.Move) error {
-				if err := noteKeyAttr(tx, name, rec); err != nil {
+				if err := noteKeyAttr(tx, name, *rec); err != nil {
 					return err
 				}
 				if err := signin.Moved(tx, rec.At, p.signIns); err != nil {
@@ -596,12 +674,11 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 		return err
 	})
 	if err != nil {
-		log.Error("account records not moved to new keys", "upstream", name, "err", err)
-		return
+		return 0, err
 	}
 	if len(taken) > 0 {
-		rec.Left, rec.Former = p.mergeLeft(taken), formerAttrs(scheme.Former, scheme.From)
-		if err := k.noteLeft(name, rec); err != nil {
+		rec.Left, rec.Former = mergeLeft(rec.Left, p.taken(taken)), former
+		if err := k.noteLeft(name, *rec); err != nil {
 			log.Warn("records left under their former keys not noted", "upstream", name, "err", err)
 		}
 	}
@@ -621,13 +698,12 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 	k.v.seenMoved(pairs)
 	k.mu.Lock()
 	if ku := k.ups[name]; ku != nil {
-		ku.from, ku.left, ku.former, ku.held = scheme.Attr, rec.Left, rec.Former, nil
+		ku.take(*rec)
+		ku.held = nil
 	}
 	k.mu.Unlock()
 	k.leftBlocks()
-	k.v.ev.Emit(events.Event{Event: events.StoreKeysMigrated, Level: events.LevelMedium, Upstream: name,
-		Data: map[string]any{"upstream": name, "moved": len(moved), "left": len(rec.Left)}})
-	log.Info("account records moved to new keys", "upstream", name, "moved", len(moved), "left", len(rec.Left))
+	return len(moved), nil
 }
 
 // noteLeft writes the record of a scheme again, with what a taken key
@@ -675,24 +751,30 @@ func keyGuardHolds(g dirstate.Guard, noID, total int) bool {
 }
 
 // keyPairs maps the former key of every account to its new one. A former
-// key two accounts share names neither: its records stay.
-func keyPairs(accts []dirstate.Account) map[string]string {
-	pairs, dup := map[string]string{}, map[string]bool{}
+// key two accounts share names neither: its records stay, and shared tells
+// the accounts by that key.
+func keyPairs(accts []dirstate.Account) (pairs map[string]string, shared map[string][]string) {
+	pairs = map[string]string{}
+	names := map[string][]string{}
 	for i := range accts {
 		a := &accts[i]
 		to := a.Key()
 		if a.PrevKey == "" || to == "" {
 			continue
 		}
-		if cur, ok := pairs[a.PrevKey]; ok && cur != to {
-			dup[a.PrevKey] = true
+		if cur, ok := pairs[a.PrevKey]; !ok || cur != to {
+			names[a.PrevKey] = append(names[a.PrevKey], a.Name())
 		}
 		pairs[a.PrevKey] = to
 	}
-	for k := range dup {
-		delete(pairs, k)
+	shared = map[string][]string{}
+	for k, n := range names {
+		if len(n) > 1 {
+			delete(pairs, k)
+			shared[k] = n
+		}
 	}
-	return pairs
+	return pairs, shared
 }
 
 // movePlan is what a move does.
@@ -712,16 +794,22 @@ type movePlan struct {
 // account is the former account key of a counted move; "" for another one.
 func (p *movePlan) account(m store.Move) string { return p.accounts[[2]string{m.Bucket, m.From}] }
 
-// mergeLeft adds to left the accounts of the moves a taken key stopped.
-func (p *movePlan) mergeLeft(taken []store.Move) []string {
-	left := slices.Clone(p.left)
-	for _, m := range taken {
-		if a := p.account(m); a != "" && !slices.Contains(left, a) {
-			left = append(left, a)
+// taken are the former account keys of the moves a taken key stopped.
+func (p *movePlan) taken(moves []store.Move) []string {
+	var out []string
+	for _, m := range moves {
+		if a := p.account(m); a != "" {
+			out = append(out, a)
 		}
 	}
-	sort.Strings(left)
-	return left
+	return out
+}
+
+// mergeLeft unites two lists of keys.
+func mergeLeft(left, more []string) []string {
+	out := slices.Concat(left, more)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // plan lists the moves of the records whose account key is a former key of
@@ -910,7 +998,7 @@ func (d *daemon) keySource() *keySource {
 			g.reps = append(g.reps, sp)
 		}
 	}
-	return &keySource{accounts: g.accounts, everyone: g.everyone, resync: g.resync}
+	return &keySource{accounts: g.accounts, everyone: g.everyone, resync: g.resync, others: g.others, respelled: g.respelled, read: g.read, at: d.accountsAt}
 }
 
 // accounts unites the accounts of the copies of up and of the selection;

@@ -736,13 +736,7 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 		v.commit(d.cfg, d.log)
 		v.setDirectory(d.cfg.Directory)
 		v.keys.configure(d.cfg, d.keySource())
-		var disks []*replicaDisk
-		for _, sp := range d.profiles {
-			if sp.cache != nil && sp.cache.disk != nil {
-				disks = append(disks, sp.cache.disk)
-			}
-		}
-		v.registerReplicas(disks)
+		v.registerReplicas(d.followedCopies())
 		var own []ownReplica
 		for _, sp := range d.profiles {
 			if sp.cache != nil && sp.cache.replica != nil {

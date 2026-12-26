@@ -43,6 +43,7 @@ var alertCauses = map[string]alertCause{
 	core.AlertBreached:    {"overview.alert.breached", pathSettings + "#bp-h", "overview.alert.breached_open"},
 	core.AlertTechnical:   {"overview.alert.technical", pathTechLogins, "overview.alert.technical_open"},
 	core.AlertProxy:       {title: "overview.alert.proxy"},
+	core.AlertRecords:     {"overview.alert.records", pathUsers, "overview.alert.records_open"},
 }
 
 // backupAhead is the reason of the alert about copies named with a time
@@ -83,6 +84,9 @@ var reasonTexts = map[string]map[string]string{
 	core.AlertSeal:   sealReasons,
 	core.AlertEnded:  endedReasons,
 }
+
+// recordReasons say what is wrong with the records of accounts.
+var recordReasons = map[string]string{"shared": "overview.alert.records_shared"}
 
 // alertPages name the web application of the alert about a proxy.
 var alertPages = map[string]string{"portal": "signins.app.portal", "admin": "signins.app.admin"}
@@ -137,6 +141,10 @@ func (h *Handler) alertDetail(r *http.Request, p *overviewPage, ov core.Overview
 	case core.AlertBackup, core.AlertSeal, core.AlertEnded:
 		if key := reasonTexts[a.Cause][a.Reason]; key != "" {
 			v.Text = p.T(key, "log", p.logName(a.Object))
+		}
+	case core.AlertRecords:
+		if key := recordReasons[a.Reason]; key != "" {
+			v.Text = p.T(key, "accounts", a.Object)
 		}
 	case core.AlertBreached:
 		v.Text = p.T("overview.alert.breached_text")

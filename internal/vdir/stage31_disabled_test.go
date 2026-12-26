@@ -24,7 +24,7 @@ func (f *fixture) disabledFilter(t *testing.T) {
 	f.d.rules.Disabled = flt
 	f.setAttr(t, aliceUp, "uid", "alice.adams")
 	if f.d.o.Access != nil {
-		f.d.o.Access.Keys = func() dirstate.KeyScheme { return dirstate.KeyScheme{} }
+		f.d.o.Keys = func() dirstate.KeyScheme { return dirstate.KeyScheme{} }
 		f.resync(t)
 	}
 }

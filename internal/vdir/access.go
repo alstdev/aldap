@@ -10,12 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
 	"aldap/internal/dirstate"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/listener"
+	"aldap/internal/profile"
 	"aldap/internal/upstream"
 )
 
@@ -29,10 +31,11 @@ const (
 // serviceAttrList lists the service attributes of an account the copy
 // keeps (SPEC §17.1): for Active Directory the names and the access
 // state, lockoutTime only with directory.respect_lockout; for kind =
-// generic the names alone, with the attributes of the key scheme.
+// generic the names alone, with the attributes of the key scheme. A copy
+// without the access state keeps those of the key scheme only.
 func (d *Directory) serviceAttrList(keys dirstate.KeyScheme) []string {
 	if d.o.Access == nil {
-		return nil
+		return keys.Attrs()
 	}
 	if d.rules.Kind != "ad" {
 		out := append([]string{attrUID, attrMail}, keys.Attrs()...)
@@ -81,6 +84,7 @@ func withAttrs(attrs, extra []string) []string {
 func (d *Directory) serviceFields(e upstream.Entry, keys dirstate.KeyScheme) dirstate.Account {
 	a := dirstate.Account{GUID: d.entryGUID(e), DN: e.DN}
 	if d.o.Access == nil {
+		keys.Apply(&a, e.Get)
 		return a
 	}
 	if d.rules.Kind != "ad" {
@@ -104,10 +108,19 @@ func (d *Directory) serviceFields(e upstream.Entry, keys dirstate.KeyScheme) dir
 // keyScheme is how the records of the accounts of a generic upstream are
 // keyed now (SPEC §16.1); the zero scheme keys them by DN.
 func (d *Directory) keyScheme() dirstate.KeyScheme {
-	if d.o.Access == nil || d.o.Access.Keys == nil || d.rules.Kind == "ad" {
+	if d.o.Keys == nil || d.rules.Kind == "ad" {
 		return dirstate.KeyScheme{}
 	}
-	return d.o.Access.Keys()
+	return d.o.Keys()
+}
+
+// keysWait reports that the records of the accounts wait for their keys
+// (Options.Waits).
+func (d *Directory) keysWait() bool {
+	if d.o.Waits == nil || d.rules.Kind == "ad" {
+		return d.keyScheme().Moving
+	}
+	return d.o.Waits()
 }
 
 // withKeyAttrs adds to the attributes of a lookup those that tell the
@@ -359,8 +372,14 @@ func ExpiryDiff(cur, next any) dirstate.ExpiryDiff {
 	return dirstate.CompareExpiry(replicaAccounts(cur), replicaAccounts(next))
 }
 
-// replicaFormat is the version of the encoded copy.
-const replicaFormat = 1
+// Versions of the encoded copy. In replicaFormatText, of the versions before
+// 0.109.0, the groups of a user stand under the text of the DN with its
+// values not escaped (ldapfilter.DN.FormerCanonical), which two users may
+// share.
+const (
+	replicaFormat     = 2
+	replicaFormatText = 1
+)
 
 // replicaFile is the encoded copy. gob keeps attribute values byte for
 // byte (binary values such as objectGUID included).
@@ -431,7 +450,7 @@ func (d *Directory) DecodeReplica(b []byte) (any, int, error) {
 	if err := gob.NewDecoder(bytes.NewReader(b)).Decode(&f); err != nil {
 		return nil, 0, fmt.Errorf("decode replica: %w", err)
 	}
-	if f.Format != replicaFormat {
+	if f.Format != replicaFormat && f.Format != replicaFormatText {
 		return nil, 0, fmt.Errorf("decode replica: format %d, want %d", f.Format, replicaFormat)
 	}
 	mem := &membership{userGroups: f.UserGroups, rdns: f.RDNs, byName: map[string]*groupData{}}
@@ -467,8 +486,47 @@ func (d *Directory) DecodeReplica(b []byte) (any, int, error) {
 	for i, u := range f.Users {
 		rd.users[i] = replicaUser{rdn: u.RDN, full: &entry{dn: u.DN, attrs: u.Attrs}, guid: u.GUID, up: u.Up, acct: u.Acct}
 	}
+	if f.Format == replicaFormatText {
+		d.rekeyGroups(rd)
+	}
 	rd.index()
 	return rd, len(rd.users), nil
+}
+
+// rekeyGroups puts the groups of a copy in replicaFormatText under the
+// present keys of their members, and leaves a user no group of another one
+// with the same former text of the DN.
+func (d *Directory) rekeyGroups(rd *replicaData) {
+	mem, former := rd.mem, rd.mem.userGroups
+	mem.userGroups = map[string][]string{}
+	for _, gd := range mem.groups {
+		for i := range gd.members {
+			m := &gd.members[i]
+			if strings.HasPrefix(m.key, dnKeyPrefix) {
+				m.key = dnKeyPrefix + canonicalDN(m.up)
+			}
+			mem.userGroups[m.key] = append(mem.userGroups[m.key], gd.g.DN)
+		}
+	}
+	for _, g := range mem.userGroups {
+		sort.Strings(g)
+	}
+	for i := range rd.users {
+		u := &rd.users[i]
+		dn, err := ldapfilter.ParseDN(u.up)
+		if err != nil || d.rules.Kind == "ad" && u.guid != "" {
+			continue
+		}
+		text, _ := dn.FormerCanonical()
+		groups := mem.userGroups[dnKeyPrefix+dn.Canonical()]
+		if slices.Equal(groups, former[dnKeyPrefix+text]) {
+			continue
+		}
+		own := slices.DeleteFunc(slices.Clone(u.full.get(profile.AttrMemberOf)), func(v string) bool { return !slices.Contains(groups, v) })
+		if len(own) > 0 || u.full.get(profile.AttrMemberOf) != nil {
+			u.full.set(profile.AttrMemberOf, own...)
+		}
+	}
 }
 
 // ownRefused reports an account of the own directory without access now

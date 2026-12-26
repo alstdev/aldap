@@ -48,6 +48,9 @@ type replicaData struct {
 	// copy read from the directory in this process (not from replica.db).
 	keys   dirstate.KeyScheme
 	synced bool
+	// respelled is set when a former version gave the DN of a user another
+	// record key (dirstate.FormerDNKey).
+	respelled bool
 }
 
 // ReplicaKeyScheme returns the key scheme a copy of the profile was read
@@ -59,6 +62,13 @@ func ReplicaKeyScheme(data any) (dirstate.KeyScheme, bool) {
 		return dirstate.KeyScheme{}, false
 	}
 	return rd.keys, rd.synced
+}
+
+// ReplicaRespelled reports whether a former version gave the DN of a user
+// of a copy of the profile another record key (dirstate.FormerDNKey).
+func ReplicaRespelled(data any) bool {
+	rd, ok := data.(*replicaData)
+	return ok && rd != nil && rd.respelled
 }
 
 type replicaUser struct {
@@ -82,6 +92,7 @@ func (rd *replicaData) index() {
 		if dn, err := ldapfilter.ParseDN(u.up); err == nil {
 			rd.byUp[dn.Canonical()] = i
 		}
+		rd.respelled = rd.respelled || u.acct.GUID == "" && dirstate.FormerDNKey(u.up) != ""
 		if u.acct.NoID {
 			continue // no key: unknown to the binds of local profiles (SPEC §16.1)
 		}

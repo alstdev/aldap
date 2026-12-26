@@ -105,6 +105,30 @@ func AccountKey(guid, dn string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// FormerDNKey is the record key a former version (before 0.109.0) gave to
+// an account with this DN, when it is another one than AccountKey gives now;
+// "" otherwise. That version did not escape the values of the DN, so
+// accounts with different DNs may share the key: records found under it are
+// taken as those of one account only by the move of the records (SPEC
+// §16.1), and a block or a lock under it refuses all of them.
+func FormerDNKey(dn string) string {
+	// Without a backslash every comma and plus joins two parts, and each
+	// part has one equals sign: an additional one is in a value.
+	if !strings.Contains(dn, `\`) && strings.Count(dn, "=") == 1+strings.Count(dn, ",")+strings.Count(dn, "+") {
+		return ""
+	}
+	p, err := ldapfilter.ParseDN(dn)
+	if err != nil {
+		return ""
+	}
+	text, differs := p.FormerCanonical()
+	if !differs {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(strings.ToLower(text)))
+	return hex.EncodeToString(sum[:])
+}
+
 // hashKeyLen is the length of a key made of a DN or of a value of
 // id_attribute (hex SHA-256).
 const hashKeyLen = 2 * sha256.Size
@@ -132,7 +156,15 @@ type KeyScheme struct {
 	// before: records whose account was in no copy when they moved stayed
 	// under those keys (Account.LeftKeys).
 	Former string
+	// OldText says that records keyed by a DN are still under the key a
+	// former version gave it (FormerDNKey), where that is another one.
+	OldText bool
 }
+
+// Respelling reports that the records of the accounts whose DN had another
+// key in a former version wait for the move to the one of now, while the
+// scheme itself stays.
+func (k KeyScheme) Respelling() bool { return k.OldText && !k.Moving && k.Attr == "" }
 
 // former are the attributes of Former the scheme does not use itself.
 func (k KeyScheme) former() []string {
@@ -178,6 +210,9 @@ func (k KeyScheme) Apply(a *Account, values func(attr string) []string) {
 	a.Unsure = k.Unknown
 	if k.From == "" {
 		a.PrevKey = AccountKey("", a.DN)
+		if key := FormerDNKey(a.DN); key != "" && k.OldText {
+			a.PrevKey = key
+		}
 	} else if v := values(k.From); len(v) == 1 && v[0] != "" {
 		a.PrevKey = IDKey(v[0])
 	}
@@ -436,7 +471,7 @@ func (b *Blocks) of(a *Account, now time.Time) (Block, bool) {
 	if blk, ok := b.ofKey(a.Key(), now); ok {
 		return blk, true
 	}
-	if blk, ok := b.ofKey(AccountKey("", a.DN), now); ok {
+	if blk, ok := b.ofDNKeys(a.DN, now); ok {
 		return blk, true
 	}
 	if len(b.left) > 0 {
@@ -468,19 +503,31 @@ func (b *Blocks) ofKey(key string, now time.Time) (Block, bool) {
 	return blk, true
 }
 
+// ofDNKeys is the active block under the key of the DN or under the one a
+// former version gave it (FormerDNKey); the caller holds mu.
+func (b *Blocks) ofDNKeys(dn string, now time.Time) (Block, bool) {
+	if blk, ok := b.ofKey(AccountKey("", dn), now); ok {
+		return blk, true
+	}
+	if key := FormerDNKey(dn); key != "" {
+		return b.ofKey(key, now)
+	}
+	return Block{}, false
+}
+
 // ofDN is the active block of the objectGUID or the DN, or the one whose
 // record names the DN; the caller holds mu.
 func (b *Blocks) ofDN(guid, dn string, now time.Time) (Block, bool) {
 	if len(b.byKey) == 0 {
 		return Block{}, false
 	}
-	if blk, ok := b.ofKey(AccountKey(guid, dn), now); ok {
-		return blk, true
-	}
 	if guid != "" {
-		if blk, ok := b.ofKey(AccountKey("", dn), now); ok {
+		if blk, ok := b.ofKey(AccountKey(guid, dn), now); ok {
 			return blk, true
 		}
+	}
+	if blk, ok := b.ofDNKeys(dn, now); ok {
+		return blk, true
 	}
 	if dn == "" {
 		return Block{}, false

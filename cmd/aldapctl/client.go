@@ -355,6 +355,7 @@ const (
 	alertBreached    = "breached_list"
 	alertTechnical   = "technical_login"
 	alertProxy       = "proxy_address"
+	alertRecords     = "account_records"
 
 	backupStale = "stale"
 	backupAhead = "ahead"

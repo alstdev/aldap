@@ -25,7 +25,14 @@ const (
 	// AlertProxy: a web container names a reverse proxy as the browser of
 	// its people (SPEC §20.3).
 	AlertProxy = "proxy_address"
+	// AlertRecords: records of accounts that nobody can be given (SPEC
+	// §16.1). For the role admin only.
+	AlertRecords = "account_records"
 )
+
+// RecordsShared is a reason of AlertRecords: several accounts had the
+// records in common, so they belong to nobody now.
+const RecordsShared = "shared"
 
 // Reasons of AlertEnded and of ended_access_failed.
 const (
@@ -38,7 +45,7 @@ const (
 )
 
 // AlertCauses lists every cause in the order the alerts are shown.
-var AlertCauses = []string{AlertDirectory, AlertStoreLocked, AlertBackup, AlertLockdown, AlertAttack, AlertHeld, AlertDisk, AlertSeal, AlertEnded, AlertBreached, AlertTechnical, AlertProxy}
+var AlertCauses = []string{AlertDirectory, AlertStoreLocked, AlertBackup, AlertLockdown, AlertAttack, AlertHeld, AlertDisk, AlertSeal, AlertEnded, AlertBreached, AlertTechnical, AlertProxy, AlertRecords}
 
 // Reasons of AlertBackup besides those of store_backup_failed.
 const (
@@ -55,14 +62,16 @@ type Alert struct {
 	Since time.Time `json:"since"`
 	// Object is what the alert is about: the name of the directory
 	// ([upstream]), the profile, the kind of the attack, the volume (store,
-	// backup, events, seals), or the web application (portal, admin).
+	// backup, events, seals), the web application (portal, admin), or the
+	// accounts of AlertRecords.
 	Object string `json:"object,omitempty"`
 	// Reason says why: refused for a directory that refuses the service
 	// account, the reason of store_locked or of store_backup_failed,
 	// SealNotSet, SealUnavailable or SealMismatch, or EndedUnavailable,
-	// EndedDamaged or EndedMissing.
+	// EndedDamaged or EndedMissing, or RecordsShared.
 	Reason string `json:"reason,omitempty"`
-	// Accounts and Addresses count what an attack touches.
+	// Accounts and Addresses count what an attack touches; Accounts is also
+	// the number of the accounts of AlertRecords.
 	Accounts  int `json:"accounts,omitempty"`
 	Addresses int `json:"addresses,omitempty"`
 	// Address is the address the wrong passwords of a technical login come
@@ -80,7 +89,7 @@ func AlertsBelowAdmin(all []Alert) []Alert {
 	out := make([]Alert, 0, len(all))
 	for i := range all {
 		switch all[i].Cause {
-		case AlertSeal, AlertEnded, AlertBreached, AlertTechnical, AlertProxy:
+		case AlertSeal, AlertEnded, AlertBreached, AlertTechnical, AlertProxy, AlertRecords:
 		default:
 			out = append(out, all[i])
 		}

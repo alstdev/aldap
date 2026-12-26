@@ -163,6 +163,14 @@ func TestLogCheck_Access(t *testing.T) {
 	if want := cat.T("overview.alert.proxy_text", "page", cat.T("signins.app.portal"), "address", "192.0.2.10"); !strings.Contains(r.body, want) {
 		t.Errorf("the alert does not name the page and the address: want %q", want)
 	}
+	e.core.set(func(f *fakeCore) {
+		f.alerts = []core.Alert{{Cause: core.AlertRecords, Since: testNow, Object: "other.one, vera.hill", Reason: "shared", Accounts: 2}}
+	})
+	r = e.get(pathHome)
+	e.has(r, "overview.alert.records", "overview.alert.records_open")
+	if want := cat.T("overview.alert.records_shared", "accounts", "other.one, vera.hill"); !strings.Contains(r.body, want) {
+		t.Errorf("the alert does not name the people: want %q", want)
+	}
 	r = e.get(pathLogCheck)
 	if r.Code != http.StatusOK {
 		t.Fatalf("without the section: %d", r.Code)

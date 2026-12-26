@@ -339,13 +339,21 @@ func (r RDN) Equal(o RDN) bool {
 }
 
 func (r RDN) canon() string {
+	return r.canonWith(canonEscaper.Replace)
+}
+
+func (r RDN) canonWith(value func(string) string) string {
 	keys := make([]string, len(r.AVAs))
 	for i, a := range r.AVAs {
-		keys[i] = canonType(a.Type) + "=" + canonValue(a.Value)
+		keys[i] = canonType(a.Type) + "=" + value(canonValue(a.Value))
 	}
 	sort.Strings(keys)
 	return strings.Join(keys, "+")
 }
+
+// canonEscaper escapes in a value what joins the parts of a canonical
+// text, so that two different names never have one text.
+var canonEscaper = strings.NewReplacer(`\`, `\\`, ",", `\,`, "+", `\+`, "=", `\=`)
 
 // typeAliases maps the numeric OIDs and long names of the attribute types
 // RFC 4514 §3 lists for DNs to their short names (RFC 4519): a directory
@@ -418,7 +426,9 @@ func (d *DN) HasHex() bool {
 }
 
 // Canonical returns a lower-cased, space-folded key suitable for map
-// lookups and rate-limit keys; equal DNs have equal Canonical strings.
+// lookups and rate-limit keys: two DNs have the same Canonical string
+// exactly when they are equal. The characters that join the parts of the
+// text are escaped in the values.
 func (d *DN) Canonical() string {
 	if d == nil {
 		return ""
@@ -428,6 +438,22 @@ func (d *DN) Canonical() string {
 		parts[i] = r.canon()
 	}
 	return strings.Join(parts, ",")
+}
+
+// FormerCanonical returns the text Canonical gave before it escaped the
+// values (versions before 0.109.0), and whether it differs from the one of
+// now. Two different DNs may share it: it only finds what a former version
+// kept under it.
+func (d *DN) FormerCanonical() (text string, differs bool) {
+	if d == nil {
+		return "", false
+	}
+	parts := make([]string, len(d.RDNs))
+	for i, r := range d.RDNs {
+		parts[i] = r.canonWith(func(v string) string { return v })
+	}
+	text = strings.Join(parts, ",")
+	return text, text != d.Canonical()
 }
 
 // IsUnder reports whether d equals base or lies below it. Every DN is

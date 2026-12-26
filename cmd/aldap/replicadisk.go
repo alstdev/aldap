@@ -20,12 +20,14 @@ import (
 // as its profileCache.
 //
 // In server.mode = proxy the copy stays in memory: only the accounts that
-// appear in it and leave it are followed (SPEC §35.5).
+// appear in it and leave it are followed (SPEC §35.5), of a profile that
+// checks a 2FA code; another one only tells the keys of its accounts.
 type replicaDisk struct {
 	v       *vaultState
 	profile string
 	// memory: nothing is written to replica.db (server.mode = proxy).
-	memory bool
+	// keysOnly: nor is anybody followed.
+	memory, keysOnly bool
 	// upstream names the directory the copy is read from.
 	upstream string
 	fp       string
@@ -44,11 +46,14 @@ type replicaDisk struct {
 // disk was read waits for load; a copy that load held for review against
 // the copy from disk is not written.
 func (p *replicaDisk) save(s *cache.Snapshot) {
+	defer p.v.keys.kick() // a copy read with the scheme may complete a move
+	if p.keysOnly {
+		return
+	}
 	if p.memory {
 		p.follow(s.Data)
 		return
 	}
-	defer p.v.keys.kick() // a copy read with the scheme may complete a move
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !p.read {
@@ -135,6 +140,14 @@ func (p *replicaDisk) load() {
 	}
 }
 
+// wasRead reports whether load looked for the copy on disk; a copy that is
+// only in memory has none.
+func (p *replicaDisk) wasRead() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.read || p.memory || p.keysOnly
+}
+
 // readDisk decodes the copy on disk (nil: none for this configuration, or
 // not readable).
 func (p *replicaDisk) readDisk(d *vdir.Directory) *cache.Snapshot {
@@ -182,15 +195,24 @@ func (v *vaultState) setDirectory(c config.Directory) {
 	v.guardCfg.Store(&dirstate.Guard{Percent: c.GuardPercent, MinUsers: c.GuardMinUsers, RespectLockout: c.RespectLockout})
 }
 
+// followedCopies are the keepers of the copies whose accounts are followed.
+func (d *daemon) followedCopies() []*replicaDisk {
+	var disks []*replicaDisk
+	for _, sp := range d.profiles {
+		if sp.cache != nil && sp.cache.disk != nil && !sp.cache.disk.keysOnly {
+			disks = append(disks, sp.cache.disk)
+		}
+	}
+	return disks
+}
+
 // registerReplicas makes the copies of a started generation the ones the
 // store serves and loads those still empty.
 func (v *vaultState) registerReplicas(disks []*replicaDisk) {
 	v.repMu.Lock()
 	v.replicas = disks
 	v.repMu.Unlock()
-	for _, p := range disks {
-		p.load()
-	}
+	v.loadReplicas()
 }
 
 // loadReplicas runs after an unlock: pending copies are written and empty
@@ -202,6 +224,7 @@ func (v *vaultState) loadReplicas() {
 	for _, p := range disks {
 		p.load()
 	}
+	v.keys.kick() // a move may wait for the copies on disk
 }
 
 // vaultMode reports server.mode = vault.
@@ -213,8 +236,9 @@ func (v *vaultState) vaultMode() bool {
 
 // replicaOptions completes the options of a new replica: in vault mode
 // the guard and the copy on disk, in proxy mode, for a profile that checks
-// a 2FA code, the accounts that leave the copy. It returns the keeper of
-// the copy (nil for the other profiles and without [store]).
+// a 2FA code, the accounts that leave the copy, for another one the keys of
+// its accounts (SPEC §16.1). It returns the keeper of the copy (nil for the
+// own directory and without [store]).
 func (v *vaultState) replicaOptions(name, fp string, p *config.Profile, o *cache.ReplicaOptions) *replicaDisk {
 	if v == nil {
 		return nil
@@ -224,10 +248,12 @@ func (v *vaultState) replicaOptions(name, fp string, p *config.Profile, o *cache
 	case v.vaultMode():
 		o.Guard = v.guard
 		o.Expiry = v.expiry
-	case v.own == nil && p.DirectoryCode():
+	case v.own != nil:
+		return nil
+	case p.DirectoryCode():
 		k.memory = true
 	default:
-		return nil
+		k.keysOnly = true
 	}
 	o.OnApply = k.save
 	return k

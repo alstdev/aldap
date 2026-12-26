@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"aldap/internal/config"
@@ -96,7 +97,7 @@ func (v *vaultState) syncAdmins(ctx context.Context, src dirstate.AdminSource, g
 		return false
 	}
 	v.setSelection(admins)
-	if !src.Keys.Moving {
+	if !src.Keys.Moving && (!src.Keys.Respelling() || !respelledAdmins(before) && !respelledAdmins(admins)) {
 		// While the records move to new keys a record under a former key
 		// is not a lost role: the drop waits for the next sync. The
 		// record of a lost role reads the console password first.
@@ -110,6 +111,12 @@ func (v *vaultState) syncAdmins(ctx context.Context, src dirstate.AdminSource, g
 	v.keys.kick() // a selection read with the scheme may complete a move
 	log.Info("administrator selection synced", "accounts", len(admins))
 	return true
+}
+
+// respelledAdmins reports whether a former version gave the DN of one of
+// the administrators another record key.
+func respelledAdmins(admins []dirstate.Admin) bool {
+	return slices.ContainsFunc(admins, func(a dirstate.Admin) bool { return respelledAccount(&a.Account) })
 }
 
 // selectionKeys returns the selection read in this process and the key

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.109.0]
+- **`id_attribute` of a generic directory has effect in `proxy` mode with `[store]` too**: an Insigno block holds after `server.mode` is changed in either direction, and for a person moved to another place of the directory. `aldap check` and «Overview» warn there as well when the attribute is empty.
+- **Accounts whose names hold a comma, a plus sign, an equals sign or a backslash have keys of their own** in the store, in the groups and in the copies of the directory.
+- A trusted system can name the people of a generic directory by `id` and `pairing` in `proxy` mode as well, once `id_attribute` is set.
+- **What to check during the update:**
+  - `proxy` with `[store]` and a generic directory: when `id_attribute` is set there already, the blocks move to it after the first sync (event `store_keys_migrated`); when it is empty, set an attribute with a stable unique value, such as `entryUUID`;
+  - a generic directory without `id_attribute` and with such names: the records of these accounts move once, after the first sync of every application of the directory. Until then sign-ins with an Insigno password and the user page of this directory answer «unavailable» for a short while;
+  - «Overview» shows the alert «Account records without an owner»: send the people it names a link to set a password, and let them connect 2FA again.
+
 ## [0.108.0]
 - The limits of a request over LDAP cover the values of request controls as well. Applications notice nothing.
 

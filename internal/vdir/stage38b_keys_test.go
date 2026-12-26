@@ -27,7 +27,8 @@ func noCopyKeys(t *testing.T, scheme *dirstate.KeyScheme, muts ...func(p *config
 			m(p)
 		}
 	})
-	f.d.o.Access = &AccessOptions{Keys: func() dirstate.KeyScheme { return *scheme }}
+	f.d.o.Access = &AccessOptions{}
+	f.d.o.Keys = func() dirstate.KeyScheme { return *scheme }
 	f.d.rules.Kind = "generic"
 	for _, u := range []struct{ dn, name, id string }{{aliceUp, "alice.adams", "E-1"}, {bobUp, "bob.brown", "E-2"}} {
 		f.setAttr(t, u.dn, "uid", u.name)

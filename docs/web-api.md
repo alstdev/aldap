@@ -319,9 +319,9 @@ list is refused.
 - `alerts` of `GET session` and of the answers to a sign-in and to `POST step-up` are the alerts that
   hold now (SPEC §42.2). The role `admin` gets what each is about; the roles below it get `cause` and
   `since` only, one of each cause with the earliest time, and nothing of `log_seal`,
-  `ended_access`, `breached_list`, `technical_login` and `proxy_address`: the log of actions with
-  personal data, the list of deleted and blocked people, the check of passwords and the addresses of
-  applications and proxies are for `admin`.
+  `ended_access`, `breached_list`, `technical_login`, `proxy_address` and `account_records`: the log
+  of actions with personal data, the list of deleted and blocked people, the check of passwords, the
+  addresses of applications and proxies and the records of accounts are for `admin`.
 - A refusal has `error`, `code` and the fields a form needs, no more.
 
 What `admin` sees without the permission of the server (SPEC §33.3): every value of the key of

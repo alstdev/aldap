@@ -27,8 +27,9 @@ func (d *Directory) storedKey(a *dirstate.Account) string {
 }
 
 // inactiveRefusal is the reason the lock for inactivity refuses the
-// account by: its key, the former one while the records move, or a key of
-// an earlier scheme the lock stayed under (SPEC §16.1).
+// account by: its key, the former one while the records move, the one a
+// former version gave its DN, or a key of an earlier scheme the lock stayed
+// under (SPEC §16.1).
 func (d *Directory) inactiveRefusal(a *dirstate.Account) upstream.Reason {
 	for _, key := range []string{a.Key(), a.PrevKey} {
 		if key == "" {
@@ -40,6 +41,11 @@ func (d *Directory) inactiveRefusal(a *dirstate.Account) upstream.Reason {
 	}
 	if a.GUID != "" {
 		return ""
+	}
+	if key := dirstate.FormerDNKey(a.DN); key != "" {
+		if r := d.o.Inactive.Refusal(key, d.rules.Name); r != "" {
+			return upstream.Reason(r)
+		}
 	}
 	for _, key := range append([]string{dirstate.AccountKey("", a.DN)}, a.LeftKeys...) {
 		if r := d.o.Inactive.LeftRefusal(key, d.rules.Name); r != "" {

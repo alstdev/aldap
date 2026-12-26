@@ -117,6 +117,7 @@ const (
 	AlertBreached    = "breached_list"
 	AlertTechnical   = "technical_login"
 	AlertProxy       = "proxy_address"
+	AlertRecords     = "account_records"
 )
 
 // Alert is one of them: what it is about (a directory, an application, a

@@ -86,8 +86,8 @@ approve_by = ["portal", "api:Messenger"]
 
 - The system gets only the requests of people it can name. An address or a name that two accounts share
   names nobody.
-- A generic directory without `id_attribute`, and any generic directory in `proxy`, gives no constant
-  identifier: `id` and `pairing` name nobody there, and `aldap check` says so.
+- A generic directory without `id_attribute` gives no constant identifier: `id` and `pairing` name nobody
+  there, and `aldap check` says so.
 - `objectGUID` is written as a UUID, `01234567-89ab-cdef-0123-456789abcdef`. The value of `id_attribute` is
   compared exactly, everything else without case.
 

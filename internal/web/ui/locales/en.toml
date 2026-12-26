@@ -373,6 +373,9 @@ technical_text = "Application {app}, its address {address}: {failures}. The addr
 technical_open = "Open the technical accounts"
 proxy = "The address of a proxy is seen instead of people's addresses"
 proxy_text = "{page}, address of the proxy {address}. Everybody who signs in through it shares one limit of failed attempts, so a stranger can close the sign-in for all of them for a while. Set the proxy to send the header X-Forwarded-For. If the address belongs to people and not to a proxy, take it out of trusted_proxies of the web container. When addresses of people arrive, this alert goes away by itself."
+records = "Account records without an owner"
+records_shared = "These people had their records in common, and it is not known whose they are: {accounts}. Nobody can sign in with those Insigno passwords and that 2FA any more. Send each of these people a link to set a password, and let them connect 2FA again."
+records_open = "Open the people"
 settings = "Open the setting"
 unknown = "The server needs attention"
 [overview.alert.volume]

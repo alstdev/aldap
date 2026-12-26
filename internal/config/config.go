@@ -639,7 +639,7 @@ type Upstream struct {
 	HealthCheck           string        `toml:"health_check" doc:"Health check kind: rootdse, bind or search."`
 	PageSize              int           `toml:"page_size" doc:"Page size for the paged results control."`
 	AuditServiceAccount   bool          `toml:"audit_service_account" doc:"kind = ad: on start, warn and emit insecure_config when the service account is in an administrative group. kind = generic: not checked."`
-	IDAttribute           string        `toml:"id_attribute" doc:"kind = generic only: attribute with a stable unique value per account (entryUUID, nsUniqueId, ipaUniqueID) that keys the records of the account in the store in vault mode. Empty: keyed by DN."`
+	IDAttribute           string        `toml:"id_attribute" doc:"kind = generic only: attribute with a stable unique value per account (entryUUID, nsUniqueId, ipaUniqueID) that keys the records of the account in the store (server.mode = vault, and proxy with [store]). Empty: keyed by DN."`
 	DisabledFilter        string        `toml:"disabled_filter" doc:"kind = generic only: RFC 4515 filter that marks a disabled account, such as (nsAccountLock=TRUE) or (pwdAccountLockedTime=*). A matching account is refused with reason disabled: in vault mode by the directory copy after the next sync, in proxy mode at the bind. Empty: not checked."`
 	Failover              Failover      `toml:"failover" doc:"Failover thresholds and strategy."`
 	Pool                  Pool          `toml:"pool" doc:"Connection pool."`

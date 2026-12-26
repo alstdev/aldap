@@ -112,6 +112,15 @@ type Options struct {
 	// Inactive is the lock for inactivity (SPEC §34); nil outside vault
 	// and standalone.
 	Inactive Inactivity
+	// Keys returns how the records of the accounts of a kind = "generic"
+	// upstream are keyed (SPEC §16.1), in every server.mode; nil without
+	// [store] or with an Active Directory: by objectGUID or DN.
+	Keys func() dirstate.KeyScheme
+	// Waits reports that records of the accounts of the upstream are not
+	// where Keys looks for them yet: then nobody can be told from an account
+	// without records, and every bind that needs them answers unavailable.
+	// Nil: while Keys is Moving.
+	Waits func() bool
 }
 
 // Inactivity is the lock for inactivity (*inactivity.Tracker): Refusal is
@@ -147,10 +156,6 @@ type ServiceState interface {
 type AccessOptions struct {
 	// RespectLockout is directory.respect_lockout.
 	RespectLockout bool
-	// Keys returns how the records of the accounts of a kind = "generic"
-	// upstream are keyed (SPEC §16.1); nil: by DN. While Moving, binds of
-	// an auth = "local" profile answer unavailable.
-	Keys func() dirstate.KeyScheme
 	// Own marks a profile of the own directory (server.mode = standalone,
 	// SPEC §25.3): the copy reads the access state from the service
 	// attributes of the own directory, and an account without access is
@@ -1000,8 +1005,11 @@ func (d *Directory) dedupeKey(e upstream.Entry) string {
 			return "guid:" + g
 		}
 	}
-	return "dn:" + canonicalDN(e.DN)
+	return dnKeyPrefix + canonicalDN(e.DN)
 }
+
+// dnKeyPrefix stands before the DN in dedupeKey.
+const dnKeyPrefix = "dn:"
 
 // opaqueRDN names an entry that has no rdn_attr value: the hex objectGUID
 // or, without one, a hash of the upstream DN. The real DN must never become

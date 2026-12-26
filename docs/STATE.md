@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 38f, частина 2a: ключі записів у `proxy` й імена зі знаками, версія 0.109.0 (2026-12-26)
+- N59, N60, перша частина N61; `SPEC.md` §3, §16.1, §36.7, §42.2; сценарії 550–554.
+- `KeyScheme` діє в `vault` і в `proxy` із `[store]`: `vdir.Options.Keys` і `Waits` (не `AccessOptions`), `keyMover.configure` — усі режими, крім `standalone`.
+- `ldapfilter.DN.Canonical` екранує значення; колишній текст — `FormerCanonical`, колишній ключ — `dirstate.FormerDNKey`. Нове місце, що шукає блокування за DN, дивиться під обома (`Blocks.ofDNKeys`).
+- Одноразове перенесення — `cmd/aldap/keytext.go` (`respell`); виконано — `keyRecord.Text`. Копія каталогу у сховищі — формат 2, формат 1 перетворюється під час читання (`rekeyGroups`).
+- Тривога `account_records`: нова причина додає `reason` (`api.RecordsShared`), а не нову тривогу.
+- Далі: 38f-2b (N57, N58, решта N61), потім 38f-2c (N62).
+
 ## Stage 38f, частина 1: межі запиту, версія 0.108.0 (2026-12-26)
 - N56; `SPEC.md` §9; сценарій 549.
 - Запит перевіряє `scanMessage` (`internal/listener/message.go`) до декодера. Нове значення, яке ядро розбирає як BER, додати туди ж, а не перевіряти після розбору.

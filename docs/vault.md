@@ -613,9 +613,12 @@ are kept under a key of the account, never under its name:
 |---|---|
 | `kind = "ad"` | `objectGUID` |
 | `kind = "generic"` with `[[upstream]] id_attribute` (`entryUUID`, `nsUniqueId`, `ipaUniqueID` or another attribute with one stable unique value per account) | SHA-256 of the value |
-| `kind = "generic"` without `id_attribute` | SHA-256 of the canonical DN |
+| `kind = "generic"` without `id_attribute` | SHA-256 of the canonical DN: lower case, with the characters that join its parts escaped in the values |
 
-Without `id_attribute`, an account created again with the DN of a former one takes its records:
+The keys are the same in `proxy` with `[store]`, where the blocks are kept under them.
+
+Without `id_attribute`, an account created again with the DN of a former one takes its records, and an
+account renamed or moved in the directory leaves them behind:
 `aldap check` and the overview warn. `id_attribute` for `kind = "ad"` is a configuration error. An
 account of a generic directory with no value of `id_attribute`, or with several, gets no records:
 its binds of an `auth = "local"` profile are refused, and the overview counts such accounts.
@@ -644,6 +647,21 @@ looked for under both keys, in applications of `auth = "upstream"` too, and also
 changed while the store is locked.
 
 Changing `id_attribute` back moves the records back the same way.
+
+In `proxy` the core reads the entries of blocked accounts that are in no copy of the directory from
+the directory itself; when it does not answer, the move is tried again after a minute.
+
+### Records of versions before 0.109.0
+
+Those versions gave a DN with `,`, `+`, `=` or `\` inside a value another key. The records of such
+accounts move once, after the first complete sync of every copy of the upstream, and
+`store_keys_migrated` tells it. Until then the binds of the `auth = "local"` profiles of that upstream
+and the user page answer `unavailable`, and blocks hold. A directory without such names notices
+nothing.
+
+Two people may have had one key in those versions. Nobody gets such records then: for seven days the
+alert «Account records without an owner» names these people (`aldapctl status` as well). Send each of
+them a link to set a password; 2FA has to be connected again. A block holds for both of them.
 
 ## Administrator selection
 

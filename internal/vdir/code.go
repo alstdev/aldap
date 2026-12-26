@@ -192,7 +192,7 @@ func (d *Directory) codeAccount(b *bindCtx) (*replicaUser, *listener.Result) {
 	if err != nil {
 		return wait(upstream.ReasonUpstreamError)
 	}
-	if d.keyScheme().Moving {
+	if d.keysWait() {
 		return wait(upstream.ReasonKeysMoving)
 	}
 	u := rd.lookupEntry(b.guid, b.target, d.rules.Kind == "ad")

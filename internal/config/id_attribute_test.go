@@ -13,9 +13,9 @@ func genericTOML(extra string) string {
 }
 
 // TestValidate_IDAttribute is the configuration part of TESTING.md 156:
-// id_attribute for Active Directory is an error; a generic directory in
-// vault mode without it is warned about, and so is one outside vault
-// mode with it.
+// id_attribute for Active Directory is an error; a generic directory with a
+// store and without it is warned about in vault and proxy mode, and so is
+// one with it where no store keeps records.
 func TestValidate_IDAttribute(t *testing.T) {
 	t.Parallel()
 	const path = "upstream.ad-main.id_attribute"
@@ -29,7 +29,9 @@ func TestValidate_IDAttribute(t *testing.T) {
 		{name: "ad", body: strings.Replace(minimalTOML, "bind_password_env = \"ALDAP_TEST_PW\"\n", "bind_password_env = \"ALDAP_TEST_PW\"\nid_attribute = \"entryUUID\"\n", 1), err: "only for kind = generic"},
 		{name: "bad_name", body: vault + genericTOML("id_attribute = \"entry UUID\"\n"), err: "must be an attribute name"},
 		{name: "vault_without", body: vault + genericTOML(""), warn: "keyed by its DN"},
-		{name: "proxy_with", body: genericTOML("id_attribute = \"entryUUID\"\n"), warn: "only with server.mode = vault"},
+		{name: "proxy_without_store", body: genericTOML("id_attribute = \"entryUUID\"\n"), warn: "only with [store] in server.mode = proxy or vault"},
+		{name: "proxy_store_without", body: testStore + genericTOML(""), warn: "an account whose DN changes loses them"},
+		{name: "proxy_store_with", body: testStore + genericTOML("id_attribute = \"entryUUID\"\n"), noIssueHere: true},
 		{name: "vault_with", body: vault + genericTOML("id_attribute = \"entryUUID\"\n"), noIssueHere: true},
 		{name: "proxy_without", body: genericTOML(""), noIssueHere: true},
 	}

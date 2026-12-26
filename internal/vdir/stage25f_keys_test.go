@@ -15,7 +15,7 @@ import (
 func (f *fixture) genericKeys(t *testing.T, scheme *dirstate.KeyScheme, id ...string) {
 	t.Helper()
 	f.d.rules.Kind = "generic"
-	f.d.o.Access.Keys = func() dirstate.KeyScheme { return *scheme }
+	f.d.o.Keys = func() dirstate.KeyScheme { return *scheme }
 	f.setAttr(t, aliceUp, "uid", "alice.adams")
 	f.setAttr(t, aliceUp, "employeeNumber", id...)
 	f.resync(t)

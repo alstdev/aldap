@@ -637,10 +637,17 @@ func validateDisabledFilters(c *Config, rep *Report) {
 	}
 }
 
+// keysByID reports that id_attribute has effect: a store keeps records of
+// the accounts of the upstreams (SPEC §16.1). In server.mode = standalone
+// the accounts are those of the own directory.
+func (c *Config) keysByID() bool {
+	return c.Server.Mode != "standalone" && (c.Server.Mode == "vault" || c.Store.Enabled())
+}
+
 // validateIDAttributes warns about the key of the records of generic
-// accounts (SPEC §3, §16.1): without id_attribute in vault mode an account
-// created again with the DN of a former one takes its records; outside
-// vault mode the key stays the DN.
+// accounts (SPEC §3, §16.1): without id_attribute an account created again
+// with the DN of a former one takes its records, and a block is lost with
+// the DN; without [store] nothing is kept, so the attribute has no effect.
 func validateIDAttributes(c *Config, rep *Report) {
 	for _, name := range sortedKeys(c.Upstreams) {
 		u := c.Upstreams[name]
@@ -649,10 +656,10 @@ func validateIDAttributes(c *Config, rep *Report) {
 		}
 		path := "upstream." + name + ".id_attribute"
 		switch {
-		case c.Server.Mode == "vault" && u.IDAttribute == "":
-			rep.warnf(path, "empty: the records of an account (Insigno password, 2FA, block) are keyed by its DN, so an account created again with the DN of a former one takes them; set an attribute with a stable unique value, such as entryUUID")
-		case c.Server.Mode != "vault" && u.IDAttribute != "":
-			rep.warnf(path, "has effect only with server.mode = vault: the records stay keyed by DN")
+		case c.keysByID() && u.IDAttribute == "":
+			rep.warnf(path, "empty: the records of an account (Insigno password, 2FA, block) are keyed by its DN, so an account created again with the DN of a former one takes them, and an account whose DN changes loses them; set an attribute with a stable unique value, such as entryUUID")
+		case !c.keysByID() && u.IDAttribute != "":
+			rep.warnf(path, "has effect only with [store] in server.mode = proxy or vault")
 		}
 	}
 }
@@ -1786,8 +1793,8 @@ func warnTrustedSystems(c *Config, rep *Report) {
 		if by := t.Identify(); by == IdentifyID || by == IdentifyPairing {
 			for _, name := range bare {
 				how := "set upstream." + name + ".id_attribute"
-				if c.Server.Mode != "vault" {
-					how = "id_attribute has effect only with server.mode = vault, and login is what is left"
+				if !c.keysByID() {
+					how = "id_attribute has effect only with [store] in server.mode = proxy or vault, and login is what is left"
 				}
 				rep.warnf(path+"identify_by", "the accounts of upstream.%s have no constant identifier: this system sees no requests of them and answers for nobody: %s", name, how)
 			}
@@ -1807,14 +1814,13 @@ func warnTrustedSystems(c *Config, rep *Report) {
 }
 
 // noIdentifier lists the upstreams of the applications that ask for
-// approvals whose accounts have no constant identifier: id_attribute has
-// effect in vault mode only (validateIDAttributes).
+// approvals whose accounts have no constant identifier (keysByID).
 func noIdentifier(c *Config) []string {
 	var out []string
 	for _, name := range sortedKeys(c.Profiles) {
 		p := c.Profiles[name]
 		u := c.Upstreams[p.Upstream]
-		if !p.Approval() || u == nil || u.Kind != "generic" || c.Server.Mode == "vault" && u.IDAttribute != "" || slices.Contains(out, p.Upstream) {
+		if !p.Approval() || u == nil || u.Kind != "generic" || c.keysByID() && u.IDAttribute != "" || slices.Contains(out, p.Upstream) {
 			continue
 		}
 		out = append(out, p.Upstream)

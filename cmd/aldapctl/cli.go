@@ -278,6 +278,8 @@ func alertText(a alertView) string {
 		return fmt.Sprintf("application %s: %d wrong passwords of its technical login from its address %s, which stays open: check the password set in the application; if it is right, somebody types the name into its sign-in form", object, a.Failures, safeField(a.Address))
 	case alertProxy:
 		return fmt.Sprintf("web container %s: the address of a proxy, %s, arrives instead of the addresses of people, who share one limit of failed sign-ins: let the proxy send X-Forwarded-For, or take the address out of trusted_proxies", object, safeField(a.Address))
+	case alertRecords:
+		return fmt.Sprintf("several people had their records in common: %s; the records belong to nobody now: set the Insigno passwords of these people and connect their 2FA again", object)
 	case alertDisk:
 		if a.FreePercent != nil {
 			return fmt.Sprintf("disk space is running out: volume %s, %d%% free", object, *a.FreePercent)

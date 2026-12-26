@@ -23,6 +23,7 @@ func TestAlertText(t *testing.T) {
 		api.AlertEnded:       "the list of deleted and blocked people is not written: check the volume of privacy.seal_dir",
 		api.AlertTechnical:   "application wiki: 7 wrong passwords of its technical login from its address 192.0.2.10, which stays open: check the password set in the application; if it is right, somebody types the name into its sign-in form",
 		api.AlertProxy:       "web container portal: the address of a proxy, 192.0.2.10, arrives instead of the addresses of people, who share one limit of failed sign-ins: let the proxy send X-Forwarded-For, or take the address out of trusted_proxies",
+		api.AlertRecords:     "several people had their records in common: \"other.one, vera.hill\"; the records belong to nobody now: set the Insigno passwords of these people and connect their 2FA again",
 		api.AlertBreached:    "no list of breached passwords yet, so new passwords are accepted without this check: aldapctl breached status",
 	}
 	in := map[string]alertView{
@@ -36,6 +37,7 @@ func TestAlertText(t *testing.T) {
 		api.AlertEnded:       {Reason: api.EndedUnavailable},
 		api.AlertTechnical:   {Object: "wiki", Address: "192.0.2.10", Failures: 7},
 		api.AlertProxy:       {Object: "portal", Address: "192.0.2.10"},
+		api.AlertRecords:     {Object: "other.one, vera.hill", Reason: api.RecordsShared, Accounts: 2},
 	}
 	for _, cause := range api.AlertCauses {
 		a := in[cause]
