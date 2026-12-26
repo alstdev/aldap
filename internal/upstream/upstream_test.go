@@ -535,7 +535,7 @@ func TestCandidates_Strategies(t *testing.T) {
 		u, fss, _ := newFake(t, cfg, 1, 1, 1)
 		// Warm every server to "up".
 		for i := range u.servers {
-			u.observe(u.servers[i], true, nil, time.Millisecond)
+			u.observe(u.servers[i], u.begin(), true, nil, time.Millisecond)
 		}
 		var order []string
 		for i := 0; i < 6; i++ {
@@ -573,8 +573,8 @@ func TestCandidates_Strategies(t *testing.T) {
 			t.Fatalf("failover: %+v %v", res, err)
 		}
 		fss[0].setAlive(true)
-		u.observe(u.servers[0], true, nil, 0)
-		u.observe(u.servers[0], true, nil, 0)
+		u.observe(u.servers[0], u.begin(), true, nil, 0)
+		u.observe(u.servers[0], u.begin(), true, nil, 0)
 		if u.Status()[0].State != StateUp {
 			t.Fatal("a not up")
 		}
@@ -591,7 +591,7 @@ func TestCandidates_Strategies(t *testing.T) {
 	t.Run("unknown_after_up", func(t *testing.T) {
 		cfg := testConfig("ldap://a", "ldap://b")
 		u, _, _ := newFake(t, cfg, 1, 1)
-		u.observe(u.servers[1], true, nil, 0)
+		u.observe(u.servers[1], u.begin(), true, nil, 0)
 		c := u.candidates()
 		if len(c) != 2 || c[0].index != 1 || c[1].index != 0 {
 			t.Fatalf("order %v", c)

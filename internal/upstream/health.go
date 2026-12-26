@@ -36,6 +36,7 @@ func (u *Upstream) healthLoop(ctx context.Context, s *server) {
 // would bind the account (SPEC §32.4). A refusal is recorded by the probe
 // itself and does not ask for another check at once.
 func (u *Upstream) healthCheck(ctx context.Context, s *server) {
+	begun := u.begin()
 	if u.cfg.BindDN != "" && u.suspended.Load() {
 		return
 	}
@@ -44,7 +45,7 @@ func (u *Upstream) healthCheck(ctx context.Context, s *server) {
 	if ctx.Err() != nil || errors.Is(err, ErrServiceRefused) {
 		return
 	}
-	u.observe(s, err == nil, err, u.now().Sub(start))
+	u.observe(s, begun, err == nil, err, u.now().Sub(start))
 }
 
 // probe performs one health check of the given kind: rootdse (anonymous

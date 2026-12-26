@@ -51,6 +51,11 @@ type Upstream struct {
 	// directory refused its credentials (SPEC §32.4), until Resume or a
 	// new Upstream (a reload).
 	suspended atomic.Bool
+	// refusals orders refusals and Resume against the requests under way: a
+	// late answer neither lifts a refusal nor brings one back (SPEC §32.4).
+	// epoch counts both, resumed is the epoch of the last Resume.
+	refusals       sync.Mutex
+	epoch, resumed uint64
 	// kex is the key exchange group of the last TLS handshake with each
 	// server, by server URL.
 	kex sync.Map
@@ -135,6 +140,14 @@ func (u *Upstream) serviceAllowed() error {
 	return &RefusalError{Server: u.name, Cause: Cause{Class: CauseServiceBind}, Suspended: true}
 }
 
+// begin returns the epoch a request starts in; it is asked before the
+// request looks whether the service account is refused.
+func (u *Upstream) begin() uint64 {
+	u.refusals.Lock()
+	defer u.refusals.Unlock()
+	return u.epoch
+}
+
 // serviceBind binds the service account on c, a connection to s. It is
 // the only place that sends the password of the service account in the
 // daemon (pool, health check, synchronization and the search before a
@@ -145,6 +158,7 @@ func (u *Upstream) serviceBind(c ldapConn, s *server) error {
 	if u.cfg.BindDN == "" {
 		return nil
 	}
+	begun := u.begin()
 	if err := u.serviceAllowed(); err != nil {
 		return err
 	}
@@ -157,16 +171,28 @@ func (u *Upstream) serviceBind(c ldapConn, s *server) error {
 	if !refused {
 		return fmt.Errorf("service bind %s: %w", s.url, err)
 	}
-	suspended := u.refuse(s, cause, err)
+	suspended := u.refuse(s, begun, cause, err)
 	return &RefusalError{Server: s.url.String(), Cause: cause, Suspended: suspended, err: err}
 }
 
 // refuse records a refusal of the service account by s: the server is
 // refused, its connections are closed, and a refusal of the credentials
-// suspends every bind of the account. It reports whether the binds are
-// suspended.
-func (u *Upstream) refuse(s *server, cause Cause, err error) bool {
+// suspends every bind of the account. The refusal of a bind that began before
+// the last Resume changes nothing: the check asked for then decides. It
+// reports whether the binds are suspended.
+func (u *Upstream) refuse(s *server, begun uint64, cause Cause, err error) bool {
+	u.refusals.Lock()
+	if begun < u.resumed {
+		u.refusals.Unlock()
+		return u.suspended.Load()
+	}
 	tr, changed := s.refuse(cause, err, u.now())
+	if changed {
+		u.epoch++
+		s.since = u.epoch
+	}
+	stopped := cause.Credential() && !u.suspended.Swap(true)
+	u.refusals.Unlock()
 	url := s.url.String()
 	if changed {
 		u.metrics.SetUpstreamUp(u.name, url, false)
@@ -180,7 +206,7 @@ func (u *Upstream) refuse(s *server, cause Cause, err error) bool {
 	if !cause.Credential() {
 		return u.suspended.Load()
 	}
-	if !u.suspended.Swap(true) {
+	if stopped {
 		u.log.Error("binds of the service account suspended: the directory refused its credentials; change the secret or the configuration, or check again",
 			"server", url, "reason_code", cause.ResultCode, "ad_data", cause.ADData)
 		data := map[string]any{"server": url, "reason_code": cause.ResultCode}
@@ -225,10 +251,19 @@ func (u *Upstream) Refused() bool {
 // Resume lets the service account bind again after a refusal and checks
 // every server at once (SPEC §32.4: an administrator checks again).
 func (u *Upstream) Resume() {
-	u.suspended.Store(false)
 	now := u.now()
-	for _, s := range u.servers {
-		if s.clearRefusal(now) {
+	cleared := make([]bool, len(u.servers))
+	u.refusals.Lock()
+	u.suspended.Store(false)
+	u.epoch++
+	u.resumed = u.epoch
+	for i, s := range u.servers {
+		s.since = u.epoch
+		cleared[i] = s.clearRefusal(now)
+	}
+	u.refusals.Unlock()
+	for i, s := range u.servers {
+		if cleared[i] {
 			u.metrics.SetUpstreamRefused(u.name, s.url.String(), false)
 			u.log.Info("upstream server checked again after a refusal of the service account", "server", s.url.String())
 		}
@@ -373,6 +408,7 @@ func (u *Upstream) do(ctx context.Context, op string, retry bool, fn func(ctx co
 	if u.closed.Load() {
 		return ErrClosed
 	}
+	begun := u.begin()
 	if err := u.serviceAllowed(); err != nil {
 		return err
 	}
@@ -390,7 +426,7 @@ func (u *Upstream) do(ctx context.Context, op string, retry bool, fn func(ctx co
 		d := u.now().Sub(start)
 		if err == nil {
 			u.metrics.Upstream(u.name, s.url.String(), op, "ok", d)
-			u.observe(s, true, nil, d)
+			u.observe(s, begun, true, nil, d)
 			u.current.Store(int64(s.index))
 			return nil
 		}
@@ -402,11 +438,11 @@ func (u *Upstream) do(ctx context.Context, op string, retry bool, fn func(ctx co
 		if !isConnError(err) {
 			// The server answered; the request itself failed.
 			u.metrics.Upstream(u.name, s.url.String(), op, "error", d)
-			u.observe(s, true, nil, d)
+			u.observe(s, begun, true, nil, d)
 			return err
 		}
 		u.metrics.Upstream(u.name, s.url.String(), op, "conn_error", d)
-		u.observe(s, false, err, d)
+		u.observe(s, begun, false, err, d)
 		last = err
 		if ctx.Err() != nil || !retry || errors.Is(err, ErrNoAnswer) || errors.Is(err, errSent) {
 			break
@@ -415,10 +451,17 @@ func (u *Upstream) do(ctx context.Context, op string, retry bool, fn func(ctx co
 	return fmt.Errorf("%w: %w", ErrUnavailable, last)
 }
 
-// observe records an operation or health result and emits transitions.
-func (u *Upstream) observe(s *server, ok bool, err error, d time.Duration) {
-	now := u.now()
-	tr, changed := s.record(ok, err, d, u.cfg.Failover, now)
+// observe records the result of an operation or health check that began in
+// the epoch begun and emits transitions. A result that began before the last
+// refusal of the server or Resume is not recorded.
+func (u *Upstream) observe(s *server, begun uint64, ok bool, err error, d time.Duration) {
+	var tr transition
+	changed := false
+	u.refusals.Lock()
+	if begun >= s.since {
+		tr, changed = s.record(ok, err, d, u.cfg.Failover, u.now())
+	}
+	u.refusals.Unlock()
 	if !ok {
 		s.requestCheck()
 	}

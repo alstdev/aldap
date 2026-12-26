@@ -57,6 +57,9 @@ type server struct {
 	lat        [latencyWindow]time.Duration
 	latN       int
 	latPos     int
+	// since is the epoch of the last refusal of the server or of the last
+	// Resume; guarded by Upstream.refusals.
+	since uint64
 
 	svc  *pool // service-bound connections for searches
 	bind *pool // bind-only connections for user binds

@@ -33,6 +33,9 @@ type fakeServer struct {
 	// passwords maps bind DN → password; a missing DN yields data 525.
 	passwords map[string]string
 	bindErr   error
+	// afterBind, when set, runs before a decided answer to a bind returns:
+	// a test holds the answer back in it.
+	afterBind func(username string)
 	searchErr error
 	// dialErr, when set, is what a dial returns (DNS, refused, TLS).
 	dialErr   error
@@ -89,7 +92,11 @@ func (c *fakeConn) Bind(username, password string) error {
 	c.srv.binds++
 	berr := c.srv.bindErr
 	pw, ok := c.srv.passwords[username]
+	after := c.srv.afterBind
 	c.srv.mu.Unlock()
+	if after != nil {
+		after(username)
+	}
 	if berr != nil {
 		return berr
 	}
