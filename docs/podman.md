@@ -379,7 +379,7 @@ Podman the same core also runs with the `/run/aldap` options of the Quadlet unit
 ### The pages under Podman
 
 In `proxy-admin.yml`, `vault.yml` and `standalone.yml` the networks of the pages, `panel` and `users`,
-have an option of Docker that leaves the web containers no way out of the server (`docs/web.md`
+have an option of Docker that lets no answer from outside back to the web containers (`docs/web.md`
 «Outgoing connections»). Podman does not know it: `podman-compose` stops with `unsupported bridge
 network option`, and Docker Compose as the provider of `podman compose` drops the option without a word,
 so the containers keep their way out. For rootless Podman replace these two lines in each of the two

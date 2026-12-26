@@ -278,19 +278,36 @@ for the whole process until it ends.
   `deploy/seccomp.json` do.
 
 **The network of the examples closes it too.** In `deploy/compose` the pages are in networks without
-address translation (`enable_ip_masquerade: "false"`): browsers come in through the published port, and an
-answer from outside never comes back to a connection the container starts. `dns: ["127.0.0.1"]` keeps the
-names of the example and sends no other name to a DNS server, for names can carry data as well.
+address translation (`enable_ip_masquerade: "false"`): browsers come in through the published port, but a
+connection the container starts gets no answer from outside, because other hosts do not know the network of
+the container. `dns: ["127.0.0.1"]` keeps the names of the example and sends no other name to a DNS server,
+for names can carry data as well.
 
-- Such a network does not stop single UDP packets on their way out. Where the kernel does not limit UDP, a
-  rule of the firewall of the server closes that, for example in the chain `DOCKER-USER` for the subnets of
-  the networks `panel` and `users`.
+**The firewall of the server closes the rest.** Such a network stops no packet on its way out, it only gets
+no answer. Three things stay open: a single packet over UDP, a host that has a route to the network of the
+container (a router you gave one), and the services of the server itself. Two rules for each network
+close them. They are a must for a user page on the internet and advice everywhere else:
+
+```sh
+# Changes the firewall of the server. vault.yml and standalone.yml; proxy-admin.yml has no network "users".
+for net in web panel users; do
+  subnet="$(docker network inspect -f '{{(index .IPAM.Config 0).Subnet}}' "aldap-vault_$net")"
+  sudo iptables -I DOCKER-USER -s "$subnet" ! -d "$subnet" -m conntrack --ctstate NEW -j DROP
+  sudo iptables -I INPUT -s "$subnet" -m conntrack --ctstate NEW -j DROP
+done
+```
+
+- `aldap-vault` is the `name:` of the example. Browsers still come in, the web containers reach the core, and
+  the core reaches the directory. The same command with `-D` instead of `-I` takes a rule out.
+- The rules last until the server restarts. Keep them in the firewall settings of the server, with a fixed
+  `subnet` for `panel` and `users` like the one of `web`: without it Docker may choose another one when it
+  makes the network anew.
 - A reverse proxy that runs as a container in one of these networks has no way out either. Give it a
   network of its own as well, for example to renew its certificates.
 - Rootless Podman needs `internal: true` instead: `docs/podman.md` «The pages under Podman».
 
-`scripts/check-compose-egress.sh` starts the examples and checks both sides; CI runs it for every pull
-request.
+`scripts/check-compose-egress.sh` starts the examples and checks both sides, without the firewall rules and
+with them; CI runs it for every pull request.
 
 ## Languages, themes, time
 
@@ -1118,7 +1135,8 @@ panel.
 | `admin` | web container | `panel`, `web` | the token of the panel, its certificate and key, the CA certificate of the core |
 | `aldapctl` | core | none | nothing of its own: one-time commands that create the store and the files of the emergency administrator; started by `compose run` only |
 
-- The networks of the browsers give the containers no way out of the server («Outgoing connections»).
+- A connection the containers start in the networks of the browsers gets no answer from outside; the firewall
+  rules of «Outgoing connections» close the way out for good.
 - The network `web` joins the panel and the core and has no route outside. The API of the core
   for the panel listens on the address of the core in this network alone (`web.listen`, the
   `ipv4_address` of the service `aldap`): the network `apps` does not reach it, and it is not

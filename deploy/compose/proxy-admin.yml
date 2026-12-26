@@ -155,8 +155,10 @@ networks:
   # Applications and the directory.
   apps: {}
   # Browsers of the administrators. They come in through the published port;
-  # the panel itself gets no way out of this host. Rootless Podman: replace
-  # the two lines of driver_opts with "internal: true" (docs/podman.md).
+  # a connection the panel starts gets no answer from outside. The firewall
+  # rules that close the rest: docs/web.md "Outgoing connections". Rootless
+  # Podman: replace the two lines of driver_opts with "internal: true"
+  # (docs/podman.md).
   panel:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"

@@ -124,6 +124,24 @@ func composeTop(t *testing.T, path, block string) map[string]string {
 	return out
 }
 
+// TestEgressRules_DocsInSync: the firewall rules of docs/web.md are the ones
+// scripts/check-compose-egress.sh checks on running containers.
+func TestEgressRules_DocsInSync(t *testing.T) {
+	re := regexp.MustCompile(`(?m)^\s*(?:sudo|"\$\{as_root\[@\]\}") iptables (?:-I|"\$1") (.*)$`)
+	rules := func(file string) []string {
+		found := re.FindAllStringSubmatch(repoFile(t, file), -1)
+		out := make([]string, 0, len(found))
+		for _, m := range found {
+			out = append(out, m[1])
+		}
+		return out
+	}
+	doc, script := rules("docs/web.md"), rules("scripts/check-compose-egress.sh")
+	if len(doc) != 2 || !slices.Equal(doc, script) {
+		t.Errorf("docs/web.md: %q, scripts/check-compose-egress.sh: %q", doc, script)
+	}
+}
+
 // TestComposeExamples_NoWayOut (TESTING.md 475): no network of a web
 // container of the examples lets it out: it is the closed one of the core or
 // hides no address behind the host, so that no answer comes back from

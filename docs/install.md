@@ -168,6 +168,8 @@ Podman with Quadlet: `docs/podman.md`.
    - in your Compose file give the networks `panel` and `users` the lines `driver_opts` and the services
      `admin` and `portal` the line `dns` of the new example. `docker compose up -d` makes these networks
      anew by itself. With rootless Podman read `docs/podman.md` «The pages under Podman» first;
+   - when the user page opens from the internet, set the two firewall rules of `docs/web.md` «Outgoing
+     connections»;
    - a reverse proxy that is a container in one of these networks gets a network of its own as well, or it
      cannot renew its certificates;
    - after the update look at «Overview»: «Not limited» beside a web container means that the Linux kernel

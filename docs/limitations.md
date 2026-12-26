@@ -38,8 +38,9 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 - **The limit of outgoing connections of the web containers names a port, not an address**, and over UDP it
   holds only where the Linux kernel has Landlock version 10 or later (`docs/web.md` «Outgoing
   connections»). A web container that was taken over can still reach the port of the core at another host
-  its network leads to, and services of the server itself at that port. The networks of the examples close
-  the way out of the server for connections, not for single UDP packets.
+  its network leads to, and services of the server itself at that port. The networks of the examples stop no
+  packet: a connection fails because other hosts have no route back to the container. The firewall rules of
+  the same section close a host with such a route, single UDP packets and the server itself.
 - **Client addresses behind Docker's userland proxy** (connections to a published port from the
   host itself) arrive as the bridge gateway; external clients keep their address. Behind proxies
   use PROXY protocol (`docs/proxy-protocol.md`); for Podman see `docs/podman.md`.
