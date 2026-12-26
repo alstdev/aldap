@@ -174,6 +174,9 @@ var (
 	// ErrHasPassword reports a first own password (ViaSelfEnroll) for an
 	// account that already has one.
 	ErrHasPassword = errors.New("vault: the account already has an Insigno password")
+	// ErrOtherPassword reports that the password to replace is not the one
+	// in force.
+	ErrOtherPassword = errors.New("vault: another password was set meanwhile")
 )
 
 // Vault is the own-password service. It is safe for concurrent use.

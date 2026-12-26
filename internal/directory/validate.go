@@ -115,7 +115,21 @@ func checkRDNName(field, v string) error {
 	if strings.HasSuffix(v, " ") || strings.Contains(v, "  ") {
 		return invalid(field, "must not end with a space or hold two spaces in a row")
 	}
-	return nil
+	return checkPlain(field, v)
+}
+
+// checkPlain refuses a new name or address that is not plain: it would be
+// the name of another entry to every application, or could become it.
+func checkPlain(field, v string) error {
+	if plain(v) {
+		return nil
+	}
+	for _, r := range v {
+		if !plain(string(r)) {
+			return invalid(field, "must not hold the letter %q: LDAP reads it as %q", r, fold(string(r)))
+		}
+	}
+	return invalid(field, "must be written in the letters LDAP reads: %q", fold(v))
 }
 
 // checkText checks a free text of one line: no control characters.

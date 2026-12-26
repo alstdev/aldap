@@ -345,7 +345,7 @@ func (r RDN) canon() string {
 func (r RDN) canonWith(value func(string) string) string {
 	keys := make([]string, len(r.AVAs))
 	for i, a := range r.AVAs {
-		keys[i] = canonType(a.Type) + "=" + value(canonValue(a.Value))
+		keys[i] = canonType(a.Type) + "=" + value(CanonValue(a.Value))
 	}
 	sort.Strings(keys)
 	return strings.Join(keys, "+")
@@ -381,7 +381,7 @@ func canonType(t string) string {
 	return t
 }
 
-// canonValue folds a value for caseIgnoreMatch comparison: surrounding
+// CanonValue folds a value for caseIgnoreMatch comparison: surrounding
 // white space dropped and internal runs folded to one space (RFC 4518
 // insignificant space handling), letters case-folded through upper and
 // then lower case (final sigma, the Kelvin sign and the like compare as
@@ -394,7 +394,7 @@ func canonType(t string) string {
 // keeps apart (TestFoldRune_WithinSimpleFold): a value ALDAP takes for a
 // configured one must be the same value to the directory, or an entry in
 // a container named, say, OU=Kıev would pass for one under OU=Kiev.
-func canonValue(v string) string {
+func CanonValue(v string) string {
 	return strings.Join(strings.Fields(strings.Map(foldRune, v)), " ")
 }
 

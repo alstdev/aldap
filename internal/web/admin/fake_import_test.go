@@ -64,6 +64,7 @@ func sampleImport() *fakeImport {
 			{Kind: core.ImportUser, Attr: "homePhone", Entries: 212, Reason: "no_field"},
 			{Kind: core.ImportUser, Attr: "jpegPhoto", Entries: 40, Reason: "binary"},
 		},
+		State: &core.ImportState{Users: 387, Known: 387, Disabled: 12, Ends: 3},
 		Passwords: core.ImportPasswords{Moved: 30, Without: 341, Unsafe: []core.ImportUnsafe{
 			{Scheme: "{MD5}", Reason: "weak", Accounts: []string{"m.oliinyk"}},
 			{Scheme: "{SHA}", Reason: "weak", Accounts: []string{"l.moroz"}},

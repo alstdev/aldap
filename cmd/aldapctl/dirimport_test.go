@@ -121,7 +121,9 @@ func TestDirImportCommands(t *testing.T) {
 	}
 	file := writeImport(t, "people.ldif", ctlImportLDIF)
 	out := run(0, "", false, "dir", "import", "--file", file)
-	for _, want := range []string{"users", "2", "not moved, {MD5} (weak): old", "nothing changed; --apply imports this"} {
+	for _, want := range []string{"users", "2", "not moved, {MD5} (weak): old", "nothing changed; --apply imports this",
+		"state of the accounts: 0 of 2 users have a mark, 0 of them are disabled; 0 have an end of access",
+		"no user has a mark that says whether the account is disabled, so none is disabled here either: compare with"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("check output lacks %q:\n%s", want, out)
 		}
@@ -158,6 +160,19 @@ func TestDirImportCommands(t *testing.T) {
 	if !strings.Contains(out, "update 1 user") {
 		t.Fatalf("dir apply:\n%s", out)
 	}
+	// The state of the accounts, and a lock that is not moved.
+	marks := strings.NewReplacer("cn: Ann Example\n", "cn: Ann Changed\nshadowExpire: 60000\npwdAccountLockedTime: 20261201080000Z\n",
+		"cn: Old Hash\n", "cn: Old Hash\nnsAccountLock: true\n").Replace(ctlImportLDIF)
+	out = run(0, "", false, "dir", "import", "--file", writeImport(t, "marks.ldif", marks), "--update")
+	for _, want := range []string{"state of the accounts: 2 of 2 users have a mark, 1 of them are disabled; 1 have an end of access\n",
+		"a lock after wrong passwords has no effect here", "old: disabled (disabled after the import)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the check lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "compare with") {
+		t.Errorf("a file with the state is called one without:\n%s", out)
+	}
 	// Whom a group gets, the state of a new account, and the accounts found
 	// by the login alone.
 	more := writeImport(t, "more.csv", "uid,sn,cn,unit,disabled,groups,userPassword\nann,Example,Ann Changed,staff,,,{SSHA}W6ph5Mm5Pz8GgiULbPgzG37mj9hzYWx0\nmia,Example,Mia,staff,true,crew,\n")
@@ -169,6 +184,9 @@ func TestDirImportCommands(t *testing.T) {
 	}
 	if u, err := d.User(users[0].ID); err != nil || u.CN != "Ann Changed" {
 		t.Fatalf("after dir apply: %+v %v", u, err)
+	}
+	if strings.Contains(out, "state of the accounts") {
+		t.Errorf("a table is said to lack the state:\n%s", out)
 	}
 	// The JSON answer is the report.
 	if out := run(0, "", false, "dir", "import", "--file", changed, "--json"); !strings.Contains(out, `"unchanged": 2`) || !strings.Contains(out, `"confirm"`) {

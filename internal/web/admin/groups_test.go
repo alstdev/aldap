@@ -208,6 +208,13 @@ func TestGroups_DNChangeWarned(t *testing.T) {
 		t.Errorf("the primary group: %d", r.Code)
 	}
 	e.has(r, "groups.form.primary")
+	// The same refusal of any other group is about the letters.
+	e.core.set(func(f *fakeCore) { f.dir.info.Posix.PrimaryGroup = "users" })
+	r = e.act(pathGroupEdit, with(clone(form), "dn", "1"))
+	if r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.body, `id="cn-error"`) {
+		t.Errorf("a name that is refused: %d", r.Code)
+	}
+	e.has(r, "dir.unit.invalid")
 }
 
 // TestGroups_Members: a member is added by name and removed by its

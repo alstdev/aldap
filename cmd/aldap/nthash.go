@@ -81,7 +81,7 @@ func (d *daemon) ntReader(group string) (ntReader, bool) {
 			if v.st.Locked() || !v.dir.Loaded() {
 				return nil, errNTNotReady
 			}
-			return ntMembers(v.ownIndex().admins([]dirstate.RoleGroup{{Role: ntRole, DN: group}})), nil
+			return ntMembers(v.ownAdmins([]dirstate.RoleGroup{{Role: ntRole, DN: group}})), nil
 		}, true
 	}
 	name := d.cfg.Vault.NTHash.UpstreamName(d.cfg)

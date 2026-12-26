@@ -331,10 +331,10 @@ func (d *Directory) applyFields(n *entry, in map[string][]string) ([]string, err
 			if err != nil {
 				return nil, err
 			}
-			if seen[fold(nv)] {
+			if seen[foldValue(nv)] {
 				return nil, invalid(f.Name, "holds the same value twice")
 			}
-			seen[fold(nv)] = true
+			seen[foldValue(nv)] = true
 			vals[i] = nv
 		}
 		if slices.Equal(vals, n.Fields[f.Name]) {
@@ -356,6 +356,10 @@ func (d *Directory) applyFields(n *entry, in map[string][]string) ([]string, err
 	return changed, nil
 }
 
+// foldValue is the form the values of a custom field are compared in: case
+// is ignored.
+func foldValue(v string) string { return strings.ToLower(v) }
+
 // checkFields refuses an entry without a value of a required field or
 // with a value of a unique field another entry has. The caller holds mu.
 func (d *Directory) checkFields(n *entry) error {
@@ -372,14 +376,14 @@ func (d *Directory) checkFields(n *entry) error {
 		}
 		mine := make(map[string]bool, len(vals))
 		for _, v := range vals {
-			mine[fold(v)] = true
+			mine[foldValue(v)] = true
 		}
 		for id, e := range d.entries {
 			if id == n.ID || e.Kind != n.Kind {
 				continue
 			}
 			for _, v := range e.Fields[f.Name] {
-				if mine[fold(v)] {
+				if mine[foldValue(v)] {
 					return &FieldError{Field: f.Name, Msg: "another entry has this value", Err: ErrExists}
 				}
 			}
@@ -447,7 +451,7 @@ func (d *Directory) stats(f *Field, limit int) fieldStats {
 		long := false
 		for _, v := range vals {
 			long = long || (limit > 0 && utf8.RuneCountInString(v) > limit)
-			k := fold(v)
+			k := foldValue(v)
 			if o, ok := owners[k]; ok && o != id {
 				sharedBy[o], sharedBy[id] = true, true
 			} else {
@@ -697,10 +701,10 @@ func (d *Directory) convert(name string, f *Field) ([]*entry, error) {
 				break
 			}
 			n.Fields[name][i] = nv
-			if o, dup := owners[fold(nv)]; dup && o != id {
+			if o, dup := owners[foldValue(nv)]; dup && o != id {
 				shared[o], shared[id] = true, true
 			}
-			owners[fold(nv)] = id
+			owners[foldValue(nv)] = id
 		}
 		switch {
 		case !ok:

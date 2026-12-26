@@ -28,13 +28,13 @@ func checkIndexes(t *testing.T, d *Directory) {
 	switch {
 	case !maps.Equal(kids, d.kids):
 		t.Errorf("entries of the units %v, rebuilt %v", kids, d.kids)
-	case !maps.Equal(ous, d.ous):
+	case !maps.EqualFunc(ous, d.ous, slices.Equal):
 		t.Errorf("units %v, rebuilt %v", ous, d.ous)
 	case !maps.Equal(uids, d.uids):
 		t.Errorf("uids %v, rebuilt %v", uids, d.uids)
 	case !maps.EqualFunc(mails, norm(d.mails), slices.Equal):
 		t.Errorf("mails %v, rebuilt %v", mails, d.mails)
-	case !maps.Equal(groups, d.groups):
+	case !maps.EqualFunc(groups, d.groups, slices.Equal):
 		t.Errorf("groups %v, rebuilt %v", groups, d.groups)
 	case !maps.EqualFunc(memberOf, norm(d.memberOf), slices.Equal):
 		t.Errorf("memberOf %v, rebuilt %v", memberOf, d.memberOf)

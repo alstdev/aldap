@@ -277,7 +277,7 @@ func (d *Directory) index(e *entry) {
 	d.kids[e.Parent]++
 	switch e.Kind {
 	case KindOU:
-		d.ous[ouKey(e.Parent, e.Name)] = e.ID
+		d.addNamed(d.ous, ouKey(e.Parent, e.Name), e)
 	case KindUser:
 		d.uids[fold(e.Name)] = e.ID
 		if e.User.UIDNumber != 0 {
@@ -288,7 +288,7 @@ func (d *Directory) index(e *entry) {
 			d.mails[m] = append(slices.Clip(d.mails[m]), e.ID)
 		}
 	case KindGroup:
-		d.groups[fold(e.Name)] = e.ID
+		d.addNamed(d.groups, fold(e.Name), e)
 		if e.Group.GIDNumber != 0 {
 			d.gidNums[e.Group.GIDNumber] = e.ID
 		}
@@ -303,6 +303,35 @@ func (d *Directory) index(e *entry) {
 	if e.Source != "" {
 		d.sources[e.Source] = e.ID
 	}
+}
+
+// addNamed adds e to an index by name. Two entries under one name are of a
+// directory written before names were compared the way LDAP does it: the one
+// written in the letters LDAP reads comes first, then the one with the lower
+// entryUUID. e and every entry of the index are in entries. The caller holds
+// mu.
+func (d *Directory) addNamed(m map[string][]string, k string, e *entry) {
+	ids := append(slices.Clone(m[k]), e.ID)
+	if len(ids) > 1 {
+		slices.SortFunc(ids, func(a, b string) int {
+			if pa, pb := plain(d.entries[a].Name), plain(d.entries[b].Name); pa != pb {
+				if pa {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(a, b)
+		})
+	}
+	m[k] = ids
+}
+
+// named returns the entry that stands for a name in an index, "" for none.
+func named(m map[string][]string, k string) string {
+	if ids := m[k]; len(ids) > 0 {
+		return ids[0]
+	}
+	return ""
 }
 
 // unindex removes e from the indexes. The caller holds mu.
@@ -320,9 +349,7 @@ func (d *Directory) unindex(e *entry) {
 	}
 	switch e.Kind {
 	case KindOU:
-		if k := ouKey(e.Parent, e.Name); d.ous[k] == e.ID {
-			delete(d.ous, k)
-		}
+		drop(d.ous, ouKey(e.Parent, e.Name))
 	case KindUser:
 		if k := fold(e.Name); d.uids[k] == e.ID {
 			delete(d.uids, k)
@@ -334,9 +361,7 @@ func (d *Directory) unindex(e *entry) {
 			drop(d.mails, fold(e.User.Mail))
 		}
 	case KindGroup:
-		if k := fold(e.Name); d.groups[k] == e.ID {
-			delete(d.groups, k)
-		}
+		drop(d.groups, fold(e.Name))
 		if n := e.Group.GIDNumber; n != 0 && d.gidNums[n] == e.ID {
 			delete(d.gidNums, n)
 		}
@@ -527,11 +552,11 @@ func (tx *Tx) GroupByCN(cn string) (Group, bool) {
 	if tx.done {
 		return Group{}, false
 	}
-	id, ok := tx.d.groups[fold(cn)]
-	if !ok {
+	e := tx.d.entries[named(tx.d.groups, fold(cn))]
+	if e == nil {
 		return Group{}, false
 	}
-	return tx.d.groupView(tx.d.entries[id]), true
+	return tx.d.groupView(e), true
 }
 
 // BySource finds the entry imported from the entry source of another
@@ -554,7 +579,7 @@ func (tx *Tx) ChildOU(parent, name string) (OU, bool) {
 	if tx.done {
 		return OU{}, false
 	}
-	if e := tx.d.entries[tx.d.ous[ouKey(parent, name)]]; e != nil {
+	if e := tx.d.entries[named(tx.d.ous, ouKey(parent, name))]; e != nil {
 		return tx.d.ouView(e), true
 	}
 	return OU{}, false

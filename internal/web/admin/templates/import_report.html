@@ -84,7 +84,16 @@
 </div>
 {{with .Notes.More}}<span class="small muted">{{.}}</span>
 {{end}}</section>
-{{end}}{{with .Passwords}}<section class="box" aria-labelledby="pw-h">
+{{end}}{{if .State}}{{if .State.Known}}<section class="box" aria-labelledby="st-h">
+<h2 id="st-h">{{.T "import.access.title"}}</h2>
+{{template "import-access" .}}</section>
+{{else}}<section class="box box-warn" aria-labelledby="st-h">
+{{template "icon-warning"}}<div class="box-body">
+<h2 id="st-h">{{.T "import.access.title"}}</h2>
+<span>{{.T "import.access.none"}}</span>
+{{template "import-access" .}}</div>
+</section>
+{{end}}{{end}}{{with .Passwords}}<section class="box" aria-labelledby="pw-h">
 <h2 id="pw-h">{{$.T "import.pw.title"}}</h2>
 <dl class="values">
 <div><dt>{{$.T "import.pw.moved"}}</dt><dd>{{$.Num .Moved}}</dd></div>
@@ -152,3 +161,10 @@
 {{template "foot" .}}{{end}}
 
 {{define "import-entry"}}<span class="cell-name">{{.Name}}</span>{{with .Sub}}<span class="cell-sub mono">{{.}}</span>{{end}}{{end}}
+{{define "import-access"}}<dl class="values">
+<div><dt>{{.T "import.access.users"}}</dt><dd>{{.Num .State.Users}}</dd></div>
+<div><dt>{{.T "import.access.known"}}</dt><dd>{{.Num .State.Known}}</dd></div>
+<div><dt>{{.T "import.access.disabled"}}</dt><dd>{{.Num .State.Disabled}}</dd></div>
+<div><dt>{{.T "import.access.ends"}}</dt><dd>{{.Num .State.Ends}}</dd></div>
+</dl>
+{{end}}

@@ -224,13 +224,15 @@ var userAttrs = map[string]userAttr{
 		}
 		u.in.UIDNumber = &n
 	},
-	"userpassword":         func(_ *planner, _ *Record, _ string, vs []string, u *userInput) { u.hash = vs[0] },
-	ColUnit:                column(func(u *userInput, v string) { u.unit = v }),
-	ColGroups:              column(func(u *userInput, v string) { u.groups = splitList(v) }),
-	"disabled":             column(func(*userInput, string) {}),
-	"expires":              column(func(*userInput, string) {}),
-	"pwdaccountlockedtime": handled,
-	"shadowexpire":         handled,
+	"userpassword":           func(_ *planner, _ *Record, _ string, vs []string, u *userInput) { u.hash = vs[0] },
+	ColUnit:                  column(func(u *userInput, v string) { u.unit = v }),
+	ColGroups:                column(func(u *userInput, v string) { u.groups = splitList(v) }),
+	"disabled":               column(func(*userInput, string) {}),
+	"expires":                column(func(*userInput, string) {}),
+	"pwdaccountlockedtime":   handled,
+	"shadowexpire":           handled,
+	"krbprincipalexpiration": handled,
+	"pwdendtime":             handled,
 }
 
 // userInput maps a user of the file. Attributes without a field are
@@ -251,7 +253,7 @@ func (p *planner) userInput(r *Record) userInput {
 
 // userState maps the attributes that disable a user and end its access.
 func (p *planner) userState(r *Record, u *userInput) {
-	disabled, known := false, false
+	disabled, known, locked := false, false, false
 	if v := r.First("nsAccountLock"); v != "" {
 		known, disabled = true, strings.EqualFold(strings.TrimSpace(v), "true")
 	}
@@ -263,8 +265,13 @@ func (p *planner) userState(r *Record, u *userInput) {
 			known, disabled = true, disabled || n&2 != 0
 		}
 	}
-	if strings.TrimSpace(r.First("pwdAccountLockedTime")) == "000001010000Z" {
-		known, disabled = true, true
+	if v := strings.TrimSpace(r.First("pwdAccountLockedTime")); v != "" {
+		if strings.HasPrefix(v, "00000101") { // locked by an administrator, for good
+			known, disabled = true, true
+		} else {
+			locked = true
+			p.rep.notMoved(KindUser, "pwdAccountLockedTime", ReasonLockout)
+		}
 	}
 	if v := r.First("disabled"); v != "" && p.csv {
 		switch strings.ToLower(strings.TrimSpace(v)) {
@@ -279,28 +286,65 @@ func (p *planner) userState(r *Record, u *userInput) {
 	if known {
 		u.in.Disabled = &disabled
 	}
-	var expires string
-	var ok bool
-	switch {
-	case r.Has("accountExpires"):
-		expires, ok = fileTime(r.First("accountExpires"))
-		if !ok {
-			p.rep.notMoved(KindUser, "accountExpires", ReasonBadValue)
-		}
-	case r.Has("shadowExpire"):
-		expires, ok = shadowDays(r.First("shadowExpire"))
-		if !ok {
-			p.rep.notMoved(KindUser, "shadowExpire", ReasonBadValue)
-		}
-	case p.csv && r.Has("expires"):
-		expires, ok = dateOrTime(r.First("expires"))
-		if !ok {
-			p.rep.notMoved(KindUser, "expires", ReasonBadValue)
-		}
-	}
-	if ok {
+	expires, ends := p.userEnd(r)
+	if ends {
 		u.in.Expires = &expires
 	}
+	p.rep.State.add(known || locked, disabled, expires != "")
+}
+
+// userEnd maps the end of the access of a user; "" is an access without an
+// end. The own date of AD goes first; of the dates of other servers the
+// earliest.
+func (p *planner) userEnd(r *Record) (end string, ok bool) {
+	read := func(attr string, parse func(string) (string, bool)) (string, bool) {
+		if !r.Has(attr) {
+			return "", false
+		}
+		v, ok := parse(r.First(attr))
+		if !ok {
+			p.rep.notMoved(KindUser, attr, ReasonBadValue)
+		}
+		return v, ok
+	}
+	if r.Has("accountExpires") {
+		return read("accountExpires", fileTime)
+	}
+	for _, a := range []struct {
+		attr  string
+		parse func(string) (string, bool)
+	}{{"shadowExpire", shadowDays}, {"krbPrincipalExpiration", generalTime}, {"pwdEndTime", generalTime}} {
+		v, known := read(a.attr, a.parse)
+		if !known {
+			continue
+		}
+		if ok = true; end == "" || (v != "" && v < end) {
+			end = v
+		}
+	}
+	if !ok && p.csv {
+		return read("expires", dateOrTime)
+	}
+	return end, ok
+}
+
+// generalTime reads a generalized time (RFC 4517 §3.3.13); the start of
+// 1970 is how Kerberos and FreeIPA write «never».
+func generalTime(v string) (string, bool) {
+	v = strings.TrimSpace(v)
+	for _, layout := range []string{"20060102150405Z0700", "200601021504Z0700", "2006010215Z0700"} {
+		t, err := time.Parse(layout, v)
+		switch {
+		case err != nil:
+		case t.Unix() == 0:
+			return "", true
+		case t.UTC().Year() < 1971 || t.UTC().Year() > 9999:
+			return "", false
+		default:
+			return t.UTC().Format(time.RFC3339), true
+		}
+	}
+	return "", false
 }
 
 // fileTime reads accountExpires of AD: 100-nanosecond intervals since

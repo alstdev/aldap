@@ -107,6 +107,16 @@ type ImportPasswords struct {
 	Failed  int            `json:"failed,omitempty"`
 }
 
+// ImportState counts what the source says of the access of its users: the
+// users read, those with an attribute that says whether they are disabled,
+// those that are, and those whose access has an end.
+type ImportState struct {
+	Users    int `json:"users"`
+	Known    int `json:"known"`
+	Disabled int `json:"disabled"`
+	Ends     int `json:"ends"`
+}
+
 // ImportReport is what an import does, or would do.
 type ImportReport struct {
 	Format    string           `json:"format"`
@@ -117,9 +127,11 @@ type ImportReport struct {
 	Skipped   []ImportItem     `json:"skipped"`
 	NotMoved  []ImportNotMoved `json:"not_moved"`
 	Passwords ImportPasswords  `json:"passwords"`
-	Updated   []ImportItem     `json:"updated"`
-	Created   []ImportItem     `json:"created"`
-	Notes     []ImportItem     `json:"notes"`
+	// State is nil for a table.
+	State   *ImportState `json:"state,omitempty"`
+	Updated []ImportItem `json:"updated"`
+	Created []ImportItem `json:"created"`
+	Notes   []ImportItem `json:"notes"`
 	// Matched are the accounts that are already here with the login of a
 	// user of the file; Roles the users who get or lose a role of the
 	// console.

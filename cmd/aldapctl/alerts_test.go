@@ -24,6 +24,7 @@ func TestAlertText(t *testing.T) {
 		api.AlertTechnical:   "application wiki: 7 wrong passwords of its technical login from its address 192.0.2.10, which stays open: check the password set in the application; if it is right, somebody types the name into its sign-in form",
 		api.AlertProxy:       "web container portal: the address of a proxy, 192.0.2.10, arrives instead of the addresses of people, who share one limit of failed sign-ins: let the proxy send X-Forwarded-For, or take the address out of trusted_proxies",
 		api.AlertRecords:     "several people had their records in common: \"other.one, vera.hill\"; the records belong to nobody now: set the Insigno passwords of these people and connect their 2FA again",
+		api.AlertNames:       "the own directory has no group cn=admins,ou=groups, a role group of [web.admin]: nobody has its role; create the group or correct the DN",
 		api.AlertBreached:    "no list of breached passwords yet, so new passwords are accepted without this check: aldapctl breached status",
 	}
 	in := map[string]alertView{
@@ -38,6 +39,7 @@ func TestAlertText(t *testing.T) {
 		api.AlertTechnical:   {Object: "wiki", Address: "192.0.2.10", Failures: 7},
 		api.AlertProxy:       {Object: "portal", Address: "192.0.2.10"},
 		api.AlertRecords:     {Object: "other.one, vera.hill", Reason: api.RecordsShared, Accounts: 2},
+		api.AlertNames:       {Object: "cn=admins,ou=groups", Reason: api.NamesNoRoleGroup},
 	}
 	for _, cause := range api.AlertCauses {
 		a := in[cause]
@@ -60,6 +62,7 @@ func TestAlertText(t *testing.T) {
 		{alertView{Cause: api.AlertSeal, Reason: api.SealUnavailable}, "the seal of the logs is not written: check the volume of privacy.seal_dir"},
 		{alertView{Cause: api.AlertRecords, Object: "corp", Reason: api.RecordsLocksLeft, Accounts: 3}, "directory corp: id_attribute changed, and nobody can tell whose 3 locks for inactivity are"},
 		{alertView{Cause: api.AlertRecords, Object: "bob.brown", Reason: api.RecordsBlockGone, Accounts: 1}, "the directory has no entry with the DN these people were blocked with: bob.brown"},
+		{alertView{Cause: api.AlertNames, Object: "ou=\uff53ales", Reason: api.NamesLookAlike, Accounts: 3}, "names of the own directory hold letters LDAP reads as others, 3 in all: ou="},
 		{alertView{Cause: api.AlertRecords, Object: "corp, plant", Reason: api.RecordsTwoDirectories, Accounts: 4}, "people of two directories (\"corp, plant\") have the same value of id_attribute or the same DN, 4 in all"},
 		{alertView{Cause: "newer", Object: "x\x1b[2J"}, "newer "},
 	} {

@@ -18,6 +18,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"aldap/internal/ldapfilter"
 )
 
 // Kinds of entries.
@@ -150,8 +152,15 @@ func rdnAttr(kind string) string {
 	return "ou"
 }
 
-// fold is the form names are compared in: case is ignored.
-func fold(s string) string { return strings.ToLower(s) }
+// fold is the form names are compared in: the one LDAP compares the values
+// of a DN in, so two names are one here exactly when they are one to an
+// application and to the role groups of [web.admin] (SPEC §25.2).
+func fold(s string) string { return ldapfilter.CanonValue(s) }
+
+// plain reports whether v is written in the letters LDAP reads: only its
+// case differs from the form it is compared in. A full-width letter or a
+// long s is another way to write a name somebody has.
+func plain(v string) bool { return fold(v) == strings.ToLower(v) }
 
 // Ref names an entry in another entry: a member of a group, a group of a
 // user.

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.113.0]
+- **An import from OpenLDAP, 389 Directory Server or FreeIPA brings disabled accounts as disabled**, and the end of access from `krbPrincipalExpiration` and `pwdEndTime` too. The report of an import from a server or an LDIF file says how many accounts have a mark of their state, and asks to compare when none has.
+- **A password change over LDAP** (`directory.local.ldap_password_change`) is of the account that opened the connection and works only with the password it was opened with. Accounts with a role in the console or with 2FA connected change the password on the user page.
+- **Names that LDAP reads as others are refused**: a new name of a unit or a group and a new mail address with full-width letters or digits, `ſ`, `µ`, `ς` or `İ`. «Overview», `aldapctl status` and `aldap check --online` name those that are here already, and a role group of `[web.admin]` that the directory does not have.
+- A password moved from another directory whose change is required stays so after its first use.
+- **What to check during the update:**
+  - **a directory moved from OpenLDAP, 389 Directory Server or FreeIPA before**: accounts disabled there came as active ones. Let the read account see `nsAccountLock` and `pwdAccountLockedTime`, run `aldapctl dir import --source --update` without `--apply` and look at the accounts whose state differs. With `--apply` the import returns every other field to the value of the old server too; when entries were changed here since, disable these accounts by hand;
+  - «Overview» shows «Check the names in the directory»: create the role group or correct its DN, rename the entries it lists;
+  - an application that changes passwords over LDAP: its users with 2FA or a role in the console get a refusal, and a password expired by its age is changed on the user page.
+
 ## [0.112.0]
 - **API, incompatible: a token with `dir:write` alone gets `id`, `dn` and `version` in answer to a change of the own directory** (`/v1/dir`; `name` and `version` for a custom field). A token that has `dir:read` as well gets the whole entry as before; the card of a user is then written to the log of actions with personal data. A `PATCH` that names no field is `400`.
 - **A core whose second key half is in a Keyholder puts the values of the console in force by itself once the store opens.** Until then the API accepts no token over the network when the console has a value for the tokens, and does not open its addresses when the console has a value for them or for their protection; it needs no restart afterwards. The event `config_reload` and the console name what waits.

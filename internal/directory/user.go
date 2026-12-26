@@ -124,7 +124,12 @@ func (d *Directory) checkUnique(id, uid, mail string) error {
 		return &FieldError{Field: "uid", Msg: "another user has this login", Err: ErrExists}
 	}
 	if d.o.UniqueMail && mail != "" {
+		e := d.entries[id]
+		kept := e != nil && e.User.Mail == mail
 		for _, other := range d.mails[fold(mail)] {
+			if kept && strings.ToLower(d.entries[other].User.Mail) != strings.ToLower(mail) { //nolint:staticcheck // EqualFold takes the letters for one
+				continue // of a directory written before they were one address
+			}
 			if other != id {
 				return &FieldError{Field: "mail", Msg: "another user has this address", Err: ErrExists}
 			}
@@ -166,6 +171,9 @@ func (d *Directory) createUser(in UserInput, by string) (User, []events.Event, e
 		u.Disabled = *in.Disabled
 	}
 	if err := checkUser(uid, u); err != nil {
+		return User{}, nil, err
+	}
+	if err := checkPlain("mail", u.Mail); err != nil {
 		return User{}, nil, err
 	}
 	if err := d.checkParent(parent); err != nil {
@@ -241,7 +249,7 @@ func (d *Directory) updateUser(id string, in UserInput, by string, confirm func(
 	if err := checkUser(n.Name, n.User); err != nil {
 		return User{}, nil, err
 	}
-	if err := d.checkUnique(id, n.Name, n.User.Mail); err != nil {
+	if err := d.checkNewNames(e, n); err != nil {
 		return User{}, nil, err
 	}
 	extra, nums, err := d.extras(n, in.Fields, in.UIDNumber)
@@ -279,6 +287,18 @@ func (d *Directory) updateUser(id string, in UserInput, by string, confirm func(
 		return User{}, nil, err
 	}
 	return d.userView(d.entries[id]), evs, nil
+}
+
+// checkNewNames refuses a mail address of the changed user n that LDAP would
+// read as another one, unless the entry e had it before, and a name another
+// entry has. The caller holds mu.
+func (d *Directory) checkNewNames(e, n *entry) error {
+	if n.User.Mail != e.User.Mail {
+		if err := checkPlain("mail", n.User.Mail); err != nil {
+			return err
+		}
+	}
+	return d.checkUnique(e.ID, n.Name, n.User.Mail)
 }
 
 // User returns one user with the history.

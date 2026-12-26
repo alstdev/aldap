@@ -118,6 +118,7 @@ const (
 	AlertTechnical   = "technical_login"
 	AlertProxy       = "proxy_address"
 	AlertRecords     = "account_records"
+	AlertNames       = "directory_names"
 )
 
 // Alert is one of them: what it is about (a directory, an application, a

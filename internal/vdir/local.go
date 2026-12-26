@@ -206,6 +206,9 @@ func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindNa
 			return d.localRefuse(ctx, b, password, accessReasons[r])
 		}
 	}
+	if d.o.Local.Change != nil {
+		b.passwordSet = d.o.Local.Change.SetAt(u.acct.Key())
+	}
 	return d.localPassword(ctx, b, u, password)
 }
 

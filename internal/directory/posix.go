@@ -300,7 +300,7 @@ func (d *Directory) posixUser(e *entry, attrs map[string][]string) {
 	if !p.Enabled {
 		return
 	}
-	if g := d.entries[d.groups[fold(p.PrimaryGroup)]]; g != nil && g.Kind == KindGroup && u.UIDNumber != 0 && g.Group.GIDNumber != 0 {
+	if g := d.entries[named(d.groups, fold(p.PrimaryGroup))]; g != nil && g.Kind == KindGroup && u.UIDNumber != 0 && g.Group.GIDNumber != 0 {
 		attrs["objectClass"] = append(attrs["objectClass"], "posixAccount")
 		attrs["uidNumber"] = []string{itoa(u.UIDNumber)}
 		attrs["gidNumber"] = []string{itoa(g.Group.GIDNumber)}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/go-ldap/ldap/v3"
 
@@ -23,20 +24,51 @@ type fakeChange struct {
 	fl      *fakeLocal
 	calls   int
 	profile string
+	// set is when each password was set, changeSet when it is not there;
+	// code are the accounts that need a 2FA code, codeErr the store that
+	// cannot tell.
+	set     map[string]time.Time
+	code    map[string]bool
+	codeErr error
+	// meanwhile: another password is set right before the change is kept.
+	meanwhile bool
 }
 
-func (c *fakeChange) ChangeOwn(_ context.Context, a *dirstate.Account, password []byte, profile string) error {
+// changeSet is when the passwords of changeFixture were set.
+var changeSet = time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+
+func (c *fakeChange) ChangeOwn(_ context.Context, a *dirstate.Account, password []byte, set time.Time, profile string) (time.Time, error) {
+	now := c.SetAt(a.Key())
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.calls++
 	c.profile = profile
 	if string(password) == "weak" {
-		return &vault.PolicyError{Rules: []vault.Rule{vault.RuleMinLength, vault.RuleDigit}}
+		return now, &vault.PolicyError{Rules: []vault.Rule{vault.RuleMinLength, vault.RuleDigit}}
+	}
+	if c.meanwhile || !now.Equal(set) {
+		return now, vault.ErrOtherPassword
 	}
 	c.fl.mu.Lock()
 	c.fl.pw[a.Key()] = string(password)
 	c.fl.mu.Unlock()
-	return nil
+	c.set[a.Key()] = now.Add(time.Minute)
+	return c.set[a.Key()], nil
+}
+
+func (c *fakeChange) SetAt(key string) time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if at, ok := c.set[key]; ok {
+		return at
+	}
+	return changeSet
+}
+
+func (c *fakeChange) NeedsCode(key string) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.code[key], c.codeErr
 }
 
 func (c *fakeChange) count() int {
@@ -54,7 +86,7 @@ func changeFixture(t *testing.T, mut func(p *config.Profile)) (*fixture, *fakeLo
 	f, fl := ownFixture(t, mut)
 	fl.pw[f.key(t, "ann")] = "ann-old-pass"
 	fl.pw[f.key(t, "bob")] = "bob-old-pass"
-	fc := &fakeChange{fl: fl}
+	fc := &fakeChange{fl: fl, set: map[string]time.Time{}, code: map[string]bool{}}
 	f.d.o.Local.Change = fc
 	return f, fl, fc
 }
@@ -177,7 +209,7 @@ func TestOwn_ChangePasswordState(t *testing.T) {
 
 	// cid is disabled: a connection that bound before keeps no right.
 	cid := listener.NewTLSConn("c-cid", "app", changeAddr)
-	cid.SetBound(listener.Bound{Kind: listener.BindUser, Name: "cid"})
+	cid.SetBound(listener.Bound{Kind: listener.BindUser, Name: "cid", Key: f.key(t, "cid"), PasswordSet: changeSet})
 	fl.pw[f.key(t, "cid")] = "cid-old-pass"
 	n := f.ev.count()
 	if res, _ := f.d.ChangePassword(ctx, cid, changeOf(listener.OpModify, "", "", "cid-new-pass")); res.Code != ldap.LDAPResultInsufficientAccessRights || f.refusedFor(n) != changeNoAccess {

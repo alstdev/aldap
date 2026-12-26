@@ -243,6 +243,7 @@ var reasonText = map[string]string{
 	migrate.ReasonBinary:        "pictures and certificates are not kept",
 	migrate.ReasonMoreValues:    "the field holds one value: the first is moved",
 	migrate.ReasonBadValue:      "a value the field does not take",
+	migrate.ReasonLockout:       "a lock after wrong passwords has no effect here",
 	migrate.ReasonWeak:          "weak",
 	migrate.ReasonUnknown:       "not supported",
 	migrate.ReasonCost:          "costs above the limits",
@@ -318,6 +319,7 @@ func (s *session) printReport(r *migrate.Report) error {
 		}
 		errs = append(errs, tw.Flush())
 	}
+	printState(w, r.State)
 	p := r.Passwords
 	putf(w, "passwords: %d moved, %d kept (already have an Insigno password), %d users without one\n", p.Moved, p.Kept, p.Without)
 	for _, u := range p.Unsafe {
@@ -330,6 +332,20 @@ func (s *session) printReport(r *migrate.Report) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// printState says how many accounts came with a state: when none did, the
+// disabled ones are to be compared by hand.
+func printState(w io.Writer, st *migrate.State) {
+	if st == nil || st.Users == 0 {
+		return
+	}
+	putf(w, "state of the accounts: %d of %d users have a mark, %d of them are disabled; %d have an end of access\n", st.Known, st.Users, st.Disabled, st.Ends)
+	if st.Unread() {
+		putln(w, "  no user has a mark that says whether the account is disabled, so none is disabled here either: compare with the")
+		putln(w, "  disabled accounts of the previous directory. A file must have nsAccountLock and pwdAccountLockedTime, and the")
+		putln(w, "  account that reads the server needs the right to see them")
+	}
 }
 
 // stateText names the state a user has after the import.

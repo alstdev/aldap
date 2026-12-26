@@ -253,7 +253,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `directory.local.base_dn` | string |  | Root of the own directory, e.g. dc=example,dc=org; required in server.mode = standalone. Entries are kept relative to it, so changing it moves the whole tree. |
 | `directory.local.unique_mail` | bool | `true` | Two users cannot have the same mail address (case is ignored). |
 | `directory.local.member_of` | string | `"nested"` | memberOf of users and groups: nested (the direct groups and the groups they are members of) or direct (the direct groups only). |
-| `directory.local.ldap_password_change` | bool | `false` | An account may change its Insigno password over LDAP: Password Modify (RFC 3062) or a replace of userPassword in its own entry, over TLS only, with the password policy and history. Profiles with second_factor = totp refuse it; every other LDAP write stays refused. |
+| `directory.local.ldap_password_change` | bool | `false` | An account may change its Insigno password over LDAP: Password Modify (RFC 3062) or a replace of userPassword in its own entry, over TLS only, with the password policy and history. Profiles with second_factor = totp refuse it, and so do accounts with a role in the console or with 2FA connected; every other LDAP write stays refused. |
 | `directory.posix` | table |  | Linux fields of the own directory (server.mode = standalone): uidNumber, gidNumber, home directory, shell and SSH keys. |
 | `directory.posix.enabled` | bool | `true` | Users get posixAccount (and ldapPublicKey when they have SSH keys), groups posixGroup. |
 | `directory.posix.uid_min` | int | `10000` | First uidNumber given automatically (1000-2147483647). A number is never given twice, even after its entry is gone. |

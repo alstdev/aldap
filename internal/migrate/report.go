@@ -38,6 +38,7 @@ const (
 	ReasonBinary     = "binary"      // pictures and certificates are not kept
 	ReasonMoreValues = "more_values" // the field holds one value: the first is moved
 	ReasonBadValue   = "bad_value"   // the value is not one the field takes
+	ReasonLockout    = "lockout"     // a lock after wrong passwords: the account comes active
 	// A password is not moved.
 	ReasonWeak    = "weak"    // unsalted, MD5-based or plain
 	ReasonUnknown = "unknown" // a scheme that is not imported
@@ -134,6 +135,37 @@ type Passwords struct {
 	Failed  int      `json:"failed,omitempty"`
 }
 
+// State counts what the source says of the access of its users: Users are
+// the users read, Known those with an attribute that says whether they are
+// disabled, Disabled those that are, and Ends those whose access has an end.
+type State struct {
+	Users    int `json:"users"`
+	Known    int `json:"known"`
+	Disabled int `json:"disabled"`
+	Ends     int `json:"ends"`
+}
+
+// add counts one user; nil counts nothing.
+func (s *State) add(known, disabled, ends bool) {
+	if s == nil {
+		return
+	}
+	s.Users++
+	if known {
+		s.Known++
+	}
+	if disabled {
+		s.Disabled++
+	}
+	if ends {
+		s.Ends++
+	}
+}
+
+// Unread reports users none of whom the source calls disabled or not: it
+// has no disabled account, or its state was not read.
+func (s *State) Unread() bool { return s != nil && s.Users > 0 && s.Known == 0 }
+
 // Report is the result of an import: what is (or would be) created,
 // updated, left as it is and skipped, and why.
 type Report struct {
@@ -148,9 +180,12 @@ type Report struct {
 	Skipped   []Item     `json:"skipped"`
 	NotMoved  []NotMoved `json:"not_moved"`
 	Passwords Passwords  `json:"passwords"`
-	Updated   []Item     `json:"updated"`
-	Created   []Item     `json:"created"`
-	Notes     []Item     `json:"notes"`
+	// State is nil for a table: its columns are the ones of the person
+	// who wrote it.
+	State   *State `json:"state,omitempty"`
+	Updated []Item `json:"updated"`
+	Created []Item `json:"created"`
+	Notes   []Item `json:"notes"`
 	// Matched are the accounts that are already here and that the file
 	// names by the login alone or has a password for; Roles the users who
 	// get or lose a role of the console, Field is the DN of its group.
@@ -214,7 +249,11 @@ func count(n int, one, more string) string {
 }
 
 func newReport(format string) *Report {
-	return &Report{Format: format, Skipped: []Item{}, NotMoved: []NotMoved{}, Updated: []Item{}, Created: []Item{}, Notes: []Item{},
+	var state *State
+	if format != FormatCSV {
+		state = &State{}
+	}
+	return &Report{State: state, Format: format, Skipped: []Item{}, NotMoved: []NotMoved{}, Updated: []Item{}, Created: []Item{}, Notes: []Item{},
 		Matched: []Item{}, Roles: []Item{}, at: map[string]int{},
 		Passwords: Passwords{Unsafe: []Unsafe{}}}
 }

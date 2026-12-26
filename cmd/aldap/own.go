@@ -49,6 +49,8 @@ type ownState struct {
 	// reps are the copies of the profiles of the running generation.
 	repMu sync.Mutex
 	reps  []ownReplica
+	// notes are the names an administrator has to look at.
+	notes ownNotes
 	// wake tells the expiry loop to look at the next end again.
 	wake chan struct{}
 }
@@ -68,13 +70,13 @@ type ownIndex struct {
 	// byName indexes uid and mail, case folded.
 	byName map[string][]int
 	byDN   map[string]int
-	// members are the member DNs of each group by canonical DN.
-	members map[string][]string
+	// byID indexes the entryUUID.
+	byID map[string]int
 }
 
 func newOwnState() *ownState {
 	o := &ownState{src: vdir.NewOwn(), wake: make(chan struct{}, 1)}
-	o.idx.Store(&ownIndex{byKey: map[string]int{}, byName: map[string][]int{}, byDN: map[string]int{}, members: map[string][]string{}})
+	o.idx.Store(&ownIndex{byKey: map[string]int{}, byName: map[string][]int{}, byDN: map[string]int{}, byID: map[string]int{}})
 	return o
 }
 
@@ -126,13 +128,12 @@ func (v *vaultState) importer(source func() *migrate.Source) api.Importer {
 }
 
 func buildOwnIndex(es []directory.Entry) *ownIndex {
-	x := &ownIndex{byKey: map[string]int{}, byName: map[string][]int{}, byDN: map[string]int{}, members: map[string][]string{}}
+	x := &ownIndex{byKey: map[string]int{}, byName: map[string][]int{}, byDN: map[string]int{}, byID: map[string]int{}}
+	ids := map[string]string{}
 	for _, e := range es {
-		switch {
-		case e.Attrs["uid"] != nil:
-			x.accts = append(x.accts, ownAccount(e))
-		case e.Attrs["cn"] != nil:
-			x.members[canonDN(e.DN)] = e.Attrs["member"]
+		if e.Attrs["uid"] != nil {
+			a := ownAccount(e)
+			x.accts, ids[a.Key()] = append(x.accts, a), first(e.Attrs, "entryUUID")
 		}
 	}
 	sort.Slice(x.accts, func(i, j int) bool {
@@ -144,6 +145,7 @@ func buildOwnIndex(es []directory.Entry) *ownIndex {
 	})
 	for i, a := range x.accts {
 		x.byKey[a.Key()] = i
+		x.byID[ids[a.Key()]] = i
 		x.byDN[canonDN(a.DN)] = i
 		x.byName[strings.ToLower(a.SAM)] = append(x.byName[strings.ToLower(a.SAM)], i)
 		if a.UPN != "" && !strings.EqualFold(a.UPN, a.SAM) {
@@ -202,26 +204,26 @@ func (x *ownIndex) byKeyOf(key string) (dirstate.Account, bool) {
 	return dirstate.Account{}, false
 }
 
-// admins returns the selection for the role groups (highest role first):
-// the users with access that are members of a group, through nested
-// groups (SPEC §19.1, §25.4).
-func (x *ownIndex) admins(groups []dirstate.RoleGroup) []dirstate.Admin {
+// ownIndex returns the index of the last snapshot (nil outside
+// server.mode = standalone).
+func (v *vaultState) ownIndex() *ownIndex {
+	if v == nil || v.own == nil {
+		return nil
+	}
+	return v.own.idx.Load()
+}
+
+// ownAdmins returns the selection for the role groups (highest role first):
+// the users with access that are members of a group, through nested groups
+// (SPEC §19.1, §25.4). The directory tells the members, by the search its
+// guard of the roles uses; an account the last snapshot has not yet comes
+// with the next one.
+func (v *vaultState) ownAdmins(groups []dirstate.RoleGroup) []dirstate.Admin {
+	x, now := v.ownIndex(), v.now()
 	byKey := map[string]dirstate.Admin{}
 	for _, g := range groups {
-		seen := map[string]bool{}
-		queue := []string{g.DN}
-		for len(queue) > 0 {
-			dn := canonDN(queue[0])
-			queue = queue[1:]
-			if seen[dn] {
-				continue
-			}
-			seen[dn] = true
-			if m, ok := x.members[dn]; ok {
-				queue = append(queue, m...)
-				continue
-			}
-			if i, ok := x.byDN[dn]; ok {
+		for _, id := range v.dir.Members(g.DN, now) {
+			if i, ok := x.byID[id]; ok {
 				a := x.accts[i]
 				if _, held := byKey[a.Key()]; !held {
 					byKey[a.Key()] = dirstate.Admin{Role: g.Role, Account: a}
@@ -235,15 +237,6 @@ func (x *ownIndex) admins(groups []dirstate.RoleGroup) []dirstate.Admin {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Account.Key() < out[j].Account.Key() })
 	return out
-}
-
-// ownIndex returns the index of the last snapshot (nil outside
-// server.mode = standalone).
-func (v *vaultState) ownIndex() *ownIndex {
-	if v == nil || v.own == nil {
-		return nil
-	}
-	return v.own.idx.Load()
 }
 
 // refreshOwn takes a new snapshot of the directory, makes it the source of
@@ -270,6 +263,7 @@ func (v *vaultState) refreshOwn() {
 	for _, r := range reps {
 		_ = r.rep.Sync(v.ctx, r.fn) //nolint:errcheck // reported by event and log
 	}
+	v.noteOwn()
 	o.mu.Unlock()
 	select {
 	case o.wake <- struct{}{}:
@@ -349,7 +343,7 @@ func (d *daemon) ownAdminLoop(ctx context.Context, groups []dirstate.RoleGroup) 
 	v := d.state.vault
 	for {
 		if !v.st.Locked() && v.dir.Loaded() {
-			admins := v.ownIndex().admins(groups)
+			admins := v.ownAdmins(groups)
 			before, err := v.selection()
 			if err != nil {
 				v.logger().Debug("administrator selection before the sync not read", "err", err)

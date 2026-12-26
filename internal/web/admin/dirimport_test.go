@@ -424,7 +424,8 @@ func TestImport_ReportTexts(t *testing.T) {
 			rep.Skipped = append(rep.Skipped, c.it)
 		}
 		rep.NotMoved = []core.ImportNotMoved{{Kind: core.ImportGroup, Attr: "info", Entries: 2, Reason: "more_values"},
-			{Kind: core.ImportUnit, Attr: "st", Entries: 1, Reason: "bad_value"}}
+			{Kind: core.ImportUnit, Attr: "st", Entries: 1, Reason: "bad_value"},
+			{Kind: user, Attr: "pwdAccountLockedTime", Entries: 1, Reason: "lockout"}}
 		rep.Notes = []core.ImportItem{{Kind: group, Name: "team", DN: "uid=gone,dc=old,dc=example,dc=org", Reason: "member_missing"},
 			{Kind: group, Name: "team", DN: "uid=pc,dc=old,dc=example,dc=org", Reason: "member_skipped"},
 			{Kind: group, Name: "ops", Reason: "members"}}
@@ -455,7 +456,7 @@ func TestImport_ReportTexts(t *testing.T) {
 	cat := e.h.Renderer().Bundle().Catalog("en")
 	for _, want := range []string{
 		cat.T("import.skipped", "n", len(items)+3), cat.N("import.more", 3), cat.N("import.more_fields", 4), cat.N("import.more_users", 5),
-		cat.N("import.entries.group", 2), cat.N("import.entries.ou", 1), cat.T("import.nm.more_values"), cat.T("import.nm.bad_value"),
+		cat.N("import.entries.group", 2), cat.N("import.entries.ou", 1), cat.T("import.nm.more_values"), cat.T("import.nm.bad_value"), cat.T("import.nm.lockout"),
 		cat.T("import.note.member_missing"), cat.T("import.note.member_skipped"), cat.T("import.note.members"), "uid=gone,dc=old,dc=example,dc=org",
 		cat.T("import.pw.kept"), cat.T("import.pw.no_capture"), cat.T("import.pw.unsafe_lead_other"), cat.T("import.pw.unsupported"),
 		cat.T("import.matched.title", "n", 10), cat.T("import.matched.same_login"), cat.T("import.matched.any"), cat.T("import.matched.password_left"), cat.T("import.matched.password_moved"), cat.N("import.more", 6),
@@ -482,6 +483,25 @@ func TestImport_ReportTexts(t *testing.T) {
 	e.has(r, "import.nothing", "import.back", "import.heading_server_any", "import.tree.server_same", "import.update_on")
 	if strings.Contains(r.body, `action="/import/run"`) || strings.Contains(r.body, `id="pw-h"`) {
 		t.Error("a check that changes nothing can be imported or counts passwords")
+	}
+	// The state of the accounts: absent for a table and without users, a
+	// warning when no account has one.
+	for _, c := range []struct {
+		state       *core.ImportState
+		shown, none bool
+	}{{nil, false, false}, {&core.ImportState{}, false, false}, {&core.ImportState{Users: 5, Ends: 2}, true, true}, {&core.ImportState{Users: 5, Known: 1}, true, false}} {
+		e.core.set(func(f *fakeCore) {
+			rep := *f.imp.check.Report
+			rep.State = c.state
+			f.imp.check.Report = &rep
+		})
+		r = e.get(checkHref(testCheckID, false))
+		if got := strings.Contains(r.body, `id="st-h"`); got != c.shown {
+			t.Errorf("%+v: the section is shown: %v", c.state, got)
+		}
+		if got := strings.Contains(r.body, template.HTMLEscapeString(cat.T("import.access.none"))); got != c.none {
+			t.Errorf("%+v: the warning is shown: %v", c.state, got)
+		}
 	}
 }
 

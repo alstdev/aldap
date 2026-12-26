@@ -100,7 +100,7 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 		d.o.Sleep(ctx, wait)
 	}
 	if ok {
-		c.SetBound(listener.Bound{Kind: b.kind, Name: name, UpstreamDN: b.upstreamDN, Password: b.password})
+		c.SetBound(listener.Bound{Kind: b.kind, Name: name, UpstreamDN: b.upstreamDN, Password: b.password, Key: b.acct.Key(), PasswordSet: b.passwordSet})
 		d.bindOK(b, start)
 		d.markBound(b)
 		return res
@@ -388,12 +388,15 @@ type bindCtx struct {
 	guid, target string
 	resolved     bool
 	// acct is the resolved account with the record keys its entry tells.
-	acct      dirstate.Account
-	lookupErr error
-	kind      listener.BindKind
-	form      profile.BindForm
-	account   string
-	reason    upstream.Reason
+	acct dirstate.Account
+	// passwordSet is when the own password was set, read before it is
+	// checked: one set meanwhile counts as another password.
+	passwordSet time.Time
+	lookupErr   error
+	kind        listener.BindKind
+	form        profile.BindForm
+	account     string
+	reason      upstream.Reason
 	// guardReason, when set, is the reason the guard records instead of
 	// reason (an auth = "local" refusal counted as an unknown name).
 	guardReason upstream.Reason

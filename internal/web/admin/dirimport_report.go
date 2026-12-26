@@ -21,9 +21,11 @@ type importReportPage struct {
 	NotMoved       []importNotMovedView
 	NotMovedMore   string
 	Notes          importList
-	Passwords      *importPasswordsView
-	Updated        importList
-	Created        importList
+	// State is nil for a table and without users.
+	State     *core.ImportState
+	Passwords *importPasswordsView
+	Updated   importList
+	Created   importList
 	// ID and Confirm name the check the form imports; Confirm is empty
 	// when the import changes nothing.
 	ID, Confirm string
@@ -107,7 +109,7 @@ var (
 // notMovedKeys are the texts of the reasons an attribute is not moved.
 var notMovedKeys = map[string]string{
 	"no_field": "import.nm.no_field", "binary": "import.nm.binary", "more_values": "import.nm.more_values",
-	"bad_value": "import.nm.bad_value",
+	"bad_value": "import.nm.bad_value", "lockout": "import.nm.lockout",
 }
 
 // noteKeys are the texts of the members that are not added.
@@ -197,6 +199,9 @@ func (h *Handler) reportPage(w http.ResponseWriter, r *http.Request, base *panel
 		return v
 	})
 	p.notMoved(rep.NotMoved, check.Omitted.NotMoved)
+	if rep.State != nil && rep.State.Users > 0 {
+		p.State = rep.State
+	}
 	p.Passwords = p.passwords(rep.Passwords, check.Omitted.Accounts, info.Source)
 	if p.Confirm != "" {
 		p.confirmation(check)

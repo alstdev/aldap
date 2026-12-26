@@ -356,6 +356,7 @@ const (
 	alertTechnical   = "technical_login"
 	alertProxy       = "proxy_address"
 	alertRecords     = "account_records"
+	alertNames       = "directory_names"
 
 	backupStale = "stale"
 	backupAhead = "ahead"
@@ -363,6 +364,8 @@ const (
 	recordsLocksLeft = "locks_left"
 	recordsBlockGone = "block_gone"
 	recordsTwoDirs   = "two_directories"
+
+	namesLookAlike = "look_alike"
 )
 
 // alertView is one alert of /v1/status (SPEC §42.2).

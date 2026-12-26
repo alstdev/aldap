@@ -325,38 +325,61 @@ func (v *Vault) notUsed(ctx context.Context, key string, past []string, password
 // nil) runs once the new password has passed every rule and before it is
 // kept. When confirm fails its error is returned and nothing changes, so
 // a 2FA code is used up only for a password that is accepted.
-func (v *Vault) SetPasswordAfter(ctx context.Context, a Account, password []byte, via string, confirm func() error) (err error) {
+func (v *Vault) SetPasswordAfter(ctx context.Context, a Account, password []byte, via string, confirm func() error) error {
+	_, err := v.setPassword(ctx, a, password, via, confirm)
+	return err
+}
+
+// ReplacePassword is SetPassword for a caller that knows the password it
+// replaces by the time it was set (PasswordSetAt): when another one is in
+// force, nothing changes and the error is ErrOtherPassword. It returns when
+// the new one was set.
+func (v *Vault) ReplacePassword(ctx context.Context, a Account, password []byte, via string, known time.Time) (time.Time, error) {
+	return v.setPassword(ctx, a, password, via, func() error {
+		set, has, err := v.PasswordSetAt(a.Key)
+		if err != nil {
+			return err
+		}
+		if !has || !set.Equal(known) {
+			return ErrOtherPassword
+		}
+		return nil
+	})
+}
+
+// setPassword is SetPasswordAfter; it returns when the password was set.
+func (v *Vault) setPassword(ctx context.Context, a Account, password []byte, via string, confirm func() error) (set time.Time, err error) {
 	defer v.tell(a, SecretPassword, a.Name, &err)
 	if a.Key == "" {
-		return errors.New("vault: account key is required")
+		return set, errors.New("vault: account key is required")
 	}
 	switch via {
 	case ViaLink, ViaSelfEnroll, ViaChange, ViaLDAP:
 	default:
-		return fmt.Errorf("vault: unknown way to set a password: %q", via)
+		return set, fmt.Errorf("vault: unknown way to set a password: %q", via)
 	}
 	pol, err := v.Policy()
 	if err != nil {
-		return err
+		return set, err
 	}
 	if err := v.checkNew(pol, pol.CheckOwn(password, append([]string{a.Name}, a.Names...)), a, password); err != nil {
-		return err
+		return set, err
 	}
 	defer v.passwords.lock(a.Key)()
 	past, err := v.pastHashes(a.Key, via, pol.History)
 	if err != nil {
-		return err
+		return set, err
 	}
 	if err := v.notUsed(ctx, a.Key, past, password); err != nil {
-		return err
+		return set, err
 	}
 	hash, err := v.h.hash(ctx, password)
 	if err != nil {
-		return err
+		return set, err
 	}
 	if confirm != nil {
 		if err := confirm(); err != nil {
-			return err
+			return set, err
 		}
 	}
 	// The record keeps the hash in force and history-1 hashes before it:
@@ -366,13 +389,17 @@ func (v *Vault) SetPasswordAfter(ctx context.Context, a Account, password []byte
 	} else if len(past) > n {
 		past = past[:n]
 	}
-	if err := v.putOwn(a.Key, &passwordRecord{Hash: hash, History: past, Set: v.now().UTC(), Via: via}, password); err != nil {
-		return err
+	set = v.now().UTC()
+	if cur, has, err := v.PasswordSetAt(a.Key); err == nil && has && set.Equal(cur) {
+		set = set.Add(1) // the time tells the passwords apart
+	}
+	if err := v.putOwn(a.Key, &passwordRecord{Hash: hash, History: past, Set: set, Via: via}, password); err != nil {
+		return set, err
 	}
 	kind := events.PasswordSet
 	if via == ViaChange || via == ViaLDAP {
 		kind = events.PasswordChanged
 	}
 	v.ev.Emit(events.Event{Event: kind, Level: events.LevelLow, Account: a.Name, Data: map[string]any{"via": via}})
-	return nil
+	return set, nil
 }

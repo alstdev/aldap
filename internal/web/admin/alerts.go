@@ -45,6 +45,7 @@ var alertCauses = map[string]alertCause{
 	core.AlertTechnical:   {"overview.alert.technical", pathTechLogins, "overview.alert.technical_open"},
 	core.AlertProxy:       {title: "overview.alert.proxy"},
 	core.AlertRecords:     {"overview.alert.records", pathUsers, "overview.alert.records_open"},
+	core.AlertNames:       {"overview.alert.names", pathGroupList, "overview.alert.names_open"},
 }
 
 // backupAhead is the reason of the alert about copies named with a time
@@ -91,6 +92,17 @@ var reasonTexts = map[string]map[string]string{
 var recordReasons = map[string]string{
 	"shared": "overview.alert.records_shared", "locks_left": "overview.alert.records_locks_left", "block_gone": "overview.alert.records_block_gone",
 	"two_directories": "overview.alert.records_two_directories",
+}
+
+// nameReasons say what an administrator has to look at in the names of the
+// own directory.
+var nameReasons = map[string]string{"no_role_group": "overview.alert.names_no_role_group", "look_alike": "overview.alert.names_look_alike"}
+
+// countReasons are the texts of the alerts that say how many accounts or
+// names they are about.
+var countReasons = map[string]map[string]string{
+	core.AlertRecords: recordReasons,
+	core.AlertNames:   nameReasons,
 }
 
 // alertPages name the web application of the alert about a proxy.
@@ -147,9 +159,9 @@ func (h *Handler) alertDetail(r *http.Request, p *overviewPage, ov core.Overview
 		if key := reasonTexts[a.Cause][a.Reason]; key != "" {
 			v.Text = p.T(key, "log", p.logName(a.Object))
 		}
-	case core.AlertRecords:
-		if key := recordReasons[a.Reason]; key != "" {
-			v.Text = p.T(key, "accounts", a.Object, "directory", a.Object, "count", strconv.Itoa(a.Accounts))
+	case core.AlertRecords, core.AlertNames:
+		if key := countReasons[a.Cause][a.Reason]; key != "" {
+			v.Text = p.T(key, "accounts", a.Object, "directory", a.Object, "group", a.Object, "names", a.Object, "count", strconv.Itoa(a.Accounts))
 		}
 	case core.AlertBreached:
 		v.Text = p.T("overview.alert.breached_text")

@@ -47,6 +47,12 @@ type Bound struct {
 	// profile that takes a password of the application; "" where there is
 	// one kind only.
 	Password string
+	// Key is the record key of the account; a name may come to another
+	// person while the connection is open. "" when it has none.
+	Key string
+	// PasswordSet is when the own password that opened the connection was
+	// set; zero where nobody asks for it.
+	PasswordSet time.Time
 }
 
 // Conn is the per-connection state a Handler sees.
@@ -247,6 +253,17 @@ func (c *Conn) Bound() Bound {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.bound
+}
+
+// PasswordChanged notes that the bound account replaced over this
+// connection the password that opened it, set at the time from, by one set
+// at to. After another bind meanwhile it changes nothing.
+func (c *Conn) PasswordChanged(key string, from, to time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.bound.Key == key && c.bound.PasswordSet.Equal(from) {
+		c.bound.PasswordSet = to
+	}
 }
 
 // SetBound records the authorization state after a Bind.

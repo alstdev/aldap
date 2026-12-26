@@ -249,9 +249,11 @@ account is the envelope field `account`.
 | `app_access_restored` | medium | `by`, `source` (`panel`, `api`, `cli`, `portal`: the person with a 2FA code); envelope `account`, `profile`. The access to the application was given back |
 
 A refused change of the own password over LDAP sends `op_denied` with `data.op` (`password_modify`,
-`modify`) and `data.reason`: `totp` (a profile with 2FA), `no_tls`, `service_account`, `not_bound`,
+`modify`) and `data.reason`: `totp` (a profile with 2FA, an account with a role in the console or with
+2FA connected), `no_tls`, `service_account`, `not_bound`,
 `other_account`, `no_access`, `no_password` (no Insigno password yet), `no_new_password`,
-`wrong_password` (the old password of Password Modify), `rate_limited` (the account or the address is
+`other_password` (another password was set after the connection was opened), `password_expired`,
+`must_change`, `wrong_password` (the old password of Password Modify), `rate_limited` (the account or the address is
 locked for binds), `policy`, `app_password` (a profile with `password = "per_profile"`: the password
 of an application changes on the user page).
 

@@ -185,6 +185,21 @@ func TestLogCheck_Access(t *testing.T) {
 			t.Errorf("%s: want %q", c.alert.Reason, c.want)
 		}
 	}
+	for _, c := range []struct {
+		alert core.Alert
+		want  string
+	}{
+		{core.Alert{Object: "cn=admins,ou=groups", Reason: "no_role_group"}, cat.T("overview.alert.names_no_role_group", "group", "cn=admins,ou=groups")},
+		{core.Alert{Object: "ou=\uff53ales", Reason: "look_alike", Accounts: 2}, cat.T("overview.alert.names_look_alike", "names", "ou=\uff53ales", "count", "2")},
+	} {
+		c.alert.Cause, c.alert.Since = core.AlertNames, testNow
+		e.core.set(func(f *fakeCore) { f.alerts = []core.Alert{c.alert} })
+		r = e.get(pathHome)
+		e.has(r, "overview.alert.names", "overview.alert.names_open")
+		if !strings.Contains(r.body, c.want) || strings.Contains(c.want, "{") || !strings.Contains(r.body, `href="`+pathGroupList+`"`) {
+			t.Errorf("%s: want %q", c.alert.Reason, c.want)
+		}
+	}
 	for reason, want := range map[string]string{"missing": "overview.alert.ended_missing", "other": "overview.alert.ended_other"} {
 		e.core.set(func(f *fakeCore) { f.alerts = []core.Alert{{Cause: core.AlertEnded, Since: testNow, Reason: reason}} })
 		e.has(e.get(pathHome), want)

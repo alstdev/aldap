@@ -132,7 +132,7 @@ func (d *Directory) checkGroupName(id, cn string) error {
 	if err := checkRDNName("cn", cn); err != nil {
 		return err
 	}
-	if other, ok := d.groups[fold(cn)]; ok && other != id {
+	if slices.ContainsFunc(d.groups[fold(cn)], func(other string) bool { return other != id }) {
 		return &FieldError{Field: "cn", Msg: "another group has this name", Err: ErrExists}
 	}
 	return nil
@@ -210,8 +210,10 @@ func (d *Directory) updateGroup(id string, in GroupInput, by string) (Group, []e
 	n := e.clone()
 	if in.CN != nil {
 		n.Name = strings.TrimSpace(*in.CN)
-		if err := d.checkGroupName(id, n.Name); err != nil {
-			return Group{}, nil, err
+		if n.Name != e.Name {
+			if err := d.checkGroupName(id, n.Name); err != nil {
+				return Group{}, nil, err
+			}
 		}
 		if err := d.checkPrimaryRename(e.Name, n.Name); err != nil {
 			return Group{}, nil, err

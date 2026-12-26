@@ -167,7 +167,10 @@ ldap_password_change = true
 | Condition | Answer when it fails |
 |---|---|
 | the connection uses TLS (LDAPS or after StartTLS) | `confidentialityRequired` |
-| the connection is bound as the account itself; Password Modify may name it by any of its names | `insufficientAccessRights` |
+| the connection is bound as the account itself; Password Modify may name it by any of its names. A connection belongs to the account that opened it, also after its login or mail address came to another person | `insufficientAccessRights` |
+| the password that opened the connection is in force: after another one was set in any other way the client binds again | `insufficientAccessRights` |
+| the password is not past its age and no change of it is required: applications refuse it then, and the person sets a new one on the user page | `unwillingToPerform` |
+| the account has no role in the console and no 2FA connected: such an account changes its password on the user page, with a code | `unwillingToPerform` |
 | not the service account of the application (`client_bind`) | `insufficientAccessRights` |
 | the account has access and an Insigno password | `insufficientAccessRights`, `unwillingToPerform` |
 | the old password of Password Modify, when sent, is right; a wrong one counts as a failed bind of the account | `invalidCredentials` |
@@ -216,6 +219,14 @@ The first start creates `ou=people`, `ou=groups` and the group `cn=users,ou=grou
 The name of a unit or a group: 1–64 letters, digits, spaces and `- _ . ' ( ) &`, starting with a
 letter or a digit, without two spaces in a row or a space at the end. No character that a DN
 escapes, so every application reads the DN the same way.
+
+LDAP reads some letters as others: full-width letters and digits as the ordinary ones, `ſ` as `s`, and
+`µ`, `ς` and `İ` as letters that look like them. Two names LDAP reads alike are one name, so a new name
+of a unit or a group and a new mail address with such a letter are refused (`invalid`), in an import
+too. Entries made before this rule stay as they are: «Overview», `aldapctl status` and
+`aldap check --online` name them, and so they do a role group of `[web.admin]` the directory does not
+have. Rename them; of two groups with one DN to LDAP only the one written in ordinary letters gives a
+role.
 
 Every entry has a fixed `entryUUID`, a creation and a change time and a version. Moving and
 renaming change the DN, never the `entryUUID`.
@@ -435,9 +446,16 @@ whole import (`422 too_many`). Units go down to 20 levels: a deeper one is skipp
 | `groupOfNames`, `groupOfUniqueNames`, `posixGroup`, `group`, `groupOfMembers` | a group: `cn`, `description`, `gidNumber`; members from `member`, `uniqueMember` and `memberUid`, nested groups included |
 | an attribute named like a custom field of the same kind | the custom field |
 | `nsAccountLock: true`, `userAccountControl` with the flag «disabled», `pwdAccountLockedTime: 000001010000Z` | the user is disabled |
-| `accountExpires`, `shadowExpire` | the end of access |
+| `accountExpires`; of the others the earliest: `shadowExpire`, `krbPrincipalExpiration` (`19700101000000Z` is never), `pwdEndTime` | the end of access |
 | `userPassword` | a password hash, see below |
 
+- The report counts the state: users read, users with an attribute that says whether they are disabled,
+  the disabled ones, and those with an end of access. When none has such an attribute, the source has no
+  disabled account or did not give the state: compare with the disabled accounts there before the
+  import. An LDIF file has the state only when the export names `nsAccountLock` and
+  `pwdAccountLockedTime` or asks for the operational attributes (`+`).
+- A lock after wrong passwords (`pwdAccountLockedTime` with a time) is not moved and is counted under
+  «Fields that are not moved».
 - Not moved: computer accounts (skipped with `computer`), the system entries of AD
   (`isCriticalSystemObject`), containers and the root of the tree (counted as ignored), and the
   attributes of the other directory itself (`objectClass`, identifiers, times, counters,
@@ -534,7 +552,15 @@ extensionAttribute1 = "badgeRoom" # an attribute of the server → a field here
 - `keep_tree = false` puts every user and group into the unit `target_ou`; it must exist when the
   import runs.
 - `[migration.map]` moves an attribute of the server into a field of the own directory, built-in
-  or custom, before the rest of the mapping («What is moved» above).
+  or custom, before the rest of the mapping («What is moved» above). An attribute that says whether an
+  account is disabled keeps this meaning as well.
+- The state of the accounts is often kept in operational attributes, which a server gives only to those
+  who may see them: let the read account read `nsAccountLock` (389 Directory Server, FreeIPA),
+  `pwdAccountLockedTime` and `pwdEndTime` (OpenLDAP with the password policy overlay) and
+  `krbPrincipalExpiration` (FreeIPA). A directory moved by a version before 0.113.0 came without this
+  state: `aldapctl dir import --source --update` without `--apply` names the accounts whose state differs.
+  With `--apply` it also returns every other field to the value of the server; when entries were changed
+  here since, disable the named accounts by hand instead.
 - Every entry keeps the identifier it has on the server (`objectGUID` of AD, `entryUUID` or
   `nsUniqueId`): a repeated import finds the same entries, and the sign-in finds the user on the
   server by it.

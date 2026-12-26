@@ -431,8 +431,12 @@ func (p *planner) tableGroupMembers([]*Record) error {
 				continue
 			}
 			it.Added = p.names(without(ids, p.tx.Members(g.ID)))
+			in := directory.GroupInput{AddMembers: ids}
+			if strings.ToLower(g.CN) != strings.ToLower(name) { //nolint:staticcheck // EqualFold takes a long s for s
+				in.CN = &name // written with other letters: the directory tells whether it takes them
+			}
 			if _, err := p.update(&it, func() (string, directory.Applied, error) {
-				g, a, err := p.tx.UpdateGroup(g.ID, directory.GroupInput{AddMembers: ids}, "")
+				g, a, err := p.tx.UpdateGroup(g.ID, in, "")
 				return g.DN, a, err
 			}); err != nil {
 				return err

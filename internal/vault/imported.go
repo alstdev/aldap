@@ -437,7 +437,10 @@ func (v *Vault) replaceImported(ctx context.Context, key string, r *passwordReco
 	if err != nil || !cur.Imported || !bytes.Equal([]byte(cur.Hash), []byte(r.Hash)) {
 		return // changed meanwhile
 	}
-	if err := v.putOwn(key, &passwordRecord{Hash: fresh, Set: cur.Set, Via: ViaImport, MustChange: must}, password); err != nil {
+	// It is the same password: everything else the record says about it
+	// stays, such as a change an administrator requires (SPEC §31.9).
+	cur.Hash, cur.Imported, cur.Names, cur.MustChange = fresh, false, nil, must
+	if err := v.putOwn(key, cur, password); err != nil {
 		v.log.Warn("imported password hash not replaced", "err", err)
 	}
 }

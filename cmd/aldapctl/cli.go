@@ -280,6 +280,11 @@ func alertText(a alertView) string {
 		return fmt.Sprintf("web container %s: the address of a proxy, %s, arrives instead of the addresses of people, who share one limit of failed sign-ins: let the proxy send X-Forwarded-For, or take the address out of trusted_proxies", object, safeField(a.Address))
 	case alertRecords:
 		return recordsText(a, object)
+	case alertNames:
+		if a.Reason == namesLookAlike {
+			return fmt.Sprintf("names of the own directory hold letters LDAP reads as others, %d in all: %s; rename them with ordinary letters", a.Accounts, object)
+		}
+		return fmt.Sprintf("the own directory has no group %s, a role group of [web.admin]: nobody has its role; create the group or correct the DN", object)
 	case alertDisk:
 		if a.FreePercent != nil {
 			return fmt.Sprintf("disk space is running out: volume %s, %d%% free", object, *a.FreePercent)

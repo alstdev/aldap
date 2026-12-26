@@ -104,7 +104,8 @@ func parseCheckFlags(args []string, stderr io.Writer) (*checkFlags, error) {
 }
 
 // runCheck validates the configuration offline and, with --online, probes
-// every upstream (SPEC §3.5); --as-client runs one search through a
+// every upstream and asks the running server for the names of its own
+// directory (SPEC §3.5); --as-client runs one search through a
 // profile. Exit codes: 0 valid, 1 errors found, 2 usage error.
 func runCheck(args []string, stdout, stderr io.Writer) int {
 	f, err := parseCheckFlags(args, stderr)
@@ -197,6 +198,7 @@ func checkOnline(ctx context.Context, cfg *config.Config, res *checkResult) {
 		}
 	}
 	checkKeyholder(ctx, cfg, res)
+	checkOwnNames(ctx, cfg, res)
 }
 
 // skewWarn is the clock difference --online warns about: the Keyholder

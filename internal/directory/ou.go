@@ -9,11 +9,10 @@ import (
 	"aldap/internal/ldapfilter"
 )
 
-// sibling returns an organizational unit named name (case ignored) under
-// parent, other than except. The caller holds mu.
+// sibling reports whether another organizational unit than except has the
+// name (case ignored) under parent. The caller holds mu.
 func (d *Directory) sibling(parent, name, except string) bool {
-	id, ok := d.ous[ouKey(parent, name)]
-	return ok && id != except
+	return slices.ContainsFunc(d.ous[ouKey(parent, name)], func(id string) bool { return id != except })
 }
 
 // ouKey is the key of an organizational unit in the index: one parent has
@@ -98,8 +97,10 @@ func (d *Directory) updateOU(id string, in OUInput, by string) (OU, []events.Eve
 	n := e.clone()
 	if in.Name != nil {
 		n.Name = strings.TrimSpace(*in.Name)
-		if err := checkRDNName("ou", n.Name); err != nil {
-			return OU{}, nil, err
+		if n.Name != e.Name {
+			if err := checkRDNName("ou", n.Name); err != nil {
+				return OU{}, nil, err
+			}
 		}
 	}
 	if in.Parent != nil {
@@ -119,7 +120,7 @@ func (d *Directory) updateOU(id string, in OUInput, by string) (OU, []events.Eve
 		}
 		return d.ouView(e), nil, nil
 	}
-	if (fold(n.Name) != fold(e.Name) || moved) && d.sibling(n.Parent, n.Name, id) {
+	if d.sibling(n.Parent, n.Name, id) {
 		return OU{}, nil, &FieldError{Field: "ou", Msg: "another organizational unit there has this name", Err: ErrExists}
 	}
 	if err := d.inUse(e); err != nil {

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -54,9 +55,26 @@ type Source struct {
 	Map map[string]string
 }
 
-// sourceAttrs are the attributes read: all user attributes and the
-// stable identifiers that are operational in some servers.
-var sourceAttrs = []string{"*", "entryUUID", "nsUniqueId"}
+// sourceAttrs are the attributes read: all user attributes, and by name
+// those a server may keep as operational, which it leaves out of «*» (RFC
+// 4511 §4.5.1.8): the stable identifiers and the state of an account.
+var sourceAttrs = []string{"*", "entryUUID", "nsUniqueId", "nsAccountLock", "pwdAccountLockedTime", "pwdEndTime", "krbPrincipalExpiration"}
+
+// lockAttrs say whether an account is disabled. [migration.map] copies
+// them and leaves them in their place: the state is never lost.
+var lockAttrs = []string{"nsaccountlock", "pwdaccountlockedtime", "useraccountcontrol"}
+
+// attrs returns the attributes read: sourceAttrs and, as they can be
+// operational too, those of Map.
+func (s *Source) attrs() []string {
+	out := slices.Clone(sourceAttrs)
+	for _, n := range slices.Sorted(maps.Keys(s.Map)) {
+		if !slices.ContainsFunc(out, func(a string) bool { return strings.EqualFold(a, n) }) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
 
 // maxRanged bounds the requests for the values of one attribute of AD
 // that come in ranges (member;range=…).
@@ -66,6 +84,7 @@ const maxRanged = 1000
 // users and the groups. A failure of the server is ErrSource.
 func (s *Source) Read(ctx context.Context) ([]*Record, error) {
 	left := int64(maxRead)
+	attrs := s.attrs()
 	units := &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: "objectClass", Value: "organizationalUnit"}
 	var out []*Record
 	seen := map[string]bool{}
@@ -73,7 +92,7 @@ func (s *Source) Read(ctx context.Context) ([]*Record, error) {
 		if f == units && !s.KeepTree {
 			continue
 		}
-		res, err := s.Server.Search(ctx, upstream.SearchRequest{Base: s.BaseDN, Scope: upstream.ScopeSub, Filter: f, Attrs: sourceAttrs, SizeLimit: maxRecords + 1, MaxBytes: left, NameOnly: binaryNames})
+		res, err := s.Server.Search(ctx, upstream.SearchRequest{Base: s.BaseDN, Scope: upstream.ScopeSub, Filter: f, Attrs: attrs, SizeLimit: maxRecords + 1, MaxBytes: left, NameOnly: binaryNames})
 		switch {
 		case errors.Is(err, upstream.ErrTooLarge):
 			return nil, tooLarge(s.BaseDN)
@@ -246,15 +265,17 @@ func (r *Record) size() int64 {
 }
 
 // rename moves the values of the attribute from into the attribute to,
-// in place of its own values (Map).
+// in place of its own values (Map); one of lockAttrs stays as well.
 func (r *Record) rename(from, to string) {
 	k := strings.ToLower(from)
 	a := r.attrs[k]
 	if a == nil || strings.EqualFold(from, to) {
 		return
 	}
-	delete(r.attrs, k)
-	r.order = slices.DeleteFunc(r.order, func(n string) bool { return n == k })
+	if !slices.Contains(lockAttrs, k) {
+		delete(r.attrs, k)
+		r.order = slices.DeleteFunc(r.order, func(n string) bool { return n == k })
+	}
 	t := strings.ToLower(to)
 	if old := r.attrs[t]; old != nil {
 		old.values = a.values

@@ -279,7 +279,7 @@ type DirectoryLocal struct {
 	MemberOf   string `toml:"member_of" doc:"memberOf of users and groups: nested (the direct groups and the groups they are members of) or direct (the direct groups only)."`
 	// LDAPPasswordChange lets an account change its own password over
 	// LDAP (SPEC §26.4).
-	LDAPPasswordChange bool `toml:"ldap_password_change" doc:"An account may change its Insigno password over LDAP: Password Modify (RFC 3062) or a replace of userPassword in its own entry, over TLS only, with the password policy and history. Profiles with second_factor = totp refuse it; every other LDAP write stays refused."`
+	LDAPPasswordChange bool `toml:"ldap_password_change" doc:"An account may change its Insigno password over LDAP: Password Modify (RFC 3062) or a replace of userPassword in its own entry, over TLS only, with the password policy and history. Profiles with second_factor = totp refuse it, and so do accounts with a role in the console or with 2FA connected; every other LDAP write stays refused."`
 }
 
 // Vault holds [vault]: the own passwords of server.mode = vault (SPEC §18).

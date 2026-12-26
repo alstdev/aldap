@@ -232,7 +232,8 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
   `409 confirm`; a directory that changed so that the report differs is `409 changed`; both carry
   the new check. A file that does not parse is `400 format` with `"line"`. The report lists the
   counts per kind, `skipped` (with `line`, `reason`, `field`), `not_moved` (attribute, number of
-  entries, reason), `passwords` (moved, kept, without, `unsafe` by scheme with the accounts),
+  entries, reason), `state` (users read, how many of them have an attribute that says whether they
+  are disabled, how many are disabled, how many have an end of access; not for a CSV file), `passwords` (moved, kept, without, `unsafe` by scheme with the accounts),
   `updated` (with the fields), `created` and `notes`; an updated or created group has the new
   members in `added`, a user `state` (`active`, `disabled`, `expired`) when it is new or changes.
   `matched` names accounts already here. Those the file names by the login alone: `same_login`

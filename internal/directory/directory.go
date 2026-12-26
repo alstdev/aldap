@@ -143,10 +143,10 @@ type Directory struct {
 	entries  map[string]*entry
 	uids     map[string]string
 	mails    map[string][]string
-	groups   map[string]string
+	groups   map[string][]string
 	memberOf map[string][]string
 	// ous index the organizational units by parent and name (ouKey).
-	ous map[string]string
+	ous map[string][]string
 	// kids counts the entries right in a unit by its id.
 	kids map[string]int
 	// uidNums and gidNums index users by uidNumber and groups by
@@ -240,8 +240,7 @@ func (d *Directory) Posix() Posix {
 func (d *Directory) HasGroup(cn string) bool {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	_, ok := d.groups[fold(cn)]
-	return ok
+	return named(d.groups, fold(cn)) != ""
 }
 
 // SourceOf returns the stable identifier of the entry of another
@@ -505,8 +504,8 @@ func (d *Directory) newID() (string, error) {
 // caller holds mu.
 func (d *Directory) reindex() {
 	d.gen++
-	d.ous, d.kids = map[string]string{}, map[string]int{}
-	d.uids, d.mails, d.groups, d.memberOf = map[string]string{}, map[string][]string{}, map[string]string{}, map[string][]string{}
+	d.ous, d.kids = map[string][]string{}, map[string]int{}
+	d.uids, d.mails, d.groups, d.memberOf = map[string]string{}, map[string][]string{}, map[string][]string{}, map[string][]string{}
 	d.uidNums, d.gidNums = map[int64]string{}, map[int64]string{}
 	d.sources = map[string]string{}
 	for id, e := range d.entries {
@@ -516,7 +515,7 @@ func (d *Directory) reindex() {
 		}
 		switch e.Kind {
 		case KindOU:
-			d.ous[ouKey(e.Parent, e.Name)] = id
+			d.addNamed(d.ous, ouKey(e.Parent, e.Name), e)
 		case KindUser:
 			d.uids[fold(e.Name)] = id
 			if e.User.UIDNumber != 0 {
@@ -527,7 +526,7 @@ func (d *Directory) reindex() {
 				d.mails[m] = append(d.mails[m], id)
 			}
 		case KindGroup:
-			d.groups[fold(e.Name)] = id
+			d.addNamed(d.groups, fold(e.Name), e)
 			if e.Group.GIDNumber != 0 {
 				d.gidNums[e.Group.GIDNumber] = id
 			}

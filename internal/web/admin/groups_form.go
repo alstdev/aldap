@@ -111,6 +111,8 @@ func groupRefusal(p *panelPage, err error, v map[string]string, fields []core.Di
 		problems[name] = p.T("groups.form.primary")
 	case v[name] == "" || v[name] == "FALSE":
 		problems[name] = p.T("dir.form.error.required")
+	case name == "cn":
+		problems[name] = p.T("dir.unit.invalid")
 	default:
 		problems[name] = p.T("dir.form.error.invalid")
 	}

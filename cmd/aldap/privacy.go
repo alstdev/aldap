@@ -106,6 +106,7 @@ func (v *vaultState) configureDir(cfg *config.Config) {
 	s := dirSettings(cfg)
 	v.dirBase.Store(&s)
 	v.applyDirTerms()
+	v.noteOwn()
 }
 
 // applyDirTerms gives the own directory the mass_guard and the term of the

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"time"
 
 	"aldap/internal/events"
 	"aldap/internal/ldapfilter"
@@ -45,34 +46,116 @@ const (
 func (d *Directory) roleHolders() map[string]map[string]bool {
 	out := map[string]map[string]bool{}
 	for _, dn := range d.o.RoleGroups {
-		want, err := ldapfilter.ParseDN(dn)
-		if err != nil || want.Depth() == 0 || len(want.RDN().AVAs) != 1 {
-			continue
+		if ids := d.groupsAt(dn); len(ids) > 0 {
+			out[dn] = d.reached(ids)
 		}
-		id, ok := d.groups[fold(want.RDN().AVAs[0].Value)]
-		if !ok {
-			continue
-		}
-		have, err := ldapfilter.ParseDN(d.dnOf(d.entries[id]))
-		if err != nil || !have.Equal(want) {
-			continue
-		}
-		held := map[string]bool{}
-		queue := []string{id}
-		for len(queue) > 0 {
-			cur := queue[0]
-			queue = queue[1:]
-			e := d.entries[cur]
-			if held[cur] || e == nil {
-				continue
-			}
-			held[cur] = true
-			if e.Group != nil && !e.marked() {
-				queue = append(queue, e.Group.Members...)
-			}
-		}
-		out[dn] = held
 	}
+	return out
+}
+
+// groupsAt lists the groups whose DN is dn to LDAP: one, but for a directory
+// written before names were compared that way (addNamed). The caller holds
+// mu.
+func (d *Directory) groupsAt(dn string) []string {
+	want, err := ldapfilter.ParseDN(dn)
+	if err != nil || want.Depth() == 0 || len(want.RDN().AVAs) != 1 {
+		return nil
+	}
+	var out []string
+	for _, id := range d.groups[fold(want.RDN().AVAs[0].Value)] {
+		if have, err := ldapfilter.ParseDN(d.dnOf(d.entries[id])); err == nil && have.Equal(want) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// reached lists the entries of ids, the groups nested in them and their
+// users, those marked for deletion too. Nothing is reached through a marked
+// group. The caller holds mu.
+func (d *Directory) reached(ids []string) map[string]bool {
+	held := map[string]bool{}
+	queue := slices.Clone(ids)
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		e := d.entries[cur]
+		if held[cur] || e == nil {
+			continue
+		}
+		held[cur] = true
+		if e.Group != nil && !e.marked() {
+			queue = append(queue, e.Group.Members...)
+		}
+	}
+	return held
+}
+
+// roleGroup is the group that gives the role of the DN dn: the one entry
+// with that DN, and of several the one written in the letters LDAP reads;
+// "" for none and for one marked for deletion. The caller holds mu.
+func (d *Directory) roleGroup(dn string) string {
+	ids := d.groupsAt(dn)
+	if len(ids) == 0 || d.entries[ids[0]].marked() || (len(ids) > 1 && !plain(d.entries[ids[0]].Name)) {
+		return ""
+	}
+	return ids[0]
+}
+
+// Members lists the entryUUIDs of the users with access at now that the
+// group dn holds, through nested groups. Who has a role of the console is
+// taken from here: what gives a role is guarded by the same search
+// (roleHolders), so nobody below the role admin changes it (SPEC §21.1).
+func (d *Directory) Members(dn string, now time.Time) []string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	id := d.roleGroup(dn)
+	if id == "" {
+		return nil
+	}
+	var out []string
+	for m := range d.reached([]string{id}) {
+		if e := d.entries[m]; e.User != nil && !e.marked() && hasAccess(e.User, now) {
+			out = append(out, m)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Notes are the names an administrator has to look at.
+type Notes struct {
+	// NoGroup lists the role groups of [web.admin] this directory has no
+	// group for: nobody has the role.
+	NoGroup []string
+	// Unlike lists the DNs of the units and groups and the mail addresses
+	// that hold a letter LDAP reads as another one: no new name may, and
+	// these were made before that.
+	Unlike []string
+}
+
+// Notes returns the names to look at; none before Load.
+func (d *Directory) Notes() Notes {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	var out Notes
+	if !d.loaded {
+		return out
+	}
+	for _, dn := range d.o.RoleGroups {
+		if d.roleGroup(dn) == "" {
+			out.NoGroup = append(out.NoGroup, dn)
+		}
+	}
+	for _, e := range d.entries {
+		if e.Kind != KindUser && !plain(e.Name) {
+			out.Unlike = append(out.Unlike, d.dnOf(e))
+		}
+		if e.User != nil && !plain(e.User.Mail) {
+			out.Unlike = append(out.Unlike, e.User.Mail)
+		}
+	}
+	slices.Sort(out.Unlike)
 	return out
 }
 
