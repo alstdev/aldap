@@ -173,8 +173,17 @@ type EndList struct {
 	// Bad counts the lines this store did not write.
 	Bad int
 
+	macs  map[uint64]string // of the lines, by their numbers
 	lines *chain.Lines
 	mac   MACFunc
+}
+
+// EndMark names a line of one list: the lines of two lists of a store may
+// have the same number, not the same MAC.
+type EndMark struct {
+	N uint64 `json:"n"`
+	// MAC is empty in a mark of a version that noted the number alone.
+	MAC string `json:"mac,omitempty"`
 }
 
 // MACFunc is the MAC of the store (store.Store.MAC).
@@ -190,7 +199,7 @@ func ReadEndList(dir string, mac MACFunc) (*EndList, error) { return openEndList
 func OpenEndList(dir string, mac MACFunc) (*EndList, error) { return openEndList(dir, mac, true) }
 
 func openEndList(dir string, mac MACFunc, create bool) (*EndList, error) {
-	l := &EndList{Ends: map[string]End{}, mac: mac}
+	l := &EndList{Ends: map[string]End{}, macs: map[uint64]string{}, mac: mac}
 	var macErr error
 	lines, err := chain.OpenLines(dir, EndListFile, maxEndList, create, func(s string) {
 		line, sum, ok := parseEndLine(s)
@@ -205,7 +214,7 @@ func openEndList(dir string, mac MACFunc, create bool) (*EndList, error) {
 			l.Bad++
 			return
 		}
-		l.take(&line)
+		l.take(&line, sum)
 	})
 	if err == nil && macErr != nil {
 		_ = lines.Close() //nolint:errcheck // the first error is the one to report
@@ -221,8 +230,8 @@ func openEndList(dir string, mac MACFunc, create bool) (*EndList, error) {
 	return l, nil
 }
 
-func (l *EndList) take(line *EndLine) {
-	l.Last = line.N
+func (l *EndList) take(line *EndLine, mac []byte) {
+	l.Last, l.macs[line.N] = line.N, hex.EncodeToString(mac)
 	if line.What == EndBegun {
 		return
 	}
@@ -236,6 +245,7 @@ func (l *EndList) take(line *EndLine) {
 func (l *EndList) Add(floor uint64, lines []EndLine) error {
 	n := max(floor, l.Last)
 	var b strings.Builder
+	macs := make([][]byte, len(lines))
 	for i := range lines {
 		n++
 		lines[i].N = n
@@ -244,13 +254,14 @@ func (l *EndList) Add(floor uint64, lines []EndLine) error {
 		if err != nil {
 			return err
 		}
+		macs[i] = sum
 		b.WriteString(text + " " + hex.EncodeToString(sum) + "\n")
 	}
 	if err := l.lines.Add(b.String()); err != nil {
 		return fmt.Errorf("%w: %w", ErrEndList, err)
 	}
 	for i := range lines {
-		l.take(&lines[i])
+		l.take(&lines[i], macs[i])
 	}
 	return nil
 }
@@ -263,12 +274,28 @@ func (l *EndList) Close() error {
 	return nil
 }
 
-// After lists the accounts with a line after the number n: what a store
-// that knows the list up to n has not seen.
-func (l *EndList) After(n uint64) map[string]End {
+// Mark is the mark of the last line.
+func (l *EndList) Mark() EndMark { return EndMark{N: l.Last, MAC: l.macs[l.Last]} }
+
+// Has reports whether the marked line is in this list. The zero mark, of a
+// store that has seen no list, is in every one.
+func (l *EndList) Has(m EndMark) bool {
+	if m.MAC == "" {
+		return l.Last >= m.N
+	}
+	return l.macs[m.N] == m.MAC
+}
+
+// After lists the accounts with a line after the marked one: what a store
+// that knows the list up to there has not seen. Without that line it is
+// another list, of which the store has seen nothing.
+func (l *EndList) After(m EndMark) map[string]End {
+	if !l.Has(m) {
+		return l.Ends
+	}
 	out := map[string]End{}
 	for k, e := range l.Ends {
-		if e.N > n {
+		if e.N > m.N {
 			out[k] = e
 		}
 	}

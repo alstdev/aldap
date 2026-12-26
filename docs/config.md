@@ -417,7 +417,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `upstream.<name>.health_check` | string | `"rootdse"` | Health check kind: rootdse, bind or search. |
 | `upstream.<name>.page_size` | int | `500` | Page size for the paged results control. |
 | `upstream.<name>.audit_service_account` | bool | `true` | kind = ad: on start, warn and emit insecure_config when the service account is in an administrative group. kind = generic: not checked. |
-| `upstream.<name>.id_attribute` | string |  | kind = generic only: attribute with a stable unique value per account (entryUUID, nsUniqueId, ipaUniqueID) that keys the records of the account in the store (server.mode = vault, and proxy with [store]). Empty: keyed by DN. |
+| `upstream.<name>.id_attribute` | string |  | kind = generic only: attribute with a stable unique value per account (entryUUID, nsUniqueId, ipaUniqueID) that keys the records of the account in the store (server.mode = vault, and proxy with [store]). No value may repeat in any generic directory. Empty: keyed by DN; refused in vault mode for two generic directories with the same or nested bases. |
 | `upstream.<name>.disabled_filter` | string |  | kind = generic only: RFC 4515 filter that marks a disabled account, such as (nsAccountLock=TRUE) or (pwdAccountLockedTime=*). A matching account is refused with reason disabled: in vault mode by the directory copy after the next sync, in proxy mode at the bind. Empty: not checked. |
 | `upstream.<name>.failover` | table |  | Failover thresholds and strategy. |
 | `upstream.<name>.failover.fail_threshold` | int | `3` | Consecutive failures that mark a server down. |

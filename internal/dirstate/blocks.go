@@ -554,12 +554,12 @@ func (b *Blocks) of(a *Account, now time.Time) (Block, bool) {
 	}
 	if a.ID == "" {
 		blk, ok := b.ofDN(a.GUID, a.DN, now)
-		if !ok && a.NoID {
+		if !ok && a.NoID && !a.Shared {
 			return b.pendingUnknown()
 		}
 		return blk, ok
 	}
-	if blk, ok := b.ofKey(a.Key(), now); ok {
+	if blk, ok := b.ofKey(a.OwnKey(), now); ok {
 		return blk, true
 	}
 	if blk, ok := b.ofDNKeys(a.DN, now); ok {

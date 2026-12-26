@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -57,9 +58,9 @@ func (b *accountBucket) refuses() bool {
 }
 
 // respell moves the records of the accounts of an upstream whose DN had
-// another key in a former version. others are the keys of the accounts of
-// the other upstreams.
-func (k *keyMover) respell(name string, accts []dirstate.Account, others map[string]string) {
+// another key in a former version. others are the accounts of the other
+// directories.
+func (k *keyMover) respell(name string, accts []dirstate.Account, others *otherKeys) {
 	log := k.v.logger()
 	rec, err := k.record(name)
 	if err != nil {
@@ -77,14 +78,7 @@ func (k *keyMover) respell(name string, accts []dirstate.Account, others map[str
 		log.Error("account records not moved to the present keys of their names", "upstream", name, "err", err)
 		return
 	}
-	set := map[string]bool{}
-	for _, m := range p.moves {
-		if a := p.account(m); shared[a] != nil && !set[a] {
-			set[a] = true
-			rec.Left = mergeLeft(rec.Left, []string{asideKey(a)})
-			rec.Shared = append(rec.Shared, sharedRecords{At: rec.At, Accounts: shared[a]})
-		}
-	}
+	set := rec.aside(&p, shared)
 	k.flushHistory(pairs)
 	moved, err := k.shift(name, &rec, rec.Former, p, pairs)
 	if err != nil {
@@ -95,11 +89,47 @@ func (k *keyMover) respell(name string, accts []dirstate.Account, others map[str
 		return
 	}
 	k.v.ev.Emit(events.Event{Event: events.StoreKeysMigrated, Level: events.LevelMedium, Upstream: name,
-		Data: map[string]any{"upstream": name, "moved": moved - len(set), "left": len(set)}})
-	log.Info("account records moved to the present keys of their names", "upstream", name, "moved", moved-len(set), "shared", len(set))
-	if len(set) > 0 {
-		log.Error("records that several accounts had in common belong to nobody now: set their passwords and connect their 2FA again", "upstream", name, "records", len(set))
+		Data: map[string]any{"upstream": name, "moved": moved - set, "left": set}})
+	log.Info("account records moved to the present keys of their names", "upstream", name, "moved", moved-set, "shared", set)
+	k.toldAside(name, set)
+}
+
+// aside notes in rec which of the records of shared the plan takes away
+// from everybody, and counts them.
+func (rec *keyRecord) aside(p *movePlan, shared map[string][]string) int {
+	set := map[string]bool{}
+	for _, m := range p.moves {
+		if a := p.account(m); shared[a] != nil && !set[a] {
+			set[a] = true
+			rec.Left = mergeLeft(rec.Left, []string{asideKey(a)})
+			rec.Shared = append(rec.Shared, sharedRecords{At: rec.At, Accounts: shared[a]})
+		}
 	}
+	return len(set)
+}
+
+func (k *keyMover) toldAside(name string, records int) {
+	if records > 0 {
+		k.v.logger().Error("records that several accounts had in common belong to nobody now: set their passwords and connect their 2FA again", "upstream", name, "records", records)
+	}
+}
+
+// commonPairs takes out of pairs the former keys that a person of another
+// directory has or had too, and names both by that key: nobody can tell
+// whose the records are.
+func commonPairs(accts []dirstate.Account, pairs map[string]string, others *otherKeys) map[string][]string {
+	common := map[string][]string{}
+	for i := range accts {
+		a := &accts[i]
+		if pairs[a.PrevKey] == "" {
+			continue
+		}
+		if name, ok := others.of(a.PrevKey, a); ok {
+			delete(pairs, a.PrevKey)
+			common[a.PrevKey] = slices.Sorted(slices.Values([]string{a.Name(), name}))
+		}
+	}
+	return common
 }
 
 // known adds to the accounts of the copies those of the copies kept in the
@@ -139,8 +169,9 @@ func (k *keyMover) known(name string, accts []dirstate.Account) []dirstate.Accou
 // one to the key of now. A former key that is the one of a second account,
 // of this upstream or another, names neither: shared tells the accounts by
 // that key.
-func respelledPairs(accts []dirstate.Account, others map[string]string) (pairs map[string]string, shared map[string][]string) {
+func respelledPairs(accts []dirstate.Account, others *otherKeys) (pairs map[string]string, shared map[string][]string) {
 	names := map[string][]string{}
+	strangers := map[string]string{}
 	pairs = map[string]string{}
 	for i := range accts {
 		a := &accts[i]
@@ -150,6 +181,9 @@ func respelledPairs(accts []dirstate.Account, others map[string]string) (pairs m
 		}
 		pairs[former] = a.Key()
 		names[former] = append(names[former], a.Name())
+		if other, ok := others.of(former, a); ok {
+			strangers[former] = other
+		}
 	}
 	for i := range accts {
 		// The key of now of another account: it had the same one before.
@@ -159,7 +193,7 @@ func respelledPairs(accts []dirstate.Account, others map[string]string) (pairs m
 	}
 	shared = map[string][]string{}
 	for key, n := range names {
-		if other, ok := others[key]; ok {
+		if other := strangers[key]; other != "" {
 			n = append(n, other)
 		}
 		if len(n) > 1 {
@@ -314,6 +348,16 @@ func (g *genKeys) read(up string) bool {
 	return !slices.ContainsFunc(g.reps, func(sp *servedProfile) bool { return sp.cfg.Upstream == up && !sp.cache.disk.wasRead() })
 }
 
+// planAside adds to p the moves that take the records under the keys of
+// common away from everybody.
+func (k *keyMover) planAside(p *movePlan, common map[string][]string) error {
+	q, err := k.planText(nil, common)
+	p.moves = append(p.moves, q.moves...)
+	maps.Copy(p.accounts, q.accounts)
+	maps.Copy(p.signIns, q.signIns)
+	return err
+}
+
 // respelled is keySource.respelled.
 func (g *genKeys) respelled(up string) bool {
 	for _, sp := range g.reps {
@@ -327,7 +371,7 @@ func (g *genKeys) respelled(up string) bool {
 	if g.adminUp != up {
 		return false
 	}
-	admins, err := g.v.selection()
+	admins, err := g.v.fullSelection()
 	return err == nil && respelledAdmins(admins)
 }
 
@@ -337,34 +381,99 @@ func respelledAccount(a *dirstate.Account) bool {
 	return a.GUID == "" && dirstate.FormerDNKey(a.DN) != ""
 }
 
-// others is keySource.others: the keys of the accounts of the copies and of
-// the selection of the other generic upstreams, with a name for each.
-func (g *genKeys) others(up string) map[string]string {
-	out := map[string]string{}
+// ownedKey is an account of a directory by a record key.
+type ownedKey struct {
+	upstream string
+	acct     dirstate.Account
+}
+
+// otherKeys are the accounts of the generic directories other than one, by
+// the record keys they have and had.
+type otherKeys struct {
+	up    string
+	st    *sharedState
+	byKey map[string][]ownedKey
+	// unread are the keys the accounts of a directory had in its last copy,
+	// while the present one is not read.
+	unread map[string][]lastOwner
+}
+
+// lastOwner is the account that had a key in the last copy of a directory;
+// entry is its Account.EntryKey.
+type lastOwner struct{ upstream, entry string }
+
+// of names a person of another directory than a who has or had the key.
+func (o *otherKeys) of(key string, a *dirstate.Account) (name string, ok bool) {
+	for i := range o.byKey[key] {
+		if b := &o.byKey[key][i]; o.st.stranger(o.up, a, b.upstream, &b.acct) {
+			return b.acct.Name(), true
+		}
+	}
+	return "", false
+}
+
+// waits names a directory whose copy has to be read before the records of
+// accts move: its last copy had an account with one of their former keys,
+// and only the present one tells whether that is another person.
+func (o *otherKeys) waits(accts []dirstate.Account) (upstream string, ok bool) {
+	if len(o.unread) == 0 {
+		return "", false
+	}
+	for i := range accts {
+		a := &accts[i]
+		for _, key := range []string{a.PrevKey, dirstate.FormerDNKey(a.DN)} {
+			for _, b := range o.unread[key] {
+				if !o.st.same[[2]string{o.up, b.upstream}] || a.EntryKey() != b.entry {
+					return b.upstream, true
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+// others is keySource.others.
+func (g *genKeys) others(up string) *otherKeys {
+	out := &otherKeys{up: up, st: g.st, byKey: map[string][]ownedKey{}, unread: map[string][]lastOwner{}}
 	add := func(owner string, a *dirstate.Account) {
 		if owner == up || a.GUID != "" {
 			return
 		}
-		for _, key := range []string{a.Key(), a.PrevKey, dirstate.FormerDNKey(a.DN)} {
+		for _, key := range []string{a.OwnKey(), a.PrevKey, dirstate.FormerDNKey(a.DN)} {
 			if key != "" {
-				out[key] = a.Name()
+				out.byKey[key] = append(out.byKey[key], ownedKey{upstream: owner, acct: *a})
 			}
 		}
 	}
 	for _, sp := range g.reps {
-		if snap := sp.cache.replica.Snapshot(); snap != nil {
-			accts := vdir.ReplicaAccounts(snap.Data)
-			for i := range accts {
-				add(sp.cfg.Upstream, &accts[i])
+		snap := sp.cache.replica.Snapshot()
+		if snap == nil {
+			if sp.cfg.Upstream != up {
+				g.v.keys.lastKeys(sp.cfg.Upstream, out.unread)
 			}
+			continue
+		}
+		accts := vdir.ReplicaAccounts(snap.Data)
+		for i := range accts {
+			add(sp.cfg.Upstream, &accts[i])
 		}
 	}
-	if admins, err := g.v.selection(); err == nil {
+	if admins, err := g.v.fullSelection(); err == nil {
 		for i := range admins {
 			add(g.adminUp, &admins[i].Account)
 		}
 	}
 	return out
+}
+
+// lastKeys adds to keys the accounts of the last copy of an upstream whose
+// records move, by the keys they had there.
+func (k *keyMover) lastKeys(upstream string, keys map[string][]lastOwner) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for entry, key := range k.last[upstream] {
+		keys[key] = append(keys[key], lastOwner{upstream: upstream, entry: entry})
+	}
 }
 
 // recordAlerts tells which accounts had records in common that belong to
@@ -374,7 +483,7 @@ func (d *daemon) recordAlerts() []api.Alert {
 	if v == nil || v.keys == nil {
 		return nil
 	}
-	return v.keys.alerts()
+	return append(v.keys.alerts(), v.shared.alerts()...)
 }
 
 func (k *keyMover) alerts() []api.Alert {

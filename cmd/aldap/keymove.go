@@ -273,9 +273,9 @@ type keySource struct {
 	everyone func(upstream string) map[string]bool
 	// resync asks for new syncs of the copies of an upstream.
 	resync func(upstream string)
-	// others lists the keys, of now and before, of the accounts of the other
-	// generic upstreams.
-	others func(upstream string) map[string]string
+	// others lists the accounts of the other generic upstreams by their keys,
+	// of now and before.
+	others func(upstream string) *otherKeys
 	// respelled tells whether a former version gave the DN of an account of
 	// the upstream another key; read, whether the copies of the upstream kept
 	// in the store were read.
@@ -564,14 +564,28 @@ func (k *keyMover) check() {
 		if accts, ready = k.withBlocked(name, scheme, accts, src); !ready {
 			continue
 		}
-		k.move(name, scheme, accts, src.everyone(name))
+		if others := src.others(name); !k.waitsFor(name, accts, others) {
+			k.move(name, scheme, accts, src.everyone(name), others)
+		}
 	}
 	for _, name := range texts {
 		if accts, ready := src.accounts(name, k.scheme(name)); ready && src.read(name) {
-			k.respell(name, accts, src.others(name))
+			if others := src.others(name); !k.waitsFor(name, accts, others) {
+				k.respell(name, accts, others)
+			}
 		}
 	}
 	k.settled(src)
+}
+
+// waitsFor reports whether the records of an upstream wait for the copy of
+// another one (otherKeys.waits); its sync checks again.
+func (k *keyMover) waitsFor(name string, accts []dirstate.Account, others *otherKeys) bool {
+	up, ok := others.waits(accts)
+	if ok {
+		k.v.logger().Warn("account records not moved yet: another directory had an account with the same record key, and its copy is not read", "upstream", name, "other", up)
+	}
+	return ok
 }
 
 // due lists the upstreams whose records have to move to the keys of another
@@ -651,8 +665,9 @@ func (k *keyMover) adopt(name string, accts []dirstate.Account) {
 }
 
 // move moves the records of the accounts of one upstream to the keys of
-// scheme, unless the typo guard holds it (SPEC §16.1).
-func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate.Account, everyone map[string]bool) {
+// scheme, unless the typo guard holds it (SPEC §16.1). Records that a person
+// of another directory had in common go to nobody.
+func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate.Account, everyone map[string]bool, others *otherKeys) {
 	log := k.v.logger()
 	noID := 0
 	for i := range accts {
@@ -671,8 +686,12 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 		return
 	}
 	pairs, shared := keyPairs(accts)
+	common := commonPairs(accts, pairs, others)
 	k.flushHistory(pairs)
 	p, err := k.plan(name, pairs, k.closedPairs(name, accts, pairs, everyone), everyone)
+	if err == nil {
+		err = k.planAside(&p, common)
+	}
 	if err != nil {
 		log.Error("account records not moved to new keys", "upstream", name, "err", err)
 		return
@@ -684,6 +703,7 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 			rec.Shared = append(rec.Shared, sharedRecords{At: rec.At, Accounts: slices.Sorted(slices.Values(n))})
 		}
 	}
+	aside := rec.aside(&p, common)
 	if len(rec.Left) > 0 {
 		rec.Former = formerAttrs(scheme.Former, scheme.From)
 	}
@@ -693,8 +713,9 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 		return
 	}
 	k.v.ev.Emit(events.Event{Event: events.StoreKeysMigrated, Level: events.LevelMedium, Upstream: name,
-		Data: map[string]any{"upstream": name, "moved": moved, "left": len(rec.Left)}})
-	log.Info("account records moved to new keys", "upstream", name, "moved", moved, "left", len(rec.Left))
+		Data: map[string]any{"upstream": name, "moved": moved - aside, "left": len(rec.Left)}})
+	log.Info("account records moved to new keys", "upstream", name, "moved", moved-aside, "left", len(rec.Left))
+	k.toldAside(name, aside)
 }
 
 // flushHistory sends the sign-ins on their way to the store there with the
@@ -1060,7 +1081,7 @@ func (d *daemon) noKeyAccounts(up string) int {
 			continue
 		}
 		for _, a := range vdir.ReplicaAccounts(data) {
-			if a.NoID {
+			if a.NoID && !a.Shared {
 				seen[a.EntryKey()] = true
 			}
 		}
@@ -1099,12 +1120,13 @@ func (k *keyMover) stillThere(left []string) int {
 type genKeys struct {
 	v       *vaultState
 	adminUp string // upstream of the role groups; "" without them
+	st      *sharedState
 	reps    []*servedProfile
 }
 
 // keySource returns the sources of the accounts of the generation.
 func (d *daemon) keySource() *keySource {
-	g := &genKeys{v: d.state.vault}
+	g := &genKeys{v: d.state.vault, st: sharedStateOf(d.cfg, d.profiles)}
 	if len(d.cfg.Web.Admin.Groups()) > 0 {
 		g.adminUp = d.cfg.Web.Admin.UpstreamName(d.cfg)
 	}
@@ -1157,8 +1179,8 @@ func (g *genKeys) find(up string, scheme dirstate.KeyScheme) (keyFinder, bool) {
 	}
 	return keyFinder{
 		key: func(key string) (dirstate.Account, bool) {
-			return in(func(data any) (dirstate.Account, bool) { return vdir.ReplicaAccount(data, key) },
-				func(a *dirstate.Account) bool { return a.Key() == key })
+			return in(func(data any) (dirstate.Account, bool) { return vdir.ReplicaHolder(data, key) },
+				func(a *dirstate.Account) bool { return a.OwnKey() == key })
 		},
 		entry: func(entry string) (dirstate.Account, bool) {
 			return in(func(data any) (dirstate.Account, bool) { return vdir.ReplicaAccountOfEntry(data, entry) },
@@ -1210,7 +1232,7 @@ func (g *genKeys) accounts(up string, scheme dirstate.KeyScheme) ([]dirstate.Acc
 func (g *genKeys) everyone(up string) map[string]bool {
 	keys := map[string]bool{}
 	add := func(owner string, a *dirstate.Account) {
-		if k := a.Key(); k != "" {
+		if k := a.OwnKey(); k != "" {
 			keys[k] = true
 		}
 		if owner != up && a.PrevKey != "" {
@@ -1225,7 +1247,7 @@ func (g *genKeys) everyone(up string) map[string]bool {
 			}
 		}
 	}
-	if admins, err := g.v.selection(); err == nil {
+	if admins, err := g.v.fullSelection(); err == nil {
 		for i := range admins {
 			add(g.adminUp, &admins[i].Account)
 		}

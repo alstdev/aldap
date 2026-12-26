@@ -243,7 +243,13 @@ list has the blocks.
 - **Take the file along.** For a restore on another host copy `aldap-ended-access.list` into the new
   `privacy.seal_dir` before the first start, from the volume or from your copy of it outside the
   server. Without it the alert «the list was gone» stays for 7 days, and whoever lost the access
-  after the backup has to be deleted, disabled or blocked again by hand.
+  after the backup has to be deleted, disabled or blocked again by hand, or the file is put in place
+  later.
+- **A file put in place later counts, too,** at work or before the next start. The core knows a list by
+  the code of its last line. In a file without that line everything is new: the core closes the access of
+  everybody the file names as deleted, disabled or blocked, a deletion with its whole term to undo it,
+  and only then adds what the store says. The alert «the list was replaced» stays for 7 days: give the
+  access back to whoever should have it, and make sure that the file is the latest copy.
 - **Repeat by hand what the list does not have:** groups and roles taken away, passwords and
   application passwords removed or changed, 2FA reset, browsers blocked or removed, applications
   closed. The event log of that time shows them.

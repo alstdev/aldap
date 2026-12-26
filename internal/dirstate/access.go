@@ -51,6 +51,10 @@ type Account struct {
 	// and no access in auth = "local" profiles and on the user page.
 	ID   string `json:"id,omitempty"`
 	NoID bool   `json:"no_id,omitempty"`
+	// Shared: a person of another directory has the same record key, so the
+	// records would be of both. The account is one without a key (NoID is set
+	// too); a block or a lock under that key holds for both (OwnKey).
+	Shared bool `json:"shared,omitempty"`
 	// PrevKey is the key of the account under the scheme the store still
 	// uses while its records move to a new one (KeyScheme.Moving); empty
 	// otherwise, or when that scheme cannot key the account.
@@ -78,16 +82,29 @@ type Account struct {
 // the SHA-256 of the value of id_attribute (IDKey), else the SHA-256 of
 // the DN (AccountKey). An account with NoID has none ("").
 func (a *Account) Key() string {
+	if a.Shared {
+		return ""
+	}
+	return a.OwnKey()
+}
+
+// OwnKey is Key, also of an account that shares its key with a person of
+// another directory: for what keeps people out and for the search of such
+// accounts, never for a password or 2FA.
+func (a *Account) OwnKey() string {
 	switch {
 	case a.GUID != "":
 		return AccountKey(a.GUID, a.DN)
 	case a.ID != "":
 		return IDKey(a.ID)
-	case a.NoID:
+	case a.NoID && !a.Shared:
 		return ""
 	}
 	return AccountKey("", a.DN)
 }
+
+// Share sets or takes away Shared of an account with a key of its own.
+func (a *Account) Share(on bool) { a.Shared, a.NoID = on, on }
 
 // EntryKey identifies the directory entry of the account (objectGUID or
 // DN) whatever the key scheme of its records: two copies are compared by

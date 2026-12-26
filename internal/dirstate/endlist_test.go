@@ -76,10 +76,10 @@ func TestEndList_Lines(t *testing.T) {
 	if !e.BlockedAt(endNow) || e.BlockedAt(until) || !e.Until.Equal(until) {
 		t.Errorf("cid: %+v", e)
 	}
-	if a := got.After(11); len(a) != 2 || a[cid].N != 0 {
+	if a := got.After(EndMark{N: 11}); len(a) != 2 || a[cid].N != 0 {
 		t.Errorf("after 11: %+v", a)
 	}
-	if a := got.After(14); len(a) != 0 {
+	if a := got.After(got.Mark()); len(a) != 0 {
 		t.Errorf("after the last: %+v", a)
 	}
 }

@@ -146,6 +146,9 @@ type vaultState struct {
 	adminKeysRead bool
 	// keys keeps the key schemes of the generic upstreams (vault mode).
 	keys *keyMover
+	// shared marks the accounts whose record key a person of another directory
+	// has too.
+	shared *sharedKeys
 
 	// pwMu guards the [vault] settings of a reload between prepare and
 	// commit, and the breached list in memory.
@@ -234,7 +237,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	}
 	v := &vaultState{ev: ev, secrets: secrets, now: vaultClock, st: st, log: log, cfg: cfg.Store, mode: cfg.Server.Mode, adminKick: make(chan struct{}, 1), ntKick: make(chan struct{}, 1),
 		lostKick: make(chan struct{}, 1), lockedAt: vaultClock()}
-	v.keys = newKeyMover(v)
+	v.keys, v.shared = newKeyMover(v), &sharedKeys{v: v}
 	v.ended = newEndedAccess(v, cfg.Privacy.SealDir)
 	v.ctx, v.cancel = context.WithCancel(context.Background())
 	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log, Changed: v.blocksChanged, Noted: v.keys.noted})
@@ -402,7 +405,7 @@ func searchBases(cfg *config.Config) []directory.ProfileBase {
 // directory stays unavailable with the same message. Before the profiles
 // read it, what ended says of its users is repeated in it (SPEC §42.12);
 // it returns how many users that marked for deletion and disabled.
-func (v *vaultState) loadDirectory(ended map[string]dirstate.End) (again directory.Repeated, err error) {
+func (v *vaultState) loadDirectory(ended endedSince) (again directory.Repeated, err error) {
 	if v.dir == nil || v.dir.Loaded() {
 		return again, nil
 	}
@@ -661,9 +664,9 @@ func (v *vaultState) mergeTOTP() {
 		return
 	}
 	names := map[string]string{}
-	if admins, err := v.selection(); err == nil {
+	if admins, err := v.fullSelection(); err == nil {
 		for i := range admins {
-			names[admins[i].Account.Key()] = admins[i].Account.Name()
+			names[admins[i].Account.OwnKey()] = admins[i].Account.Name()
 		}
 	}
 	rep, err := v.twofa.MergeTOTP(func(key string) string { return names[key] })
@@ -886,7 +889,7 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 		up, keys := p.Upstream, v.keys
 		o.Keys = func() dirstate.KeyScheme { return keys.scheme(up) }
 		o.Waits = func() bool { return keys.moving(up) }
-		o.Settle, o.Noted = func(a *dirstate.Account) { keys.settle(up, a) }, keys.noted
+		o.Settle, o.Noted = func(a *dirstate.Account) { keys.settle(up, a); v.shared.mark(up, a) }, keys.noted
 		v.inactiveOptions(p, &o)
 		switch {
 		case v.own != nil:

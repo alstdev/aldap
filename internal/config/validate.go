@@ -664,6 +664,94 @@ func validateIDAttributes(c *Config, rep *Report) {
 			rep.warnf(path, "has effect only with [store] in server.mode = proxy or vault")
 		}
 	}
+	if c.keysByID() {
+		validateDNKeys(c, rep)
+	}
+}
+
+// validateDNKeys reports two generic directories that key the records by the
+// DN and may have a person each with the same one: an error in vault mode,
+// where such a person has no Insigno password, else a warning (SPEC §16.1).
+func validateDNKeys(c *Config, rep *Report) {
+	var names []string
+	for _, name := range sortedKeys(c.Upstreams) {
+		if u := c.Upstreams[name]; u != nil && u.Kind == "generic" && u.IDAttribute == "" {
+			names = append(names, name)
+		}
+	}
+	report := rep.warnf
+	if c.Server.Mode == "vault" {
+		report = rep.errorf
+	}
+	for i, name := range names {
+		for _, first := range names[:i] {
+			if !c.Upstreams[name].SharesServer(c.Upstreams[first]) && nested(c.peopleBases(name), c.peopleBases(first)) {
+				report("upstream."+name+".id_attribute", "empty, as in upstream.%s, and the base_dn of one is the same as or inside the other: people of both with the same DN would have their records (Insigno password, 2FA, block) in common, so Insigno keeps none for them; set id_attribute of both to an attribute with values that never repeat in either directory, such as entryUUID", first)
+				break
+			}
+		}
+	}
+}
+
+// peopleBases are the subtrees an upstream may have people in: its base_dn
+// and those of its profiles.
+func (c *Config) peopleBases(upstream string) []*ldapfilter.DN {
+	bases := []string{c.Upstreams[upstream].BaseDN}
+	for _, name := range sortedKeys(c.Profiles) {
+		if p := c.Profiles[name]; p != nil && p.Upstream == upstream {
+			bases = append(bases, p.Bases...)
+			for _, src := range p.Sources {
+				bases = append(bases, src.Base)
+			}
+		}
+	}
+	var out []*ldapfilter.DN
+	for _, b := range bases {
+		if dn, err := ldapfilter.ParseDN(b); err == nil && dn.Depth() > 0 {
+			out = append(out, dn)
+		}
+	}
+	return out
+}
+
+// nested reports whether a DN of a is the same as one of b, inside it or
+// around it.
+func nested(a, b []*ldapfilter.DN) bool {
+	for _, x := range a {
+		for _, y := range b {
+			if x.IsUnder(y) || y.IsUnder(x) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// SharesServer reports whether two upstreams name a server in common: they
+// are the same directory then, and one entry of both is one person.
+func (u *Upstream) SharesServer(o *Upstream) bool {
+	hosts := func(u *Upstream) map[string]bool {
+		out := map[string]bool{}
+		for _, s := range u.Servers {
+			p, err := url.Parse(s)
+			if err != nil || p.Hostname() == "" {
+				continue
+			}
+			port := p.Port()
+			if port == "" || port == "636" {
+				port = "389" // one server listens on both
+			}
+			out[net.JoinHostPort(strings.ToLower(p.Hostname()), port)] = true
+		}
+		return out
+	}
+	own := hosts(u)
+	for h := range hosts(o) {
+		if own[h] {
+			return true
+		}
+	}
+	return false
 }
 
 func (v Validator) validateUpstreamServers(path string, u *Upstream, rep *Report) {

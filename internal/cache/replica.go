@@ -44,6 +44,10 @@ type ReplicaOptions struct {
 	// OnApply is called with every copy that becomes the current one by a
 	// sync or an approval (the copy on disk, SPEC §17.1); not for Restore.
 	OnApply func(s *Snapshot)
+	// Publish makes data the current copy: it calls set once with the data
+	// to serve, which what other copies hold may change (Revise). Nil: the
+	// data is served as it is.
+	Publish func(data any, set func(data any))
 }
 
 // Sources of the current copy.
@@ -130,6 +134,43 @@ func (r *Replica) Current() (data any, at time.Time, ok bool) {
 	return s.Data, s.At, true
 }
 
+// publish makes s the current copy and returns it as it is served, with the
+// one it replaced; the caller holds stateMu.
+func (r *Replica) publish(s Snapshot) (cur, prev *Snapshot) {
+	set := func(data any) {
+		s.Data = data
+		cur, prev = &s, r.snap.Swap(&s)
+	}
+	if r.o.Publish == nil {
+		set(s.Data)
+	} else {
+		r.o.Publish(s.Data, set)
+		cur = r.snap.Load() // with what Revise made of it meanwhile
+	}
+	return cur, prev
+}
+
+// Revise replaces the data of the current copy with what fn makes of it,
+// unless fn reports no change; its age and origin stay. fn may be called
+// again when the copy changes meanwhile.
+func (r *Replica) Revise(fn func(data any) (revised any, changed bool)) {
+	for {
+		s := r.snap.Load()
+		if s == nil {
+			return
+		}
+		data, changed := fn(s.Data)
+		if !changed {
+			return
+		}
+		next := *s
+		next.Data = data
+		if r.snap.CompareAndSwap(s, &next) {
+			return
+		}
+	}
+}
+
 // Stats returns the age and the entry count of the copy (ok = synced once).
 func (r *Replica) Stats() (age time.Duration, entries int, ok bool) {
 	s := r.snap.Load()
@@ -149,9 +190,10 @@ func (r *Replica) Restore(s Snapshot) bool {
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()
 	s.Source = SourceDisk
-	if !r.snap.CompareAndSwap(nil, &s) {
+	if r.snap.Load() != nil {
 		return false
 	}
+	r.publish(s)
 	r.mu.Lock()
 	r.restored = true
 	r.mu.Unlock()
@@ -178,7 +220,7 @@ func (r *Replica) Recheck(disk Snapshot) bool {
 		return false
 	}
 	disk.Source = SourceDisk
-	r.snap.Store(&disk)
+	r.publish(disk)
 	r.hold(cur, d)
 	return true
 }
@@ -206,16 +248,14 @@ func (r *Replica) Decide(id string, approve bool, by string) (*Held, error) {
 	}
 	r.held.Store(nil)
 	kind, level := events.SyncRejected, events.LevelMedium
-	var prev *Snapshot
+	var cur, prev *Snapshot
 	if approve {
-		s := h.Snap
-		prev = r.snap.Swap(&s)
+		cur, prev = r.publish(h.Snap)
 		kind = events.SyncApproved
 	}
 	r.stateMu.Unlock()
 	if approve && r.o.OnApply != nil {
-		s := h.Snap
-		r.o.OnApply(&s)
+		r.o.OnApply(cur)
 	}
 	r.o.Events.Emit(r.guardEvent(kind, level, h.Diff, by))
 	if approve && prev != nil {
@@ -280,7 +320,7 @@ func (r *Replica) Sync(ctx context.Context, fn SyncFunc) error {
 			return nil
 		}
 	}
-	r.snap.Store(next)
+	next, _ = r.publish(*next)
 	superseded := r.held.Swap(nil)
 	r.stateMu.Unlock()
 	if superseded != nil {

@@ -189,3 +189,76 @@ func TestReplica_Restore(t *testing.T) {
 		t.Fatalf("after sync: source %q applied %d", s.Source, len(applied))
 	}
 }
+
+// TestStage38f_Publish: whatever makes a copy the current one goes through
+// Publish, which may change what is served, and Revise changes the data of
+// the current copy alone.
+func TestStage38f_Publish(t *testing.T) {
+	clk := &clock{t: time.Unix(1_700_000_000, 0)}
+	var applied []*Snapshot
+	r := guarded(clk, events.Discard, &applied)
+	var seen []string
+	r.o.Publish = func(data any, set func(any)) {
+		c, _ := data.(copyOf)
+		seen = append(seen, c[0])
+		set(append(copyOf{"mark"}, c...))
+	}
+	served := func() copyOf {
+		data, _, ok := r.Current()
+		if !ok {
+			t.Fatal("no copy")
+		}
+		c, _ := data.(copyOf)
+		return c
+	}
+	r.Revise(func(any) (any, bool) { t.Error("revised without a copy"); return nil, false })
+	if !r.Restore(Snapshot{Data: names("a", 30), Entries: 30, At: clk.now()}) || r.Restore(Snapshot{Data: names("b", 30), Entries: 30, At: clk.now()}) {
+		t.Fatal("restore: want the first copy only")
+	}
+	if got := served(); got[0] != "mark" || len(got) != 31 {
+		t.Errorf("restored: %v", got)
+	}
+	if err := r.Sync(t.Context(), syncOf(names("a", 29))); err != nil {
+		t.Fatal(err)
+	}
+	if got := served(); got[0] != "mark" || len(got) != 30 || len(applied) != 1 || len(applied[0].Data.(copyOf)) != 30 {
+		t.Errorf("synced: %v, applied %d", got, len(applied))
+	}
+	if err := r.Sync(t.Context(), syncOf(names("a", 10))); err != nil {
+		t.Fatal(err)
+	}
+	h, held := r.HeldSnapshot()
+	if !held || len(served()) != 30 {
+		t.Fatal("not held")
+	}
+	if _, err := r.Decide(h.ID, true, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if got := served(); got[0] != "mark" || len(got) != 11 || len(applied) != 2 || len(applied[1].Data.(copyOf)) != 11 {
+		t.Errorf("approved: %v, applied %d", got, len(applied))
+	}
+	if r.Recheck(Snapshot{Data: names("a", 30), Entries: 30, At: clk.now()}); len(served()) != 31 || r.Snapshot().Source != SourceDisk {
+		t.Errorf("put back from disk: %d", len(served()))
+	}
+	if len(seen) != 4 {
+		t.Errorf("published %d times: %v", len(seen), seen)
+	}
+	at := r.Snapshot().At
+	tries := 0
+	r.Revise(func(data any) (any, bool) {
+		if tries++; tries == 1 { // another change comes first: it is not lost
+			s := *r.snap.Load()
+			s.Data = copyOf{"newer"}
+			r.snap.Store(&s)
+		}
+		return append(copyOf{"revised"}, data.(copyOf)...), true
+	})
+	if got := served(); tries != 2 || len(got) != 2 || got[1] != "newer" || !r.Snapshot().At.Equal(at) || r.Snapshot().Source != SourceDisk {
+		t.Errorf("revised: %v after %d tries", got, tries)
+	}
+	before := r.Snapshot()
+	r.Revise(func(any) (any, bool) { return nil, false })
+	if r.Snapshot() != before {
+		t.Error("a copy without a change was replaced")
+	}
+}

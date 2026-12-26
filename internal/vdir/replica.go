@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -32,12 +33,14 @@ type replicaData struct {
 	mem   *membership
 	// byKey indexes users by account key (dirstate.Account.Key), byUp by
 	// the canonical upstream DN. A user without a key (NoID) is in
-	// neither byKey nor the indexes of the binds.
+	// neither byKey nor the indexes of the binds; byShared has those who
+	// share their key with a person of another directory.
 	// byEntry indexes them by what names their entries for good
 	// (dirstate.Account.Entry), where the directory says it.
-	byKey   map[string]int
-	byUp    map[string]int
-	byEntry map[string]int
+	byKey    map[string]int
+	byShared map[string]int
+	byUp     map[string]int
+	byEntry  map[string]int
 	// byName, byAlias and byDN index users for the binds of an auth =
 	// "local" profile: by the lower-cased account name (sAMAccountName,
 	// uid), the lower-cased userPrincipalName (mail) and the canonical
@@ -88,7 +91,7 @@ type replicaUser struct {
 // is shared by every search and bind of the profile and only read.
 func (rd *replicaData) index() {
 	rd.byKey, rd.byUp = make(map[string]int, len(rd.users)), make(map[string]int, len(rd.users))
-	rd.byEntry = map[string]int{}
+	rd.byEntry, rd.byShared = map[string]int{}, map[string]int{}
 	rd.byName, rd.byAlias, rd.byDN = map[string][]int{}, map[string][]int{}, map[string][]int{}
 	for i := range rd.users {
 		u := &rd.users[i]
@@ -101,6 +104,9 @@ func (rd *replicaData) index() {
 		}
 		rd.respelled = rd.respelled || u.acct.GUID == "" && dirstate.FormerDNKey(u.up) != ""
 		if u.acct.NoID {
+			if u.acct.Shared {
+				rd.byShared[u.acct.OwnKey()] = i
+			}
 			continue // no key: unknown to the binds of local profiles (SPEC §16.1)
 		}
 		rd.byKey[u.acct.Key()] = i
@@ -136,14 +142,89 @@ func (rd *replicaData) lookupEntry(guid, dn string, ad bool) *replicaUser {
 // keepKey carries over from the copy before the key of an account whose
 // entry has no single value of id_attribute any more (Account.LastKey).
 func (rd *replicaData) keepKey(a *dirstate.Account) {
-	if rd == nil || !a.NoID || a.LastKey != "" {
+	if rd == nil || !a.NoID || a.Shared || a.LastKey != "" {
 		return
 	}
 	if u := rd.lookupEntry("", a.DN, false); u != nil {
 		if a.LastKey = u.acct.LastKey; u.acct.ID != "" {
-			a.LastKey = u.acct.Key()
+			a.LastKey = u.acct.OwnKey()
 		}
 	}
+}
+
+// holder returns the user with this record key, shared or not.
+func (rd *replicaData) holder(key string) *replicaUser {
+	if u := rd.lookup(key); u != nil {
+		return u
+	}
+	if i, ok := rd.byShared[key]; ok {
+		return &rd.users[i]
+	}
+	return nil
+}
+
+// ReplicaHolder returns the account of a copy of the profile with a record
+// key, also one that shares the key (dirstate.Account.Shared).
+func ReplicaHolder(data any, key string) (dirstate.Account, bool) {
+	rd, ok := data.(*replicaData)
+	if !ok || rd == nil || key == "" {
+		return dirstate.Account{}, false
+	}
+	u := rd.holder(key)
+	if u == nil {
+		return dirstate.Account{}, false
+	}
+	return u.acct, true
+}
+
+// ReplicaShared returns the accounts of a copy of the profile that share
+// their record key with a person of another directory.
+func ReplicaShared(data any) []dirstate.Account {
+	rd, ok := data.(*replicaData)
+	if !ok || rd == nil {
+		return nil
+	}
+	out := make([]dirstate.Account, 0, len(rd.byShared))
+	for _, i := range rd.byShared {
+		out = append(out, rd.users[i].acct)
+	}
+	return out
+}
+
+// ShareKeys returns the copy with exactly those accounts marked as sharing
+// their record key (dirstate.Account.Share) that shared names: the same copy
+// when nothing changed, else a new one, for a copy in use is only read.
+func ShareKeys(data any, shared func(key string, a *dirstate.Account) bool) (marked any, changed bool) {
+	rd, ok := data.(*replicaData)
+	if !ok || rd == nil {
+		return data, false
+	}
+	marks := map[string]bool{}
+	for key, i := range rd.byKey {
+		if shared(key, &rd.users[i].acct) {
+			marks[key], changed = true, true
+		}
+	}
+	for key, i := range rd.byShared {
+		if shared(key, &rd.users[i].acct) {
+			marks[key] = true
+		} else {
+			changed = true
+		}
+	}
+	if !changed {
+		return data, false
+	}
+	out := &replicaData{users: slices.Clone(rd.users), mem: rd.mem, keys: rd.keys, synced: rd.synced}
+	for i := range out.users {
+		if a := &out.users[i].acct; a.GUID == "" {
+			if key := a.OwnKey(); key != "" {
+				a.Share(marks[key])
+			}
+		}
+	}
+	out.index()
+	return out, true
 }
 
 // lookup returns the user with this account key.

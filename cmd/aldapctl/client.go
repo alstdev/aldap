@@ -362,6 +362,7 @@ const (
 
 	recordsLocksLeft = "locks_left"
 	recordsBlockGone = "block_gone"
+	recordsTwoDirs   = "two_directories"
 )
 
 // alertView is one alert of /v1/status (SPEC §42.2).

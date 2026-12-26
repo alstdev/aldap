@@ -268,3 +268,125 @@ func TestStage38f_LastReplica(t *testing.T) {
 		t.Errorf("the copy of another configuration: %v", err)
 	}
 }
+
+// TestStage38f_AnotherList: a list is known by the MAC of a line, not by its
+// number alone; of another list everything is new.
+func TestStage38f_AnotherList(t *testing.T) {
+	f := newFixture(t)
+	list := func(what ...string) *EndList {
+		l := openEnds(t, t.TempDir(), f.st.MAC)
+		for _, w := range what {
+			if err := l.Add(0, []EndLine{{At: endNow, What: w, Key: endKey("bob")}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := l.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	first, other, short := list(EndBegun, EndBlocked, EndUnblocked), list(EndBegun, EndUnblocked, EndBlocked), list(EndBegun)
+	seen := first.Mark()
+	if seen.N != 3 || seen.MAC == "" {
+		t.Fatalf("mark: %+v", seen)
+	}
+	for _, c := range []struct {
+		name string
+		l    *EndList
+		m    EndMark
+		has  bool
+		news int
+	}{
+		{"the same", first, seen, true, 0},
+		{"nothing seen", first, EndMark{}, true, 1},
+		{"other lines", other, seen, false, 1},
+		{"shorter", short, seen, false, 0},
+		{"number alone", other, EndMark{N: 3}, true, 0},
+		{"number alone, shorter", short, EndMark{N: 3}, false, 0},
+	} {
+		if has, news := c.l.Has(c.m), c.l.After(c.m); has != c.has || len(news) != c.news {
+			t.Errorf("%s: has %v, new %d, want %v and %d", c.name, has, len(news), c.has, c.news)
+		}
+	}
+	if e := other.After(seen)[endKey("bob")]; !e.BlockedAt(endNow) {
+		t.Error("the block of the other list is not told")
+	}
+}
+
+// TestStage38f_SharedAccount: an account that shares its key has none for
+// records, but a block under the key holds, by id_attribute and by DN, and
+// the mark is kept in the store.
+func TestStage38f_SharedAccount(t *testing.T) {
+	const dn = "uid=bob,ou=people,dc=example,dc=org"
+	for name, a := range map[string]Account{"id": {DN: dn, ID: "b"}, "dn": {DN: dn}} {
+		key := a.Key()
+		a.Share(true)
+		if a.Key() != "" || a.OwnKey() != key || !a.NoID {
+			t.Errorf("%s: %q %q", name, a.Key(), a.OwnKey())
+		}
+		raw, err := json.Marshal(a)
+		var back Account
+		if err == nil {
+			err = json.Unmarshal(raw, &back)
+		}
+		if err != nil || !reflect.DeepEqual(a, back) {
+			t.Errorf("%s: %+v, %v", name, back, err)
+		}
+		f := newFixture(t)
+		b := New(f.st, Options{})
+		if b.BlockedAccount(&a) {
+			t.Errorf("%s: blocked without a block", name)
+		}
+		// Its key is known: a block of somebody else that a locked store
+		// tells by the key alone is not of this account.
+		if err := b.Set(Block{Key: IDKey("else"), Account: "else", DN: "uid=else,dc=example,dc=net", Upstream: "two", Reason: "left"}); err != nil {
+			t.Fatal(err)
+		}
+		f.open(t, false)
+		b = New(f.st, Options{})
+		if err := b.Load(); err != nil {
+			t.Fatal(err)
+		}
+		if unknown := (Account{DN: dn, NoID: true}); b.BlockedAccount(&a) || !b.BlockedAccount(&unknown) {
+			t.Errorf("%s: the block of another account while the store is locked", name)
+		}
+		f.open(t, true)
+		b = New(f.st, Options{})
+		if err := b.Set(Block{Key: key, Account: "other", DN: "uid=other,dc=example,dc=net", Upstream: "two", Reason: "left"}); err != nil {
+			t.Fatal(err)
+		}
+		if !b.BlockedAccount(&a) {
+			t.Errorf("%s: the block under the key does not hold", name)
+		}
+		a.Share(false)
+		if a.Key() != key || a.NoID || !b.BlockedAccount(&a) {
+			t.Errorf("%s: after the mark: %+v", name, a)
+		}
+	}
+	none := Account{DN: dn, NoID: true}
+	if none.OwnKey() != "" {
+		t.Errorf("without a value: %q", none.OwnKey())
+	}
+
+	// The selection keeps every account, also those without a key.
+	st := &bucketStore{}
+	admins := make([]Admin, 0, 2)
+	for _, id := range []string{"a", "b"} {
+		a := Account{DN: "uid=" + id + ",dc=example,dc=org", ID: id}
+		a.Share(true)
+		admins = append(admins, Admin{Role: "admin", Account: a})
+	}
+	if err := SaveAdmins(st, admins); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.records) != 2 || st.records[IDKey("a")] == nil {
+		t.Errorf("the selection in the store: %d records", len(st.records))
+	}
+}
+
+type bucketStore struct{ records map[string][]byte }
+
+func (b *bucketStore) ReplaceBucket(_ string, records map[string][]byte) error {
+	b.records = records
+	return nil
+}

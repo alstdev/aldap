@@ -32,7 +32,7 @@ func (d *Directory) storedKey(a *dirstate.Account) string {
 // version gave its DN, or a key of an earlier scheme the lock stayed under
 // (SPEC §16.1).
 func (d *Directory) inactiveRefusal(a *dirstate.Account) upstream.Reason {
-	keys := []string{a.Key(), a.PrevKey, a.LastKey}
+	keys := []string{a.OwnKey(), a.PrevKey, a.LastKey}
 	if d.o.Noted != nil {
 		keys = append(keys, d.o.Noted(a)...)
 	}

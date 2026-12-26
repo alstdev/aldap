@@ -233,8 +233,8 @@ func (v *vaultState) inactiveAccounts(only string) ([]inactivity.Account, bool) 
 	service := v.serviceAccounts()
 	out := make([]inactivity.Account, 0, len(copies))
 	for key, s := range copies {
-		if only != "" && key != only {
-			continue
+		if only != "" && key != only || s.acct.Shared {
+			continue // nobody signs in with a shared key: no activity to tell
 		}
 		a := inactivity.Account{Key: key, Name: accountName(s), Profiles: s.profiles}
 		if dn := service[s.upstream]; dn != "" && canonDN(s.acct.DN) == dn {

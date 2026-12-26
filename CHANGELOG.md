@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.111.0]
+- **People of two generic directories never share a password, 2FA or a role in the panel.** When two of them have the same value of `id_attribute`, or the same DN, neither has records in Insigno, and the alert «Account records without an owner» names the directories. Once the values differ, each has records of the own.
+- **`aldap check` refuses two generic directories without `id_attribute`** whose `base_dn`, or a base of their profiles, is the same or inside the other one (`vault`), and warns about them in `proxy` with `[store]`. Two `[[upstream]]` entries that name a server in common are one directory and stay allowed.
+- **The list of deleted and blocked people is recognised by its content**: when it is replaced by another copy, everything the store knows is repeated in it at once, and an alert and the event `ended_access_failed` (reason `other`) tell it.
+- **What to check during the update:**
+  - with two or more generic directories run `aldap check` of the new version before the update: an error of `id_attribute` keeps the core from starting. Set `id_attribute` of both directories to an attribute whose values never repeat, such as `entryUUID`;
+  - an employee number or another value that both directories count on their own is no such attribute: after the update these people sign in with neither an Insigno password nor 2FA until the values differ. «Overview» or `aldapctl status` gives the number, the server log the names;
+  - after such a value is corrected, send both people a link to set a password and let them connect 2FA again.
+
 ## [0.110.0]
 - **An Insigno block and a lock for inactivity follow a person whose entry the directory renames or moves**, also without `id_attribute`: for a generic directory that gives the service account `entryUUID`, `nsUniqueId` or `ipaUniqueID`, in `vault` and in `proxy` with `[store]`. The list of blocks shows the present DN.
 - **Both hold through a change of `id_attribute`** also for people whose entries have no value of the former attribute any more.

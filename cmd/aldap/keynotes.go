@@ -169,8 +169,8 @@ func lastKey(a *dirstate.Account, keys dirstate.KeyScheme, from string) string {
 		present = !former
 	}
 	switch {
-	case present && a.Key() != "":
-		return a.Key()
+	case present && a.OwnKey() != "":
+		return a.OwnKey()
 	case former && a.PrevKey != "":
 		return a.PrevKey
 	case present || former:

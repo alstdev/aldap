@@ -76,10 +76,10 @@ func (v *vaultState) activityOf(key string) (dirstate.Mark, bool) {
 // addSeen adds the accounts of one copy.
 func addSeen(m map[string]seenAccount, upstream, profile string, data any) {
 	for _, a := range vdir.ReplicaAccounts(data) {
-		if a.NoID {
+		k := a.OwnKey()
+		if k == "" {
 			continue
 		}
-		k := a.Key()
 		s, ok := m[k]
 		if !ok {
 			s = seenAccount{acct: a, upstream: upstream}
@@ -283,7 +283,7 @@ func (v *vaultState) departed() []string {
 // presentKeys returns the keys of the accounts of the copies (with the
 // keys they had before a move) and of the selection of administrators.
 func (v *vaultState) presentKeys(copies map[string]seenAccount) (map[string]bool, error) {
-	admins, err := v.selection()
+	admins, err := v.fullSelection()
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +295,7 @@ func (v *vaultState) presentKeys(copies map[string]seenAccount) (map[string]bool
 		}
 	}
 	for i := range admins {
-		if k := admins[i].Account.Key(); k != "" {
+		if k := admins[i].Account.OwnKey(); k != "" {
 			present[k] = true
 		}
 	}
@@ -416,7 +416,7 @@ func (v *vaultState) lostRoles(before, after []dirstate.Admin) []string {
 	log := v.logger()
 	keep := make(map[string]bool, len(after))
 	for i := range after {
-		if k := after[i].Account.Key(); k != "" {
+		if k := after[i].Account.OwnKey(); k != "" {
 			keep[k] = true
 		}
 	}

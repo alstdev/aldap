@@ -657,6 +657,29 @@ Changing `id_attribute` back moves the records back the same way.
 In `proxy` the core reads the entries of blocked accounts that are in no copy of the directory from
 the directory itself; when it does not answer, the move is tried again after a minute.
 
+### Two generic directories
+
+A record key belongs to one person. When somebody of one generic directory has the same value of
+`id_attribute`, or the same DN, as somebody of another one, Insigno cannot tell the two apart and keeps
+no records for either: sign-in with an Insigno password, 2FA, the user page and a role in the panel are
+refused to both. An Insigno block under that key holds for both. The alert «Account records without an
+owner» names the directories and the number of such keys, and the server log names the people.
+
+- Use an attribute whose values never repeat in any of the directories, such as `entryUUID`. An
+  employee number that each directory counts from 1 is not one.
+- `aldap check` refuses two generic directories without `id_attribute` whose `base_dn`, or a base of
+  their profiles, is the same or inside the other one (`vault`), and warns about them in `proxy` with
+  `[store]`.
+- Two `[[upstream]]` entries of one directory are no such case: entries with the same `entryUUID`,
+  `nsUniqueId` or `ipaUniqueID`, or with the same DN in upstreams that name a server in common, are one
+  person.
+- Once the keys differ, each person has records of the own. What was kept under the common key goes to
+  nobody: send both a link to set a password and let them connect 2FA again.
+
+Only what the core reads can be compared: the copies of the directories, the administrators of the
+panel and the account an application without a copy asks about. Between two applications without a copy
+nothing is compared.
+
 ### Renamed entries
 
 An Insigno block and a lock for inactivity stay with a person whose entry the directory renames or

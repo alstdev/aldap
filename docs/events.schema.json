@@ -406,7 +406,7 @@
             "required": ["reason"],
             "additionalProperties": false,
             "properties": {
-              "reason": { "enum": ["unavailable", "damaged", "missing"] }
+              "reason": { "enum": ["unavailable", "damaged", "missing", "other"] }
             }
           }
         }

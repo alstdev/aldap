@@ -295,6 +295,8 @@ func recordsText(a alertView, object string) string {
 		return fmt.Sprintf("directory %s: id_attribute changed, and nobody can tell whose %d locks for inactivity are: these people can sign in again; block those who must not have access", object, a.Accounts)
 	case recordsBlockGone:
 		return fmt.Sprintf("the directory has no entry with the DN these people were blocked with: %s; if an entry was renamed or moved, block the person again; if the person is gone, lift the block", object)
+	case recordsTwoDirs:
+		return fmt.Sprintf("people of two directories (%s) have the same value of id_attribute or the same DN, %d in all: none of them signs in with an Insigno password or 2FA, and the server log names them; set id_attribute to an attribute whose values never repeat in any of the directories, or give one person of each pair another value, then set the Insigno passwords of both and connect their 2FA again", object, a.Accounts)
 	}
 	return fmt.Sprintf("several people had their records in common: %s; the records belong to nobody now: set the Insigno passwords of these people and connect their 2FA again", object)
 }
@@ -316,7 +318,9 @@ func sealText(reason, log string) string {
 func endedText(reason string) string {
 	switch reason {
 	case "missing":
-		return "the list of deleted and blocked people was gone or older than the store: after a restore from a backup, delete, disable or block again whoever lost the access after it"
+		return "the list of deleted and blocked people was gone: after a restore from a backup, delete, disable or block again whoever lost the access after it, or put your copy of the list back"
+	case "other":
+		return "the list of deleted and blocked people is another one than the server knew, and the access of everybody it names was closed again: give the access back to whoever should have it, and make sure that this is your latest copy of the list"
 	case "damaged":
 		return "the list of deleted and blocked people has lines this server did not write: they do not count"
 	}

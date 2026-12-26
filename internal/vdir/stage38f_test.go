@@ -269,3 +269,120 @@ func TestStage38f_CopyKeepsKeys(t *testing.T) {
 		t.Error("found without a copy")
 	}
 }
+
+// TestStage38f_BoundShared: a sign-in without a value of id_attribute is
+// known by the key the copy has; one that shares its key has none, whatever
+// an older copy says.
+func TestStage38f_BoundShared(t *testing.T) {
+	f, _ := localFixture(t)
+	f.genericKeys(t, &dirstate.KeyScheme{Attr: "employeeNumber", Entries: true})
+	f.setAttr(t, bobUp, "employeeNumber", "E-1")
+	f.resync(t)
+	shared := dirstate.Account{DN: bobUp, ID: "E-2"}
+	shared.Share(true)
+	for name, tt := range map[string]struct {
+		a    dirstate.Account
+		want string
+	}{
+		"without a value": {dirstate.Account{DN: bobUp, NoID: true}, dirstate.IDKey("E-1")},
+		"with a common":   {shared, ""},
+	} {
+		b := &bindCtx{resolved: true, target: bobUp, acct: tt.a}
+		if a := f.d.boundAccount(b); a.Key() != tt.want {
+			t.Errorf("%s: %+v, want the key %q", name, a, tt.want)
+		}
+	}
+}
+
+// TestStage38f_InactivityOfShared: a lock for inactivity under the key of
+// two people keeps both out, like a block.
+func TestStage38f_InactivityOfShared(t *testing.T) {
+	f, _ := localFixture(t)
+	f.d.rules.Kind = "generic"
+	in := newFakeInactive()
+	in.lock(dirstate.IDKey("E-1"), "")
+	f.d.o.Inactive = in
+	for id, want := range map[string]upstream.Reason{"E-1": upstream.ReasonAccountInactive, "E-2": ""} {
+		a := dirstate.Account{DN: bobUp, ID: id}
+		a.Share(true)
+		if r := f.d.inactiveRefusal(&a); r != want {
+			t.Errorf("%s: %q, want %q", id, r, want)
+		}
+	}
+}
+
+// TestStage38f_ShareKeys: an account that shares its key is in the copy
+// without one: no bind finds it, only who looks for the holder of the key
+// does. The copy in use stays as it is, and the marks go away again.
+func TestStage38f_ShareKeys(t *testing.T) {
+	f := newFixture(t, nil)
+	f.d.rules.Kind = "generic"
+	f.d.o.Keys = func() dirstate.KeyScheme { return dirstate.KeyScheme{Attr: "sAMAccountName", Entries: true} }
+	data, n, err := f.d.SyncReplica(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := dirstate.IDKey("bob.brown")
+	only := func(k string, _ *dirstate.Account) bool { return k == key }
+	none := func(string, *dirstate.Account) bool { return false }
+	if same, changed := ShareKeys(data, none); changed || same != data {
+		t.Error("a copy without a common key was replaced")
+	}
+	marked, changed := ShareKeys(data, only)
+	if !changed || len(ReplicaAccounts(marked)) != n {
+		t.Fatalf("changed %v, accounts %d of %d", changed, len(ReplicaAccounts(marked)), n)
+	}
+	if a, ok := ReplicaAccount(data, key); !ok || a.Shared {
+		t.Errorf("the copy in use: %+v %v", a, ok)
+	}
+	if a, ok := ReplicaAccount(marked, key); ok {
+		t.Errorf("found by its key: %+v", a)
+	}
+	a, ok := ReplicaHolder(marked, key)
+	if !ok || !a.Shared || !a.NoID || a.Key() != "" || a.OwnKey() != key {
+		t.Errorf("the holder: %+v %v", a, ok)
+	}
+	if h, ok := ReplicaHolder(data, key); !ok || h.Shared {
+		t.Errorf("the holder in the copy in use: %+v %v", h, ok)
+	}
+	rd := marked.(*replicaData)
+	if len(rd.byName["bob.brown"]) != 0 || len(rd.byKey) != n-1 {
+		t.Errorf("a bind finds it: %v, %d keys", rd.byName["bob.brown"], len(rd.byKey))
+	}
+	if list := ReplicaShared(marked); len(list) != 1 || list[0].DN != a.DN || len(ReplicaShared(data)) != 0 {
+		t.Errorf("shared: %+v", list)
+	}
+
+	// On disk the mark stays, and it is not a lost person for the guard.
+	raw, err := f.d.EncodeReplica(marked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, _, err := f.d.DecodeReplica(raw)
+	if err != nil || len(ReplicaShared(back)) != 1 {
+		t.Errorf("from disk: %+v, %v", ReplicaShared(back), err)
+	}
+	if d := GuardDiff(data, marked, f.d.now(), false); d.Lost != 0 {
+		t.Errorf("the guard: %+v", d)
+	}
+	if again, changed := ShareKeys(marked, only); changed || again != marked {
+		t.Error("marked twice")
+	}
+	clean, changed := ShareKeys(marked, none)
+	if b, ok := ReplicaAccount(clean, key); !changed || !ok || b.NoID || len(ReplicaShared(clean)) != 0 {
+		t.Errorf("after the mark: %+v %v", b, ok)
+	}
+
+	// The next copy does not take the own key for a former one.
+	b := dirstate.Account{DN: a.DN, ID: "bob.brown"}
+	b.Share(true)
+	rd.keepKey(&b)
+	if b.LastKey != "" {
+		t.Errorf("the last key of an account with a key: %q", b.LastKey)
+	}
+	gone := dirstate.Account{DN: a.DN, NoID: true}
+	rd.keepKey(&gone)
+	if gone.LastKey != key {
+		t.Errorf("the last key of an account that lost it: %q", gone.LastKey)
+	}
+}

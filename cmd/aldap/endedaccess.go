@@ -4,7 +4,8 @@ package main
 // core writes into a file of privacy.seal_dir who was marked for deletion,
 // disabled or blocked. A store restored from an older backup knows how far
 // it had seen that file; what came after is repeated before anybody signs
-// in. The file holds the record keys of the accounts alone.
+// in. A file the store does not know is repeated as a whole before anything
+// is written into it. The file holds the record keys of the accounts alone.
 
 import (
 	"context"
@@ -30,7 +31,8 @@ const (
 	// endedRetry is how soon the core tries again while the file cannot
 	// be used or the name of a blocked account is not known yet.
 	endedRetry = time.Minute
-	// endedMissing is how long the alert about a missing file lasts.
+	// endedMissing is how long the alert about a missing or another file
+	// lasts.
 	endedMissing = 7 * 24 * time.Hour
 )
 
@@ -39,10 +41,12 @@ const keyEnded = "ended_access"
 
 // endedRecord is the record keyEnded.
 type endedRecord struct {
-	// N is the number of the last line the store knows.
-	N uint64 `json:"n"`
-	// Missing is when the file was found gone or older than the store.
+	// EndMark is the last line the store knows.
+	dirstate.EndMark
+	// Missing is when the file was found gone, Other when it was found to
+	// be another one than the store knows; one of both at most.
 	Missing time.Time `json:"missing,omitzero"`
+	Other   time.Time `json:"other,omitzero"`
 }
 
 // endedAccess keeps the file and the store together.
@@ -50,10 +54,10 @@ type endedAccess struct {
 	v    *vaultState
 	kick chan struct{}
 	vol  volume
-	// turn holds one pass at a time; seen is the number of the last line
-	// this process has repeated or written.
+	// turn holds one pass at a time; seen is the last line this process has
+	// repeated or written.
 	turn sync.Mutex
-	seen uint64
+	seen dirstate.EndMark
 
 	mu  sync.Mutex
 	dir string
@@ -63,8 +67,8 @@ type endedAccess struct {
 	reason string
 	since  time.Time
 	told   string
-	// missing is endedRecord.Missing.
-	missing time.Time
+	// missing and other are endedRecord.Missing and endedRecord.Other.
+	missing, other time.Time
 }
 
 func newEndedAccess(v *vaultState, dir string) *endedAccess {
@@ -159,7 +163,7 @@ func (e *endedAccess) open() error {
 	defer e.turn.Unlock()
 	v := e.v
 	list, ended := e.unseen()
-	added, err := v.blocks.LoadWith(endedBlocks(ended, v.now()))
+	added, err := v.blocks.LoadWith(endedBlocks(ended.ends, v.now()))
 	if err != nil {
 		v.logger().Error("Insigno blocks unreadable: their accounts stay blocked", "err", err)
 	}
@@ -169,29 +173,49 @@ func (e *endedAccess) open() error {
 	again, dirErr := v.loadDirectory(ended)
 	e.repeated(added, again)
 	if list != nil && err == nil && dirErr == nil {
-		e.seen = list.Last
+		e.seen = list.Mark()
 	}
 	return dirErr
 }
 
+// endedSince is what a list says that the store has not seen.
+type endedSince struct {
+	ends map[string]dirstate.End
+	// other is set when the store does not know the list: a mark for
+	// deletion of an unknown time takes no former date, so nobody is erased
+	// without the term to undo it.
+	other bool
+}
+
+// after is what the list says after the line the store or this process
+// knows.
+func (e *endedAccess) after(list *dirstate.EndList, rec *endedRecord) endedSince {
+	known := e.seen
+	if known.N == 0 {
+		known = rec.EndMark
+	}
+	return endedSince{ends: list.After(known), other: !list.Has(known)}
+}
+
 // unseen reads the file and what of it the store has not seen; nil when
 // there is no file or it cannot be read.
-func (e *endedAccess) unseen() (*dirstate.EndList, map[string]dirstate.End) {
+func (e *endedAccess) unseen() (*dirstate.EndList, endedSince) {
 	dir := e.folder()
 	if dir == "" {
-		return nil, nil
+		return nil, endedSince{}
 	}
 	list, err := onVolume(&e.vol, sealWait, func() (*dirstate.EndList, error) { return dirstate.ReadEndList(dir, e.v.mac()) })
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return nil, nil // the first pass tells whether one should be there
+		return nil, endedSince{} // the first pass tells whether one should be there
 	case err != nil:
 		e.failed(api.EndedUnavailable, err)
-		return nil, nil
+		return nil, endedSince{}
 	case e.v.st.Locked():
-		return list, list.Ends
+		return list, endedSince{ends: list.Ends}
 	}
-	return list, list.After(max(e.record().N, e.seen))
+	rec := e.record()
+	return list, e.after(list, &rec)
 }
 
 // endedBlocks are the blocks of the list that hold at now.
@@ -206,8 +230,8 @@ func endedBlocks(ended map[string]dirstate.End, now time.Time) []dirstate.Block 
 }
 
 // endAccess repeats in the own directory what the list says of its users.
-func (v *vaultState) endAccess(ended map[string]dirstate.End) (directory.Repeated, error) {
-	if len(ended) == 0 {
+func (v *vaultState) endAccess(ended endedSince) (directory.Repeated, error) {
+	if len(ended.ends) == 0 {
 		return directory.Repeated{}, nil
 	}
 	users, err := v.dir.Access()
@@ -216,13 +240,16 @@ func (v *vaultState) endAccess(ended map[string]dirstate.End) (directory.Repeate
 	}
 	var list []directory.Ended
 	for i := range users {
-		x, ok := ended[dirstate.IDKey(users[i].ID)]
+		x, ok := ended.ends[dirstate.IDKey(users[i].ID)]
 		if !ok || users[i].Gone {
 			continue
 		}
 		u := directory.Ended{ID: users[i].ID, Deleted: x.Deleted, Disabled: x.Disabled, Expires: x.Expires}
 		if x.Deleted.IsZero() && !x.Erased.IsZero() {
 			u.Deleted, u.Gone = x.Closed(), true
+		}
+		if ended.other && !u.Deleted.IsZero() {
+			u.Deleted = v.now().UTC().Truncate(time.Second)
 		}
 		list = append(list, u)
 	}
@@ -285,8 +312,8 @@ func (e *endedAccess) sync(dir string) error {
 	}
 	defer func() { _ = list.Close() }() //nolint:errcheck // Add made sure of the lines
 	rec := e.record()
-	if ended := list.After(max(rec.N, e.seen)); len(ended) > 0 {
-		added, err := v.blocks.LoadWith(endedBlocks(ended, v.now()))
+	if ended := e.after(list, &rec); len(ended.ends) > 0 {
+		added, err := v.blocks.LoadWith(endedBlocks(ended.ends, v.now()))
 		if err != nil {
 			return err
 		}
@@ -298,9 +325,12 @@ func (e *endedAccess) sync(dir string) error {
 		}
 		e.repeated(added, again)
 	}
-	missing := list.Last < rec.N
+	missing, other := !list.Has(rec.EndMark), false
+	if missing && list.Last > 0 {
+		missing, other = false, true
+	}
 	var lines []dirstate.EndLine
-	if missing || list.Last == 0 {
+	if other || list.Last == 0 {
 		lines = append(lines, dirstate.EndLine{At: v.now().UTC().Truncate(time.Second), What: dirstate.EndBegun, Key: v.st.ID()})
 	}
 	accounts, err := v.accessNow()
@@ -312,27 +342,11 @@ func (e *endedAccess) sync(dir string) error {
 			return err
 		}
 	}
-	e.seen = list.Last
-	next := endedRecord{N: max(rec.N, list.Last), Missing: rec.Missing}
-	if missing {
-		next.Missing = v.now().UTC().Truncate(time.Second)
+	e.seen = list.Mark()
+	if err := e.remember(rec, missing, other); err != nil {
+		return err
 	}
-	if next != rec {
-		raw, err := json.Marshal(next)
-		if err != nil {
-			return err
-		}
-		if err := v.st.Put(store.BucketSettings, keyEnded, raw); err != nil {
-			return err
-		}
-	}
-	e.mu.Lock()
-	e.missing = next.Missing
-	e.mu.Unlock()
-	if missing {
-		v.logger().Error("the list of deleted and blocked people is gone or older than the store: a new one was begun", "dir", dir)
-		v.ev.Emit(events.Event{Event: events.EndedAccessFailed, Level: events.LevelHigh, Data: map[string]any{"reason": api.EndedMissing}})
-	}
+	e.replaced(dir, missing, other)
 	if list.Bad > 0 {
 		e.failed(api.EndedDamaged, fmt.Errorf("%d lines this store did not write", list.Bad))
 		return nil
@@ -341,6 +355,48 @@ func (e *endedAccess) sync(dir string) error {
 	e.reason, e.told = "", ""
 	e.mu.Unlock()
 	return nil
+}
+
+// remember keeps in the store which list was read last, and since when the
+// one before is missing or another one.
+func (e *endedAccess) remember(rec endedRecord, missing, other bool) error {
+	next := endedRecord{EndMark: e.seen, Missing: rec.Missing, Other: rec.Other}
+	switch at := e.v.now().UTC().Truncate(time.Second); {
+	case missing:
+		next.Missing, next.Other = at, time.Time{}
+	case other:
+		next.Missing, next.Other = time.Time{}, at
+	}
+	if next != rec {
+		raw, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		if err := e.v.st.Put(store.BucketSettings, keyEnded, raw); err != nil {
+			return err
+		}
+	}
+	e.mu.Lock()
+	e.missing, e.other = next.Missing, next.Other
+	e.mu.Unlock()
+	return nil
+}
+
+// replaced tells the log and the events that the list is not the one the
+// store knew.
+func (e *endedAccess) replaced(dir string, missing, other bool) {
+	reason := ""
+	switch {
+	case missing:
+		reason = api.EndedMissing
+		e.v.logger().Error("the list of deleted and blocked people is gone: a new one was begun", "dir", dir)
+	case other:
+		reason = api.EndedOther
+		e.v.logger().Error("the list of deleted and blocked people is another one than the store knows: everything it says was repeated", "dir", dir)
+	}
+	if reason != "" {
+		e.v.ev.Emit(events.Event{Event: events.EndedAccessFailed, Level: events.LevelHigh, Data: map[string]any{"reason": reason}})
+	}
 }
 
 // accessNow is what the store says of every account now.
@@ -412,7 +468,7 @@ func (e *endedAccess) failed(reason string, err error) {
 }
 
 // endedAlerts tells that the list of deleted and blocked people is not
-// kept, or that the file with it was gone.
+// kept, or that the file with it was gone or another one.
 func (d *daemon) endedAlerts() []api.Alert {
 	v := d.state.vault
 	if v == nil {
@@ -425,8 +481,10 @@ func (d *daemon) endedAlerts() []api.Alert {
 	if e.reason != "" {
 		out = append(out, api.Alert{Since: e.since, Reason: e.reason})
 	}
-	if !e.missing.IsZero() && v.now().Before(e.missing.Add(endedMissing)) {
-		out = append(out, api.Alert{Since: e.missing, Reason: api.EndedMissing})
+	for _, x := range []api.Alert{{Since: e.missing, Reason: api.EndedMissing}, {Since: e.other, Reason: api.EndedOther}} {
+		if !x.Since.IsZero() && v.now().Before(x.Since.Add(endedMissing)) {
+			out = append(out, x)
+		}
 	}
 	return out
 }

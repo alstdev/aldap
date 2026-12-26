@@ -279,7 +279,7 @@ func SaveAdmins(st interface {
 		if err != nil {
 			return err
 		}
-		recs[a.Account.Key()] = b
+		recs[a.Account.OwnKey()] = b
 	}
 	return st.ReplaceBucket(store.BucketAdmins, recs)
 }
@@ -311,6 +311,7 @@ type accountJSON struct {
 	Lockout int64  `json:"lockout,omitempty"`
 	ID      string `json:"id,omitempty"`
 	NoID    bool   `json:"no_id,omitempty"`
+	Shared  bool   `json:"shared,omitempty"`
 	PrevKey string `json:"prev_key,omitempty"`
 
 	LeftKeys []string `json:"left_keys,omitempty"`
@@ -325,7 +326,7 @@ type accountJSON struct {
 // arbitrary bytes.
 func (a Account) MarshalJSON() ([]byte, error) {
 	return json.Marshal(accountJSON{GUID: hex.EncodeToString([]byte(a.GUID)), DN: a.DN, SAM: a.SAM, UPN: a.UPN, UAC: a.UAC, Expires: a.Expires, Lockout: a.Lockout,
-		ID: a.ID, NoID: a.NoID, PrevKey: a.PrevKey, LeftKeys: a.LeftKeys, Unsure: a.Unsure,
+		ID: a.ID, NoID: a.NoID, Shared: a.Shared, PrevKey: a.PrevKey, LeftKeys: a.LeftKeys, Unsure: a.Unsure,
 		FormerUnknown: a.FormerUnknown, LastKey: a.LastKey, Entry: a.Entry})
 }
 
@@ -340,7 +341,7 @@ func (a *Account) UnmarshalJSON(b []byte) error {
 		return fmt.Errorf("account guid: %w", err)
 	}
 	*a = Account{GUID: string(guid), DN: j.DN, SAM: j.SAM, UPN: j.UPN, UAC: j.UAC, Expires: j.Expires, Lockout: j.Lockout,
-		ID: j.ID, NoID: j.NoID, PrevKey: j.PrevKey, LeftKeys: j.LeftKeys, Unsure: j.Unsure,
+		ID: j.ID, NoID: j.NoID, Shared: j.Shared, PrevKey: j.PrevKey, LeftKeys: j.LeftKeys, Unsure: j.Unsure,
 		FormerUnknown: j.FormerUnknown, LastKey: j.LastKey, Entry: j.Entry}
 	return nil
 }

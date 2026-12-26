@@ -41,6 +41,9 @@ const (
 	// RecordsBlockGone: the directory has no entry with the DN of a block
 	// that only the DN ties to its account.
 	RecordsBlockGone = "block_gone"
+	// RecordsTwoDirectories: people of two directories have the same record
+	// key, so neither has records.
+	RecordsTwoDirectories = "two_directories"
 )
 
 // Reasons of AlertEnded and of ended_access_failed.
@@ -49,8 +52,11 @@ const (
 	EndedUnavailable = "unavailable"
 	// EndedDamaged: the file has lines this store did not write.
 	EndedDamaged = "damaged"
-	// EndedMissing: the file was gone or older than the store.
+	// EndedMissing: the file was gone.
 	EndedMissing = "missing"
+	// EndedOther: the file was another one than the store knows, put back or
+	// replaced: all of it was repeated.
+	EndedOther = "other"
 )
 
 // AlertCauses lists every cause in the order the alerts are shown.
@@ -72,16 +78,18 @@ type Alert struct {
 	// Object is what the alert is about: the name of the directory
 	// ([upstream]), the profile, the kind of the attack, the volume (store,
 	// backup, events, seals), the web application (portal, admin), or the
-	// accounts of AlertRecords (of RecordsLocksLeft the directory).
+	// accounts of AlertRecords (of RecordsLocksLeft the directory, of
+	// RecordsTwoDirectories both).
 	Object string `json:"object,omitempty"`
 	// Reason says why: refused for a directory that refuses the service
 	// account, the reason of store_locked or of store_backup_failed,
 	// SealNotSet, SealUnavailable or SealMismatch, or EndedUnavailable,
-	// EndedDamaged or EndedMissing, or RecordsShared, RecordsLocksLeft or
-	// RecordsBlockGone.
+	// EndedDamaged, EndedMissing or EndedOther, or RecordsShared,
+	// RecordsLocksLeft, RecordsBlockGone or RecordsTwoDirectories.
 	Reason string `json:"reason,omitempty"`
 	// Accounts and Addresses count what an attack touches; Accounts is also
-	// the number of the accounts of AlertRecords.
+	// the number of the accounts of AlertRecords (of RecordsTwoDirectories
+	// the number of the keys in common).
 	Accounts  int `json:"accounts,omitempty"`
 	Addresses int `json:"addresses,omitempty"`
 	// Address is the address the wrong passwords of a technical login come

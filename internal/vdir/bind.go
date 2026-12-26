@@ -717,7 +717,7 @@ func (d *Directory) blockedUser(u *replicaUser) bool {
 // account does not take the records of its former holder. An entry without
 // a value of id_attribute is known by the key the copy has for it, if any.
 func (d *Directory) boundAccount(b *bindCtx) dirstate.Account {
-	if b.acct.NoID {
+	if b.acct.NoID && !b.acct.Shared {
 		if rd, err := d.replicaData(); err == nil {
 			if u := rd.lookupEntry(b.guid, b.target, false); u != nil && u.acct.ID != "" {
 				return u.acct

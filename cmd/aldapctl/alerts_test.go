@@ -55,10 +55,12 @@ func TestAlertText(t *testing.T) {
 		{alertView{Cause: api.AlertBackup, Reason: api.BackupAhead}, "a copy of the store is named with a time after the clock of the server"},
 		{alertView{Cause: api.AlertSeal, Reason: api.SealNotSet}, "the logs get no seals, and a restore from a backup lets deleted and blocked people in again: set privacy.seal_dir"},
 		{alertView{Cause: api.AlertEnded, Reason: api.EndedDamaged}, "the list of deleted and blocked people has lines this server did not write"},
-		{alertView{Cause: api.AlertEnded, Reason: api.EndedMissing}, "the list of deleted and blocked people was gone or older than the store"},
+		{alertView{Cause: api.AlertEnded, Reason: api.EndedMissing}, "the list of deleted and blocked people was gone: after a restore"},
+		{alertView{Cause: api.AlertEnded, Reason: api.EndedOther}, "the list of deleted and blocked people is another one than the server knew"},
 		{alertView{Cause: api.AlertSeal, Reason: api.SealUnavailable}, "the seal of the logs is not written: check the volume of privacy.seal_dir"},
 		{alertView{Cause: api.AlertRecords, Object: "corp", Reason: api.RecordsLocksLeft, Accounts: 3}, "directory corp: id_attribute changed, and nobody can tell whose 3 locks for inactivity are"},
 		{alertView{Cause: api.AlertRecords, Object: "bob.brown", Reason: api.RecordsBlockGone, Accounts: 1}, "the directory has no entry with the DN these people were blocked with: bob.brown"},
+		{alertView{Cause: api.AlertRecords, Object: "corp, plant", Reason: api.RecordsTwoDirectories, Accounts: 4}, "people of two directories (\"corp, plant\") have the same value of id_attribute or the same DN, 4 in all"},
 		{alertView{Cause: "newer", Object: "x\x1b[2J"}, "newer "},
 	} {
 		if got := alertText(c.a); !strings.HasPrefix(got, c.want) || strings.Contains(got, "\x1b") {

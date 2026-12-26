@@ -77,6 +77,7 @@ var sealReasons = map[string]string{
 // people.
 var endedReasons = map[string]string{
 	"unavailable": "overview.alert.ended_unavailable", "damaged": "overview.alert.ended_damaged", "missing": "overview.alert.ended_missing",
+	"other": "overview.alert.ended_other",
 }
 
 // reasonTexts are the texts of the alerts that differ by their reason.
@@ -89,6 +90,7 @@ var reasonTexts = map[string]map[string]string{
 // recordReasons say what is wrong with the records of accounts.
 var recordReasons = map[string]string{
 	"shared": "overview.alert.records_shared", "locks_left": "overview.alert.records_locks_left", "block_gone": "overview.alert.records_block_gone",
+	"two_directories": "overview.alert.records_two_directories",
 }
 
 // alertPages name the web application of the alert about a proxy.

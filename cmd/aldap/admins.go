@@ -87,16 +87,15 @@ func (v *vaultState) syncAdmins(ctx context.Context, src dirstate.AdminSource, g
 		}
 		return false
 	}
-	before, err := v.selection()
+	before, err := v.fullSelection()
 	if err != nil {
 		// The events of removed console passwords name the keys then.
 		log.Debug("administrator selection before the sync not read", "err", err)
 	}
-	if err := dirstate.SaveAdmins(v.st, admins); err != nil {
+	if admins, err = v.shared.publishAdmins(admins, v.saveSelection); err != nil {
 		log.Warn("administrator selection not written", "err", err)
 		return false
 	}
-	v.setSelection(admins)
 	if !src.Keys.Moving && (!src.Keys.Respelling() || !respelledAdmins(before) && !respelledAdmins(admins)) {
 		// While the records move to new keys a record under a former key
 		// is not a lost role: the drop waits for the next sync. The
@@ -133,14 +132,13 @@ func (v *vaultState) clearAdmins(ctx context.Context) {
 	for {
 		if !v.st.Locked() {
 			if keys, err := v.st.Keys(store.BucketAdmins); err == nil && len(keys) > 0 {
-				before, err := v.selection()
+				before, err := v.fullSelection()
 				if err != nil {
 					v.logger().Debug("administrator selection before the clearing not read", "err", err)
 				}
-				if err := dirstate.SaveAdmins(v.st, nil); err != nil {
+				if _, err := v.shared.publishAdmins(nil, v.saveSelection); err != nil {
 					v.logger().Warn("administrator selection not cleared", "err", err)
 				} else {
-					v.setSelection(nil)
 					v.logger().Info("administrator selection cleared: [web.admin] has no role group")
 					v.dropConsole(before, nil)
 				}
@@ -166,13 +164,13 @@ func (v *vaultState) dropConsole(before, now []dirstate.Admin) {
 	}
 	keep := make(map[string]bool, len(now))
 	for i := range now {
-		if k := now[i].Account.Key(); k != "" {
+		if k := now[i].Account.OwnKey(); k != "" {
 			keep[k] = true
 		}
 	}
 	names := make(map[string]string, len(before))
 	for i := range before {
-		names[before[i].Account.Key()] = before[i].Account.Name()
+		names[before[i].Account.OwnKey()] = before[i].Account.Name()
 	}
 	n, err := v.twofa.DropConsole(func(key string) bool { return keep[key] }, func(key string) string {
 		if name := names[key]; name != "" {
@@ -198,9 +196,9 @@ func (v *vaultState) dropDrafts(now []dirstate.Admin) {
 	}
 	admins, all := make(map[string]bool, len(now)), make(map[string]bool, len(now))
 	for i := range now {
-		all[now[i].Account.Key()] = true
+		all[now[i].Account.OwnKey()] = true
 		if now[i].Role == config.RoleAdmin {
-			admins[now[i].Account.Key()] = true
+			admins[now[i].Account.OwnKey()] = true
 		}
 	}
 	if err := v.cfgs.DropSeen(func(account string) bool { return account == webapi.KindEmergency || all[account] }); err != nil {
@@ -216,6 +214,15 @@ func (v *vaultState) dropDrafts(now []dirstate.Admin) {
 	}
 }
 
+// saveSelection stores the selection and replaces the cached one.
+func (v *vaultState) saveSelection(admins []dirstate.Admin) error {
+	if err := dirstate.SaveAdmins(v.st, admins); err != nil {
+		return err
+	}
+	v.setSelection(admins)
+	return nil
+}
+
 // setSelection replaces the cached selection after a sync.
 func (v *vaultState) setSelection(admins []dirstate.Admin) {
 	v.adminMu.Lock()
@@ -223,10 +230,21 @@ func (v *vaultState) setSelection(admins []dirstate.Admin) {
 	v.adminMu.Unlock()
 }
 
-// selection returns the administrator selection: the one of the last
+// selection returns the administrators: the accounts of fullSelection with
+// a record key of their own. One that shares its key with a person of
+// another directory has no role until the key is its own (SPEC §16.1).
+func (v *vaultState) selection() ([]dirstate.Admin, error) {
+	admins, err := v.fullSelection()
+	if shares := func(a dirstate.Admin) bool { return a.Account.Shared }; slices.ContainsFunc(admins, shares) {
+		admins = slices.DeleteFunc(slices.Clone(admins), shares)
+	}
+	return admins, err
+}
+
+// fullSelection returns the administrator selection: the one of the last
 // sync, or the stored one until the first sync of this process ends. The
 // slice is shared: it is read, never changed.
-func (v *vaultState) selection() ([]dirstate.Admin, error) {
+func (v *vaultState) fullSelection() ([]dirstate.Admin, error) {
 	v.adminMu.Lock()
 	defer v.adminMu.Unlock()
 	if v.adminsLoaded {

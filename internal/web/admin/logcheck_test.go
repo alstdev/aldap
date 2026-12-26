@@ -177,12 +177,17 @@ func TestLogCheck_Access(t *testing.T) {
 	}{
 		{core.Alert{Object: "corp", Reason: "locks_left", Accounts: 3}, cat.T("overview.alert.records_locks_left", "directory", "corp", "count", "3")},
 		{core.Alert{Object: "bob.brown", Reason: "block_gone", Accounts: 1}, cat.T("overview.alert.records_block_gone", "accounts", "bob.brown")},
+		{core.Alert{Object: "corp, plant", Reason: "two_directories", Accounts: 4}, cat.T("overview.alert.records_two_directories", "directory", "corp, plant", "count", "4")},
 	} {
 		c.alert.Cause, c.alert.Since = core.AlertRecords, testNow
 		e.core.set(func(f *fakeCore) { f.alerts = []core.Alert{c.alert} })
 		if r = e.get(pathHome); !strings.Contains(r.body, c.want) || strings.Contains(c.want, "{") {
 			t.Errorf("%s: want %q", c.alert.Reason, c.want)
 		}
+	}
+	for reason, want := range map[string]string{"missing": "overview.alert.ended_missing", "other": "overview.alert.ended_other"} {
+		e.core.set(func(f *fakeCore) { f.alerts = []core.Alert{{Cause: core.AlertEnded, Since: testNow, Reason: reason}} })
+		e.has(e.get(pathHome), want)
 	}
 	r = e.get(pathLogCheck)
 	if r.Code != http.StatusOK {

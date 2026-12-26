@@ -234,6 +234,12 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   store is locked, such an account is refused as long as anybody of the directory is blocked. A lock whose
   account neither the entry nor the last copy tells no longer holds; an alert gives the number of such
   locks (`docs/vault.md`).
+- **Two generic directories without a copy are not compared:** people of two directories who have the
+  same value of `id_attribute` or the same DN get no records while one of them is in a copy of the
+  directory or among the administrators of the panel. When neither application has a copy, as in `proxy`,
+  their 2FA, trusted browsers and Insigno block are in common. `aldap check` warns about directories with
+  the same or nested bases and no `id_attribute`; use an attribute whose values never repeat in any
+  directory (`docs/vault.md`).
 - **The copy of data leaves out sign-ins it cannot tie to the account:** a record of the sign-in
   history made before version 0.89.0, and one of a name no copy of the directory knew, has a name
   only, and the login may have been another person's. The console shows such records by the name;

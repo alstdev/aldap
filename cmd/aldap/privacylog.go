@@ -130,6 +130,9 @@ func (d *daemon) personOf(ctx context.Context, name string) (person, error) {
 	if ra.key == "" {
 		return person{}, fmt.Errorf("account %q: %w", name, api.ErrNotFound)
 	}
+	if v := d.state.vault; v != nil && v.shared.holds(ra.key) {
+		return person{}, fmt.Errorf("%w: a person of another directory has the same record key as account %q, so the records may be of either", api.ErrBadRequest, name)
+	}
 	return person{key: ra.key, account: ra.account}, nil
 }
 
