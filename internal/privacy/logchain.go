@@ -302,6 +302,8 @@ type LogState struct {
 	// Lost counts the entries the chain says were never written.
 	Lost uint64
 	Head chain.Head
+	// Noted are the entries that match only because of a note.
+	Noted chain.Noted
 	// Directory are the ends of the chain of the history of the own
 	// directory the notes of former versions hold, the oldest first.
 	Directory []chain.Point
@@ -321,13 +323,16 @@ func (l *Log) Check(seals []chain.Point) (LogState, error) {
 		if err != nil {
 			return err
 		}
-		c := logCheck{rep: rep, recs: map[uint64]*placed{}, removed: map[uint64]uint64{}}
+		c := logCheck{rep: rep, recs: map[uint64]*placed{}, removed: map[uint64]uint64{}, at: map[uint64]time.Time{}}
 		c.notes(&out)
 		if err := c.entries(tx, &out); err != nil {
 			return err
 		}
 		if err := c.compare(); err != nil {
 			return err
+		}
+		if out.Noted.Records = c.excused; c.last > 0 {
+			out.Noted.At = chain.NotedAt(c.at[c.last], c.last, seals)
 		}
 		out.Head = rep.Head
 		out.Bad = chain.First(c.bad, chain.First(rep.Bad, rep.Hold(seals, RetentionCut(l.now()))))
@@ -360,6 +365,11 @@ type logCheck struct {
 	removed map[uint64]uint64
 	moves   []move
 	bad     *chain.Mismatch
+	// at are the times of the notes, last is the last of them an entry
+	// matches by, excused counts these entries.
+	at      map[uint64]time.Time
+	last    uint64
+	excused int
 	// extra is the account key of an entry without a link.
 	extra string
 }
@@ -373,6 +383,7 @@ func (c *logCheck) notes(out *LogState) {
 		if !ln.Note() {
 			continue
 		}
+		c.at[ln.N] = ln.T
 		var err error
 		switch ln.Kind {
 		case noteRemoved:
@@ -446,9 +457,12 @@ func (c *logCheck) compare() error {
 		case r == nil:
 			// Only the automatic collection of an account goes before its
 			// term, and a later note of the chain says so.
-			if c.removed[ln.N] <= ln.N || ln.Kind != ActCollect {
+			by := c.removed[ln.N]
+			if by <= ln.N || ln.Kind != ActCollect {
 				c.fail(c.rep.At(ln.N, chain.Missing))
+				continue
 			}
+			c.excuse(by)
 		default:
 			ok, err := c.matches(ln, r)
 			if err != nil {
@@ -471,25 +485,41 @@ func (c *logCheck) compare() error {
 // matches reports whether the entry r is the one its link was written for:
 // with the account key it stands under or with one that moved there since.
 func (c *logCheck) matches(ln *chain.Link, r *placed) (bool, error) {
-	subjects := []string{r.account}
+	type subject struct {
+		key string
+		// by is the note that moved the entry from key; 0: it stands there.
+		by uint64
+	}
+	subjects := []subject{{key: r.account}}
 	for _, m := range slices.Backward(c.moves) {
 		if m.n < ln.N {
 			break
 		}
 		for _, s := range subjects {
-			subjects = append(subjects, m.former[s]...)
+			for _, former := range m.former[s.key] {
+				subjects = append(subjects, subject{former, max(s.by, m.n)})
+			}
 		}
 	}
 	for _, s := range subjects {
-		body, err := r.rec.body(s)
+		body, err := r.rec.body(s.key)
 		if err != nil {
 			return false, err
 		}
 		if bytes.Equal(body, ln.Body) {
+			if s.by > 0 {
+				c.excuse(s.by)
+			}
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+// excuse counts an entry that matches by the note n.
+func (c *logCheck) excuse(n uint64) {
+	c.excused++
+	c.last = max(c.last, n)
 }
 
 // keyOf is the account key of the entry n; "" without one.

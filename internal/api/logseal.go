@@ -19,6 +19,8 @@ const (
 	SealMismatch = "mismatch"
 	// SealLost: records of a log were never written; Object names the log.
 	SealLost = "lost"
+	// SealUnchecked: the last check could not read a log; Object names it.
+	SealUnchecked = "unchecked"
 )
 
 // The logs of a check.
@@ -64,16 +66,24 @@ type LogChecked struct {
 	Log     string `json:"log"`
 	Records int    `json:"records"`
 	// Unfinished counts the records that still change and get their link
-	// later: the successful sign-ins of the current hour.
+	// later: the successful sign-ins and the joined refusals of the current
+	// hour.
 	Unfinished int `json:"unfinished,omitempty"`
 	// Lost counts the records the log says were never written.
 	Lost uint64 `json:"lost,omitempty"`
+	// Noted counts the records that match only by a note of the log: the
+	// names were taken out, the record went with its person or moved to
+	// another account key. NotedAt is when the last of these notes was
+	// written.
+	Noted   int        `json:"noted,omitempty"`
+	NotedAt *time.Time `json:"noted_at,omitempty"`
 }
 
 // LogCheck is a check of the logs.
 type LogCheck struct {
 	Checked time.Time `json:"checked"`
-	OK      bool      `json:"ok"`
+	// OK tells that every log was read and matches.
+	OK bool `json:"ok"`
 	// Logs are the logs that were read.
 	Logs []LogChecked `json:"logs"`
 	// Entries counts the entries of the log of actions, Removed those
@@ -88,6 +98,9 @@ type LogCheck struct {
 	Seals    string `json:"seals,omitempty"`
 	SealDays int    `json:"seal_days,omitempty"`
 	LastSeal string `json:"last_seal,omitempty"`
+	// Unchecked are the logs that could not be read, so nothing is known of
+	// them.
+	Unchecked []string `json:"unchecked,omitempty"`
 	// Mismatches holds at most one mismatch of each log.
 	Mismatches []LogMismatch `json:"mismatches"`
 }

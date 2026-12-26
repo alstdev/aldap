@@ -80,11 +80,13 @@ type Bus struct {
 	rules atomic.Pointer[rules]
 
 	mu sync.Mutex
-	// limit is the capacity of the ring.
+	// limit is the capacity of the ring in records, ringRoom bounds what
+	// they take; ring grows up to limit as they come.
 	limit int
 	ring  []Record
 	head  int // index of the oldest record
 	n     int
+	bytes int // of the n records
 	sinks []*runner
 	subs  map[*Subscription]struct{}
 	// leaving are the replaced sinks that still get what is queued for
@@ -133,7 +135,7 @@ func NewBus(o Options) *Bus {
 	if o.Drain <= 0 {
 		o.Drain = defaultDrain
 	}
-	b := &Bus{o: o, log: o.Logger, limit: o.BufferSize, ring: make([]Record, 0, min(o.BufferSize, 1024)), subs: map[*Subscription]struct{}{}, leaving: map[*runner]struct{}{}, dropped: map[string]uint64{}, ending: make(chan struct{})}
+	b := &Bus{o: o, log: o.Logger, limit: o.BufferSize, subs: map[*Subscription]struct{}{}, leaving: map[*runner]struct{}{}, dropped: map[string]uint64{}, ending: make(chan struct{})}
 	b.rules.Store(&rules{include: set(o.Include), exclude: set(o.Exclude), hash: o.HashAccounts, salt: o.Salt})
 	return b
 }
@@ -148,9 +150,15 @@ func (b *Bus) resize(n int) {
 	keep := min(b.n, n)
 	ring := make([]Record, 0, max(keep, min(n, 1024)))
 	for i := b.n - keep; i < b.n; i++ {
-		ring = append(ring, b.ring[(b.head+i)%b.n])
+		ring = append(ring, b.at(i))
 	}
-	b.ring, b.head, b.n, b.limit = ring, 0, keep, n
+	b.ring, b.head, b.n, b.limit, b.bytes = ring, 0, keep, n, 0
+	for i := range ring {
+		b.bytes += ring[i].size
+	}
+	for b.n > 1 && b.bytes > ringRoom(n) {
+		b.forget()
+	}
 }
 
 func set(ks []string) map[string]bool {
@@ -242,16 +250,38 @@ func (b *Bus) Emit(e Event) {
 	}
 }
 
-// store appends r to the ring buffer; the caller holds mu.
+// ringRoom is the room in memory of a ring of limit records: ordinary ones
+// all fit, and long ones push out more than one each (SPEC §9).
+func ringRoom(limit int) int { return max(limit, 1024) * 2 << 10 }
+
+// store appends r to the ring buffer and drops the oldest records there is
+// no room for; the caller holds mu.
 func (b *Bus) store(r Record) {
-	if len(b.ring) < b.limit {
-		b.ring = append(b.ring, r)
-		b.n = len(b.ring)
-		return
+	for b.n > 0 && (b.n >= b.limit || b.bytes+r.size > ringRoom(b.limit)) {
+		b.forget()
 	}
-	b.ring[b.head] = r
-	b.head = (b.head + 1) % len(b.ring)
+	if b.n == len(b.ring) { // full, and below the limit
+		ring := make([]Record, min(max(2*b.n, 1024), b.limit))
+		for i := range b.n {
+			ring[i] = b.at(i)
+		}
+		b.ring, b.head = ring, 0
+	}
+	b.ring[(b.head+b.n)%len(b.ring)] = r
+	b.n++
+	b.bytes += r.size
 }
+
+// forget drops the oldest record of the ring; the caller holds mu.
+func (b *Bus) forget() {
+	b.bytes -= b.ring[b.head].size
+	b.ring[b.head] = Record{}
+	b.head = (b.head + 1) % len(b.ring)
+	b.n--
+}
+
+// at is the record i of the ring, 0 the oldest; the caller holds mu.
+func (b *Bus) at(i int) Record { return b.ring[(b.head+i)%len(b.ring)] }
 
 // Since returns up to limit records with Seq > seq, oldest first (limit <= 0
 // = all). The ring is ordered by seq, so the start is found by binary
@@ -271,10 +301,9 @@ func (b *Bus) Since(seq uint64, limit int) []Record {
 func (b *Bus) Each(seq uint64, fn func(Record) bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	at := func(i int) Record { return b.ring[(b.head+i)%b.n] }
-	start := sort.Search(b.n, func(i int) bool { return at(i).Seq > seq })
+	start := sort.Search(b.n, func(i int) bool { return b.at(i).Seq > seq })
 	for i := start; i < b.n; i++ {
-		if !fn(at(i)) {
+		if !fn(b.at(i)) {
 			return
 		}
 	}
@@ -284,8 +313,7 @@ func (b *Bus) Each(seq uint64, fn func(Record) bool) {
 func (b *Bus) Count(seq uint64) int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	at := func(i int) Record { return b.ring[(b.head+i)%b.n] }
-	return b.n - sort.Search(b.n, func(i int) bool { return at(i).Seq > seq })
+	return b.n - sort.Search(b.n, func(i int) bool { return b.at(i).Seq > seq })
 }
 
 // Last returns the newest n records, oldest first.
@@ -297,7 +325,7 @@ func (b *Bus) Last(n int) []Record {
 	}
 	out := make([]Record, 0, n)
 	for i := b.n - n; i < b.n; i++ {
-		out = append(out, b.ring[(b.head+i)%b.n])
+		out = append(out, b.at(i))
 	}
 	return out
 }
@@ -379,7 +407,7 @@ func (b *Bus) SetSinks(sinks []SinkSpec) {
 	if !b.connected && len(rs) > 0 {
 		b.connected = true
 		for i := range b.n {
-			early = append(early, b.ring[(b.head+i)%b.n])
+			early = append(early, b.at(i))
 		}
 	}
 	b.mu.Unlock()

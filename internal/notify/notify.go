@@ -301,12 +301,14 @@ func (n *Notifier) Handle(r events.Record) {
 			n.o.Metrics.Notify(ch.name, ResultDigested)
 			continue
 		}
-		key := ch.name + "\x00" + r.Event + "\x00" + cooldownKey(r)
-		if t, ok := n.last[key]; ok && now.Sub(t) < n.cooldown {
-			n.o.Metrics.Notify(ch.name, ResultCooldown)
-			continue
+		if subj, ok := cooldownKey(r); ok {
+			key := ch.name + "\x00" + r.Event + "\x00" + subj
+			if t, seen := n.last[key]; seen && now.Sub(t) < n.cooldown {
+				n.o.Metrics.Notify(ch.name, ResultCooldown)
+				continue
+			}
+			n.last[key] = now
 		}
-		n.last[key] = now
 		n.enqueue(ch, n.data(r, nil))
 	}
 }
@@ -387,38 +389,6 @@ func attackID(r events.Record) string {
 		return fmt.Sprint(v)
 	}
 	return r.Event
-}
-
-// cooldownKey is the "key" of SPEC §3.4 cooldown (channel, event type, key):
-// what makes two records of one type the same incident.
-func cooldownKey(r events.Record) string {
-	get := func(k string) string {
-		if v, ok := r.Data[k]; ok && v != nil {
-			return fmt.Sprint(v)
-		}
-		return ""
-	}
-	switch r.Event {
-	case events.AttackStart, events.AttackSummary, events.AttackEnd:
-		return attackID(r)
-	case events.Lock, events.Unlock:
-		// A lock of one application and a lock everywhere are two
-		// incidents (SPEC §38.3).
-		return get("target") + ":" + get("key") + ":" + get("scope") + ":" + get("profile")
-	case events.UpstreamDown, events.UpstreamUp:
-		return r.Upstream + " " + get("server")
-	case events.CertExpiring, events.CertRenewed:
-		return r.Profile + " " + get("subject")
-	case events.Honeytoken:
-		return get("account") + " " + r.ClientIP
-	case events.Lockdown:
-		return get("state")
-	case events.BreachedPasswordsFound:
-		// The core sends at most one an hour after the first: each one
-		// counts new passwords, none repeats another.
-		return r.ID
-	}
-	return r.Profile + " " + r.ClientIP + " " + r.Account + r.AccountHash + " " + r.Reason + " " + r.Upstream
 }
 
 // levelRank orders low < medium < high.

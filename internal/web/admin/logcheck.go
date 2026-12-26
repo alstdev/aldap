@@ -35,6 +35,8 @@ type logMismatchRow struct {
 type logCheckedRow struct {
 	Name                      string
 	Records, Unfinished, Lost string
+	// Noted says how many records were changed later, and when the last.
+	Noted string
 }
 
 // logCheckPage is the data of the page.
@@ -45,16 +47,18 @@ type logCheckPage struct {
 	WarnTitle string
 	WarnText  []textPart
 	// Last is the time of the last seal; Checked, State and Logs tell of
-	// the last check, Unfinished and Lost whether one of the logs has such
-	// records.
-	Last             string
-	Checked          string
-	State            ui.Chip
-	Logs             []logCheckedRow
-	Unfinished, Lost bool
+	// the last check, Unfinished, Lost and Noted whether one of the logs has
+	// such records.
+	Last                    string
+	Checked                 string
+	State                   ui.Chip
+	Logs                    []logCheckedRow
+	Unfinished, Lost, Noted bool
 	// Failed says that the last check found a mismatch, or that the one
 	// asked for was not made.
 	Failed string
+	// Unread names the logs the last check could not read.
+	Unread []string
 	// Compared says that the last check did not read the seals.
 	Compared string
 	Rows     []logMismatchRow
@@ -72,6 +76,9 @@ var (
 		"damaged": "logcheck.reason.damaged", "ahead": "logcheck.reason.ahead", "gone": "logcheck.reason.gone",
 		"unreadable": "logcheck.reason.unreadable",
 	}
+	// unreadableReasons are the texts for a log that is a file, or a record
+	// of its own.
+	unreadableReasons = map[string]string{"events": "logcheck.reason.unreadable_file", "seals": "logcheck.reason.unreadable_seal"}
 )
 
 func (h *Handler) logCheckRoutes() {
@@ -127,13 +134,24 @@ func (h *Handler) logCheckShow(w http.ResponseWriter, r *http.Request, base *pan
 func (p *logCheckPage) fill(c *core.LogCheck) {
 	p.Checked = p.Catalog().DayTime(c.Checked, p.Now)
 	for _, l := range c.Logs {
-		p.Logs = append(p.Logs, logCheckedRow{Name: p.logName(l.Log), Records: strconv.Itoa(l.Records), Unfinished: strconv.Itoa(l.Unfinished), Lost: strconv.FormatUint(l.Lost, 10)})
-		p.Unfinished, p.Lost = p.Unfinished || l.Unfinished > 0, p.Lost || l.Lost > 0
+		row := logCheckedRow{Name: p.logName(l.Log), Records: strconv.Itoa(l.Records), Unfinished: strconv.Itoa(l.Unfinished), Lost: strconv.FormatUint(l.Lost, 10), Noted: strconv.Itoa(l.Noted)}
+		if l.Noted > 0 && l.NotedAt != nil {
+			row.Noted = p.T("logcheck.noted_at", "count", strconv.Itoa(l.Noted), "date", p.Catalog().DayTime(l.NotedAt.In(p.Now.Location()), p.Now))
+		}
+		p.Logs = append(p.Logs, row)
+		p.Unfinished, p.Lost, p.Noted = p.Unfinished || l.Unfinished > 0, p.Lost || l.Lost > 0, p.Noted || l.Noted > 0
 	}
 	p.State = ui.Chip{Kind: "ok", Text: p.T("logcheck.state.ok")}
-	if !c.OK {
+	switch {
+	case c.OK:
+	case len(c.Mismatches) == 0 && len(c.Unchecked) > 0:
+		p.State = ui.Chip{Kind: "warn", Icon: "warning", Text: p.T("logcheck.state.unchecked")}
+	default:
 		p.State = ui.Chip{Kind: "bad", Icon: "warning", Text: p.T("logcheck.state.bad")}
 		p.Failed = p.T("logcheck.mismatch")
+	}
+	for _, log := range c.Unchecked {
+		p.Unread = append(p.Unread, p.logName(log))
 	}
 	if c.Seals != "" {
 		p.Compared = p.T("logcheck.without_seals")
@@ -141,7 +159,9 @@ func (p *logCheckPage) fill(c *core.LogCheck) {
 	for i := range c.Mismatches {
 		m := &c.Mismatches[i]
 		row := logMismatchRow{Log: p.logName(m.Log), Reason: m.Reason, Record: p.mismatchRecord(m), Seal: "—"}
-		if key, ok := logReasons[m.Reason]; ok {
+		if key, ok := unreadableReasons[m.Log]; ok && m.Reason == "unreadable" {
+			row.Reason = p.T(key)
+		} else if key, ok := logReasons[m.Reason]; ok {
 			row.Reason = p.T(key)
 		}
 		if m.Seal != "" {

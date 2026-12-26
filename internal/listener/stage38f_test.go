@@ -3,6 +3,7 @@ package listener
 import (
 	"errors"
 	"runtime"
+	"strings"
 	"testing"
 
 	ber "github.com/go-asn1-ber/asn1-ber"
@@ -64,5 +65,41 @@ func TestStage38f_ControlValueLimit(t *testing.T) {
 				t.Errorf("a refused message of %d bytes allocated %d", len(raw), after.TotalAlloc-before.TotalAlloc)
 			}
 		})
+	}
+}
+
+// TestStage38f_AttributeNames: a search asks for names of an ordinary length
+// and number; more is refused, not kept anywhere.
+func TestStage38f_AttributeNames(t *testing.T) {
+	filter, err := ldap.CompileFilter("(cn=*)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := func(n, size int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = strings.Repeat("a", size)
+		}
+		return out
+	}
+	for name, tt := range map[string]struct {
+		attrs []string
+		ok    bool
+	}{
+		"none":              {nil, true},
+		"with an option":    {[]string{"*", "+", "1.1", "userCertificate;binary", "member;range=0-1499", "msDS-ReplAttributeMetaData;binary"}, true},
+		"a name at limit":   {names(1, maxAttrName), true},
+		"a name over limit": {append(names(3, 5), names(1, maxAttrName+1)...), false},
+		"as many as may be": {names(maxAttrNames, 8), true},
+		"one more":          {names(maxAttrNames+1, 8), false},
+	} {
+		m, err := parseRaw(searchWith(1, filter, tt.attrs...), 1<<20)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		req, err := parseSearch(m.Body)
+		if tt.ok != (err == nil) || !tt.ok && !errors.Is(err, ErrMalformed) || tt.ok && len(req.Attrs) != len(tt.attrs) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

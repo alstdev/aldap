@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"strings"
+	"time"
 
 	"aldap/internal/api"
 	"aldap/internal/privacy"
@@ -126,4 +127,30 @@ func (v *vaultState) remindBreaches(p *privacy.Service) {
 	if err := p.RemindBreaches(); err != nil {
 		v.logger().Warn("reminders of data breaches not sent", "err", err)
 	}
+}
+
+// termAlerts tells of the open data requests and data breaches whose term is
+// near or over. A locked store has an alert of its own.
+func (d *daemon) termAlerts() []api.Alert {
+	v := d.state.vault
+	if v == nil || v.st.Locked() {
+		return nil
+	}
+	p := v.section()
+	if p == nil {
+		return nil
+	}
+	requests, breaches, err := p.Near()
+	if err != nil {
+		d.log.Warn("terms of data requests and data breaches not read", "err", err)
+		return nil
+	}
+	var out []api.Alert
+	if requests.Count > 0 {
+		out = append(out, api.Alert{Since: requests.Since, Reason: api.TermsRequests, Object: requests.Next.Format(privacy.DateLayout), Accounts: requests.Count})
+	}
+	if breaches.Count > 0 {
+		out = append(out, api.Alert{Since: breaches.Since, Reason: api.TermsBreaches, Object: breaches.Next.UTC().Format(time.RFC3339), Accounts: breaches.Count})
+	}
+	return out
 }

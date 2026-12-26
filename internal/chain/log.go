@@ -104,6 +104,9 @@ type Log struct {
 	// (Remove); in any other log a record that is gone early is missing,
 	// whatever a note says.
 	Removes bool
+	// Forgets reports whether as is what an anonymisation leaves in the
+	// place of the names of a record; nil: no name is ever taken out.
+	Forgets func(as string) bool
 }
 
 // body is the hash of the record key.
@@ -438,8 +441,8 @@ func (l *Log) Moved(w *Writer, now time.Time, pairs map[string]string) error {
 // CheckOptions are what a check of a Log compares it with.
 type CheckOptions struct {
 	// Points are the ends of the chain in the seals; Kept is the first
-	// link the first of them had (Seals.Kept). What was deleted before is
-	// known from the checkpoint of the chain alone.
+	// link the first of them had (Seals.Kept); 0: there is none. What was
+	// deleted before is known from the checkpoint of the chain alone.
 	Points []Point
 	Kept   uint64
 	// Lawful is the time the records may be deleted up to.
@@ -447,6 +450,31 @@ type CheckOptions struct {
 	// Stopped ends the check with ErrStopped when it reports true: the
 	// program stops, and a check of a large log takes long. nil: never.
 	Stopped func() bool
+}
+
+// lawful is the time the records may be deleted up to. The seals do not
+// know the terms the log had before the first of them, only its checkpoint
+// does. It counts as long as it is the one the first seal was made with: it
+// ends right before the first link of that seal, and its limit is not later
+// than the seal. Without a seal nothing tells which checkpoint is true.
+func (o *CheckOptions) lawful(cut *Cut) time.Time {
+	limit := cut.Before
+	switch {
+	case cut.N == 0:
+		// Every checkpoint the program writes ends a link.
+		return o.Lawful
+	case o.Kept == 0:
+	case cut.N+1 != o.Kept || len(o.Points) == 0:
+		return o.Lawful
+	default:
+		if at := o.Points[0].at(); at.Before(limit) {
+			limit = at
+		}
+	}
+	if limit.After(o.Lawful) {
+		return limit
+	}
+	return o.Lawful
 }
 
 // ErrStopped is a check that was ended before it read everything.
@@ -462,6 +490,8 @@ type State struct {
 	// log says were never written.
 	Removed int
 	Lost    uint64
+	// Noted are the records that match only because of a note.
+	Noted Noted
 	// Bad is the first record that does not match; Account the key of its
 	// account when the record is there.
 	Bad     *Mismatch
@@ -476,9 +506,7 @@ func (l *Log) Check(tx LogTx, o CheckOptions) (State, error) {
 	if _, err := read(tx, l.Chain, keyCut, &cut); err != nil && !errors.Is(err, store.ErrCorrupted) {
 		return State{}, err
 	}
-	if (o.Kept == 0 || cut.N < o.Kept) && cut.Before.After(o.Lawful) {
-		o.Lawful = cut.Before
-	}
+	o.Lawful = o.lawful(&cut)
 	hold := newHolder(cut, o.Points, o.Lawful)
 	w, err := Walk(tx, l.Chain, func(ln *Link, hash []byte) error {
 		if o.Stopped != nil && o.Stopped() {
@@ -500,7 +528,32 @@ func (l *Log) Check(tx LogTx, o CheckOptions) (State, error) {
 	c.out.Head = w.Head
 	c.fail(w.Bad, "")
 	c.fail(hold.end(w.Last), "")
+	if c.last > 0 {
+		c.out.Noted.At = NotedAt(c.notes.at[c.last], c.last, o.Points)
+	}
 	return c.out, nil
+}
+
+// Noted counts the records of a log that do not match by themselves: a
+// later note of the chain says that the names were taken out, that the
+// record went with its person or that it moved to another account key.
+// Whoever has the store and its key can write such a note too, so a check
+// shows how many there are. At is when the last of these notes was written,
+// at the earliest.
+type Noted struct {
+	Records int
+	At      time.Time
+}
+
+// NotedAt is when the note n of a chain, dated at, was written at the
+// earliest: the last seal without it is older.
+func NotedAt(at time.Time, n uint64, points []Point) time.Time {
+	for i := range points {
+		if p := &points[i]; p.N < n && p.at().After(at) {
+			at = p.at()
+		}
+	}
+	return at
 }
 
 // logCheck is one check of a Log.
@@ -514,8 +567,16 @@ type logCheck struct {
 	// notes are the notes that explain a difference; read when the first
 	// one is needed.
 	notes *noted
+	// last is the number of the last note a record matches by.
+	last uint64
 	// accounts are the accounts of the records that do not match.
 	accounts map[uint64]string
+}
+
+// excused counts a record that matches by the note n.
+func (c *logCheck) excused(n uint64) {
+	c.out.Noted.Records++
+	c.last = max(c.last, n)
 }
 
 // noted is what the notes of a chain say, each with the number of the note.
@@ -523,6 +584,8 @@ type noted struct {
 	removed   map[uint64]uint64
 	forgotten map[uint64]forgotten
 	moves     []moved
+	// at are the times of the notes.
+	at map[uint64]time.Time
 }
 
 type forgotten struct {
@@ -551,8 +614,7 @@ func (c *logCheck) note(ln *Link) {
 		n, err = ln.Lost()
 		c.out.Lost += n
 	case noteRemoved, noteForgotten:
-		var n numbersNote
-		err = json.Unmarshal(ln.Data, &n)
+		_, err = c.l.numbers(ln)
 	case noteMoved:
 		var n movedNote
 		err = json.Unmarshal(ln.Data, &n)
@@ -563,29 +625,45 @@ func (c *logCheck) note(ln *Link) {
 	}
 }
 
+// errNote is a note the program does not write in this log.
+var errNote = errors.New("chain: no note of this log")
+
+// numbers reads the note ln, noteRemoved or noteForgotten.
+func (l *Log) numbers(ln *Link) (n numbersNote, err error) {
+	if err := json.Unmarshal(ln.Data, &n); err != nil {
+		return n, err
+	}
+	if ln.Kind == noteRemoved && !l.Removes || ln.Kind == noteForgotten && (l.Forgets == nil || !l.Forgets(n.As)) {
+		return n, errNote
+	}
+	return n, nil
+}
+
 // explain reads the notes of the chain.
 func (c *logCheck) explain() (*noted, error) {
 	if c.notes != nil {
 		return c.notes, nil
 	}
-	n := &noted{removed: map[uint64]uint64{}, forgotten: map[uint64]forgotten{}}
+	n := &noted{removed: map[uint64]uint64{}, forgotten: map[uint64]forgotten{}, at: map[uint64]time.Time{}}
 	_, err := Walk(c.tx, c.l.Chain, func(ln *Link, _ []byte) error {
 		if !ln.Note() {
 			return nil
 		}
-		// A note that does not open explains nothing; note reports it.
+		n.at[ln.N] = ln.T
+		// A note this program did not write explains nothing; note reports
+		// it.
 		switch ln.Kind {
-		case noteRemoved:
-			var x numbersNote
-			_ = json.Unmarshal(ln.Data, &x) //nolint:errcheck // see above
-			for _, i := range x.Numbers {
-				n.removed[i] = ln.N
+		case noteRemoved, noteForgotten:
+			x, err := c.l.numbers(ln)
+			if err != nil {
+				return nil //nolint:nilerr // see above
 			}
-		case noteForgotten:
-			var x numbersNote
-			_ = json.Unmarshal(ln.Data, &x) //nolint:errcheck // see above
 			for _, i := range x.Numbers {
-				n.forgotten[i] = forgotten{ln.N, x.As}
+				if ln.Kind == noteRemoved {
+					n.removed[i] = ln.N
+				} else {
+					n.forgotten[i] = forgotten{ln.N, x.As}
+				}
 			}
 		case noteMoved:
 			var x movedNote
@@ -652,8 +730,9 @@ func (c *logCheck) gone(ln *Link) error {
 	if err != nil {
 		return err
 	}
-	if c.l.Removes && n.removed[ln.N] > ln.N {
+	if by := n.removed[ln.N]; by > ln.N {
 		c.out.Removed++
+		c.excused(by)
 		return nil
 	}
 	c.fail(mismatchAt(ln, Missing), "")
@@ -675,7 +754,11 @@ func (c *logCheck) matches(ln *Link, r *Record) (bool, error) {
 			return false, err
 		}
 		f, there := n.forgotten[ln.N]
-		return there && f.n > ln.N && f.as == r.Left, nil
+		if !there || f.n <= ln.N || f.as != r.Left {
+			return false, nil
+		}
+		c.excused(f.n)
+		return true, nil
 	}
 	named := func(account string) (bool, error) {
 		sum, err := Body(r.Mark.NameSalt, r.Names(account))
@@ -688,17 +771,28 @@ func (c *logCheck) matches(ln *Link, r *Record) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	accounts := []string{r.Account}
+	type account struct {
+		key string
+		// by is the note that moved the record from key.
+		by uint64
+	}
+	accounts := []account{{key: r.Account}}
 	for _, m := range slices.Backward(n.moves) {
 		if m.n < ln.N {
 			break
 		}
 		for _, a := range accounts {
-			accounts = append(accounts, m.former[a]...)
+			for _, former := range m.former[a.key] {
+				accounts = append(accounts, account{former, max(a.by, m.n)})
+			}
 		}
 	}
 	for _, a := range accounts[1:] {
-		if ok, err := named(a); ok || err != nil {
+		ok, err := named(a.key)
+		if ok {
+			c.excused(a.by)
+		}
+		if ok || err != nil {
 			return ok, err
 		}
 	}

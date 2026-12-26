@@ -14,6 +14,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/directory"
+	"aldap/internal/dirstate"
 	"aldap/internal/events"
 	"aldap/internal/privacy"
 	"aldap/internal/ratelimit"
@@ -96,7 +97,10 @@ func (c *controller) copyConfirm(ctx context.Context, v *vaultState, key, passwo
 // copyData reads what the copy of the person of a request holds besides
 // the records of the section.
 func (d *daemon) copyData(_ context.Context, v *vaultState, r *privacy.Request) (privacy.CopyData, error) {
-	p := d.personOfKey(r.Key)
+	p, err := d.personOfKey(r.Key)
+	if err != nil {
+		return privacy.CopyData{}, err // the copy would say that nothing is kept
+	}
 	if p.key == "" {
 		p = person{key: r.Key, account: r.Account}
 	}
@@ -107,11 +111,10 @@ func (d *daemon) copyData(_ context.Context, v *vaultState, r *privacy.Request) 
 	if out.Org == "" {
 		out.Org = v.privacyTerms(d.cfg).ControllerName
 	}
-	var err error
 	if v.dir != nil && p.dirID != "" {
 		err = d.ownCopyFields(v, p.dirID, &out)
 	} else {
-		d.vaultCopyFields(r.Key, &out)
+		err = d.vaultCopyFields(v, r.Key, &out)
 	}
 	if err != nil {
 		return privacy.CopyData{}, err
@@ -392,11 +395,15 @@ func (d *daemon) ownCopyFields(v *vaultState, id string, out *privacy.CopyData) 
 	for _, k := range u.SSHKeys {
 		out.Keys = append(out.Keys, privacy.CopyKey{Type: k.Type, Comment: k.Comment, Added: k.Added})
 	}
-	out.Access = privacy.AccessActive
-	if u.Disabled {
+	switch {
+	case u.Deleted != nil:
+		out.Access = privacy.AccessMarked
+	case u.Disabled:
 		out.Access = privacy.AccessDisabled
-	} else if u.Expires != nil && !v.now().Before(*u.Expires) {
+	case u.Expires != nil && !v.now().Before(*u.Expires):
 		out.Access = privacy.AccessExpired
+	default:
+		out.Access = privacy.AccessActive
 	}
 	return nil
 }
@@ -410,18 +417,27 @@ func rdnOf(dn string) string {
 
 // vaultCopyFields reads the record of an account of the copies of the
 // directory: the account name, the sign-in name and the entry, and the
-// attributes the profiles give to applications, in their order.
-func (d *daemon) vaultCopyFields(key string, out *privacy.CopyData) {
+// attributes the profiles give to applications, in their order. Of an
+// account that left the directory the store keeps the names and the entry.
+func (d *daemon) vaultCopyFields(v *vaultState, key string, out *privacy.CopyData) error {
+	names := func(a *dirstate.Account) []privacy.CopyField {
+		return []privacy.CopyField{{Attr: "uid", Values: one(a.Name())}, {Attr: "userPrincipalName", Values: one(a.UPN)}, {Attr: "dn", Values: one(a.DN)}}
+	}
 	ca := d.copyAccountOf(key)
 	if ca == nil {
-		return
+		lost, err := v.lostRecords()
+		if err != nil {
+			return vaultAPIError(err)
+		}
+		if r, ok := lost[key]; ok {
+			out.Fields = names(&r.Account)
+		}
+		return nil
 	}
 	a := ca.acct
-	out.Fields = []privacy.CopyField{{Attr: "uid", Values: one(a.Name())}, {Attr: "userPrincipalName", Values: one(a.UPN)}, {Attr: "dn", Values: one(a.DN)}}
+	out.Fields = names(&a)
 	shown := map[string]bool{"uid": true, "samaccountname": true, "userprincipalname": true, "dn": true, "distinguishedname": true}
-	if v := d.state.vault; v != nil {
-		out.Access = accessOf(a.Refusal(v.now(), d.cfg.Directory.RespectLockout))
-	}
+	out.Access = accessOf(a.Refusal(v.now(), d.cfg.Directory.RespectLockout))
 	for _, sp := range d.profiles {
 		if !slices.Contains(ca.profiles, sp.name) || sp.cache == nil || sp.cache.replica == nil {
 			continue
@@ -447,4 +463,5 @@ func (d *daemon) vaultCopyFields(key string, out *privacy.CopyData) {
 			out.Fields = append(out.Fields, privacy.CopyField{Attr: name, Values: values[k]})
 		}
 	}
+	return nil
 }

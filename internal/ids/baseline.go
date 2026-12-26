@@ -1,20 +1,25 @@
 package ids
 
 import (
+	"crypto/sha256"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"aldap/internal/events"
 	"aldap/internal/ldapfilter"
 )
 
-// baseline is what a profile looked like during learning.
+// baseline is what a profile looked like during learning. Its sets hold
+// digests (digest), never the text a client sent.
 type baseline struct {
 	ips, filters, bases, attrs, fingerprints map[string]bool
-	// reported holds values already reported as anomalies (once each).
-	reported map[string]bool
+	// reported holds the values reported as anomalies (once each), before
+	// the ones older than them: with maxReported in reported, before is
+	// dropped, so a flood of new values takes no more room.
+	reported, before map[string]bool
 	// perSecond counts searches in the current second; rates keeps the
 	// learned per-second counts for the p95.
 	second    time.Time
@@ -25,6 +30,41 @@ type baseline struct {
 
 func newBaseline() *baseline {
 	return &baseline{ips: map[string]bool{}, filters: map[string]bool{}, bases: map[string]bool{}, attrs: map[string]bool{}, fingerprints: map[string]bool{}, reported: map[string]bool{}}
+}
+
+// Bounds of the baseline of a profile (SPEC §9: what a client sends does not
+// decide how much the detectors keep).
+const (
+	maxBaseline = 100000 // values of one set
+	maxReported = 50000  // values reported lately, twice
+	maxObserved = 1024   // bytes of a value in an event and in the log
+)
+
+// digest is the form a value is remembered in, of one length whatever a
+// client sent.
+func digest(v string) string {
+	sum := sha256.Sum256([]byte(v))
+	return string(sum[:16])
+}
+
+// learn adds a value to a set of the baseline.
+func learn(set map[string]bool, key string) {
+	if len(set) < maxBaseline {
+		set[key] = true
+	}
+}
+
+// report tells whether a value, by its digest, was not reported lately, and
+// remembers it.
+func (b *baseline) report(key string) bool {
+	if b.reported[key] || b.before[key] {
+		return false
+	}
+	if len(b.reported) >= maxReported {
+		b.reported, b.before = map[string]bool{}, b.reported
+	}
+	b.reported[key] = true
+	return true
 }
 
 // FilterShape reduces a normalized filter to its structure: attribute
@@ -63,14 +103,12 @@ func (e *Engine) Fingerprint(profile, ip, connID, fp string) {
 	}
 	b := e.base(profile)
 	learning := now.Before(e.learnTill)
-	known := b.fingerprints[fp]
+	key := digest(fp)
+	known := b.fingerprints[key]
 	if learning {
-		b.fingerprints[fp] = true
+		learn(b.fingerprints, key)
 	}
-	report := !learning && !known && !b.reported["fp:"+fp]
-	if report {
-		b.reported["fp:"+fp] = true
-	}
+	report := !learning && !known && b.report(digest("fp:"+fp))
 	n := len(b.fingerprints)
 	e.mu.Unlock()
 	if report {
@@ -86,12 +124,6 @@ func (e *Engine) base(profile string) *baseline {
 	}
 	return b
 }
-
-// Bounds on client-controlled values kept in the baseline sets.
-const (
-	maxBaselineValue = 8192
-	maxBaselineAttrs = 64
-)
 
 // baselineFinding is one value outside the learned baseline.
 type baselineFinding struct {
@@ -114,23 +146,18 @@ func (e *Engine) baselineObserve(profile, ip, connID, base, filterNorm string, a
 		if observed == "" {
 			return
 		}
+		k := digest(observed)
 		if learning {
-			if len(set) < 100000 {
-				set[observed] = true
-			}
+			learn(set, k)
 			return
 		}
-		if set[observed] || b.reported[key+observed] {
+		if set[k] || !b.report(digest(key+observed)) {
 			return
 		}
-		b.reported[key+observed] = true
 		out = append(out, baselineFinding{reason, observed, len(set)})
 	}
 	check(b.ips, "ip:", AnomalyNewIP, ip)
 	if !bind {
-		if len(base) > maxBaselineValue {
-			base = base[:maxBaselineValue]
-		}
 		check(b.bases, "base:", AnomalyNewBase, strings.ToLower(base))
 		check(b.filters, "filter:", AnomalyNewFilter, FilterShape(filterNorm))
 		check(b.attrs, "attrs:", AnomalyNewAttrs, attrSetKey(attrs))
@@ -147,9 +174,6 @@ func (e *Engine) baselineObserve(profile, ip, connID, base, filterNorm string, a
 // attrSetKey is the order-independent, lower-cased key of a requested
 // attribute set ("" for none).
 func attrSetKey(attrs []string) string {
-	if len(attrs) > maxBaselineAttrs {
-		attrs = attrs[:maxBaselineAttrs]
-	}
 	if len(attrs) == 0 {
 		return ""
 	}
@@ -187,10 +211,24 @@ func (b *baseline) observeRate(now time.Time, learning bool) (baselineFinding, b
 }
 
 func (e *Engine) anomaly(profile, ip, connID, reason, observed string, baseline int, now time.Time) {
+	observed = clip(observed, maxObserved)
 	e.ev.Emit(events.Event{Event: events.Anomaly, Level: events.LevelMedium, Profile: profile, ConnID: connID, ClientIP: ip, Reason: reason,
 		Data: map[string]any{"reason": reason, "observed": observed, "baseline": baseline}})
 	e.log.Warn("anomaly", "reason", reason, "observed", observed, "ip", ip, "profile", profile)
 	e.score(keyIP(ip), weightAnomaly, now)
+}
+
+// clip cuts v to at most n bytes, on the boundary of a letter, and marks it.
+func clip(v string, n int) string {
+	if len(v) <= n {
+		return v
+	}
+	const mark = "…"
+	n -= len(mark)
+	for n > 0 && !utf8.RuneStart(v[n]) {
+		n--
+	}
+	return v[:n] + mark
 }
 
 func percentile(vals []int, p int) int {

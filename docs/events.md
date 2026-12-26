@@ -22,6 +22,7 @@ scoring of `internal/ids` (`Engine.Note`). Producers never see the envelope.
 | `host` | `os.Hostname()` (override: `Options.Host`) |
 | `profile`, `conn_id`, `client_ip`, `client_port`, `tls`, `account`, `reason`, `failures`, `upstream`, `upstream_server`, `duration_ms` | the event fields; omitted when unset |
 | `account_hash` | `hex(sha256(salt ‖ account))` when `hash_accounts = true`; `account` is then dropped, and the names in `data` are hidden ([below](#names-with-hash_accounts)) |
+| `truncated` | `true` when the record was cut to 64 KiB: long texts and lists are shorter than they were, or `data` is empty; omitted otherwise |
 | `data` | copied from the event (`{}` when empty) |
 
 `data.filter_norm` / `data.filter` are passed through `events.RedactFilter`,
@@ -72,7 +73,8 @@ in the last rotated one; a last line without an end counts as lost.
 
 - `Emit` never blocks producers: the record is stored in the ring buffer
   (`buffer_size`, default 100 000) and offered to every sink queue and
-  subscription.
+  subscription. The buffer takes at most 2 KiB for each record of that number: a longer one
+  pushes out more than one old record.
 - `include` / `exclude` filter by event type before anything else.
 - `Since(seq, max)` / `Last(n)` read the ring buffer (API).
 - `Subscribe(n)` returns a channel for in-process consumers (SSE, notify);
@@ -157,6 +159,7 @@ SPEC §23.4 (docs/vault.md).
 | `privacy_seal_failed` | medium | `reason`: `not_set` (no `[privacy] seal_dir`) or `unavailable` (the directory cannot be read or written): the logs get no seals; once a day while it lasts. Sign-ins go on (`docs/privacy.md`) |
 | `log_mismatch` | high | `log`: `actions` (the log of actions with personal data), `directory` (the history of the own directory), `signin_history` (the sign-in history), `values` and `card_values` (the values of the settings and of the cards of people), `events` (the file of `[events.file]`) or `seals` (the file of the seals); `reason`: `changed`, `missing`, `extra`, `seal`, `short`, `early`, `damaged`, `ahead`, `gone` or `unreadable` (`docs/privacy.md` «Seals and the check»); `number` of the record and the time of the `seal` when known: a check found a record that does not match. The event names nobody; who and when are in the console and in `aldapctl log verify` |
 | `log_records_lost` | medium | `log`: as in `log_mismatch`, without `directory` and `seals`; `count`: how many records of the log were never written since the last such event; at most once an hour for each log. The next record of the log names them too. Sign-ins go on |
+| `log_unchecked` | medium | `log`: as in `log_mismatch`: a check could not read this log, so nothing is known of it; the other logs were checked and the seals go on. Sent by every such check, once a day or on request; the reason is in the log of the program |
 | `privacy_log_mismatch` | high | the same as `log_mismatch`, for the logs `actions`, `directory` and `seals` only, beside it; `log`: `actions` (the log of actions with personal data), `directory` (the history of the own directory) or `seals` (the file of the seals); `reason`: `changed`, `missing`, `extra`, `seal`, `short`, `early`, `damaged`, `ahead`, `gone` or `unreadable`; `number` and `seal` as there |
 | `ended_access_repeated` | high | `deleted`, `disabled`, `expired` (the end date of the access was set again), `blocked`: the store was restored from an older backup, and the access of so many people was closed again by the list of deleted and blocked people (SPEC §42.12, `docs/privacy.md`). The event names nobody |
 | `ended_access_failed` | high | `reason`: `unavailable` (the list cannot be read or written), `damaged` (it has lines this server did not write; they do not count), `missing` (the list was gone; it begins again with what the store knows) or `other` (it is another list than the store knows, put back or replaced; everything it says was repeated); once a day while it lasts. Sign-ins go on |

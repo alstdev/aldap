@@ -49,7 +49,8 @@ control codecs; `gldap` stays the server of `internal/testdir`
    indefinite or truncated lengths, or more than 10 000 TLV elements (the
    decoder allocates ~370 bytes per element: a 1 MiB request of empty
    attribute names would cost ~190 MiB); the answer is a `protocolError`
-   notice and the connection ends.
+   notice and the connection ends. So it does for a search with an attribute
+   name longer than 256 bytes, options included, or with more than 2000 names.
 4. Requests are processed sequentially per connection (Bind semantics of
    RFC 4511 §4.2.1 for free; Abandon is a no-op, RFC 4511 §4.11).
 5. Operations:

@@ -78,6 +78,7 @@ const (
 
 var testLog = Log{
 	Records: recsBucket, Chain: chainBucket, Removes: true,
+	Forgets: func(as string) bool { return as == "" },
 	Read: func(raw []byte) (Record, error) {
 		var r logRec
 		if err := json.Unmarshal(raw, &r); err != nil {

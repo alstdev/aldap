@@ -699,7 +699,7 @@
   - [x] **38f-2c** (0.111.0): N58, N62 — спільні ключі двох каталогів, перелік закритих доступів.
 - [x] **38f-3** (0.112.0), API, перечитування, замкнений старт (8): N63–N70.
 - [x] **38f-4** (0.113.0), власний каталог і перенесення (7): N71–N77.
-- [ ] **38f-5**, обсяги, журнали, сповіщення (9): N78–N86.
+- [x] **38f-5** (0.114.0), обсяги, журнали, сповіщення (9): N78–N86. Один PR.
 **КП:** `make ci` зелений після кожної частини; кожна знахідка має тест, що падає без виправлення; `scripts/changes.sh docs/AUDIT.md TASKS.md docs/STATE.md` дає `docs_only=true`, а `scripts/changes.sh docs/vault.md` — `docs_only=false`; `TestDocsReadByCodeListed`, `TestParityMatrix`, `TestNoSecretsInOutput`, golden `proxy` — зелені; зміни поведінки названо в `CHANGELOG.md` з діями під час оновлення; далі — Stage 38g.
 
 ## Stage 38g — Перевірка виправлень Stage 38f

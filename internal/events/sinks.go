@@ -221,6 +221,11 @@ func gzipFile(src, dst string) error {
 		closeQuietly(out)
 		return fmt.Errorf("events: compress: %w", err)
 	}
+	// The file is removed once its copy is on the disk.
+	if err := out.Sync(); err != nil {
+		closeQuietly(out)
+		return fmt.Errorf("events: compress: %w", err)
+	}
 	if err := out.Close(); err != nil {
 		return fmt.Errorf("events: compress: %w", err)
 	}

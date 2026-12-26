@@ -57,6 +57,7 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `privacy_seal_failed` | `reason` (`not_set`, `unavailable`) |
 | `log_mismatch`, `privacy_log_mismatch` | `log`, `reason`, `number`, `seal` (its time) |
 | `log_records_lost` | `log`, `count` |
+| `log_unchecked` | `log` |
 | `ended_access_repeated` | `deleted`, `disabled`, `expired`, `blocked` |
 | `ended_access_failed` | `reason` (`unavailable`, `damaged`, `missing`) |
 | `disk_low`, `disk_ok` | `volume`, `free_percent` |
@@ -98,8 +99,7 @@ tells people about their requests reads them over the API ([trusted-system.md](t
 Events that exist only to name a person, `password_breached` and `password_must_change` (SPEC §31.9),
 are refused in `events` of a channel: `aldap check` reports an error. A channel learns about breached
 passwords from `breached_passwords_found`, which counts them: the first one is sent at once, the others of
-the hour in one message at its end (`cmd/aldap/signin.go`). Each such message has its own cooldown key, so
-`cooldown` never holds one back. The names are in the console (the overview tile and the filter of the
+the hour in one message at its end (`cmd/aldap/signin.go`). `cooldown` never holds one back. The names are in the console (the overview tile and the filter of the
 list of passwords) and in the event log.
 
 The same holds for the templates of `template_dir`, `subject_template`, `body_template` and the default
@@ -144,9 +144,13 @@ A message with the same (channel, event type, key) as one delivered less than `c
 | `cert_expiring` / `cert_renewed` | profile + `data.subject` |
 | `honeytoken` | `data.account` + client IP |
 | `lockdown` | `data.state` |
-| other | profile, client IP, account (or hash), reason, upstream |
+| `disk_low` / `disk_ok` | `data.volume` |
+| `data_request_created`, `data_request_reminder`, `data_request_closed`, `breach_created`, `breach_reminder`, `breach_closed`, `config_changed`, `settings_changed`, `server_request`, `notice_published`, `dir_import`, `ended_access_repeated`, `breached_passwords_found` | none: each one is sent |
+| other | profile, client IP, account (or hash), reason, upstream, and the values of `data` that say what the event is about: `log` and `reason` of `log_mismatch`, `ok` of `config_reload`, `profile` of `sync_held` and so on |
 
-The key is computed from the whole event and is kept only in memory; it never reaches a message.
+Every type of event has its key in `internal/notify/cooldown.go`; a test refuses a type without one. An
+event that the core sends once, such as the reminder of a term, is never held back: it would not come
+again. The key is computed from the whole event and is kept only in memory; it never reaches a message.
 
 ## Digest during an attack
 

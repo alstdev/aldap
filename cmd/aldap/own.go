@@ -105,7 +105,10 @@ func ownAccount(e directory.Entry) dirstate.Account {
 
 // importAccount is the account of an imported user as the sign-in names
 // it, so an imported hash is found by the bind of that user.
-func importAccount(u directory.User) vault.Account {
+func importAccount(u directory.User) vault.Account { return vaultAccount(userAccount(&u)) }
+
+// userAccount is the account of a user of the own directory.
+func userAccount(u *directory.User) dirstate.Account {
 	a := dirstate.Account{DN: u.DN, SAM: u.UID, UPN: u.Mail}
 	ownKeys().Apply(&a, func(n string) []string {
 		if n == dirstate.OwnIDAttr {
@@ -113,7 +116,7 @@ func importAccount(u directory.User) vault.Account {
 		}
 		return nil
 	})
-	return vaultAccount(a)
+	return a
 }
 
 // importer imports files, and the server source returns, into the own

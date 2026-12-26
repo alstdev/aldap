@@ -157,6 +157,7 @@ make fuzz           # 2 хв fuzz на ldapfilter/dn/ber
 - Документ, який читає новий тест, — рядок у переліку `scripts/changes.sh`: документ, пакет і назва тесту (`TestDocTests_Listed`, `TestDocsReadByCodeListed`). PR лише з документів, серед яких є такий, запускає лише ці тести. Документ-запис (`docs/AUDIT.md`, `docs/STATE.md`, `docs/DECISIONS.md`, `TASKS.md`) тест не читає: перелік чи таблиця, які звіряє тест, лежать у документі продукту.
 - Новий тест перевіряти навмисною поломкою кожного зміненого місця: зелений тест, цикл якого не має жодного проходу (хеші імен без `events.hash_accounts`), нічого не доводить.
 - У скрипті з `set -o pipefail` вивід `curl` чи іншої програми не шукати через `| grep -q`: `grep` виходить на першому збігу, програма ще пише й завершується з помилкою (`curl` — 23), і перевірка зрідка падає (так упав `docker-plain` на «the page of portal does not open»). Спершу прочитати все в змінну, потім `grep -q … <<<"$page"`.
+- Нове поле запису події чи нове поле відповіді ядра — ще й у структурі `internal/web/core`, а новий тип події — зразок його даних у `internal/events/schematest`: `TestWebClient_AdminContract` (`internal/webapi`) і `TestSchema_EveryKindValidates` падають лише у своїх пакетах. Після такої зміни прогнати обидва до повного `make ci`.
 
 # Compact instructions
 При стисненні контексту зберігати:

@@ -336,7 +336,9 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
   written, `not_set` or `unavailable`), `last` (the time of the last seal) and `check`, the last
   check. `POST /v1/privacy/log/verify` checks every log now and answers the check: `checked`, `ok`,
   `logs` (each with `log`, `records`, `unfinished`: the sign-ins of the current hour, which still
-  count, and `lost`: the records it says were never written), `entries` (records of the log of
+  count, `lost`: the records it says were never written, `noted`: the records that match only by a
+  note of an anonymisation, a deletion or a change of keys, and `noted_at`: when the last of these
+  notes was written), `unchecked` (the logs that could not be read), `entries` (records of the log of
   actions), `removed` (those of accounts that left without traces), `history` (changes of the own
   directory), `seals` (`not_set` or `unavailable` when they were not compared), `seal_days` (their
   number), `last_seal` and `mismatches`: `log` (`actions`, `directory`, `signin_history`, `values`,
@@ -430,7 +432,8 @@ and `until` (RFC 3339, or a duration back from now: `30m`, `24h`, `7d`; at most 
 the buffer without one (no `[store]`, the store locked, `privacy.signin_history_days = 0`); the
 header `ALDAP-Events-Source` says `history` or `buffer`. The answer holds the newest `limit` records,
 oldest first; the records of the history have `seq` `0`, and the successes of one hour joined in one
-record carry `data.count` and `data.last`. A selection by a person takes every name of the account
+record, like the refusals of the limits, carry `data.count` and `data.last`; `data.others` = `true`
+marks a record without a name that joins refusals under many names. A selection by a person takes every name of the account
 and is an entry of the log of actions with personal data (`docs/vault.md`, «Sign-in history»).
 `after` does not go with a selection; a number in `since` is refused with a hint to `after`; `since`
 must be before `until`.

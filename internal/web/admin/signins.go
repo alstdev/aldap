@@ -162,11 +162,20 @@ func rowLinks(p *panelPage, v *eventRow, e core.Event) {
 	}
 }
 
-// signinCount describes a record of joined successful sign-ins: how
-// many and the last; empty for one.
+// signinCount describes a record of joined sign-ins or refusals: how many
+// and the last; empty for one, unless it stands for names it does not have.
 func signinCount(cat *ui.Catalog, e core.Event, now time.Time) string {
 	n, ok := e.Data["count"].(float64)
-	if !ok || n < 2 {
+	key := "signins.count"
+	if signinKinds[e.Event] == "blocked" {
+		key = "signins.refusals"
+	}
+	switch others, _ := e.Data["others"].(bool); { //nolint:errcheck // false for another type
+	case !ok:
+		return ""
+	case others:
+		key = "signins.others"
+	case n < 2:
 		return ""
 	}
 	last := e.Time()
@@ -175,7 +184,7 @@ func signinCount(cat *ui.Catalog, e core.Event, now time.Time) string {
 			last = t
 		}
 	}
-	return cat.N("signins.count", int(n), "time", cat.ClockOrDay(last, now))
+	return cat.N(key, int(n), "time", cat.ClockOrDay(last, now))
 }
 
 // signIns fills the page of events with a selection of sign-ins.
@@ -365,6 +374,9 @@ func (p *userPage) cardSignins(card *core.UserCard) {
 			v.Detail = signinCount(cat, e, p.Now)
 		case "fail", "blocked":
 			v.Detail, v.Class = refusalText(cat, e), "event-warn"
+			if n := signinCount(cat, e, p.Now); n != "" {
+				v.Detail += "; " + n
+			}
 		case "lock":
 			v.Detail = eventText(cat, e)
 		}

@@ -87,10 +87,12 @@ type sealState struct {
 	// last is the last seal in the file; it is noted in the store too.
 	last *chain.SealLine
 	// checked is the last check and day its day; badSince when the checks
-	// began to find a mismatch.
-	checked  *logCheck
-	day      string
-	badSince time.Time
+	// began to find a mismatch, uncheckedSince when they began to fail to
+	// read a log.
+	checked        *logCheck
+	day            string
+	badSince       time.Time
+	uncheckedSince map[string]time.Time
 	// lost are the lost records of each log.
 	lost map[string]*lostRecords
 }
@@ -236,7 +238,8 @@ func onVolume[T any](vol *volume, wait time.Duration, fn func() (T, error)) (T, 
 }
 
 // pass checks the logs once a day and writes a seal when one of them has a
-// new record.
+// new record, whatever the check found: a log that is not sealed can be
+// changed unseen.
 func (s *sealState) pass() {
 	s.turn.Lock()
 	defer s.turn.Unlock()
@@ -248,12 +251,12 @@ func (s *sealState) pass() {
 	dir, checked := s.dir, s.day == today
 	s.mu.Unlock()
 	if !checked && (s.v == nil || !s.v.Locked()) {
-		if _, err := s.check(dir); err != nil {
-			if errors.Is(err, chain.ErrStopped) {
-				return
-			}
-			s.logger().Error("the logs are not checked", "err", err)
+		switch _, err := s.check(dir); {
+		case errors.Is(err, chain.ErrStopped):
 			return
+		case err != nil:
+			// The store is locked meanwhile: the next pass checks the logs.
+			s.logger().Warn("the logs are not checked", "err", err)
 		}
 	}
 	if dir == "" {
@@ -488,14 +491,19 @@ func (s *sealState) watchLost() {
 	}
 }
 
-// alerts are the seal that is not written, the logs that do not match and
-// the records that are lost.
+// alerts are the seal that is not written, the logs that do not match, those
+// that cannot be read and the records that are lost.
 func (s *sealState) alerts() []api.Alert {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []api.Alert
-	if s.checked != nil && !s.checked.OK {
+	if s.checked != nil && len(s.checked.Mismatches) > 0 {
 		out = append(out, api.Alert{Since: s.badSince, Reason: api.SealMismatch})
+	}
+	if s.checked != nil {
+		for _, log := range s.checked.Unchecked {
+			out = append(out, api.Alert{Since: s.uncheckedSince[log], Reason: api.SealUnchecked, Object: log})
+		}
 	}
 	if s.reason != "" {
 		out = append(out, api.Alert{Since: s.since, Reason: s.reason})
@@ -509,5 +517,5 @@ func (s *sealState) alerts() []api.Alert {
 }
 
 // sealAlerts tells that the seals are not written, that a log does not
-// match or that records are lost (SPEC §42.4, §43.6).
+// match, that it cannot be read or that records are lost (SPEC §42.4, §43.6).
 func (d *daemon) sealAlerts() []api.Alert { return d.state.seals.alerts() }

@@ -255,13 +255,7 @@ func alertText(a alertView) string {
 	case alertStoreLocked:
 		return fmt.Sprintf("the store is locked (%s)", dash(safeField(a.Reason)))
 	case alertBackup:
-		if a.Reason == backupStale {
-			return "the scheduled copies of the store are late"
-		}
-		if a.Reason == backupAhead {
-			return "a copy of the store is named with a time after the clock of the server: check the clock, then remove or rename it"
-		}
-		return fmt.Sprintf("the last scheduled copy of the store failed (%s)", dash(safeField(a.Reason)))
+		return backupText(a.Reason)
 	case alertLockdown:
 		return "the protection mode (lockdown) is on"
 	case alertAttack:
@@ -285,12 +279,33 @@ func alertText(a alertView) string {
 			return fmt.Sprintf("names of the own directory hold letters LDAP reads as others, %d in all: %s; rename them with ordinary letters", a.Accounts, object)
 		}
 		return fmt.Sprintf("the own directory has no group %s, a role group of [web.admin]: nobody has its role; create the group or correct the DN", object)
+	case alertTerms:
+		return termsText(a, object)
 	case alertDisk:
 		if a.FreePercent != nil {
 			return fmt.Sprintf("disk space is running out: volume %s, %d%% free", object, *a.FreePercent)
 		}
 	}
 	return strings.TrimSpace(safeField(a.Cause) + " " + object)
+}
+
+// backupText is alertText of the scheduled copies of the store.
+func backupText(reason string) string {
+	switch reason {
+	case backupStale:
+		return "the scheduled copies of the store are late"
+	case backupAhead:
+		return "a copy of the store is named with a time after the clock of the server: check the clock, then remove or rename it"
+	}
+	return fmt.Sprintf("the last scheduled copy of the store failed (%s)", dash(safeField(reason)))
+}
+
+// termsText is alertText of the terms of the law.
+func termsText(a alertView, object string) string {
+	if a.Reason == termsBreaches {
+		return fmt.Sprintf("data breaches whose 72 hours end soon or are over: %d; the earliest end: %s", a.Accounts, object)
+	}
+	return fmt.Sprintf("requests about personal data without an answer, near or past the term to consider them: %d; the earliest term: %s", a.Accounts, object)
 }
 
 // recordsText is alertText of records of accounts.
@@ -316,6 +331,8 @@ func sealText(reason, log string) string {
 		return "the seal of the logs is not written: check the volume of privacy.seal_dir"
 	case sealLost:
 		return fmt.Sprintf("records of the log «%s» are lost: check the free space of its volume and the log of the program", wordOf(logNames, log))
+	case sealUnchecked:
+		return fmt.Sprintf("the log «%s» cannot be read, so nobody knows whether it was changed: the log of the program says why; then aldapctl log verify", wordOf(logNames, log))
 	}
 	return "the logs do not match: aldapctl log verify"
 }

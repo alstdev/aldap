@@ -630,7 +630,7 @@ func TestLocal_GenericDirectory(t *testing.T) {
 	}{
 		{"jdoe", profile.BindName{Form: profile.FormAccount, Account: "JDoe"}, "jdoe"},
 		{`EXAMPLE\asmith`, profile.BindName{Form: profile.FormDomain, Account: "asmith"}, "asmith"},
-		{"UID=jdoe, OU=users,dc=example,dc=org", profile.BindName{Form: profile.FormVirtualDN, RDN: "jdoe"}, "jdoe"},
+		{"UID=jdoe, OU=users,dc=example,dc=org", profile.BindName{Form: profile.FormVirtualDN, Leaf: profile.Leaf{Name: "jdoe"}}, "jdoe"},
 		{"not a dn", profile.BindName{Form: profile.FormVirtualDN}, ""},
 		// Two accounts share the mail: neither is the one.
 		{"j.doe@example.org", profile.BindName{Form: profile.FormUPN, Upstream: "j.doe@example.org"}, ""},

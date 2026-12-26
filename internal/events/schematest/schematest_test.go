@@ -102,6 +102,7 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.PrivacyLogMismatch:           {"log": "actions", "reason": "changed", "number": 17, "seal": "2026-12-23"},
 		events.LogMismatch:                  {"log": "signin_history", "reason": "missing", "number": 17, "seal": "2026-12-26T14:00:05Z"},
 		events.LogRecordsLost:               {"log": "events", "count": 3},
+		events.LogUnchecked:                 {"log": "values"},
 		events.StoreBackupDone:              {"file": "aldap-store-20261215T103000Z.tar", "bytes": 65536},
 		events.StoreBackupFailed:            {"reason": "write"},
 		events.DiskLow:                      {"volume": "store", "free_percent": 7},

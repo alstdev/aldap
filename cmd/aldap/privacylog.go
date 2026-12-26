@@ -107,58 +107,6 @@ func (c *controller) CardViewed(ctx context.Context, dirID string) error {
 	return c.daemon().recordRead(ctx, privacy.LogEntry{Action: privacy.ActView}, dirstate.IDKey(dirID))
 }
 
-// person is an account a request or the log names.
-type person struct {
-	key, account, name, dirID string
-}
-
-// personOf resolves a name: an account of the copies (or of the own
-// directory) first, then the directories, so an account without access is
-// found too.
-func (d *daemon) personOf(ctx context.Context, name string) (person, error) {
-	ca, err := d.findCopyAccount(name)
-	if err == nil {
-		return d.personOfAccount(&ca.acct), nil
-	}
-	if !errors.Is(err, api.ErrNotFound) {
-		return person{}, err
-	}
-	ra, err := d.resolveAccount(ctx, name)
-	if err != nil {
-		return person{}, err
-	}
-	if ra.key == "" {
-		return person{}, fmt.Errorf("account %q: %w", name, api.ErrNotFound)
-	}
-	if v := d.state.vault; v != nil && v.shared.holds(ra.key) {
-		return person{}, fmt.Errorf("%w: a person of another directory has the same record key as account %q, so the records may be of either", api.ErrBadRequest, name)
-	}
-	return person{key: ra.key, account: ra.account}, nil
-}
-
-func (d *daemon) personOfAccount(a *dirstate.Account) person {
-	p := person{key: a.Key(), account: a.Name()}
-	if v := d.state.vault; v != nil && v.dir != nil && a.ID != "" {
-		p.dirID = a.ID
-		if u, err := v.dir.User(a.ID); err == nil {
-			p.name = u.DisplayName
-			if p.name == "" {
-				p.name = u.CN
-			}
-		}
-	}
-	return p
-}
-
-// personOfKey finds the account of a key in the copies; the zero person
-// when the account is in none.
-func (d *daemon) personOfKey(key string) person {
-	if ca, ok := d.copyOfKey(key); ok {
-		return d.personOfAccount(&ca.acct)
-	}
-	return person{}
-}
-
 // copyOfKey finds the account of a key in the own directory or in the
 // copies.
 func (d *daemon) copyOfKey(key string) (copyAccount, bool) {
@@ -343,7 +291,7 @@ func (c *controller) UserLog(ctx context.Context, account string, offset, limit 
 func (d *daemon) requestView(r *privacy.Request) api.DataRequest {
 	out := api.DataRequest{Request: *r}
 	out.Key = ""
-	if p := d.personOfKey(r.Key); p.key != "" {
+	if p, err := d.personOfKey(r.Key); err == nil && p.key != "" {
 		out.Name, out.DirID = p.name, p.dirID
 	}
 	return out
@@ -414,7 +362,8 @@ func requestEntry(r *privacy.Request, act, what string) privacy.LogEntry {
 }
 
 // RegisterRequest implements api.Privacy and webapi.Privacy: a written
-// request of any account, one without access included.
+// request of any account, one without access, one marked for deletion and
+// one that left the directory included.
 func (c *controller) RegisterRequest(ctx context.Context, in api.DataRequestNew, by string) (api.DataRequest, error) {
 	p, err := c.privacyService()
 	if err != nil {
@@ -424,7 +373,7 @@ func (c *controller) RegisterRequest(ctx context.Context, in api.DataRequestNew,
 		return api.DataRequest{}, fmt.Errorf("%w: name the person", privacy.ErrInvalid)
 	}
 	d := c.daemon()
-	who, err := d.personOf(ctx, in.Account)
+	who, err := d.knownPerson(ctx, in.Account)
 	if err != nil {
 		return api.DataRequest{}, err
 	}
@@ -485,7 +434,10 @@ func (c *controller) PortalPrivacy(_ context.Context, key string) (webapi.Portal
 			out.Answered = true
 		}
 	}
-	p := d.personOfKey(key)
+	p, err := d.personOfKey(key)
+	if err != nil {
+		return webapi.PortalPrivacy{}, err
+	}
 	if p.key == "" {
 		p = person{key: key}
 	}

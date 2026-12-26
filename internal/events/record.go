@@ -14,31 +14,36 @@ const tsLayout = "2006-01-02T15:04:05.000Z07:00"
 // Record is one event in the aldap.event.v1 envelope, as written to the
 // sinks and returned by the API. Optional fields are omitted when unset.
 type Record struct {
-	Schema         string         `json:"schema"`
-	TS             string         `json:"ts"`
-	ID             string         `json:"id"`
-	Seq            uint64         `json:"seq"`
-	Event          string         `json:"event"`
-	Level          string         `json:"level"`
-	Host           string         `json:"host"`
-	Profile        string         `json:"profile,omitempty"`
-	ConnID         string         `json:"conn_id,omitempty"`
-	ClientIP       string         `json:"client_ip,omitempty"`
-	ClientPort     int            `json:"client_port,omitempty"`
-	TLS            *bool          `json:"tls,omitempty"`
-	Account        string         `json:"account,omitempty"`
-	AccountHash    string         `json:"account_hash,omitempty"`
-	Reason         string         `json:"reason,omitempty"`
-	Failures       *int           `json:"failures,omitempty"`
-	Upstream       string         `json:"upstream,omitempty"`
-	UpstreamServer string         `json:"upstream_server,omitempty"`
-	DurationMS     *float64       `json:"duration_ms,omitempty"`
-	Data           map[string]any `json:"data"`
+	Schema         string   `json:"schema"`
+	TS             string   `json:"ts"`
+	ID             string   `json:"id"`
+	Seq            uint64   `json:"seq"`
+	Event          string   `json:"event"`
+	Level          string   `json:"level"`
+	Host           string   `json:"host"`
+	Profile        string   `json:"profile,omitempty"`
+	ConnID         string   `json:"conn_id,omitempty"`
+	ClientIP       string   `json:"client_ip,omitempty"`
+	ClientPort     int      `json:"client_port,omitempty"`
+	TLS            *bool    `json:"tls,omitempty"`
+	Account        string   `json:"account,omitempty"`
+	AccountHash    string   `json:"account_hash,omitempty"`
+	Reason         string   `json:"reason,omitempty"`
+	Failures       *int     `json:"failures,omitempty"`
+	Upstream       string   `json:"upstream,omitempty"`
+	UpstreamServer string   `json:"upstream_server,omitempty"`
+	DurationMS     *float64 `json:"duration_ms,omitempty"`
+	// Truncated marks a record cut to a bounded size (SPEC §9).
+	Truncated bool           `json:"truncated,omitempty"`
+	Data      map[string]any `json:"data"`
 
 	// Time is the parsed ts (not serialized).
 	Time time.Time `json:"-"`
 	// Key is Event.Key (not serialized).
 	Key string `json:"-"`
+
+	// size is about the memory the record takes (clipRecord).
+	size int
 
 	// flush marks a barrier record used by Bus.Flush (never serialized).
 	flush chan struct{}

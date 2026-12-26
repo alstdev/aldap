@@ -141,8 +141,8 @@ func (d *daemon) recordingKeys(name string, dns []string) []string {
 		if rules == nil {
 			continue
 		}
-		if kind, rdn, err := rules.ClassifyBase(dn); err == nil && kind == profile.BaseUser {
-			if ca, err := d.findCopyAccount(rdn); err == nil && !ca.acct.NoID {
+		if kind, leaf, err := rules.ClassifyBase(dn); err == nil && kind == profile.BaseUser {
+			if ca, err := d.findCopyAccount(leaf.Name); err == nil && !ca.acct.NoID {
 				add(ca.acct.Key())
 			}
 		}

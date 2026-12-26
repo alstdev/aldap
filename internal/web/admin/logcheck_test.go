@@ -30,7 +30,7 @@ func TestLogCheck_Page(t *testing.T) {
 	at := testNow.Add(-26 * time.Hour)
 	e.core.set(func(f *fakeCore) {
 		f.seals = core.LogSeals{State: core.SealUnavailable, Last: "2026-07-14", Check: &core.LogCheck{Checked: testNow, Seals: core.SealUnavailable,
-			Logs: []core.LogChecked{{Log: "actions", Records: 40}, {Log: "signin_history", Records: 1200, Unfinished: 6}, {Log: "events", Records: 77, Lost: 5}, {Log: "a-new-log", Records: 1}},
+			Logs: []core.LogChecked{{Log: "actions", Records: 40}, {Log: "signin_history", Records: 1200, Unfinished: 6, Noted: 12, NotedAt: &at}, {Log: "events", Records: 77, Lost: 5}, {Log: "a-new-log", Records: 1}},
 			Mismatches: []core.LogMismatch{
 				{Log: "actions", Reason: "changed", Number: 17, Time: &at, Account: "j.smith", Seal: "2026-07-13"},
 				{Log: "directory", Reason: "missing", Number: 3, To: 9},
@@ -42,12 +42,31 @@ func TestLogCheck_Page(t *testing.T) {
 	r = e.get(pathLogCheck)
 	e.has(r, "logcheck.unavailable.title", "logcheck.state.bad", "logcheck.without_seals", "logcheck.log.actions", "logcheck.log.directory", "logcheck.log.seals",
 		"logcheck.log.values", "logcheck.log.card_values", "logcheck.log.signin_history", "logcheck.log.events", "logcheck.reason.early", "logcheck.reason.ahead",
-		"logcheck.reason.changed", "logcheck.reason.missing", "logcheck.next", "logcheck.compared", "logcheck.col.unfinished", "logcheck.unfinished", "logcheck.col.lost")
-	for _, want := range []string{"14 Jul 2026", "13 Jul 2026", "No. 17", "j.smith", "one of No. 3–9", "<td>1200</td><td>6</td><td>0</td>", "<td>77</td><td>0</td><td>5</td>", "a-new-log", "a-new-reason"} {
+		"logcheck.reason.changed", "logcheck.reason.missing", "logcheck.next", "logcheck.compared", "logcheck.col.unfinished", "logcheck.unfinished", "logcheck.col.lost", "logcheck.col.noted", "logcheck.noted")
+	for _, want := range []string{"14 Jul 2026", "13 Jul 2026", "No. 17", "j.smith", "one of No. 3–9", "<td>1200</td><td>6</td><td>0</td><td>12, the last 9 Dec, 08:45</td>", "<td>77</td><td>0</td><td>5</td><td>0</td>", "a-new-log", "a-new-reason"} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
+
+	// A log that cannot be read is neither a match nor a mismatch.
+	e.core.set(func(f *fakeCore) {
+		f.seals = core.LogSeals{Last: "2026-07-14", Check: &core.LogCheck{Checked: testNow, Unchecked: []string{"signin_history", "a-new-log"}, Logs: []core.LogChecked{{Log: "actions", Records: 1}}}}
+	})
+	r = e.get(pathLogCheck)
+	e.has(r, "logcheck.state.unchecked", "logcheck.unread.title", "logcheck.unread.text", "logcheck.log.signin_history")
+	e.hasNot(r, "logcheck.state.ok", "logcheck.state.bad", "logcheck.mismatch", "logcheck.next")
+	if !strings.Contains(r.body, "<li>a-new-log</li>") {
+		t.Error("the page does not name every log that was not read")
+	}
+	// Beside a mismatch both are said, and an unreadable file or record of
+	// the last seal has words of its own.
+	e.core.set(func(f *fakeCore) {
+		f.seals.Check.Mismatches = []core.LogMismatch{{Log: "events", Reason: "unreadable"}, {Log: "seals", Reason: "unreadable"}, {Log: "actions", Reason: "unreadable"}}
+	})
+	r = e.get(pathLogCheck)
+	e.has(r, "logcheck.state.bad", "logcheck.unread.title", "logcheck.mismatch", "logcheck.reason.unreadable", "logcheck.reason.unreadable_file", "logcheck.reason.unreadable_seal")
+	e.hasNot(r, "logcheck.state.unchecked")
 
 	e.core.set(func(f *fakeCore) {
 		f.seals = core.LogSeals{Last: "2026-07-14", Check: &core.LogCheck{Checked: testNow, OK: true, Logs: []core.LogChecked{{Log: "actions", Records: 1}}}}
@@ -55,7 +74,7 @@ func TestLogCheck_Page(t *testing.T) {
 	r = e.get(pathLogCheck)
 	e.has(r, "logcheck.state.ok")
 	e.has(r, "logcheck.compared")
-	e.hasNot(r, "logcheck.not_set.title", "logcheck.unavailable.title", "logcheck.next", "logcheck.col.unfinished", "logcheck.unfinished", "logcheck.col.lost")
+	e.hasNot(r, "logcheck.not_set.title", "logcheck.unavailable.title", "logcheck.next", "logcheck.col.unfinished", "logcheck.unfinished", "logcheck.col.lost", "logcheck.col.noted", "logcheck.noted")
 }
 
 // TestLogCheck_Verify: the button checks at once and the page says what
@@ -69,6 +88,7 @@ func TestLogCheck_Verify(t *testing.T) {
 	}{
 		{&core.LogCheck{OK: true, Checked: testNow}, pathLogCheck + "?notice=log-matches", doneKeys["log-matches"]},
 		{&core.LogCheck{Checked: testNow, Mismatches: []core.LogMismatch{{Log: "seals", Reason: "gone"}}}, pathLogCheck, "logcheck.mismatch"},
+		{&core.LogCheck{Checked: testNow, Unchecked: []string{"values"}}, pathLogCheck, "logcheck.unread.title"},
 	} {
 		e.core.set(func(f *fakeCore) { f.seals.Check = tt.check })
 		r := e.act(pathLogVerify, nil)
@@ -83,8 +103,8 @@ func TestLogCheck_Verify(t *testing.T) {
 	}
 	// A mismatch is never shown beside a success, whatever the address says.
 	e.hasNot(e.get(pathLogCheck+"?notice=log-matches"), doneKeys["log-matches"])
-	if n := e.core.called("log verify"); n != 2 {
-		t.Errorf("%d checks, want 2", n)
+	if n := e.core.called("log verify"); n != 3 {
+		t.Errorf("%d checks, want 3", n)
 	}
 	// A locked store: no check, and the page says why.
 	e.core.set(func(f *fakeCore) { f.failLogVerify = core.ErrStoreLocked })
@@ -98,8 +118,8 @@ func TestLogCheck_Verify(t *testing.T) {
 	if r := e.post(pathLogVerify, url.Values{}); r.Code != http.StatusForbidden {
 		t.Errorf("without a token: %d", r.Code)
 	}
-	if n := e.core.called("log verify"); n != 3 {
-		t.Errorf("%d checks, want 3", n)
+	if n := e.core.called("log verify"); n != 4 {
+		t.Errorf("%d checks, want 4", n)
 	}
 }
 
@@ -120,13 +140,16 @@ func TestLogCheck_Access(t *testing.T) {
 	e := actionEnv(t, core.RoleAdmin)
 	e.core.set(func(f *fakeCore) {
 		f.alerts = []core.Alert{{Cause: core.AlertSeal, Since: testNow, Reason: core.SealNotSet}, {Cause: core.AlertSeal, Since: testNow, Reason: core.SealMismatch},
-			{Cause: core.AlertSeal, Since: testNow, Reason: core.SealLost, Object: "events"}}
+			{Cause: core.AlertSeal, Since: testNow, Reason: core.SealLost, Object: "events"}, {Cause: core.AlertSeal, Since: testNow, Reason: core.SealUnchecked, Object: "values"}}
 	})
 	r := e.get(pathHome)
 	e.has(r, "overview.alert.seal", "overview.alert.seal_not_set", "overview.alert.seal_mismatch", "overview.alert.seal_open")
 	en := e.h.Renderer().Bundle().Catalog("en")
 	if want := en.T("overview.alert.seal_lost", "log", en.T("logcheck.log.events")); !strings.Contains(r.body, want) {
 		t.Errorf("the alert does not name the log with lost records: want %q", want)
+	}
+	if want := en.T("overview.alert.seal_unchecked", "log", en.T("logcheck.log.values")); !strings.Contains(r.body, want) {
+		t.Errorf("the alert does not name the log that cannot be read: want %q", want)
 	}
 	if !strings.Contains(r.body, `href="`+pathLogCheck+`"`) {
 		t.Error("the alert does not lead to the page")
@@ -197,6 +220,24 @@ func TestLogCheck_Access(t *testing.T) {
 		r = e.get(pathHome)
 		e.has(r, "overview.alert.names", "overview.alert.names_open")
 		if !strings.Contains(r.body, c.want) || strings.Contains(c.want, "{") || !strings.Contains(r.body, `href="`+pathGroupList+`"`) {
+			t.Errorf("%s: want %q", c.alert.Reason, c.want)
+		}
+	}
+	for _, c := range []struct {
+		alert        core.Alert
+		want, action string
+		href         string
+	}{
+		{core.Alert{Object: "2026-12-17", Reason: "requests", Accounts: 2}, cat.T("overview.alert.term_requests", "count", "2", "date", cat.Day(time.Date(2026, 12, 17, 0, 0, 0, 0, testNow.Location()), testNow)),
+			"overview.alert.term_requests_open", pathRequests},
+		{core.Alert{Object: "2026-12-21T09:30:00Z", Reason: "breaches", Accounts: 1}, cat.T("overview.alert.term_breaches", "count", "1", "date", cat.DayTime(time.Date(2026, 12, 21, 9, 30, 0, 0, time.UTC).In(testNow.Location()), testNow)),
+			"overview.alert.term_breaches_open", pathBreaches},
+	} {
+		c.alert.Cause, c.alert.Since = core.AlertTerms, testNow
+		e.core.set(func(f *fakeCore) { f.alerts = []core.Alert{c.alert} })
+		r = e.get(pathHome)
+		e.has(r, "overview.alert.term", c.action)
+		if !strings.Contains(r.body, c.want) || strings.Contains(c.want, "{") || !strings.Contains(r.body, `href="`+c.href+`"`) {
 			t.Errorf("%s: want %q", c.alert.Reason, c.want)
 		}
 	}

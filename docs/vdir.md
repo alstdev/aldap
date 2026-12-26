@@ -12,7 +12,9 @@ masked attributes, object class mapping, local post-filtering, honeytokens,
    attributes: allowed, mapped, computed and `memberOf` are returned;
    anything else is `attrs_denied`.
 2. Classify the base (`profile.Rules.ClassifyBase`): root DSE, subschema,
-   `<virtual_base>`, `ou=users`, `ou=groups`, one user, one group.
+   `<virtual_base>`, `ou=users`, `ou=groups`, one user, one group. The whole
+   first RDN names a user: `cn=<value>`, or `cn=<value>+objectGUID=<hex>` for
+   one of several people of one name. Another RDN is outside the tree.
 3. Detect a honeytoken target (see below).
    Require a bind: with `anonymous_bind = false` (default) a search of the
    virtual tree on a connection that has not completed a client or user bind
@@ -37,8 +39,8 @@ masked attributes, object class mapping, local post-filtering, honeytokens,
 6. Merge with de-duplication (`objectGUID` for `kind = ad`, canonical DN
    otherwise); append the honeytoken entries.
 7. Transform each entry: virtual DN `cn=<rdn_attr>,ou=users,<virtual_base>`
-   (`+objectGUID=<hex>` on an RDN collision within the result, WARN),
-   allowed attributes renamed, `objectClass` values mapped, computed
+   (`+objectGUID=<hex>` on an RDN collision, WARN; see «People of one name»
+   below), allowed attributes renamed, `objectClass` values mapped, computed
    templates evaluated (a non-empty result replaces the upstream value),
    `memberOf` set from the group membership snapshot.
 8. Post-filter: upstream entries are checked against the local part of the
@@ -47,6 +49,25 @@ masked attributes, object class mapping, local post-filtering, honeytokens,
    masked attribute compare the real (or computed) value (SPEC §4.6).
 9. Mask (`attrs.mask`), project the requested attributes, sort by DN, apply
    `sizeLimit`/`limits.max_result_size`, page (unchanged from Stage 4).
+
+### People of one name
+
+A DN names one entry (RFC 4511 §4.5.1.2), so a search or a bind under the DN of a user finds one
+person or nobody:
+
+- `cn=<value>+objectGUID=<hex>` is the person with that identifier, also after the others of the
+  name are gone; the client filter then selects that entry or nothing. An identifier nobody of the
+  name has is answered `noSuchObject`, a bind `invalidCredentials`.
+- `cn=<value>` that several people have names none of them: `noSuchObject` with a WARN in the log,
+  a bind `invalidCredentials`.
+
+Whether a name repeats is known from the whole copy with `cache.mode = "replica"` and in
+`standalone`. Without a copy it is known only within one answer: within the result of a search, and
+among the members of all groups for the values of `member`. There the DN of one person can come
+with the identifier in one answer and without it in another, and an application that compares DNs
+may take one person for another of the same name. **Set `rdn_attr` to an attribute that does not
+repeat** (`sAMAccountName`, `userPrincipalName`, `uid`, `mail`); the default `cn` repeats in most
+companies.
 
 The local matcher (`match.go`) supports equality, substring, presence,
 ordering (numeric when both sides are integers), approx, DN equality for

@@ -84,6 +84,7 @@ var notifyData = map[string][]string{
 	events.PrivacyLogMismatch:  {"log", "reason", "number", "seal"},
 	events.LogMismatch:         {"log", "reason", "number", "seal"},
 	events.LogRecordsLost:      {"log", "count"},
+	events.LogUnchecked:        {"log"},
 	events.EndedAccessRepeated: {"deleted", "disabled", "expired", "blocked"},
 	events.EndedAccessFailed:   {"reason"},
 	events.DiskOK:              {"volume", "free_percent"},

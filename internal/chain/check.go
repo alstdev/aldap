@@ -392,6 +392,9 @@ func (s *Stream) Last() uint64 { return s.w.Last }
 // Fail adds a mismatch the caller found.
 func (s *Stream) Fail(m *Mismatch) { s.w.bad(m) }
 
+// Failed reports whether a mismatch was found already.
+func (s *Stream) Failed() bool { return s.w.Bad != nil }
+
 // End returns the first mismatch: of the links, else of the points given
 // to Compare.
 func (s *Stream) End() *Mismatch {

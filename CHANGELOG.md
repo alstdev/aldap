@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.114.0]
+- **A DN of a user names one person.** With people of one name (`rdn_attr` that repeats, such as `cn`), a read or a bind with the DN of one of them never answers for another, and in `cache.mode = "replica"` each of them always has the same DN.
+- **What a client sends no longer decides how much memory and disk the core takes**: a search may name up to 2000 attributes of up to 256 bytes, an event is at most 64 KiB, the detectors keep digests, and the sign-in history joins the refusals of the limits and adds at most 5000 refusals an hour. Every wrong password within that bound is a record of its own, as before.
+- **The pause of notifications (`cooldown`) tells incidents apart**: a second request, breach, change of settings or damaged log is never held back. A request or a breach whose term is near is an alert until it is closed.
+- **The copy of data of a person marked for deletion, or gone from the directory, holds everything that is still kept**, and a letter of such a person can be registered.
+- **The check of the logs goes on when one of them cannot be read**, names it («not checked», event `log_unchecked`) and writes the seals. It shows how many records of each log were changed later by an anonymisation, a deletion or a change of keys, and since when («Changed later»).
+- **What to check during the update:**
+  - an application that finds a person and then reads or binds with the DN: when several people have one value of `rdn_attr`, they have a DN with the identifier now. Set `rdn_attr` of the profile to an attribute that does not repeat, such as `sAMAccountName` or `uid`, and update the DNs the application keeps;
+  - «Overview» or `aldapctl status` may show requests and breaches whose term is near or over: answer and close them;
+  - run `aldapctl log verify`: a rotated file of events that is damaged is a mismatch now, and «Changed later» should agree with the deletions in the log of actions;
+  - receivers of events: `truncated` and the event `log_unchecked` are new.
+
 ## [0.113.0]
 - **An import from OpenLDAP, 389 Directory Server or FreeIPA brings disabled accounts as disabled**, and the end of access from `krbPrincipalExpiration` and `pwdEndTime` too. The report of an import from a server or an LDIF file says how many accounts have a mark of their state, and asks to compare when none has.
 - **A password change over LDAP** (`directory.local.ldap_password_change`) is of the account that opened the connection and works only with the password it was opened with. Accounts with a role in the console or with 2FA connected change the password on the user page.

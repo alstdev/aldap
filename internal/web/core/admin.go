@@ -119,6 +119,7 @@ const (
 	AlertProxy       = "proxy_address"
 	AlertRecords     = "account_records"
 	AlertNames       = "directory_names"
+	AlertTerms       = "privacy_term"
 )
 
 // Alert is one of them: what it is about (a directory, an application, a
@@ -484,26 +485,28 @@ type Transition struct {
 
 // Event is one record of the event buffer.
 type Event struct {
-	Schema         string         `json:"schema"`
-	TS             string         `json:"ts"`
-	ID             string         `json:"id"`
-	Seq            uint64         `json:"seq"`
-	Event          string         `json:"event"`
-	Level          string         `json:"level"`
-	Host           string         `json:"host"`
-	Profile        string         `json:"profile,omitempty"`
-	ConnID         string         `json:"conn_id,omitempty"`
-	ClientIP       string         `json:"client_ip,omitempty"`
-	ClientPort     int            `json:"client_port,omitempty"`
-	TLS            *bool          `json:"tls,omitempty"`
-	Account        string         `json:"account,omitempty"`
-	AccountHash    string         `json:"account_hash,omitempty"`
-	Reason         string         `json:"reason,omitempty"`
-	Failures       *int           `json:"failures,omitempty"`
-	Upstream       string         `json:"upstream,omitempty"`
-	UpstreamServer string         `json:"upstream_server,omitempty"`
-	DurationMS     *float64       `json:"duration_ms,omitempty"`
-	Data           map[string]any `json:"data"`
+	Schema         string   `json:"schema"`
+	TS             string   `json:"ts"`
+	ID             string   `json:"id"`
+	Seq            uint64   `json:"seq"`
+	Event          string   `json:"event"`
+	Level          string   `json:"level"`
+	Host           string   `json:"host"`
+	Profile        string   `json:"profile,omitempty"`
+	ConnID         string   `json:"conn_id,omitempty"`
+	ClientIP       string   `json:"client_ip,omitempty"`
+	ClientPort     int      `json:"client_port,omitempty"`
+	TLS            *bool    `json:"tls,omitempty"`
+	Account        string   `json:"account,omitempty"`
+	AccountHash    string   `json:"account_hash,omitempty"`
+	Reason         string   `json:"reason,omitempty"`
+	Failures       *int     `json:"failures,omitempty"`
+	Upstream       string   `json:"upstream,omitempty"`
+	UpstreamServer string   `json:"upstream_server,omitempty"`
+	DurationMS     *float64 `json:"duration_ms,omitempty"`
+	// Truncated says that the event was cut to a bounded size.
+	Truncated bool           `json:"truncated,omitempty"`
+	Data      map[string]any `json:"data"`
 	// Detail holds the values a role below admin gets in place of Data;
 	// the client moves them there.
 	Detail map[string]any `json:"detail,omitempty"`

@@ -306,7 +306,9 @@ type FileState struct {
 	Lost uint64
 	// Compared tells that a seal of these lines was compared (CheckFiles).
 	Compared bool
-	Bad      *chain.Mismatch
+	// Unread is the first file that does not open or breaks off (Check).
+	Unread string
+	Bad    *chain.Mismatch
 }
 
 // fileCheck reads the lines of the files, the oldest first.
@@ -320,6 +322,8 @@ type fileCheck struct {
 	st     *chain.Stream
 	// odd counts the lines without a link since the last one with a link.
 	odd int
+	// broken is the mismatch of a file that cannot be read.
+	broken *chain.Mismatch
 }
 
 func (c *fileCheck) line(line []byte) error {
@@ -396,9 +400,25 @@ func (s *FileSink) End() (head chain.Head, term string) {
 	return s.end, fmt.Sprintf("%dx%d", s.MaxFiles, s.MaxBytes>>20)
 }
 
+// unread notes the file name, which does not open or breaks off: what was in
+// it is not known, and the lines after it cannot follow the ones before.
+func (c *fileCheck) unread(name string) {
+	if c.out.Unread != "" {
+		return
+	}
+	c.out.Unread = name
+	switch {
+	case c.st == nil:
+		c.broken = &chain.Mismatch{Reason: chain.Unreadable}
+	case !c.st.Failed():
+		c.broken = &chain.Mismatch{Reason: chain.Unreadable, Number: c.st.Last() + 1}
+	}
+}
+
 // Check reads the files and compares them with the seals; nil: there are
 // none to compare with. Records are written meanwhile, but no file is
-// rotated. When stopped reports true, it ends with chain.ErrStopped.
+// rotated. A file that cannot be read is a mismatch. When stopped reports
+// true, it ends with chain.ErrStopped, its only error.
 func (s *FileSink) Check(seals *chain.Seals, stopped func() bool) (FileState, error) {
 	s.mu.Lock()
 	s.readers++
@@ -413,18 +433,13 @@ func (s *FileSink) Check(seals *chain.Seals, stopped func() bool) (FileState, er
 	if seals != nil {
 		c.points = [][]chain.Point{seals.Points(s.SealName())}
 	}
-	now, there, err := firstLink(s.Path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return FileState{}, fmt.Errorf("events: %w", err)
-	}
+	// A file that does not open here does not below either.
+	now, there, _ := firstLink(s.Path) //nolint:errcheck // see above
 	from := uint64(1)
 	if there && now.First > 0 {
 		from = now.First
 	}
-	names, err := s.since(from)
-	if err != nil {
-		return FileState{}, err
-	}
+	names := s.since(from, now.N)
 	sizes, firsts := make([]int64, len(names)), make([]int64, len(names))
 	for i, name := range names {
 		most := int64(-1)
@@ -437,8 +452,10 @@ func (s *FileSink) Check(seals *chain.Seals, stopped func() bool) (FileState, er
 			}
 			sizes[i] += int64(len(line)) + 1
 			return c.line(line)
-		}); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return FileState{}, fmt.Errorf("events: %w", err)
+		}); errors.Is(err, chain.ErrStopped) {
+			return FileState{}, err
+		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+			c.unread(name)
 		}
 	}
 	c.end()
@@ -455,27 +472,30 @@ func (s *FileSink) Check(seals *chain.Seals, stopped func() bool) (FileState, er
 			c.out.Bad = &chain.Mismatch{Reason: chain.Early, Number: 1, To: from - 1}
 		}
 	}
+	c.out.Bad = chain.First(c.broken, c.out.Bad)
 	return c.out, nil
 }
 
 // since lists the files that hold the lines from the number from on, the
-// oldest first, the current one last.
-func (s *FileSink) since(from uint64) ([]string, error) {
+// oldest first, the current one last; low is the first number of that one,
+// 0 without any. A file that does not open is listed unless the later ones
+// have all of these lines.
+func (s *FileSink) since(from, low uint64) []string {
 	names := []string{s.Path}
-	err := s.each(func(name string) error {
+	_ = s.each(func(name string) error { //nolint:errcheck // fn returns none
 		l, ok, err := firstLink(name)
-		if err != nil {
-			return fmt.Errorf("events: %s: %w", name, err)
-		}
 		// A file older than the oldest one of the last rotation stayed
 		// when events.file.max_files became less.
-		if from == 1 || ok && l.N >= from {
+		if from == 1 || ok && l.N >= from || err != nil && low > from {
 			names = append(names, name)
+		}
+		if ok {
+			low = l.N
 		}
 		return nil
 	})
 	slices.Reverse(names)
-	return names, err
+	return names
 }
 
 // fullFiles reports whether lines may be gone by a rotation: only when as

@@ -175,29 +175,21 @@ func (d *daemon) hashedNames(v *vaultState) (map[string]string, error) {
 		return nil, err
 	}
 	for k, r := range records {
-		if d.personOfKey(k).key == "" {
+		if _, ok := d.copyOfKey(k); !ok {
 			put(&r.Account)
 		}
 	}
 	return out, nil
 }
 
-// loggedPerson is the person whose log name asks for: one personOf finds,
-// else an account that left the copies, else what the log has under the
-// name itself.
+// loggedPerson is the person whose log name asks for: one knownPerson
+// finds, else what the log has under the name itself.
 func (d *daemon) loggedPerson(ctx context.Context, name string) (person, error) {
-	p, err := d.personOf(ctx, name)
+	p, err := d.knownPerson(ctx, name)
 	if err == nil || !errors.Is(err, api.ErrNotFound) {
 		return p, err
 	}
 	v := d.state.vault
-	a, ok, lostErr := v.lostNamed(name)
-	if lostErr != nil {
-		return person{}, vaultAPIError(lostErr)
-	}
-	if ok {
-		return person{key: a.Key(), account: a.Name()}, nil
-	}
 	for _, key := range []func(string) (string, error){v.signinNameKey, v.logNameKey} {
 		k, keyErr := key(name)
 		if keyErr != nil {

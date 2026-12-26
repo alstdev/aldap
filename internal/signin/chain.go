@@ -19,7 +19,11 @@ import (
 )
 
 // log is the history as its chain sees it.
-var log = chain.Log{Records: store.BucketSigninHistory, Chain: store.BucketSigninChain, Read: readLinked, Marked: marked}
+var log = chain.Log{
+	Records: store.BucketSigninHistory, Chain: store.BucketSigninChain, Read: readLinked, Marked: marked,
+	// Nothing stands in the place of the names.
+	Forgets: func(as string) bool { return as == "" },
+}
 
 // beginBatch is how many records written before the chain get their link
 // in one transaction.

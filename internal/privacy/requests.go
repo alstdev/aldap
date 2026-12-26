@@ -230,6 +230,7 @@ func (s *Service) putRequest(r *Request) error {
 	if err != nil {
 		return err
 	}
+	defer s.changes.Add(1)
 	return s.st.Put(store.BucketDataRequests, r.ID, raw)
 }
 
@@ -461,6 +462,9 @@ func (s *Service) RequestAt(key, typ string, t time.Time) (*Request, error) {
 	return nil, err
 }
 
+// remindConsider is the day of the reminder of the term «consider».
+func remindConsider(term time.Time) time.Time { return subWorkingDays(term, 2) }
+
 // RemindRequests sends the reminders that are due: 2 working days before
 // the term «consider» and 5 days before the term «fulfill», each once.
 func (s *Service) RemindRequests() error {
@@ -482,7 +486,7 @@ func (s *Service) RemindRequests() error {
 			term, date string
 			back       func(time.Time) time.Time
 		}{
-			{TermConsider, r.Consider, func(d time.Time) time.Time { return subWorkingDays(d, 2) }},
+			{TermConsider, r.Consider, remindConsider},
 			{TermFulfil, r.Due, func(d time.Time) time.Time { return d.AddDate(0, 0, -5) }},
 		} {
 			if slices.Contains(r.Reminded, t.term) {

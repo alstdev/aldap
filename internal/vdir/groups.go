@@ -477,11 +477,16 @@ func (d *Directory) virtualUserDN(rdn, guid, upstreamDN string, collision bool) 
 	if !collision {
 		return d.rules.UserDN(rdn)
 	}
-	id := hex.EncodeToString([]byte(guid))
-	if id == "" {
-		id = hex.EncodeToString([]byte(upstreamDN))
+	return d.rules.LeafDN(profile.Leaf{Name: rdn, ID: leafID(guid, upstreamDN)})
+}
+
+// leafID tells users of one name apart: the objectGUID, or the DN in the
+// directory of an entry without one.
+func leafID(guid, upstreamDN string) string {
+	if guid == "" {
+		guid = upstreamDN
 	}
-	return d.rules.UsersBase.Child(ldapfilter.RDN{AVAs: []ldapfilter.AVA{{Type: "cn", Value: rdn}, {Type: "objectGUID", Value: id}}}).String()
+	return hex.EncodeToString([]byte(guid))
 }
 
 // groupEntry renders a virtual group (SPEC §4.4) with the attributes of

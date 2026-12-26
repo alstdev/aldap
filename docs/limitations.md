@@ -90,6 +90,15 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   a log and the file of the seals together, and the records after the last seal have none yet. Only a copy of the file outside the server
   shows it, and making that copy is up to the operator. A volume of its own for `privacy.seal_dir` is
   not checked either: `aldap check` refuses the directories of the store and of its copies only.
+- **A note of a log is not compared with the log of actions.** An anonymisation, a deletion with a
+  person and a move of the account keys leave a note in the log, and the records it names match by it.
+  Whoever has the store and both key halves can write one for a person who was never anonymised. The
+  check shows how many records match by a note and since when; whether that happened, the
+  administrator sees in the log of actions (`docs/privacy.md`, «Records changed later»).
+- **Records older than the first seal of a file of the seals** can be deleted before their term without a
+  mismatch: the check knows only from the log itself what was deleted before that seal. This concerns
+  the sign-in history and the logs of values on a new server, and after a new file of the seals was begun,
+  as after a restore. Events sent to another server show them.
 - **A restore keeps out only those the list names.** Deleted, disabled and blocked people stay out
   after a restore from an older backup while `aldap-ended-access.list` of `privacy.seal_dir` is there.
   Groups, roles, passwords, 2FA and browsers taken away after the backup come back with it and are
@@ -133,7 +142,13 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 - **A 2FA secret shown for connecting the 2FA of the panel waits in memory for 15 minutes:** after
   a restart the page is opened again with the same link.
 - **`last_login` and the history of an account in the panel come from the event buffer**
-  (`events.buffer_size`): older events are not shown, and a restart empties them.
+  (`events.buffer_size`): older events are not shown, and a restart empties them. The buffer takes at
+  most 2 KiB for each event of that number, so with longer ones it reaches less far back.
+- **The sign-in history keeps at most 5000 refusals an hour**, of them 1000 from one address: anyone who
+  reaches an address of the server can be refused as often as they like. Above that, refusals are
+  only counted (`docs/vault.md`, «Sign-in history»); the receivers of events still get each of them. A
+  refusal takes about 2 KiB on the disk, so an attack that goes on for the whole term of 90 days fills at
+  most about 20 GiB, and from one address about 4 GiB.
 - **The list of users of the panel holds the accounts of the directory copies** (`cache.mode =
   "replica"`): an account outside every copy is not listed and can be blocked by name only while
   the directory answers.
@@ -221,6 +236,10 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   every bind to an unknown name costs one hash, so a host with a /64 can keep the hash queue full;
   local binds then wait and are answered `busy`. Counting LDAP binds per /64 would change the
   limits of the `proxy` mode (SPEC §9); a firewall or a proxy that limits by prefix closes it.
+- **Without a copy of the directory, people of one name are told apart within one answer only**
+  (`cache.mode` other than `replica`, `rdn_attr` that repeats, such as the default `cn`): a search that
+  finds one of them gives a DN without the identifier, which the groups may give to the other. Set
+  `rdn_attr` to an attribute that does not repeat (`docs/vdir.md`, «People of one name»).
 - **Without `id_attribute`, accounts of a directory without objectGUID are known by their DN:** for
   an LDAP directory other than AD, with `[[upstream]] id_attribute` empty, the Insigno password, the
   2FA, the password link, the Insigno block and every other record of an account are kept under the SHA-256 of its

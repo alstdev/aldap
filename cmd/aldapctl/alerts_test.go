@@ -25,6 +25,7 @@ func TestAlertText(t *testing.T) {
 		api.AlertProxy:       "web container portal: the address of a proxy, 192.0.2.10, arrives instead of the addresses of people, who share one limit of failed sign-ins: let the proxy send X-Forwarded-For, or take the address out of trusted_proxies",
 		api.AlertRecords:     "several people had their records in common: \"other.one, vera.hill\"; the records belong to nobody now: set the Insigno passwords of these people and connect their 2FA again",
 		api.AlertNames:       "the own directory has no group cn=admins,ou=groups, a role group of [web.admin]: nobody has its role; create the group or correct the DN",
+		api.AlertTerms:       "requests about personal data without an answer, near or past the term to consider them: 2; the earliest term: 2026-12-17",
 		api.AlertBreached:    "no list of breached passwords yet, so new passwords are accepted without this check: aldapctl breached status",
 	}
 	in := map[string]alertView{
@@ -40,6 +41,7 @@ func TestAlertText(t *testing.T) {
 		api.AlertProxy:       {Object: "portal", Address: "192.0.2.10"},
 		api.AlertRecords:     {Object: "other.one, vera.hill", Reason: api.RecordsShared, Accounts: 2},
 		api.AlertNames:       {Object: "cn=admins,ou=groups", Reason: api.NamesNoRoleGroup},
+		api.AlertTerms:       {Object: "2026-12-17", Reason: api.TermsRequests, Accounts: 2},
 	}
 	for _, cause := range api.AlertCauses {
 		a := in[cause]
@@ -59,11 +61,13 @@ func TestAlertText(t *testing.T) {
 		{alertView{Cause: api.AlertEnded, Reason: api.EndedDamaged}, "the list of deleted and blocked people has lines this server did not write"},
 		{alertView{Cause: api.AlertEnded, Reason: api.EndedMissing}, "the list of deleted and blocked people was gone: after a restore"},
 		{alertView{Cause: api.AlertEnded, Reason: api.EndedOther}, "the list of deleted and blocked people is another one than the server knew"},
+		{alertView{Cause: api.AlertSeal, Reason: api.SealUnchecked, Object: api.LogOfValues}, "the log «values of settings» cannot be read"},
 		{alertView{Cause: api.AlertSeal, Reason: api.SealUnavailable}, "the seal of the logs is not written: check the volume of privacy.seal_dir"},
 		{alertView{Cause: api.AlertRecords, Object: "corp", Reason: api.RecordsLocksLeft, Accounts: 3}, "directory corp: id_attribute changed, and nobody can tell whose 3 locks for inactivity are"},
 		{alertView{Cause: api.AlertRecords, Object: "bob.brown", Reason: api.RecordsBlockGone, Accounts: 1}, "the directory has no entry with the DN these people were blocked with: bob.brown"},
 		{alertView{Cause: api.AlertNames, Object: "ou=\uff53ales", Reason: api.NamesLookAlike, Accounts: 3}, "names of the own directory hold letters LDAP reads as others, 3 in all: ou="},
 		{alertView{Cause: api.AlertRecords, Object: "corp, plant", Reason: api.RecordsTwoDirectories, Accounts: 4}, "people of two directories (\"corp, plant\") have the same value of id_attribute or the same DN, 4 in all"},
+		{alertView{Cause: api.AlertTerms, Object: "2026-12-21T00:00:00Z", Reason: api.TermsBreaches, Accounts: 1}, "data breaches whose 72 hours end soon or are over: 1; the earliest end: 2026-12-21T00:00:00Z"},
 		{alertView{Cause: "newer", Object: "x\x1b[2J"}, "newer "},
 	} {
 		if got := alertText(c.a); !strings.HasPrefix(got, c.want) || strings.Contains(got, "\x1b") {

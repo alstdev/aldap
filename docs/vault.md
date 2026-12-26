@@ -517,9 +517,17 @@ SPEC §38.5.
   every receiver. Without `[store]` only the buffer of events in memory exists
   (`[events] buffer_size`); `proxy` without `[store]` does not change.
 - The successful sign-ins of one name, application and address within one clock hour are one
-  record with `data.count` and `data.last` (the time of the last one); a failure, a refusal, a lock
-  and its removal are a record each. The records of the history have no sequence number
-  (`seq` = `0`).
+  record with `data.count` and `data.last` (the time of the last one). The binds the limits refuse
+  before the password is checked (`ip_locked`, `account_locked`, `negative_cache`, `lockdown`,
+  `rate_limited`) are joined the same way, by the reason and where the lock acts as well. In one
+  application, from one address and for one reason 100 names an hour have records of their own; the
+  refusals of the others are one record without a name and with `data.others` = `true`. Every wrong
+  password, every other refusal, a lock and its removal are a record each. The records of the history
+  have no sequence number (`seq` = `0`).
+- An hour adds at most 5000 records of refusals, of them 1000 from one address, and 5000 of locks and
+  their removal; successful sign-ins have no such bound. What is above is not kept: it is counted
+  as lost records of the log `signins` (event `log_records_lost`, a warning in the log of the core).
+  A name takes at most 512 bytes of a record and ends with `…` when it was cut.
 - The pass of deletion (03:00 local time) deletes the records past the term, with
   `data_deleted{kind = signin_history, rule = signin_history_days}` and a rewrite of the files of the
   store. `0` keeps nothing: new records are not written and the next pass deletes the kept ones. In

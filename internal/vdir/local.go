@@ -871,7 +871,17 @@ func (rd *replicaData) find(name string, bn profile.BindName, ad bool) *replicaU
 		if err != nil {
 			return nil
 		}
-		return one(rd.byDN[dn.Canonical()])
+		if idx := rd.byDN[dn.Canonical()]; len(idx) > 0 || bn.Leaf.ID == "" {
+			return one(idx)
+		}
+		// The name a person had while others had it too.
+		var match []int
+		for i := range rd.users {
+			if u := &rd.users[i]; strings.EqualFold(u.rdn, bn.Leaf.Name) && leafID(u.guid, u.up) == bn.Leaf.ID {
+				match = append(match, i)
+			}
+		}
+		return one(match)
 	case profile.FormDomain, profile.FormAccount:
 		return one(rd.byName[strings.ToLower(bn.Account)])
 	case profile.FormUPN:

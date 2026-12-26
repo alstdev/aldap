@@ -13,6 +13,7 @@ import (
 	"aldap/internal/dirstate"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/listener"
+	"aldap/internal/profile"
 	"aldap/internal/upstream"
 )
 
@@ -421,10 +422,39 @@ func (d *Directory) replicaData() (*replicaData, error) {
 	return rd, nil
 }
 
+// namedUser finds the one user leaf names among those of the replica.
+type namedUser struct {
+	leaf  profile.Leaf
+	rules *profile.Rules
+	// found: leaf names one of them; others: there are others of the name.
+	found, others bool
+}
+
+// is reports whether leaf names the entry with these names; without a leaf
+// every entry is meant.
+func (n *namedUser) is(name, guid, up, dn string) bool {
+	switch {
+	case n.leaf.Name == "":
+		return true
+	case !strings.EqualFold(name, n.leaf.Name):
+		return false
+	case n.leaf.ID != "" && leafID(guid, up) == n.leaf.ID, n.leaf.ID == "" && dn == n.rules.UserDN(name):
+		n.found = true
+		return true
+	}
+	n.others = true
+	return false
+}
+
+// nobody reports whether leaf names none of the entries: several have the
+// name, or none has the identifier.
+func (n *namedUser) nobody() bool { return !n.found && (n.others || n.leaf.ID != "") }
+
 // replicaUsers answers a user search from the replica: the client filter
 // is evaluated on the virtual entries (like for honeytokens and mock
-// profiles), then masking and projection as for upstream results.
-func (d *Directory) replicaUsers(sc *searchCtx, rdn string) ([]listener.Entry, listener.Result) {
+// profiles), then masking and projection as for upstream results. leaf
+// restricts it to the one user it names, as in users.
+func (d *Directory) replicaUsers(sc *searchCtx, leaf profile.Leaf) ([]listener.Entry, listener.Result) {
 	rd, err := d.replicaData()
 	if err != nil {
 		return nil, d.upstreamError(sc, err)
@@ -436,12 +466,17 @@ func (d *Directory) replicaUsers(sc *searchCtx, rdn string) ([]listener.Entry, l
 		if !full.matches(sc.filter) {
 			return
 		}
-		e := &entry{dn: full.dn, attrs: append([]listener.Attribute(nil), full.attrs...)}
+		dn := full.dn
+		if leaf.ID != "" {
+			dn = d.rules.LeafDN(leaf) // the name asked for, though nobody shares it any more
+		}
+		e := &entry{dn: dn, attrs: append([]listener.Attribute(nil), full.attrs...)}
 		d.mask(e)
 		out = append(out, e.project(sc.want, sc.all))
 	}
+	who := namedUser{leaf: leaf, rules: d.rules}
 	for _, u := range rd.users {
-		if (rdn == "" || strings.EqualFold(u.rdn, rdn)) && !d.blockedUser(&u) && !d.ownRefused(&u) {
+		if who.is(u.rdn, u.guid, u.up, u.full.dn) && !d.blockedUser(&u) && !d.ownRefused(&u) {
 			if shadow {
 				keep(d.withShadow(u.full, &u))
 				continue
@@ -456,9 +491,15 @@ func (d *Directory) replicaUsers(sc *searchCtx, rdn string) ([]listener.Entry, l
 	for _, h := range d.rules.Honeytokens() {
 		he := honeytokenEntry(h)
 		hr := he.First(d.rules.RDNAttr)
-		if rdn == "" || strings.EqualFold(hr, rdn) {
-			keep(d.transform(he, memberOf, rd.mem.collides(hr, he.DN)))
+		if leaf.Name != "" && !strings.EqualFold(hr, leaf.Name) {
+			continue
 		}
+		if full := d.transform(he, memberOf, rd.mem.collides(hr, he.DN)); who.is(hr, he.First(attrObjectGUID), he.DN, full.dn) {
+			keep(full)
+		}
+	}
+	if who.nobody() {
+		return d.nobody(sc)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].DN < out[j].DN })
 	return out, listener.Success

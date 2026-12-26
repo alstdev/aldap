@@ -74,6 +74,12 @@ itself: an administrator decides and closes it as done or refused with an answer
 shows the date of the answer and, once closed, the banner «There is an answer to your request»;
 no letter is sent to the person.
 
+A person marked for deletion in `standalone`, and one who left the directory while the store keeps
+records (`vault`), is entered with a letter like any other. The copy of the first holds everything that
+is still kept and says that the record is marked for deletion; the copy of the second holds the names
+and the records the store has. While the directory cannot be read, no copy is formed (`unavailable`):
+it would say that nothing is kept.
+
 A copy of data is formed only for a request and only by an administrator, with a 2FA code. It
 is one HTML file without scripts, styles or external resources, kept encrypted in the store for
 `copy_available_days`. The person downloads it once with the password and the 2FA code; when the
@@ -167,9 +173,20 @@ record of each log that does not match is named, with its person; the alert stay
 nothing. The event `log_mismatch` names nobody; `privacy_log_mismatch` is sent beside it for the log of
 actions, the history of the own directory and the file of the seals.
 
+- **A log that cannot be read.** The check goes on with the other logs, and the seals are written all
+  the same. The page and `aldapctl log verify` (exit code 1) name the log, the role `admin` has an alert
+  until a check reads it, and the event `log_unchecked` is sent; the log of the program says why.
 - **Sign-ins of the current hour.** The successful sign-ins of an account from one address are one
-  record with a number that grows, so the record is tied when its hour is over. The check counts such
+  record with a number that grows, and so are the refusals of the limits before the password is checked;
+  such a record is tied when its hour is over. The check counts such
   records as «still counted»: until then it proves nothing about them.
+- **Records changed later.** An anonymisation takes the names out of records, or deletes them with their
+  person, and a change of `id_attribute` moves them to another key; a note of the log says from which
+  records, and the log still matches. The check shows for every log how many records match only by such
+  a note and when the last of them was written («Changed later»; `noted`, `noted_at` in the API). Whoever
+  has the store and both key halves can write such a note too: compare the number and the date with the
+  deletions in the log of actions and with the changes of the settings. A note the core never writes is a
+  mismatch, `changed`.
 - **Lost records.** A log never holds up a sign-in. A record that could not be written (a full queue, a
   full disk) is lost, and that is said: the next record of the log names how many, the check shows
   them, the role `admin` has an alert for a day, and the event `log_records_lost` is sent at most once an
@@ -179,7 +196,9 @@ actions, the history of the own directory and the file of the seals.
   check finds a line changed, taken out or added, but not lines cut off at the end or files written
   anew whole.
 - **Only the core rotates its file of events** (`events.file.max_size_mb`, `events.file.max_files`).
-  A file that `logrotate` or another program moves or cuts short is a mismatch.
+  A file that `logrotate` or another program moves or cuts short is a mismatch, and so is a rotated
+  file, compressed or not, that is damaged or cannot be read; the log of the program names the file. Such
+  a mismatch stays until the file ages out: keep the file and find out what damaged it.
 
 | `reason` | What it means |
 |---|---|
@@ -192,7 +211,7 @@ actions, the history of the own directory and the file of the seals.
 | `damaged` | the file of the seals has a line that is not a seal |
 | `ahead` | the time of a seal is later than it can be: the clock of the server was ahead, or somebody added the line. The seals go on after it |
 | `gone` | the last seal the core wrote is not in the file: it was replaced or put back from an older copy |
-| `unreadable` | the end of the chain cannot be read: the store was changed or damaged |
+| `unreadable` | the end of the chain cannot be read: the store was changed or damaged. In the log `events`: a file is damaged or cannot be read. In the log `seals`: the record of the last seal in the store cannot be read; the next seal writes it anew |
 
 When a check finds something: copy the store and the file of the seals before anything else, compare
 the file with your copy outside the server, and find out who had access to the server since the
@@ -360,7 +379,8 @@ notifying the supervisory authority and the people, and why.
   sets no duty to notify the Commissioner of a breach.
 - When a breach is recorded, the notification channels get `breach_created`; when less than 24
   hours of the countdown of an open breach are left, `breach_reminder` once. Both are in the
-  default events of a channel. No event carries the content of a record.
+  default events of a channel. No event carries the content of a record. From the time of the
+  reminder until the breach is closed the console and `aldapctl status` show an alert.
 - Once the countdown has ended, the page of an open breach asks to notify the authority
   without further delay and to record the reasons for the delay in «Reason for the decision».
 - A breach is closed with a summary: what was done and changed so that it does not happen

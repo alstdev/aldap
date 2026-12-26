@@ -13,6 +13,7 @@ const (
 	SealUnavailable = "unavailable"
 	SealMismatch    = "mismatch"
 	SealLost        = "lost"
+	SealUnchecked   = "unchecked"
 )
 
 // LogMismatch is the first record of a log that does not match: Log is
@@ -35,6 +36,10 @@ type LogChecked struct {
 	Records    int    `json:"records"`
 	Unfinished int    `json:"unfinished"`
 	Lost       uint64 `json:"lost"`
+	// Noted counts the records changed or deleted with a person since they
+	// were written, NotedAt is the time of the last such change.
+	Noted   int        `json:"noted"`
+	NotedAt *time.Time `json:"noted_at"`
 }
 
 // LogCheck is a check of the logs.
@@ -42,6 +47,7 @@ type LogCheck struct {
 	Checked    time.Time     `json:"checked"`
 	OK         bool          `json:"ok"`
 	Logs       []LogChecked  `json:"logs"`
+	Unchecked  []string      `json:"unchecked"`
 	Entries    int           `json:"entries"`
 	Removed    int           `json:"removed"`
 	History    int           `json:"history"`

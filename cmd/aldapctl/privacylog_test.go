@@ -38,8 +38,9 @@ func TestLogVerify(t *testing.T) {
 		want       []string
 	}{
 		{"match", `{"checked":"2026-12-24T01:00:00Z","ok":true,"entries":41,"history":7,"seal_days":30,"last_seal":"2026-12-24T01:00:00Z","mismatches":[],
-			"logs":[{"log":"actions","records":41},{"log":"signin_history","records":900,"unfinished":12,"lost":3},{"log":"a_later_one","records":1}]}`, nil, 0,
-			[]string{"actions with personal data 41 - -", "sign-in history 900 12 3", "a_later_one 1 - -", "seals: 30, the last of 2026-12-24T01:00:00Z", "the logs match"}},
+			"logs":[{"log":"actions","records":41},{"log":"signin_history","records":900,"unfinished":12,"lost":3,"noted":7,"noted_at":"2026-12-20T10:00:00Z"},{"log":"a_later_one","records":1}]}`, nil, 0,
+			[]string{"actions with personal data 41 - -", "sign-in history 900 12 3", "a_later_one 1 - -", "seals: 30, the last of 2026-12-24T01:00:00Z", "the logs match",
+				"changed later: sign-in history, records: 7, the last at 2026-12-20T10:00:00Z the server changes records"}},
 		{"no seals", `{"checked":"2026-12-24T01:00:00Z","ok":true,"entries":1,"seals":"not_set","mismatches":[]}`, nil, 0,
 			[]string{"without seals: privacy.seal_dir is not set"}},
 		{"volume", `{"checked":"2026-12-24T01:00:00Z","ok":true,"entries":1,"seals":"unavailable","mismatches":[]}`, nil, 0,
@@ -49,6 +50,12 @@ func TestLogVerify(t *testing.T) {
 			{"log":"directory","reason":"missing","number":3,"to":9},{"log":"seals","reason":"ahead"},{"log":"events","reason":"early"}]}`, nil, exitError,
 			[]string{"actions with personal data the record was changed 17", "view o.koval 2026-12-21", "changes of the own directory a record is missing 3-9",
 				"file of the seals the time of the seal is later than it can be", "file of events records were deleted before their term", "copy the store"}},
+		{"unread", `{"checked":"2026-12-24T01:00:00Z","ok":false,"entries":41,"seal_days":2,"last_seal":"2026-12-24","unchecked":["values"],"mismatches":[],"logs":[{"log":"actions","records":41}]}`, nil, exitError,
+			[]string{"not checked: values of settings cannot be read", "the other logs match"}},
+		{"unread and mismatch", `{"checked":"2026-12-24T01:00:00Z","ok":false,"entries":41,"seal_days":2,"last_seal":"2026-12-24","unchecked":["values"],"mismatches":[
+			{"log":"events","reason":"unreadable"},{"log":"seals","reason":"unreadable"},{"log":"actions","reason":"unreadable"}]}`, nil, exitError,
+			[]string{"not checked: values of settings", "file of events a file is damaged or cannot be read", "file of the seals the record of the last seal cannot be read",
+				"actions with personal data the links of the records cannot be read"}},
 		{"json", `{"checked":"2026-12-24T01:00:00Z","ok":false,"entries":2,"mismatches":[{"log":"seals","reason":"gone","seal":"2026-12-23"}]}`, []string{"--json"}, exitError,
 			[]string{`"reason": "gone"`, `"ok": false`}},
 	} {

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"aldap/internal/web/core"
 )
@@ -46,6 +47,7 @@ var alertCauses = map[string]alertCause{
 	core.AlertProxy:       {title: "overview.alert.proxy"},
 	core.AlertRecords:     {"overview.alert.records", pathUsers, "overview.alert.records_open"},
 	core.AlertNames:       {"overview.alert.names", pathGroupList, "overview.alert.names_open"},
+	core.AlertTerms:       {title: "overview.alert.term"},
 }
 
 // backupAhead is the reason of the alert about copies named with a time
@@ -71,7 +73,7 @@ var alertReasons = map[string]string{
 // or its seals.
 var sealReasons = map[string]string{
 	core.SealNotSet: "overview.alert.seal_not_set", core.SealUnavailable: "overview.alert.seal_unavailable", core.SealMismatch: "overview.alert.seal_mismatch",
-	core.SealLost: "overview.alert.seal_lost",
+	core.SealLost: "overview.alert.seal_lost", core.SealUnchecked: "overview.alert.seal_unchecked",
 }
 
 // endedReasons say what is wrong with the list of deleted and blocked
@@ -103,6 +105,27 @@ var nameReasons = map[string]string{"no_role_group": "overview.alert.names_no_ro
 var countReasons = map[string]map[string]string{
 	core.AlertRecords: recordReasons,
 	core.AlertNames:   nameReasons,
+}
+
+// termDetail fills the alert about the terms of data requests and data
+// breaches: how many are open and when the first term ends.
+func (p *overviewPage) termDetail(a core.Alert, v *alertView) {
+	var key, date, action string
+	switch a.Reason {
+	case "requests":
+		if t, err := time.ParseInLocation(time.DateOnly, a.Object, p.Now.Location()); err == nil {
+			date = p.Catalog().Day(t, p.Now)
+		}
+		key, action, v.Href = "overview.alert.term_requests", "overview.alert.term_requests_open", pathRequests
+	case "breaches":
+		if t, err := time.Parse(time.RFC3339, a.Object); err == nil {
+			date = p.Catalog().DayTime(t.In(p.Now.Location()), p.Now)
+		}
+		key, action, v.Href = "overview.alert.term_breaches", "overview.alert.term_breaches_open", pathBreaches
+	default:
+		return
+	}
+	v.Text, v.Action = p.T(key, "count", strconv.Itoa(a.Accounts), "date", date), p.T(action)
 }
 
 // alertPages name the web application of the alert about a proxy.
@@ -148,6 +171,21 @@ func (h *Handler) alertViews(r *http.Request, p *overviewPage, ov core.Overview)
 	return out
 }
 
+// heldDetail is alertDetail of an update of the directory that waits.
+func (h *Handler) heldDetail(r *http.Request, p *overviewPage, ov core.Overview, a core.Alert, v *alertView) {
+	v.Href = pathSync + "?" + url.Values{"app": {a.Object}}.Encode()
+	if len(ov.Replicas) > 1 {
+		v.App = p.T("overview.held.app", "app", a.Object)
+	}
+	held, err := h.core.AdminHeld(r.Context(), p.who, a.Object)
+	if err != nil {
+		h.log.Warn("held update not read", "app", a.Object, "err", err)
+		return
+	}
+	v.Text = p.T("overview.held.text", "lost", held.Lost, "before", held.Before,
+		"percent", int(math.Round(held.Percent)), "limit", ov.GuardPercent)
+}
+
 // alertDetail fills what the role admin sees besides.
 func (h *Handler) alertDetail(r *http.Request, p *overviewPage, ov core.Overview, a core.Alert, v *alertView) {
 	switch a.Cause {
@@ -163,6 +201,8 @@ func (h *Handler) alertDetail(r *http.Request, p *overviewPage, ov core.Overview
 		if key := countReasons[a.Cause][a.Reason]; key != "" {
 			v.Text = p.T(key, "accounts", a.Object, "directory", a.Object, "group", a.Object, "names", a.Object, "count", strconv.Itoa(a.Accounts))
 		}
+	case core.AlertTerms:
+		p.termDetail(a, v)
 	case core.AlertBreached:
 		v.Text = p.T("overview.alert.breached_text")
 	case core.AlertTechnical:
@@ -178,23 +218,11 @@ func (h *Handler) alertDetail(r *http.Request, p *overviewPage, ov core.Overview
 			v.Text = p.T(key, "accounts", p.N("count.accounts", a.Accounts), "addresses", p.N("count.addresses", a.Addresses))
 		}
 	case core.AlertHeld:
-		v.Href = pathSync + "?" + url.Values{"app": {a.Object}}.Encode()
-		if len(ov.Replicas) > 1 {
-			v.App = p.T("overview.held.app", "app", a.Object)
-		}
-		held, err := h.core.AdminHeld(r.Context(), p.who, a.Object)
-		if err != nil {
-			h.log.Warn("held update not read", "app", a.Object, "err", err)
-			return
-		}
-		v.Text = p.T("overview.held.text", "lost", held.Lost, "before", held.Before,
-			"percent", int(math.Round(held.Percent)), "limit", ov.GuardPercent)
+		h.heldDetail(r, p, ov, a, v)
 	case core.AlertDisk:
-		vol := alertVolumes[a.Object]
-		if vol.name == "" || a.FreePercent == nil {
-			return
+		if vol := alertVolumes[a.Object]; vol.name != "" && a.FreePercent != nil {
+			v.Href = editHref(vol.key)
+			v.Text = p.T("overview.alert.disk_text", "volume", p.T(vol.name), "percent", *a.FreePercent)
 		}
-		v.Href = editHref(vol.key)
-		v.Text = p.T("overview.alert.disk_text", "volume", p.T(vol.name), "percent", *a.FreePercent)
 	}
 }

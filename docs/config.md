@@ -127,7 +127,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `ids.client_ip_masked.ignore_cidrs` | []string | `[]` | Sources never reported, e.g. an application server that binds on behalf of its users. |
 | `events` | table |  | Audit event stream and sinks. |
 | `events.schema` | string | `"aldap.event.v1"` | Event schema identifier, informational (aldap.event.v1). |
-| `events.buffer_size` | int | `100000` | In-memory ring buffer size. |
+| `events.buffer_size` | int | `100000` | In-memory ring buffer size, in events. It takes at most 2 KiB for each of them: a longer event pushes out more than one. |
 | `events.hash_accounts` | bool | `false` | Replace the names of people in events with sha256(salt \|\| name); other values that may name a person are masked. |
 | `events.salt_file` | string |  | File holding the hashing salt. |
 | `events.include` | []string | `[]` | Event types to keep; empty keeps all. |
@@ -488,7 +488,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.attrs.mask` | table of string | `{}` | name = "pattern" masking, e.g. "***{last4}". |
 | `profile.<name>.objectclass` | table |  | Object class rewriting. |
 | `profile.<name>.objectclass.map` | table of string | `{}` | upstream_class = "client_class" renames. |
-| `profile.<name>.rdn_attr` | string | `"cn"` | Attribute used as RDN in virtual user DNs; uid by default with server.mode = standalone. |
+| `profile.<name>.rdn_attr` | string | `"cn"` | Attribute used as RDN in virtual user DNs; uid by default with server.mode = standalone. Choose one that does not repeat, such as sAMAccountName or uid: a DN that several people have names none of them. |
 | `profile.<name>.client_bind` | table |  | Local service login of the application; without it only user binds are possible. |
 | `profile.<name>.client_bind.dn` | string |  | Local service DN of the application. |
 | `profile.<name>.client_bind.password` | secret |  | Service password, inline (warned). |

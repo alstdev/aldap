@@ -5,6 +5,7 @@
 package profile
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sort"
@@ -538,47 +539,86 @@ func (k BaseKind) String() string {
 	return [...]string{"outside", "rootdse", "subschema", "virtual_base", "users", "groups", "user", "group"}[k]
 }
 
-// ClassifyBase parses base and places it in the virtual tree. For BaseUser
-// and BaseGroup, rdn is the leaf value (the rdn_attr value or group name).
-func (r *Rules) ClassifyBase(base string) (kind BaseKind, rdn string, err error) {
+// Leaf names the one user or group a base of the kind BaseUser or
+// BaseGroup stands for.
+type Leaf struct {
+	// Name is the rdn_attr value of the user or the name of the group.
+	Name string
+	// ID is the part objectGUID=<hex> that tells users of one name apart
+	// (SPEC §4.2 step 6); empty without one.
+	ID string
+}
+
+// attrLeafID is the type of the part of an RDN that holds Leaf.ID.
+const attrLeafID = "objectGUID"
+
+// leafOf reads the RDN of a user or a group: cn alone, or cn with the
+// identifier in hex. Another RDN names nothing in the virtual tree.
+func leafOf(rdn ldapfilter.RDN) (l Leaf, ok bool) {
+	for _, a := range rdn.AVAs {
+		switch {
+		case strings.EqualFold(a.Type, "cn") && l.Name == "":
+			l.Name = a.Value
+		case strings.EqualFold(a.Type, attrLeafID) && l.ID == "":
+			l.ID = strings.ToLower(a.Value)
+		default:
+			return Leaf{}, false
+		}
+		if a.Value == "" {
+			return Leaf{}, false
+		}
+	}
+	_, err := hex.DecodeString(l.ID)
+	return l, l.Name != "" && err == nil
+}
+
+// ClassifyBase parses base and places it in the virtual tree; leaf is the
+// entry a BaseUser or a BaseGroup names.
+func (r *Rules) ClassifyBase(base string) (kind BaseKind, leaf Leaf, err error) {
 	if strings.TrimSpace(base) == "" {
-		return BaseRootDSE, "", nil
+		return BaseRootDSE, Leaf{}, nil
 	}
 	dn, err := ldapfilter.ParseDN(base)
 	if err != nil {
-		return BaseOutside, "", err
+		return BaseOutside, Leaf{}, err
 	}
 	if len(dn.RDNs) == 1 && len(dn.RDNs[0].AVAs) == 1 && strings.EqualFold(dn.RDNs[0].AVAs[0].Type, "cn") &&
 		strings.EqualFold(dn.RDNs[0].AVAs[0].Value, "subschema") {
-		return BaseSubschema, "", nil
+		return BaseSubschema, Leaf{}, nil
 	}
 	switch {
 	case dn.Equal(r.VirtualBase):
-		return BaseVirtual, "", nil
+		return BaseVirtual, Leaf{}, nil
 	case dn.Equal(r.UsersBase):
-		return BaseUsers, "", nil
+		return BaseUsers, Leaf{}, nil
 	case dn.Equal(r.GroupsBase):
-		return BaseGroups, "", nil
+		return BaseGroups, Leaf{}, nil
 	}
 	if !dn.IsUnder(r.VirtualBase) {
-		return BaseOutside, "", nil
+		return BaseOutside, Leaf{}, nil
 	}
 	parent := dn.Parent()
-	leaf := dn.RDN()
-	if parent != nil && len(leaf.AVAs) >= 1 && strings.EqualFold(leaf.AVAs[0].Type, "cn") {
-		switch {
-		case parent.Equal(r.UsersBase):
-			return BaseUser, leaf.AVAs[0].Value, nil
-		case parent.Equal(r.GroupsBase):
-			return BaseGroup, leaf.AVAs[0].Value, nil
-		}
+	leaf, ok := leafOf(dn.RDN())
+	switch {
+	case parent == nil || !ok:
+	case parent.Equal(r.UsersBase):
+		return BaseUser, leaf, nil
+	case parent.Equal(r.GroupsBase) && leaf.ID == "":
+		return BaseGroup, leaf, nil
 	}
-	return BaseOutside, "", nil
+	return BaseOutside, Leaf{}, nil
 }
 
 // UserDN builds the virtual DN of a user from its rdn_attr value.
-func (r *Rules) UserDN(rdnValue string) string {
-	return r.UsersBase.Child(ldapfilter.RDN{AVAs: []ldapfilter.AVA{{Type: "cn", Value: rdnValue}}}).String()
+func (r *Rules) UserDN(rdnValue string) string { return r.LeafDN(Leaf{Name: rdnValue}) }
+
+// LeafDN builds the virtual DN of the user l names.
+func (r *Rules) LeafDN(l Leaf) string {
+	avas := []ldapfilter.AVA{{Type: "cn", Value: l.Name}}
+	if l.ID != "" {
+		avas = append(avas, ldapfilter.AVA{Type: attrLeafID, Value: l.ID})
+	}
+	return r.UsersBase.Child(ldapfilter.RDN{AVAs: avas}).String()
 }
 
 // GroupDN builds the virtual DN of a group.
@@ -608,8 +648,8 @@ type BindName struct {
 	Upstream string
 	// Account is the bare account part (for lookups and events).
 	Account string
-	// RDN is the virtual RDN value for FormVirtualDN.
-	RDN string
+	// Leaf names the user for FormVirtualDN.
+	Leaf Leaf
 }
 
 // NormalizeBindName classifies a bind name (SPEC §4.3): a UPN is sent as
@@ -620,8 +660,8 @@ type BindName struct {
 func (r *Rules) NormalizeBindName(name string) BindName {
 	name = strings.TrimSpace(name)
 	if strings.ContainsAny(name, "=,") {
-		if kind, rdn, err := r.ClassifyBase(name); err == nil && kind == BaseUser {
-			return BindName{Form: FormVirtualDN, RDN: rdn, Account: rdn}
+		if kind, leaf, err := r.ClassifyBase(name); err == nil && kind == BaseUser {
+			return BindName{Form: FormVirtualDN, Leaf: leaf, Account: leaf.Name}
 		}
 		if _, err := ldapfilter.ParseDN(name); err == nil {
 			return BindName{Form: FormOtherDN, Account: name}

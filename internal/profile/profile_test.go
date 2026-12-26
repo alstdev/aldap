@@ -194,6 +194,15 @@ func TestClassifyBase(t *testing.T) {
 		{"cn=alice.adams,ou=users,ou=app,dc=aldap", BaseUser, "alice.adams", false},
 		{"cn=Adams\\, Alice,ou=users,ou=app,dc=aldap", BaseUser, "Adams, Alice", false},
 		{"cn=staff,ou=groups,ou=app,dc=aldap", BaseGroup, "staff", false},
+		{"cn=Sam Smith+objectGUID=0A1B,ou=users,ou=app,dc=aldap", BaseUser, "Sam Smith#0a1b", false},
+		{"OBJECTGUID=0a1b+CN=Sam Smith,ou=users,ou=app,dc=aldap", BaseUser, "Sam Smith#0a1b", false},
+		{"cn=staff+objectGUID=0a1b,ou=groups,ou=app,dc=aldap", BaseOutside, "", false},
+		{"cn=Sam Smith+uid=sam,ou=users,ou=app,dc=aldap", BaseOutside, "", false},
+		{"cn=Sam Smith+cn=Bob,ou=users,ou=app,dc=aldap", BaseOutside, "", false},
+		{"cn=Sam Smith+objectGUID=,ou=users,ou=app,dc=aldap", BaseOutside, "", false},
+		{"cn=x+objectGUID=0a+objectGUID=0b,ou=users,ou=app,dc=aldap", BaseOutside, "", false},
+		{"cn=x+objectGUID=xy,ou=users,ou=app,dc=aldap", BaseOutside, "", false},
+		{"objectGUID=0a1b,ou=users,ou=app,dc=aldap", BaseOutside, "", false},
 		{"uid=x,ou=users,ou=app,dc=aldap", BaseOutside, "", false},
 		{"cn=x,cn=y,ou=users,ou=app,dc=aldap", BaseOutside, "", false},
 		{"ou=other,ou=app,dc=aldap", BaseOutside, "", false},
@@ -202,7 +211,11 @@ func TestClassifyBase(t *testing.T) {
 		{"not a dn", BaseOutside, "", true},
 	}
 	for _, tc := range cases {
-		kind, rdn, err := r.ClassifyBase(tc.base)
+		kind, leaf, err := r.ClassifyBase(tc.base)
+		rdn := leaf.Name
+		if leaf.ID != "" {
+			rdn += "#" + leaf.ID
+		}
 		if kind != tc.kind || rdn != tc.rdn || (err != nil) != tc.err {
 			t.Errorf("ClassifyBase(%q) = %v %q %v, want %v %q err=%v", tc.base, kind, rdn, err, tc.kind, tc.rdn, tc.err)
 		}
@@ -228,7 +241,7 @@ func TestNormalizeBindName(t *testing.T) {
 		{`OTHER\alice.adams`, BindName{Form: FormDomain, Account: "alice.adams"}},
 		{"alice.adams", BindName{Form: FormAccount, Account: "alice.adams"}},
 		{" alice.adams ", BindName{Form: FormAccount, Account: "alice.adams"}},
-		{"cn=alice.adams,ou=users,ou=app,dc=aldap", BindName{Form: FormVirtualDN, RDN: "alice.adams", Account: "alice.adams"}},
+		{"cn=alice.adams,ou=users,ou=app,dc=aldap", BindName{Form: FormVirtualDN, Leaf: Leaf{Name: "alice.adams"}, Account: "alice.adams"}},
 		{"CN=Alice Adams,OU=Office,DC=test,DC=aldap", BindName{Form: FormOtherDN, Account: "CN=Alice Adams,OU=Office,DC=test,DC=aldap"}},
 		{"cn=x,ou=groups,ou=app,dc=aldap", BindName{Form: FormOtherDN, Account: "cn=x,ou=groups,ou=app,dc=aldap"}},
 		{"a=b,c", BindName{Form: FormAccount, Account: "a=b,c"}},

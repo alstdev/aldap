@@ -645,14 +645,21 @@ func (v *vaultState) unlocked() {
 	v.kickNT()
 }
 
-// startLog begins the chain of the log of actions with personal data over
-// the entries of a former version (SPEC §42.4).
+// startLog begins the chains of the log of actions with personal data and
+// of the log of values over the entries of a former version (SPEC §42.4,
+// §43.6).
 func (v *vaultState) startLog() {
 	if v.st.Locked() {
 		return
 	}
 	if err := v.plog.Start(); err != nil {
 		v.logger().Error("log of actions with personal data unreadable: nothing is added to it, and data of people is not shown", "err", err)
+	}
+	if v.values == nil {
+		return
+	}
+	if err := v.values.log.Start(); err != nil {
+		v.logger().Error("log of the values of settings: its records are not tied yet, the next one ties them", "err", err)
 	}
 }
 

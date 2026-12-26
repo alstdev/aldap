@@ -872,7 +872,7 @@ type Profile struct {
 	ExcludeFilter      string            `toml:"exclude_filter" doc:"Optional filter NOT-ed to every client filter."`
 	Attrs              Attrs             `toml:"attrs" doc:"Attribute policy."`
 	ObjectClass        ObjectClass       `toml:"objectclass" doc:"Object class rewriting."`
-	RDNAttr            string            `toml:"rdn_attr" doc:"Attribute used as RDN in virtual user DNs; uid by default with server.mode = standalone."`
+	RDNAttr            string            `toml:"rdn_attr" doc:"Attribute used as RDN in virtual user DNs; uid by default with server.mode = standalone. Choose one that does not repeat, such as sAMAccountName or uid: a DN that several people have names none of them."`
 	ClientBind         ClientBind        `toml:"client_bind" doc:"Local service login of the application; without it only user binds are possible."`
 	UserBind           UserBind          `toml:"user_bind" doc:"User bind policy."`
 	AnonymousBind      bool              `toml:"anonymous_bind" doc:"Allow anonymous bind."`
@@ -1118,7 +1118,7 @@ type Record struct {
 // Events holds the event stream settings ([events]).
 type Events struct {
 	Schema       string     `toml:"schema" doc:"Event schema identifier, informational (aldap.event.v1)."`
-	BufferSize   int        `toml:"buffer_size" doc:"In-memory ring buffer size."`
+	BufferSize   int        `toml:"buffer_size" doc:"In-memory ring buffer size, in events. It takes at most 2 KiB for each of them: a longer event pushes out more than one."`
 	HashAccounts bool       `toml:"hash_accounts" doc:"Replace the names of people in events with sha256(salt || name); other values that may name a person are masked."`
 	SaltFile     string     `toml:"salt_file" doc:"File holding the hashing salt."`
 	Include      []string   `toml:"include" doc:"Event types to keep; empty keeps all."`

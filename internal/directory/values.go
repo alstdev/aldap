@@ -120,7 +120,11 @@ func (d *Directory) ValuesLost() uint64 { return d.valuesLost.Load() }
 // CheckValues compares every record of the log of values with its link.
 func (d *Directory) CheckValues(o chain.CheckOptions) (out chain.State, err error) {
 	err = d.st.DirectoryView(func(tx *store.DirTx) error {
-		out, err = linkedValues.Check(tx, o)
+		l := linkedValues
+		if l.Forgets, err = erasedUsers(tx); err != nil {
+			return err
+		}
+		out, err = l.Check(tx, o)
 		return err
 	})
 	return out, err

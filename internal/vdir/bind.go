@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -583,7 +584,7 @@ func (d *Directory) probeTrap(b *bindCtx, name string, password []byte) {
 func (d *Directory) bindTarget(ctx context.Context, b *bindCtx, bn *profile.BindName) (string, *listener.Result) {
 	switch bn.Form {
 	case profile.FormVirtualDN:
-		e, res := d.lookupUser(ctx, b, &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: d.rules.RDNAttr, Value: bn.RDN}, "")
+		e, res := d.lookupUser(ctx, b, &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: d.rules.RDNAttr, Value: bn.Leaf.Name}, "", bn.Leaf.ID)
 		if res != nil {
 			return "", res
 		}
@@ -846,8 +847,9 @@ func (d *Directory) bindError(b *bindCtx, err error) listener.Result {
 
 // lookupUser finds exactly one user of the profile selection matching f
 // (each source with its mandatory filter), in every source or at base alone
-// when given. It returns a client result on failure.
-func (d *Directory) lookupUser(ctx context.Context, b *bindCtx, f *ldapfilter.Filter, base string) (*upstream.Entry, *listener.Result) {
+// when given. id, when given, picks one of several people of one name
+// (profile.Leaf). It returns a client result on failure.
+func (d *Directory) lookupUser(ctx context.Context, b *bindCtx, f *ldapfilter.Filter, base, id string) (*upstream.Entry, *listener.Result) {
 	scope := upstream.ScopeSub
 	if base != "" {
 		scope = upstream.ScopeBase
@@ -858,8 +860,12 @@ func (d *Directory) lookupUser(ctx context.Context, b *bindCtx, f *ldapfilter.Fi
 		return nil, &res
 	}
 	var found []upstream.Entry
+	limit := 2
+	if id != "" {
+		limit = d.rules.Limits.MaxResultSize
+	}
 	for _, rq := range reqs {
-		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: rq.base, Scope: rq.scope, Filter: rq.filter, Attrs: d.withKeyAttrs([]string{d.rules.RDNAttr, attrObjectGUID, d.identityAttr()}), SizeLimit: 2})
+		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: rq.base, Scope: rq.scope, Filter: rq.filter, Attrs: d.withKeyAttrs([]string{d.rules.RDNAttr, attrObjectGUID, d.identityAttr()}), SizeLimit: limit})
 		if err != nil {
 			res := d.bindError(b, fmt.Errorf("lookup: %w", err))
 			return nil, &res
@@ -869,6 +875,9 @@ func (d *Directory) lookupUser(ctx context.Context, b *bindCtx, f *ldapfilter.Fi
 		if err != nil {
 			res := d.bindError(b, fmt.Errorf("lookup: %w", err))
 			return nil, &res
+		}
+		if id != "" {
+			es = slices.DeleteFunc(es, func(e upstream.Entry) bool { return leafID(e.First(attrObjectGUID), e.DN) != id })
 		}
 		found = append(found, es...)
 		if len(found) > 1 {
@@ -904,7 +913,7 @@ func (d *Directory) requireMembership(ctx context.Context, b *bindCtx, bn profil
 		b.reason = "not_member"
 		return refusal()
 	}
-	e, res := d.lookupUser(ctx, b, f, base)
+	e, res := d.lookupUser(ctx, b, f, base, "")
 	if res != nil {
 		if b.reason == upstream.ReasonUnknownAccount {
 			b.reason = "not_member"

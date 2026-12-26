@@ -65,16 +65,6 @@ func (r *histRecord) body(id string) ([]byte, error) {
 	}{id, r.At, r.Action, r.Fields, r.Author, r.NameHash})
 }
 
-// nameHolds reports whether By is the author the record was written with;
-// noted is the entryUUID a note of the chain gave the record.
-func (r *histRecord) nameHolds(noted string) (bool, error) {
-	if len(r.NameSalt) == 0 {
-		return r.By != "" && (r.By == r.Author || r.By == noted), nil
-	}
-	h, err := chain.Body(r.NameSalt, r.By)
-	return bytes.Equal(h, r.NameHash), err
-}
-
 // history adds records to the history and to its chain in one transaction.
 type history struct {
 	tx *store.DirTx
@@ -242,6 +232,8 @@ type HistoryState struct {
 	// entry when the record is there.
 	Bad *chain.Mismatch
 	ID  string
+	// Noted are the records whose author only a note explains.
+	Noted chain.Noted
 }
 
 // CheckHistory reads the whole history and compares every record with its
@@ -255,14 +247,21 @@ func (d *Directory) CheckHistory(ends []chain.Point, lawful time.Time) (HistoryS
 		if err != nil {
 			return err
 		}
-		c := historyCheck{rep: rep, bodies: map[uint64][]byte{}, ids: map[uint64]string{}, noted: map[uint64]string{}}
-		c.notes()
+		c := historyCheck{rep: rep, bodies: map[uint64][]byte{}, ids: map[uint64]string{}, noted: map[uint64]notedAuthor{}}
+		erased, err := erasedUsers(tx)
+		if err != nil {
+			return err
+		}
+		c.notes(erased)
 		n, err := c.records(tx)
 		if err != nil {
 			return err
 		}
 		c.compare()
-		out = HistoryState{Records: n, Bad: chain.First(c.bad, chain.First(rep.Bad, rep.Hold(ends, lawful)))}
+		out = HistoryState{Records: n, Bad: chain.First(c.bad, chain.First(rep.Bad, rep.Hold(ends, lawful))), Noted: c.excused}
+		if c.last != nil {
+			out.Noted.At = chain.NotedAt(c.last.T, c.last.N, ends)
+		}
 		if out.Bad != nil && out.Bad.To == 0 {
 			out.ID = c.ids[out.Bad.Number]
 		}
@@ -278,27 +277,39 @@ type historyCheck struct {
 	bodies map[uint64][]byte
 	ids    map[uint64]string
 	// noted are the entryUUIDs notes gave to the authors of records.
-	noted map[uint64]string
+	noted map[uint64]notedAuthor
 	bad   *chain.Mismatch
+	// excused counts the records with such an author, last is the last
+	// note that named one of them.
+	excused chain.Noted
+	last    *chain.Link
+}
+
+// notedAuthor is the author the note gave a record.
+type notedAuthor struct {
+	id   string
+	note *chain.Link
 }
 
 func (c *historyCheck) fail(m *chain.Mismatch) { c.bad = chain.First(c.bad, m) }
 
-func (c *historyCheck) notes() {
+// notes reads the notes of the chain; erased tells the entryUUIDs of the
+// users anonymised for good.
+func (c *historyCheck) notes(erased func(id string) bool) {
 	for i := range c.rep.Links {
 		ln := &c.rep.Links[i]
 		if !ln.Note() || ln.Kind != noteAuthor {
 			continue
 		}
 		var note authorNote
-		if err := json.Unmarshal(ln.Data, &note); err != nil {
+		if err := json.Unmarshal(ln.Data, &note); err != nil || !erased(note.ID) {
 			// Not a note this program wrote.
 			c.fail(c.rep.At(ln.N, chain.Changed))
 			continue
 		}
 		for _, n := range note.Numbers {
 			if n < ln.N {
-				c.noted[n] = note.ID
+				c.noted[n] = notedAuthor{note.ID, ln}
 			}
 		}
 	}
@@ -330,7 +341,7 @@ func (c *historyCheck) records(tx *store.DirTx) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		holds, err := r.nameHolds(c.noted[r.N])
+		holds, err := c.nameHolds(&r)
 		if err != nil {
 			return 0, err
 		}
@@ -340,6 +351,28 @@ func (c *historyCheck) records(tx *store.DirTx) (int, error) {
 		c.bodies[r.N], c.ids[r.N] = body, id
 	}
 	return len(keys), nil
+}
+
+// nameHolds reports whether By is the author the record was written with,
+// or the entryUUID a note gave it. A record that knew the entryUUID of its
+// author needs no note.
+func (c *historyCheck) nameHolds(r *histRecord) (bool, error) {
+	if len(r.NameSalt) > 0 {
+		h, err := chain.Body(r.NameSalt, r.By)
+		return bytes.Equal(h, r.NameHash), err
+	}
+	if r.Author != "" || r.By == "" {
+		return r.By != "" && r.By == r.Author, nil
+	}
+	a := c.noted[r.N]
+	if a.id != r.By {
+		return false, nil
+	}
+	c.excused.Records++
+	if c.last == nil || c.last.N < a.note.N {
+		c.last = a.note
+	}
+	return true, nil
 }
 
 // compare compares every link with its record.

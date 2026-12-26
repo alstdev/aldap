@@ -230,3 +230,44 @@ func TestUser_SignIns(t *testing.T) {
 	r = e.get(cardHref(dnKoval))
 	e.has(r, "events.signins.buffer", "user.signins.none")
 }
+
+// TestStage38f_JoinedRefusals: a record of joined refusals says how many
+// they are, and one that stands for other names says so, on the page of
+// events and on the card.
+func TestStage38f_JoinedRefusals(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.signIn()
+	at := day(12, 10, 9, 5).Format(time.RFC3339Nano)
+	last := day(12, 10, 9, 40).Format(time.RFC3339Nano)
+	refused := func(reason, account string, count int, others bool) core.Event {
+		ev := core.Event{TS: at, Event: "bind_blocked", Account: account, ClientIP: "192.0.2.15", Profile: "chat", Reason: reason,
+			Data: map[string]any{"reason": reason, "count": float64(count), "last": last}}
+		if others {
+			ev.Data["others"] = true
+		}
+		return ev
+	}
+	list := []core.Event{refused("ip_locked", "o.koval", 12, false), refused("negative_cache", "o.koval", 1, false), refused("ip_locked", "", 250, true), refused("rate_limited", "", 1, true)}
+	e.core.set(func(f *fakeCore) {
+		f.signIns = core.SigninList{Source: core.SourceHistory, Records: list}
+		c := sampleCard()
+		c.SignIns = list[:2]
+		f.cards[dnKoval] = c
+	})
+	r := e.get(pathEvents + "?show=sign-ins")
+	for s, n := range map[string]int{
+		`<span class="cell-sub">12 refusals, the last at 09:40</span>`:                    1,
+		`<span class="cell-sub">250 refusals under other names, the last at 09:40</span>`: 1,
+		`<span class="cell-sub">1 refusal under other names, the last at 09:40</span>`:    1,
+		`the last at 09:40`: 3,
+	} {
+		if got := strings.Count(r.body, s); got != n {
+			t.Errorf("%d times on the page: %s", got, s)
+		}
+	}
+	card := e.get(cardHref(dnKoval)).body
+	if !strings.Contains(card, "<td>The address is locked; 12 refusals, the last at 09:40</td>") || strings.Count(card, "refusal, the last at")+strings.Count(card, "refusals, the last at") != 1 {
+		t.Error("the card does not count the refusals")
+	}
+}

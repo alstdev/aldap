@@ -128,6 +128,7 @@ func TestAudit14_A4_BaseConfinement(t *testing.T) {
 		{"ou=other,ou=app,dc=aldap", listener.ScopeSub, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
 		{"uid=alice.adams,ou=users,ou=app,dc=aldap", listener.ScopeBase, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
 		{"objectGUID=x+cn=alice.adams,ou=users,ou=app,dc=aldap", listener.ScopeBase, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
+		{"cn=alice.adams+sn=Adams,ou=users,ou=app,dc=aldap", listener.ScopeBase, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
 		{"cn=x,cn=alice.adams,ou=users,ou=app,dc=aldap", listener.ScopeBase, "(objectClass=*)", ldap.LDAPResultNoSuchObject, true},
 		{"cn=alice.adams,ou=users,ou=app,dc=aldap", listener.ScopeOne, "(objectClass=*)", 0, true},
 		{"cn=app-users,ou=groups,ou=app,dc=aldap", listener.ScopeOne, "(objectClass=*)", 0, true},
@@ -135,7 +136,6 @@ func TestAudit14_A4_BaseConfinement(t *testing.T) {
 		{vb, listener.ScopeSub, "(objectClass=*)", 0, false},
 		{" OU=Users , OU=App , DC=Aldap ", listener.ScopeSub, "(objectClass=*)", 0, false},
 		{"ou=users,ou=app,dc=aldap", listener.ScopeOne, "(objectClass=*)", 0, false},
-		{"cn=alice.adams+sn=Adams,ou=users,ou=app,dc=aldap", listener.ScopeBase, "(objectClass=*)", 0, false},
 		{`cn=ou\3dusers\2cou\3dapp\2cdc\3daldap,ou=users,ou=app,dc=aldap`, listener.ScopeBase, "(objectClass=*)", 0, false},
 		{`cn=ou\=users\,ou\=app\,dc\=aldap,ou=users,ou=app,dc=aldap`, listener.ScopeSub, "(objectClass=*)", 0, false},
 		{"cn=#616c696365,ou=users,ou=app,dc=aldap", listener.ScopeBase, "(objectClass=*)", 0, false},
@@ -494,15 +494,19 @@ func TestAudit14_A4_HiddenEntries(t *testing.T) {
 }
 
 // TestAudit14_A4_RDNCollisionNoHijack: two users sharing the RDN value both
-// get the +objectGUID suffix and neither can bind as the bare virtual DN.
+// get the +objectGUID suffix, and the bare virtual DN names neither: not for
+// a read, not for a bind.
 func TestAudit14_A4_RDNCollisionNoHijack(t *testing.T) {
 	f := newFixture(t, func(p *config.Profile) {
 		p.RDNAttr = "department"
 		p.Attrs.Allow = append(p.Attrs.Allow, "department")
 	})
-	res, es := f.search(t, "cn=IT,"+usersDN, listener.ScopeBase, "(objectClass=*)")
+	if res, es := f.search(t, "cn=IT,"+usersDN, listener.ScopeBase, "(objectClass=*)"); res.Code != ldap.LDAPResultNoSuchObject || len(es) != 0 {
+		t.Errorf("cn=IT lookup = %v %v", res, dns(es))
+	}
+	res, es := f.search(t, usersDN, listener.ScopeOne, "(department=IT)")
 	if res.Code != 0 || len(es) < 2 {
-		t.Fatalf("cn=IT lookup = %v %v", res, dns(es))
+		t.Fatalf("department=IT search = %v %v", res, dns(es))
 	}
 	for _, e := range es {
 		if !strings.Contains(strings.ToLower(e.DN), "+objectguid=") {

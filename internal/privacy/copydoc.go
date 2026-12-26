@@ -204,7 +204,7 @@ func renderCopy(lang string, d *CopyData, r *Request, reqs []Request, acks []Ack
 // accessTable is the section «Access».
 func (c *catalog) accessTable(d *CopyData) copyTable {
 	state := d.Access
-	if !slices.Contains([]string{AccessActive, AccessDisabled, AccessExpired, AccessLocked}, state) {
+	if !slices.Contains([]string{AccessActive, AccessDisabled, AccessExpired, AccessLocked, AccessMarked}, state) {
 		state = AccessNone
 	}
 	blocks := c.t("copy.none")

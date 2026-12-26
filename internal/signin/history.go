@@ -8,9 +8,10 @@
 //
 // The successful sign-ins of one account into one application from one
 // address within an hour of the clock are one record with their count
-// (data.count) and the time of the last (data.last); every other record
-// is kept on its own. A key of the bucket is the time of the record and
-// a random suffix: the keys name nobody.
+// (data.count) and the time of the last (data.last), and so are the binds
+// the limits refused for one reason; every other record is kept on its own
+// (refusals.go bounds how many of an hour). A key of the bucket is the time
+// of the record and a random suffix: the keys name nobody.
 //
 // A record belongs to the account with the record key the event carried
 // (events.Record.Key), whatever name the person signed in with and whoever
@@ -76,6 +77,9 @@ func ResultOf(kind string) string {
 const (
 	DataCount = "count"
 	DataLast  = "last"
+	// DataOthers marks the refusals of the names that have no record of
+	// their own.
+	DataOthers = "others"
 )
 
 // Store is what the history needs from internal/store.
@@ -118,10 +122,14 @@ type History struct {
 	mu sync.Mutex
 	// pending are the records not yet in the store, by key.
 	pending map[string]*events.Record
-	// joined are the successful sign-ins of the current hour, by what
-	// joins them: the key in the store and the record.
+	// joined are the successful sign-ins and the refusals of the limits of
+	// the current hour, by what joins them: the key in the store and the
+	// record.
 	joined map[string]joinedRecord
 	hour   time.Time
+	// taken counts the new records of the hour the bounds of refusals.go
+	// name.
+	taken map[string]int
 	// moved are the account keys of a former scheme with the new ones.
 	moved map[string]string
 	// dropped counts the records lost to a full queue or a locked store,
@@ -158,7 +166,7 @@ func New(st Store, o Options) *History {
 	if o.MaxPending <= 0 {
 		o.MaxPending = 10000
 	}
-	return &History{st: st, o: o, log: o.Logger, pending: map[string]*events.Record{}, joined: map[string]joinedRecord{}, held: map[string]bool{}}
+	return &History{st: st, o: o, log: o.Logger, pending: map[string]*events.Record{}, joined: map[string]joinedRecord{}, taken: map[string]int{}, held: map[string]bool{}}
 }
 
 // Kept reports whether the history is kept: privacy.signin_history_days
@@ -219,43 +227,42 @@ func (h *History) Note(r events.Record) {
 	if hour := at.Truncate(time.Hour); !hour.Equal(h.hour) {
 		if hour.After(h.hour) {
 			clear(h.joined)
+			clear(h.taken)
 			h.hour = hour
 		}
 	}
-	if ResultOf(r.Event) == ResultOK && at.Truncate(time.Hour).Equal(h.hour) {
-		jk := joinKey(&r)
-		if j, ok := h.joined[jk]; ok {
-			n, _ := j.rec.Data[DataCount].(int) //nolint:errcheck // set below
-			j.rec.Data[DataCount] = n + 1
-			j.rec.Data[DataLast] = at.Format(time.RFC3339Nano)
-			h.pending[j.key] = j.rec
-			return
-		}
-		if len(h.pending) >= h.o.MaxPending {
-			h.dropped++
-			return
-		}
-		rec := keptRecord(r, at)
-		rec.Data[DataCount] = 1
-		rec.Data[DataLast] = at.Format(time.RFC3339Nano)
-		key := newKey(at)
-		h.joined[jk] = joinedRecord{key: key, rec: rec}
-		h.pending[key] = rec
+	rec, jk := keptRecord(r, at), ""
+	if at.Truncate(time.Hour).Equal(h.hour) {
+		jk = h.joins(rec)
+	}
+	if j, ok := h.joined[jk]; ok {
+		n, _ := j.rec.Data[DataCount].(int) //nolint:errcheck // set below
+		j.rec.Data[DataCount] = n + 1
+		j.rec.Data[DataLast] = at.Format(time.RFC3339Nano)
+		h.pending[j.key] = j.rec
 		return
 	}
-	if len(h.pending) >= h.o.MaxPending {
+	if len(h.pending) >= h.o.MaxPending || !h.room(rec) {
 		h.dropped++
 		return
 	}
-	h.pending[newKey(at)] = keptRecord(r, at)
+	key := newKey(at)
+	if jk != "" {
+		rec.Data[DataCount] = 1
+		rec.Data[DataLast] = at.Format(time.RFC3339Nano)
+		h.joined[jk] = joinedRecord{key: key, rec: rec}
+	}
+	h.pending[key] = rec
 }
 
 // keptRecord is the record as the history keeps it: no sequence number
-// (it belongs to the buffer of the process) and only keptData of data.
+// (it belongs to the buffer of the process), only keptData of data and a
+// name of an ordinary length.
 func keptRecord(r events.Record, at time.Time) *events.Record {
 	c := r
 	c.Seq = 0
 	c.Time = at
+	c.Account = events.ClipText(r.Account, maxName)
 	c.Data = make(map[string]any, len(r.Data)+2)
 	for k, v := range r.Data {
 		if keptData[k] {
@@ -265,8 +272,8 @@ func keptRecord(r events.Record, at time.Time) *events.Record {
 	return &c
 }
 
-// joinKey is what joins successful sign-ins: the kind, the account, the
-// application, the address and the data of the event.
+// joinKey is what joins sign-ins: the kind, the account, the application,
+// the address and the data of the event.
 func joinKey(r *events.Record) string {
 	parts := make([]string, 0, 6+len(r.Data))
 	parts = append(parts, r.Event, r.Key, r.Account, r.AccountHash, r.Profile, r.ClientIP)
@@ -286,7 +293,8 @@ func joinKey(r *events.Record) string {
 // keptData are the fields of data the history keeps. A name is not one of
 // them: it stands in account, which Forget clears.
 var keptData = map[string]bool{"app": true, "kind": true, "bind_kind": true, "form": true, "ad_data": true, "password": true, "via": true,
-	"approval": true, "reason": true, "scope": true, "profile": true, "target": true, "until": true, "source": true, "failures": true}
+	"approval": true, "reason": true, "scope": true, "profile": true, "target": true, "until": true, "source": true, "failures": true,
+	DataOthers: true}
 
 // stored is a record in the store: with the key of its account, which the
 // JSON of a record leaves out.

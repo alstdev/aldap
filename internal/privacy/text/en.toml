@@ -139,6 +139,7 @@ active = "Active"
 disabled = "Disabled in the directory"
 expired = "Expired in the directory"
 locked = "Locked in the directory"
+marked = "Marked for deletion"
 none = "No access"
 
 [copy.col]

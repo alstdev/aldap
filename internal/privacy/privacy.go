@@ -159,6 +159,10 @@ type Service struct {
 	// mu serializes the changes: the settings, the draft, publishing and
 	// the records of acknowledgement.
 	mu sync.Mutex
+	// open keeps the terms Near read; changes counts the changes of
+	// requests and breaches since the start.
+	open    atomic.Pointer[openTerms]
+	changes atomic.Uint64
 }
 
 // New returns the service of the section.

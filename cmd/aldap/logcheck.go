@@ -3,7 +3,8 @@ package main
 // This file: the check of the logs (SPEC §42.4, §43.6), once a day and on
 // request: every log is compared with its chain, and the chains with the
 // seals. What does not match is an event and an alert that stays until a
-// check finds nothing.
+// check finds nothing; a log that cannot be read is one of its own, until a
+// check reads it.
 
 import (
 	"context"
@@ -33,10 +34,22 @@ func (s *sealState) verify() (logCheck, error) {
 }
 
 // check compares the logs with the seals of dir and keeps what it found;
-// the caller has the turn.
+// the caller has the turn. A log that cannot be read does not keep the
+// others from being checked: it is one of Unchecked. An error is only a
+// check that was ended, or a store that is locked meanwhile. The check
+// writes nothing into a log.
 func (s *sealState) check(dir string) (logCheck, error) {
 	now := s.now()
 	out := logCheck{LogCheck: api.LogCheck{Checked: now.UTC().Truncate(time.Second), Logs: []api.LogChecked{}, Mismatches: []api.LogMismatch{}}}
+	// unread notes a log that could not be read.
+	unread := func(log string, err error) error {
+		if err == nil || errors.Is(err, chain.ErrStopped) || errors.Is(err, store.ErrLocked) {
+			return err
+		}
+		s.logger().Error("a log is not checked", "log", log, "err", err)
+		out.Unchecked = append(out.Unchecked, log)
+		return nil
+	}
 	var seals *chain.Seals
 	if dir == "" {
 		out.Seals = api.SealNotSet
@@ -53,13 +66,13 @@ func (s *sealState) check(dir string) (logCheck, error) {
 			out.LastSeal = last.When
 		}
 		bad, err := s.sealMissing(seals)
-		if err != nil {
+		if err := unread(api.LogOfSeals, err); err != nil {
 			return logCheck{}, err
 		}
 		out.add(api.LogOfSeals, bad, "")
 	}
 	if s.v != nil {
-		if err := s.checkStore(&out, seals, now); err != nil {
+		if err := s.checkStore(&out, seals, now, unread); err != nil {
 			return logCheck{}, err
 		}
 	}
@@ -68,16 +81,30 @@ func (s *sealState) check(dir string) (logCheck, error) {
 		if err != nil {
 			return logCheck{}, err
 		}
+		if got.Unread != "" {
+			s.logger().Error("a file of events cannot be read", "file", got.Unread)
+		}
 		out.Logs = append(out.Logs, api.LogChecked{Log: api.LogOfEvents, Records: got.Records, Lost: got.Lost})
 		out.add(api.LogOfEvents, got.Bad, "")
 	}
-	out.OK = len(out.Mismatches) == 0
+	out.OK = len(out.Mismatches) == 0 && len(out.Unchecked) == 0
 	s.keep(out)
 	return out, nil
 }
 
-// checkStore compares the logs of the store.
-func (s *sealState) checkStore(out *logCheck, seals *chain.Seals, now time.Time) error {
+// checkedLog is what the check of a log of the store read.
+func checkedLog(name string, records, held int, lost uint64, noted chain.Noted) api.LogChecked {
+	out := api.LogChecked{Log: name, Records: records, Unfinished: held, Lost: lost, Noted: noted.Records}
+	if noted.Records > 0 {
+		at := noted.At.UTC()
+		out.NotedAt = &at
+	}
+	return out
+}
+
+// checkStore compares the logs of the store; unread takes the error of a
+// log and returns the one that ends the check.
+func (s *sealState) checkStore(out *logCheck, seals *chain.Seals, now time.Time, unread func(log string, err error) error) error {
 	v := s.v
 	if v.Locked() {
 		return store.ErrLocked
@@ -91,25 +118,27 @@ func (s *sealState) checkStore(out *logCheck, seals *chain.Seals, now time.Time)
 		return seals.Points(log)
 	}
 	log, err := v.plog.Check(points(chain.LogActions))
-	if err != nil {
+	if err == nil {
+		out.Entries, out.Removed = log.Entries, log.Removed
+		out.Logs = append(out.Logs, checkedLog(api.LogOfActions, log.Entries, 0, log.Lost, log.Noted))
+		out.add(api.LogOfActions, log.Bad, log.Key)
+	} else if err := unread(api.LogOfActions, err); err != nil {
 		return err
 	}
-	out.Entries, out.Removed = log.Entries, log.Removed
-	out.Logs = append(out.Logs, api.LogChecked{Log: api.LogOfActions, Records: log.Entries, Lost: log.Lost})
-	out.add(api.LogOfActions, log.Bad, log.Key)
 	own := v.dir != nil && v.dir.Loaded()
 	if own {
 		hist, err := v.dir.CheckHistory(append(log.Directory, points(chain.LogDirectory)...), privacy.RetentionCut(now))
-		if err != nil {
+		if err == nil {
+			key := ""
+			if hist.ID != "" {
+				key = dirstate.IDKey(hist.ID)
+			}
+			out.History = hist.Records
+			out.Logs = append(out.Logs, checkedLog(api.LogOfDirectory, hist.Records, 0, 0, hist.Noted))
+			out.add(api.LogOfDirectory, hist.Bad, key)
+		} else if err := unread(api.LogOfDirectory, err); err != nil {
 			return err
 		}
-		key := ""
-		if hist.ID != "" {
-			key = dirstate.IDKey(hist.ID)
-		}
-		out.History = hist.Records
-		out.Logs = append(out.Logs, api.LogChecked{Log: api.LogOfDirectory, Records: hist.Records})
-		out.add(api.LogOfDirectory, hist.Bad, key)
 	}
 	// options are what the check of a log kept for days compares with.
 	options := func(log string, days int) chain.CheckOptions {
@@ -121,9 +150,9 @@ func (s *sealState) checkStore(out *logCheck, seals *chain.Seals, now time.Time)
 	}
 	add := func(name string, st chain.State, err error) error {
 		if err != nil {
-			return err
+			return unread(name, err)
 		}
-		out.Logs = append(out.Logs, api.LogChecked{Log: name, Records: st.Records, Unfinished: st.Held, Lost: st.Lost})
+		out.Logs = append(out.Logs, checkedLog(name, st.Records, st.Held, st.Lost, st.Noted))
 		out.add(name, st.Bad, st.Account)
 		return nil
 	}
@@ -137,9 +166,6 @@ func (s *sealState) checkStore(out *logCheck, seals *chain.Seals, now time.Time)
 		}
 	}
 	if days := v.valueDays(); days >= 0 {
-		if err := v.values.log.Start(); err != nil && !errors.Is(err, store.ErrCorrupted) {
-			return err
-		}
 		st, err := v.values.log.Check(options(chain.LogValues, days))
 		if err := add(api.LogOfValues, st, err); err != nil {
 			return err
@@ -154,12 +180,17 @@ func (s *sealState) checkStore(out *logCheck, seals *chain.Seals, now time.Time)
 	return nil
 }
 
-// sealMissing compares the file with the last seal the core wrote.
+// sealMissing compares the file with the last seal the core wrote. A record
+// of that seal that does not open is a mismatch too: the next seal writes it
+// anew.
 func (s *sealState) sealMissing(seals *chain.Seals) (*chain.Mismatch, error) {
 	if seals.Bad != nil {
 		return seals.Bad, nil
 	}
 	noted, err := s.notedSeal()
+	if errors.Is(err, store.ErrCorrupted) {
+		return &chain.Mismatch{Reason: chain.Unreadable}, nil
+	}
 	if err != nil || noted == nil || seals.Has(noted) {
 		return nil, err
 	}
@@ -184,12 +215,24 @@ func (s *sealState) keep(c logCheck) {
 	s.mu.Lock()
 	s.checked, s.day = &c, c.Checked.Format(time.DateOnly)
 	switch {
-	case c.OK:
+	case len(c.Mismatches) == 0:
 		s.badSince = time.Time{}
 	case s.badSince.IsZero():
 		s.badSince = c.Checked
 	}
+	before := s.uncheckedSince
+	s.uncheckedSince = make(map[string]time.Time, len(c.Unchecked))
+	for _, log := range c.Unchecked {
+		since, ok := before[log]
+		if !ok {
+			since = c.Checked
+		}
+		s.uncheckedSince[log] = since
+	}
 	s.mu.Unlock()
+	for _, log := range c.Unchecked {
+		s.ev.Emit(events.Event{Event: events.LogUnchecked, Level: events.LevelMedium, Data: map[string]any{"log": log}})
+	}
 	for i := range c.Mismatches {
 		m := &c.Mismatches[i]
 		// No name: the event goes to the logs and channels outside.
@@ -215,7 +258,9 @@ func (d *daemon) logCheckView(c *logCheck) api.LogCheck {
 	out.Mismatches = append([]api.LogMismatch{}, c.Mismatches...)
 	for i, key := range c.keys {
 		if key != "" && !privacy.IsNameKey(key) {
-			out.Mismatches[i].Account = d.personOfKey(key).account
+			if p, err := d.personOfKey(key); err == nil {
+				out.Mismatches[i].Account = p.account
+			}
 		}
 	}
 	return out

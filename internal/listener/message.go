@@ -433,6 +433,13 @@ type SearchRequest struct {
 	Controls     []ldap.Control
 }
 
+// Bounds of the attribute selection of a search (SPEC §9). No name is near
+// the first one, options included, and no application asks for as many.
+const (
+	maxAttrName  = 256
+	maxAttrNames = 2000
+)
+
 func parseSearch(body *ber.Packet) (*SearchRequest, error) {
 	if len(body.Children) != 8 {
 		return nil, fmt.Errorf("%w: search request with %d fields", ErrMalformed, len(body.Children))
@@ -456,9 +463,12 @@ func parseSearch(body *ber.Packet) (*SearchRequest, error) {
 	}
 	req := &SearchRequest{Base: base, Scope: Scope(scope), DerefAliases: int(deref), SizeLimit: int(size),
 		TimeLimit: time.Duration(tlim) * time.Second, TypesOnly: typesOnly, Filter: filter}
+	if len(c[7].Children) > maxAttrNames {
+		return nil, fmt.Errorf("%w: %d attribute names", ErrMalformed, len(c[7].Children))
+	}
 	for _, a := range c[7].Children {
 		s, ok := a.Value.(string)
-		if !ok {
+		if !ok || len(s) > maxAttrName {
 			return nil, fmt.Errorf("%w: attribute name", ErrMalformed)
 		}
 		req.Attrs = append(req.Attrs, s)

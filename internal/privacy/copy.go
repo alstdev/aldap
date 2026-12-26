@@ -40,7 +40,10 @@ const (
 	AccessDisabled = "disabled"
 	AccessExpired  = "expired"
 	AccessLocked   = "locked"
-	AccessNone     = "none"
+	// AccessMarked: the record is marked for deletion and kept until the
+	// term for a mistake ends.
+	AccessMarked = "marked"
+	AccessNone   = "none"
 )
 
 // ErrNoCopy reports that the request has no copy to download: none was

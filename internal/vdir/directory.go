@@ -333,6 +333,8 @@ type searchCtx struct {
 	req    *listener.SearchRequest
 	start  time.Time
 	filter *ldapfilter.Filter
+	// leaf is the one user the search is about; empty for another search.
+	leaf profile.Leaf
 	// by names the administrator who runs a test from the admin console
 	// ("" for a search of an application); quiet marks a test run with
 	// the permission of the server, which raises no alarm on a trap
@@ -518,13 +520,13 @@ func (d *Directory) search(ctx context.Context, sc *searchCtx) (listener.Result,
 	}
 	sc.filter = f
 	sc.want, sc.all, sc.denied = d.requestedAttrs(req.Attrs)
-	kind, rdn, err := d.rules.ClassifyBase(req.Base)
+	kind, leaf, err := d.rules.ClassifyBase(req.Base)
 	sc.kind, sc.known = kind, true
 	if err != nil || kind == profile.BaseOutside {
 		sc.kind = profile.BaseOutside
 		return listener.Result{Code: ldap.LDAPResultNoSuchObject}, nil
 	}
-	d.detectTrap(sc, kind, rdn)
+	d.detectTrap(sc, kind, leaf.Name)
 	if res, ok := d.requireBind(sc, kind); !ok {
 		return res, nil
 	}
@@ -534,7 +536,7 @@ func (d *Directory) search(ctx context.Context, sc *searchCtx) (listener.Result,
 		d.log.Warn("search refused: the directory refuses the service account", "conn_id", sc.conn.ID())
 		return unavailable(), nil
 	}
-	out, res := d.entriesFor(ctx, sc, kind, rdn)
+	out, res := d.entriesFor(ctx, sc, kind, leaf)
 	if res.Code != ldap.LDAPResultSuccess {
 		return res, nil
 	}
@@ -584,7 +586,7 @@ func (d *Directory) detectTrap(sc *searchCtx, kind profile.BaseKind, rdn string)
 }
 
 // entriesFor serves the entries of one base kind (SPEC §4.2 step 2).
-func (d *Directory) entriesFor(ctx context.Context, sc *searchCtx, kind profile.BaseKind, rdn string) ([]listener.Entry, listener.Result) {
+func (d *Directory) entriesFor(ctx context.Context, sc *searchCtx, kind profile.BaseKind, leaf profile.Leaf) ([]listener.Entry, listener.Result) {
 	scope := sc.req.Scope
 	switch kind {
 	case profile.BaseRootDSE:
@@ -599,11 +601,11 @@ func (d *Directory) entriesFor(ctx context.Context, sc *searchCtx, kind profile.
 		return d.containerEntries(ctx, sc, kind)
 	case profile.BaseUser:
 		if scope != listener.ScopeOne {
-			return d.users(ctx, sc, rdn)
+			return d.users(ctx, sc, leaf)
 		}
 	case profile.BaseGroup:
 		if scope != listener.ScopeOne {
-			return d.groups(ctx, sc, rdn)
+			return d.groups(ctx, sc, leaf.Name)
 		}
 	case profile.BaseOutside:
 	}
@@ -639,7 +641,7 @@ func (d *Directory) containerEntries(ctx context.Context, sc *searchCtx, kind pr
 		withGroups = true
 	}
 	if withUsers {
-		es, res := d.users(ctx, sc, "")
+		es, res := d.users(ctx, sc, profile.Leaf{})
 		if res.Code != ldap.LDAPResultSuccess {
 			return nil, res
 		}
@@ -699,6 +701,9 @@ func (d *Directory) groups(ctx context.Context, sc *searchCtx, name string) ([]l
 // the client's sizeLimit and limits.max_result_size (0 = none).
 func (d *Directory) candidateLimit(sc *searchCtx) int {
 	limit := d.rules.Limits.MaxResultSize
+	if sc.leaf.ID != "" {
+		return limit // one entry is returned, whatever its namesakes are
+	}
 	if sc.req.SizeLimit > 0 && (limit <= 0 || sc.req.SizeLimit < limit) {
 		limit = sc.req.SizeLimit
 	}
@@ -766,14 +771,19 @@ func isStaticAttr(l string) bool {
 // locally. The upstream part is rewritten to upstream names (attrs.map,
 // objectclass.map); per source it is AND-ed with the mandatory filter of
 // the source (profile filter, source filter, NOT exclude) and, for a
-// single-user lookup, with (rdn_attr=value).
-func (d *Directory) splitFilter(sc *searchCtx, rdn string) {
+// single-user lookup, with (rdn_attr=value). Among the people of one name
+// the filter is evaluated locally, on the one leaf.ID picks.
+func (d *Directory) splitFilter(sc *searchCtx, leaf profile.Leaf) {
 	for _, a := range sc.filter.Attrs() {
 		if d.rules.Classify(a) == ldapfilter.Denied {
 			sc.terms = append(sc.terms, a)
 		}
 	}
+	sc.leaf = leaf
 	exec, post := ldapfilter.Split(sc.filter, d.rules.Classify)
+	if leaf.ID != "" {
+		exec, post = ldapfilter.True(), sc.filter
+	}
 	if !post.IsTrue() {
 		sc.post = post
 	}
@@ -791,8 +801,8 @@ func (d *Directory) splitFilter(sc *searchCtx, rdn string) {
 	up = ldapfilter.MapAttrs(up, d.rules.AttrMap())
 	sc.upstream = up
 	var extra []*ldapfilter.Filter
-	if rdn != "" {
-		extra = append(extra, &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: d.rules.RDNAttr, Value: rdn})
+	if leaf.Name != "" {
+		extra = append(extra, &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: d.rules.RDNAttr, Value: leaf.Name})
 	}
 	sc.reqs, sc.reqErr = d.scoped("", upstream.ScopeSub, up, extra...)
 }
@@ -861,9 +871,10 @@ func (d *Directory) needMembership(sc *searchCtx) bool {
 
 // users searches every base, merges, de-duplicates and transforms the
 // result into virtual user entries; honeytokens are added as if they came
-// from the upstream. rdn restricts the search to one user.
-func (d *Directory) users(ctx context.Context, sc *searchCtx, rdn string) ([]listener.Entry, listener.Result) {
-	d.splitFilter(sc, rdn)
+// from the upstream. leaf restricts the search to the one user it names: a
+// name that several people have names none of them (RFC 4511 §4.5.1.2).
+func (d *Directory) users(ctx context.Context, sc *searchCtx, leaf profile.Leaf) ([]listener.Entry, listener.Result) {
+	d.splitFilter(sc, leaf)
 	if sc.upstream.IsFalse() {
 		return nil, listener.Success
 	}
@@ -871,7 +882,7 @@ func (d *Directory) users(ctx context.Context, sc *searchCtx, rdn string) ([]lis
 		return nil, d.refuseScope(sc)
 	}
 	if d.o.Replica != nil {
-		return d.replicaUsers(sc, rdn)
+		return d.replicaUsers(sc, leaf)
 	}
 	var merged []upstream.Entry
 	if d.up != nil {
@@ -888,8 +899,14 @@ func (d *Directory) users(ctx context.Context, sc *searchCtx, rdn string) ([]lis
 	}
 	traps := len(merged)
 	for _, h := range d.rules.Honeytokens() {
-		if rdn == "" || strings.EqualFold(h.First(d.rules.RDNAttr), rdn) {
+		if leaf.Name == "" || strings.EqualFold(h.First(d.rules.RDNAttr), leaf.Name) {
 			merged = append(merged, honeytokenEntry(h))
+		}
+	}
+	if leaf.Name != "" {
+		var ok bool
+		if merged, traps, ok = named(merged, traps, leaf); !ok {
+			return d.nobody(sc)
 		}
 	}
 	var mem *membership
@@ -901,6 +918,29 @@ func (d *Directory) users(ctx context.Context, sc *searchCtx, rdn string) ([]lis
 		mem = m
 	}
 	return d.renderUsers(sc, merged, traps, mem), listener.Success
+}
+
+// named picks the entry leaf names among those of one name, the first traps
+// of which are of the directory; false when it names none of them, because
+// the name alone fits several or the identifier fits none.
+func named(all []upstream.Entry, traps int, leaf profile.Leaf) (one []upstream.Entry, ofDirectory int, ok bool) {
+	if leaf.ID == "" {
+		return all, traps, len(all) <= 1
+	}
+	for i, e := range all {
+		if leafID(e.First(attrObjectGUID), e.DN) == leaf.ID {
+			return all[i : i+1], min(max(traps-i, 0), 1), true
+		}
+	}
+	return nil, 0, false
+}
+
+// nobody answers a search under a DN that names no user.
+func (d *Directory) nobody(sc *searchCtx) ([]listener.Entry, listener.Result) {
+	if sc.leaf.ID == "" {
+		d.log.Warn("a DN that several people of one name have names none of them; set a rdn_attr that does not repeat", "conn_id", sc.conn.ID(), "rdn", sc.leaf.Name)
+	}
+	return nil, listener.Result{Code: ldap.LDAPResultNoSuchObject}
 }
 
 // renderUsers turns the merged upstream entries (the first traps of them
@@ -920,7 +960,7 @@ func (d *Directory) renderUsers(sc *searchCtx, merged []upstream.Entry, traps in
 		if collision {
 			d.log.Warn("virtual RDN collision", "rdn", d.virtualRDN(e), "upstream_dn", e.DN)
 		}
-		full := d.transform(e, mem, collision)
+		full := d.transform(e, mem, collision || sc.leaf.ID != "")
 		// Upstream entries were selected by the directory and need only the
 		// post-filter; traps never went upstream and face the whole filter.
 		if i < traps && sc.post != nil && !full.matches(sc.post) || i >= traps && !full.matches(sc.filter) {
@@ -937,10 +977,7 @@ func (d *Directory) renderUsers(sc *searchCtx, merged []upstream.Entry, traps in
 // in parallel and merges them with de-duplication.
 func (d *Directory) fetchUsers(ctx context.Context, sc *searchCtx) ([]upstream.Entry, listener.Result) {
 	attrs := d.withKeyAttrs(d.upstreamAttrs(sc))
-	limit := d.rules.Limits.MaxResultSize
-	if sc.req.SizeLimit > 0 && (limit <= 0 || sc.req.SizeLimit < limit) {
-		limit = sc.req.SizeLimit
-	}
+	limit := d.candidateLimit(sc)
 	fetch := 0
 	if limit > 0 {
 		// One more than the limit detects the overflow. A post-filter is
@@ -1212,6 +1249,7 @@ func (d *Directory) evictOldest(states map[string]*pagingState) {
 // (SPEC §9: the ring buffer must stay bounded whatever the request carries).
 const (
 	maxEventNames = 64   // attribute names kept per list in a search event
+	maxEventName  = 128  // bytes of one of them
 	maxBindName   = 1024 // bytes of a bind name kept as account
 )
 
@@ -1238,7 +1276,7 @@ func clipList(list []string, n int) ([]string, int) {
 	}
 	out := make([]string, len(list))
 	for i, v := range list {
-		out[i] = clipString(v, ldapfilter.DefaultMaxDNLen)
+		out[i] = clipString(v, maxEventName)
 	}
 	return out, dropped
 }

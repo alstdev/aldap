@@ -17,24 +17,31 @@ func (e *Engine) Search(o SearchObs) {
 	e.mu.Lock()
 	cfg := e.cfg
 	e.mu.Unlock()
-	e.masked.observe(cfg.ClientIPMasked, o.IP, o.Account, o.KnownSource, now)
+	e.masked.observe(cfg.ClientIPMasked, o.IP, accountKey(o.Account), o.KnownSource, now)
 	if cfg.Recon.Enabled {
 		for _, sig := range Signatures(o) {
 			if !e.reconAllowed(o.IP, sig, now) {
 				continue
 			}
-			attrs := o.Attrs
-			if attrs == nil {
-				attrs = []string{}
+			attrs := make([]string, min(len(o.Attrs), maxReconAttrs))
+			for i := range attrs {
+				attrs[i] = clip(o.Attrs[i], maxReconAttr)
 			}
+			base := clip(o.Base, maxObserved)
 			e.ev.Emit(events.Event{Event: events.Recon, Level: events.LevelMedium, Profile: o.Profile, ConnID: o.ConnID, ClientIP: o.IP, Account: o.Account,
-				Data: map[string]any{"signature": sig, "filter_norm": o.FilterNorm, "base": o.Base, "attrs": attrs}})
-			e.log.Warn("recon signature", "signature", sig, "ip", o.IP, "profile", o.Profile, "base", o.Base)
+				Data: map[string]any{"signature": sig, "filter_norm": o.FilterNorm, "base": base, "attrs": attrs}})
+			e.log.Warn("recon signature", "signature", sig, "ip", o.IP, "profile", o.Profile, "base", base)
 			e.score(keyIP(o.IP), weightRecon, now)
 		}
 	}
 	e.baselineObserve(o.Profile, o.IP, o.ConnID, o.Base, o.FilterNorm, o.Attrs, now, false)
 }
+
+// Bounds of the attributes in an event recon.
+const (
+	maxReconAttrs = 64
+	maxReconAttr  = 128 // bytes of a name
+)
 
 func (e *Engine) reconAllowed(ip, sig string, now time.Time) bool {
 	if ip == "" {

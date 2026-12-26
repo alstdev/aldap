@@ -74,6 +74,8 @@ const (
 	LogMismatch = "log_mismatch"
 	// LogRecordsLost reports records of a log that were never written.
 	LogRecordsLost = "log_records_lost"
+	// LogUnchecked reports a log the check could not read (SPEC §43.6).
+	LogUnchecked = "log_unchecked"
 	// EndedAccessRepeated reports a store older than the list of deleted
 	// and blocked people: how many were marked for deletion, disabled and
 	// blocked again before anybody signed in (SPEC §42.12). It names

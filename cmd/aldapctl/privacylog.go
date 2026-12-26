@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -23,6 +24,7 @@ const (
 	sealNotSet      = "not_set"
 	sealUnavailable = "unavailable"
 	sealLost        = "lost"
+	sealUnchecked   = "unchecked"
 )
 
 // verifyTimeout is how long the check may take unless --timeout says
@@ -47,6 +49,10 @@ type logChecked struct {
 	Records    int    `json:"records"`
 	Unfinished int    `json:"unfinished,omitempty"`
 	Lost       uint64 `json:"lost,omitempty"`
+	// Noted counts the records changed or deleted with a person since they
+	// were written, NotedAt is the time of the last such change.
+	Noted   int        `json:"noted,omitempty"`
+	NotedAt *time.Time `json:"noted_at,omitempty"`
 }
 
 // logCheck is the answer of POST /v1/privacy/log/verify.
@@ -54,6 +60,7 @@ type logCheck struct {
 	Checked    time.Time     `json:"checked"`
 	OK         bool          `json:"ok"`
 	Logs       []logChecked  `json:"logs"`
+	Unchecked  []string      `json:"unchecked,omitempty"`
 	Entries    int           `json:"entries"`
 	Removed    int           `json:"removed,omitempty"`
 	History    int           `json:"history,omitempty"`
@@ -81,9 +88,25 @@ var (
 		"early": "records were deleted before their term", "damaged": "a line is not a seal", "ahead": "the time of the seal is later than it can be", "gone": "the last seal is not in the file",
 		"unreadable": "the links of the records cannot be read",
 	}
+	// unreadableReasons are the words for a log that is a file, or a record
+	// of its own.
+	unreadableReasons = map[string]string{
+		"events": "a file is damaged or cannot be read; the log of the program names it", "seals": "the record of the last seal cannot be read",
+	}
 )
 
-var errLogMismatch = errors.New("the logs do not match")
+// mismatchReason is what does not match.
+func mismatchReason(m *logMismatch) string {
+	if words, ok := unreadableReasons[m.Log]; ok && m.Reason == "unreadable" {
+		return words
+	}
+	return wordOf(mismatchReasons, m.Reason)
+}
+
+var (
+	errLogMismatch  = errors.New("the logs do not match")
+	errLogUnchecked = errors.New("some logs could not be checked")
+)
 
 // cmdLogVerify checks the logs of the server, or the files of events given
 // with --file; a mismatch is exit code 1.
@@ -112,10 +135,34 @@ func cmdLogVerify(s *session, _ []string) error {
 	} else {
 		writeLogCheck(s, &v)
 	}
-	if !v.OK {
-		return errLogMismatch
+	switch {
+	case v.OK:
+		return nil
+	case len(v.Mismatches) == 0 && len(v.Unchecked) > 0:
+		return errLogUnchecked
 	}
-	return nil
+	return errLogMismatch
+}
+
+// writeNoted names the logs with records changed since they were written.
+func writeNoted(w io.Writer, logs []logChecked) {
+	some := false
+	for i := range logs {
+		l := &logs[i]
+		if l.Noted == 0 {
+			continue
+		}
+		at := "-"
+		if l.NotedAt != nil {
+			at = l.NotedAt.UTC().Format(time.RFC3339)
+		}
+		putf(w, "changed later: %s, records: %d, the last at %s\n", wordOf(logNames, l.Log), l.Noted, at)
+		some = true
+	}
+	if some {
+		putln(w, "  the server changes records, or deletes them with a person, after an anonymisation, a deletion or a change of id_attribute;")
+		putln(w, "  without one of these at that time somebody else changed them")
+	}
 }
 
 func writeLogCheck(s *session, v *logCheck) {
@@ -127,6 +174,7 @@ func writeLogCheck(s *session, v *logCheck) {
 		putf(t, "%s\t%d\t%s\t%s\n", wordOf(logNames, l.Log), l.Records, dashZero(uint64(max(l.Unfinished, 0))), dashZero(l.Lost))
 	}
 	_ = t.Flush() //nolint:errcheck // terminal output
+	writeNoted(w, v.Logs)
 	switch v.Seals {
 	case sealNotSet:
 		putln(w, "without seals: privacy.seal_dir is not set")
@@ -135,8 +183,15 @@ func writeLogCheck(s *session, v *logCheck) {
 	default:
 		putf(w, "seals: %d, the last of %s\n", v.SealDays, dash(safeField(v.LastSeal)))
 	}
+	for _, log := range v.Unchecked {
+		putf(w, "not checked: %s cannot be read; the log of the program says why\n", wordOf(logNames, log))
+	}
 	if len(v.Mismatches) == 0 {
-		putln(w, "the logs match")
+		if len(v.Unchecked) == 0 {
+			putln(w, "the logs match")
+		} else {
+			putln(w, "the other logs match")
+		}
 		return
 	}
 	t = table(w)
@@ -147,7 +202,7 @@ func writeLogCheck(s *session, v *logCheck) {
 		if m.Time != nil {
 			when = m.Time.Local().Format("2006-01-02 15:04")
 		}
-		putf(t, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", wordOf(logNames, m.Log), wordOf(mismatchReasons, m.Reason), recordNumber(m), when,
+		putf(t, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", wordOf(logNames, m.Log), mismatchReason(m), recordNumber(m), when,
 			dash(safeField(m.Action)), dash(safeField(m.Account)), dash(safeField(m.Seal)))
 	}
 	_ = t.Flush() //nolint:errcheck // terminal output

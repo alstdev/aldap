@@ -206,6 +206,29 @@ func (d *Directory) erased(id string) bool {
 	return err == nil && slices.ContainsFunc(tombs, func(t Tombstone) bool { return t.ID == id })
 }
 
+// erasedUsers tells which entryUUID is of a user anonymised for good: it
+// has a tombstone and no entry. Only such a one stands in the place of a
+// login in the logs.
+func erasedUsers(tx *store.DirTx) (func(id string) bool, error) {
+	var tombs []Tombstone
+	if err := readMeta(tx, metaTombstones, &tombs); err != nil {
+		return nil, err
+	}
+	erased := make(map[string]bool, len(tombs))
+	for _, t := range tombs {
+		if t.Kind != KindUser {
+			continue
+		}
+		switch _, err := tx.Get(store.BucketDirEntries, t.ID); {
+		case errors.Is(err, store.ErrNotFound):
+			erased[t.ID] = true
+		case err != nil && !errors.Is(err, store.ErrCorrupted):
+			return nil, err
+		}
+	}
+	return func(id string) bool { return erased[id] }, nil
+}
+
 // Tombstones lists the entries removed from the directory.
 func (d *Directory) Tombstones() ([]Tombstone, error) {
 	d.mu.RLock()

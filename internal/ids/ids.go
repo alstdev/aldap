@@ -9,9 +9,12 @@ package ids
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -121,10 +124,17 @@ type attempt struct {
 // source is the recent history of one client IP.
 type source struct {
 	attempts  []attempt
-	streak    map[string]bool // distinct accounts since the last success
+	streak    map[string]time.Time // distinct accounts since the last success, and when each was tried last
 	lastRecon map[string]time.Time
 	lastSeen  time.Time
 }
+
+// Bounds of the history of one source.
+const (
+	maxAttempts = 10000 // attempts, and names of the streak
+	maxName     = 256   // bytes of an account name kept as it is
+	sweepEvery  = time.Minute
+)
 
 type attack struct {
 	Attack
@@ -147,6 +157,7 @@ type Engine struct {
 	baselines map[string]*baseline
 	learnTill time.Time
 	seq       atomic.Uint64
+	lastSweep time.Time // of the sources
 	ind       map[string]*indicator
 	masked    *maskedTracker
 }
@@ -206,7 +217,7 @@ func (e *Engine) src(ip string) *source {
 		if len(e.sources) >= e.o.MaxSources {
 			e.evictSource()
 		}
-		s = &source{streak: map[string]bool{}, lastRecon: map[string]time.Time{}}
+		s = &source{streak: map[string]time.Time{}, lastRecon: map[string]time.Time{}}
 		e.sources[ip] = s
 	}
 	return s
@@ -267,20 +278,24 @@ func (e *Engine) Bind(o BindObs) {
 	cfg := e.cfg
 	s := e.src(o.IP)
 	s.lastSeen = now
-	acct := strings.ToLower(strings.TrimSpace(o.Account))
-	s.attempts = append(s.attempts, attempt{t: now, account: acct, pwHash: o.PwHash, ok: o.OK})
+	acct := accountKey(o.Account)
+	a := attempt{t: now, account: acct, pwHash: o.PwHash, ok: o.OK}
+	if a.ok && !s.tried(a) {
+		a.pwHash = "" // a right password: nothing of it stays
+	}
+	s.attempts = append(s.attempts, a)
 	s.prune(now, maxWindow(cfg))
 	if o.OK {
-		s.streak = map[string]bool{}
-	} else if acct != "" {
-		s.streak[acct] = true
+		s.streak = map[string]time.Time{}
+	} else if _, known := s.streak[acct]; acct != "" && (known || len(s.streak) < max(maxAttempts, cfg.Enumeration.MinAccounts)) {
+		s.streak[acct] = now
 	}
 	var hits []detection
 	if !o.OK {
 		hits = s.detect(cfg, now)
 	}
 	e.mu.Unlock()
-	e.masked.observe(cfg.ClientIPMasked, o.IP, o.Account, o.KnownSource, now)
+	e.masked.observe(cfg.ClientIPMasked, o.IP, acct, o.KnownSource, now)
 	for _, h := range hits {
 		e.record(h, o.IP, o.Profile, now)
 	}
@@ -291,6 +306,23 @@ func (e *Engine) Bind(o BindObs) {
 			e.score(keyAccount(acct), weightBindFail, now)
 		}
 	}
+}
+
+// accountKey is an account name as the detectors keep it: in lower case, and
+// of a bounded length whatever a client sent. A longer name stays apart from
+// others by its digest.
+func accountKey(name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if len(name) <= maxName {
+		return name
+	}
+	return clip(name, maxName-33) + "#" + hex.EncodeToString([]byte(digest(name)))
+}
+
+// tried reports whether the password of a was tried on another account: a
+// success is a part of a spray then.
+func (s *source) tried(a attempt) bool {
+	return a.pwHash != "" && slices.ContainsFunc(s.attempts, func(b attempt) bool { return b.pwHash == a.pwHash && b.account != a.account })
 }
 
 func maxWindow(cfg config.Intrusion) time.Duration {
@@ -313,8 +345,35 @@ func (s *source) prune(now time.Time, span time.Duration) {
 		s.attempts = append(s.attempts[:0], s.attempts[i:]...)
 	}
 	// Bound the history of a single source as well.
-	if len(s.attempts) > 10000 {
-		s.attempts = append(s.attempts[:0], s.attempts[len(s.attempts)-10000:]...)
+	if len(s.attempts) > maxAttempts {
+		s.attempts = append(s.attempts[:0], s.attempts[len(s.attempts)-maxAttempts:]...)
+	}
+}
+
+// sweep forgets what no detector looks at any more, also of the sources that
+// send nothing now: attempts and names older than the longest window, hashes
+// of passwords older than the windows that compare them, and sources with
+// nothing left. It runs once in sweepEvery; the caller holds mu.
+func (e *Engine) sweep(now time.Time) {
+	if now.Sub(e.lastSweep) < sweepEvery {
+		return
+	}
+	e.lastSweep = now
+	span := maxWindow(e.cfg)
+	names, hashes := now.Add(-span), now.Add(-max(e.cfg.Spray.Window.D(), e.cfg.Stuffing.Window.D()))
+	for ip, s := range e.sources {
+		s.prune(now, span)
+		for i := range s.attempts {
+			if !s.attempts[i].t.Before(hashes) {
+				break
+			}
+			s.attempts[i].pwHash = ""
+		}
+		maps.DeleteFunc(s.streak, func(_ string, at time.Time) bool { return at.Before(names) })
+		maps.DeleteFunc(s.lastRecon, func(_ string, at time.Time) bool { return now.Sub(at) >= reconRepeat })
+		if len(s.attempts)+len(s.streak)+len(s.lastRecon) == 0 && !e.inActiveAttack(ip) {
+			delete(e.sources, ip)
+		}
 	}
 }
 
@@ -552,7 +611,7 @@ func (e *Engine) Tick() {
 			for ip := range a.ips {
 				if s := e.sources[ip]; s != nil {
 					s.attempts = nil
-					s.streak = map[string]bool{}
+					s.streak = map[string]time.Time{}
 				}
 			}
 		case now.Sub(a.lastSummary) >= cfg.SummaryInterval.D():
@@ -560,6 +619,7 @@ func (e *Engine) Tick() {
 			summaries = append(summaries, a.snapshot())
 		}
 	}
+	e.sweep(now)
 	e.mu.Unlock()
 	e.checkMasked(cfg.ClientIPMasked, now)
 	for _, a := range summaries {

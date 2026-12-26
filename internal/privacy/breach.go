@@ -245,6 +245,7 @@ func (s *Service) putBreach(b *Breach) error {
 	if err != nil {
 		return err
 	}
+	defer s.changes.Add(1)
 	return s.st.Put(store.BucketPrivacy, keyBreachPrefix+b.ID, raw)
 }
 
