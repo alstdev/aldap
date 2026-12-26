@@ -28,7 +28,8 @@ env:
 
 jobs:
   # Documentation-only pull requests (scripts/changes.sh, docs/DECISIONS.md
-  # «Documentation-only changes») run the light job only: the other jobs are
+  # «Documentation-only changes») run the light job only, and with a document
+  # that tests read these tests too (the job doc-tests): the other jobs are
   # skipped by their `if:`, and a job skipped by a condition reports success,
   # so required status checks do not stay pending.
   changes:
@@ -36,6 +37,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
+      doc_tests: ${{ steps.changes.outputs.doc_tests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (SHA-256 repositories)
         with:
@@ -80,9 +82,30 @@ jobs:
       - run: make secrets
       - run: make docs-check
 
+  # A pull request of documents only, some of which tests read (SPEC §45.4):
+  # the tests that compare them with the code. The code is that of the base
+  # commit, so the other tests would repeat its result.
+  doc-tests:
+    needs: changes
+    if: needs.changes.outputs.doc_tests != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (SHA-256 repositories)
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod, cache: true }
+      - name: Tests that compare the documents with the code
+        shell: bash
+        env:
+          DOC_TESTS: ${{ needs.changes.outputs.doc_tests }}
+        run: |
+          read -ra tests <<<"$DOC_TESTS"
+          scripts/doc-tests.sh "${tests[@]}"
+
   lint:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.doc_tests == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -104,7 +127,7 @@ jobs:
 
   test:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.doc_tests == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:

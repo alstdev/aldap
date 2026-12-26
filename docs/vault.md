@@ -1515,6 +1515,17 @@ sign-in limits not raised; the events `web_blocked`, `web_login_fail` and `store
 password links sent apart from the account name, with a short `[vault.link] ttl`; and the manual
 checklist of that section done on the host.
 
+The ways of a password of the directory to the page; the conclusion of the audit numbers them in the
+order of the rows:
+
+| Way | Setting | To close it |
+|---|---|---|
+| the transition period | `transition_until` of an application | the term is over, or the key is absent |
+| sign-in to the page with the password of the directory | `[web.portal] password = "directory"` | `"aldap"` |
+| sign-in of the people of an application that checks a code before the password of the directory | `auth = "upstream"` with `second_factor` | the page is only in the internal network for these people |
+| connecting 2FA by oneself with the password alone | `[web.portal] self_enroll_until` | the window is closed |
+| sign-in of moved people with the password of the former directory (`standalone`) | `[migration] capture_until`, or the day set in the console | the day is over, or `[migration]` is removed |
+
 **Not recommended:** opening the user page to the internet through a third-party proxy or CDN that
 decrypts the traffic, for example Cloudflare Tunnel or Cloudflare Access on a public hostname.
 Passwords, 2FA codes, the session cookie, personal data and generated passwords of applications

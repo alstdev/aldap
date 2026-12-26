@@ -68,20 +68,26 @@ func TestStage38d_OldestDomainController(t *testing.T) {
 
 // TestStage38d_WaysOfDirectoryPasswords: the conditions for a user page on
 // the internet name every setting that lets a password of a directory
-// through the page.
+// through the page, and the table beside them has the five ways, each with
+// its setting and with how to close it.
 func TestStage38d_WaysOfDirectoryPasswords(t *testing.T) {
-	audit := docSection(t, "docs/AUDIT.md", "## Висновок: чи може сторінка користувача дивитися в інтернет")
-	table := match1(t, `(?s)(   \| Шлях пароля каталогу на сторінку .*?\n)\n`, audit, "the table of the ways")
-	page := strings.Join(strings.Fields(docSection(t, "docs/vault.md", "### User page")), " ")
-	for _, c := range []struct{ audit, page string }{
+	section := docSection(t, "docs/vault.md", "### User page")
+	table := match1(t, `(?s)(\| Way \| Setting \| To close it \|\n.*?\n)\n`, section, "the table of the ways")
+	page := strings.Join(strings.Fields(strings.Replace(section, table, "", 1)), " ")
+	ways := []struct{ row, page string }{
 		{"`transition_until`", "no transition period"},
 		{"`[web.portal] password = \"directory\"`", "`[web.portal] password = \"aldap\"`"},
 		{"`second_factor`", "checks a code before the password of the directory"},
 		{"`[web.portal] self_enroll_until`", "`self_enroll_until`"},
 		{"`[migration] capture_until`", "`[migration] capture_until`"},
-	} {
-		if !strings.Contains(table, c.audit) {
-			t.Errorf("docs/AUDIT.md: the table of the ways has no row with %s", c.audit)
+	}
+	rows := regexp.MustCompile(`(?m)^\| ([^|]+) \| ([^|]+) \| ([^|]+) \|$`).FindAllStringSubmatch(table, -1)
+	if len(rows) != len(ways)+1 {
+		t.Fatalf("docs/vault.md: the table of the ways has %d rows, want %d and the heading", len(rows), len(ways))
+	}
+	for i, c := range ways {
+		if !strings.Contains(rows[i+1][2], c.row) {
+			t.Errorf("docs/vault.md: row %d of the ways does not name %s", i+1, c.row)
 		}
 		if !strings.Contains(page, c.page) {
 			t.Errorf("docs/vault.md «User page» does not name %q", c.page)

@@ -154,7 +154,7 @@ make fuzz           # 2 хв fuzz на ldapfilter/dn/ber
 - Ядро ставить печатку журналів саме під час старту: тест, що рахує рядки печаток, порівнює лише рядки після власного кроку, а не їхню кількість.
 - Сесія починає з неповної копії репозиторію: `make privacy` і `make secrets` її відхиляють (код 2). Спершу `git fetch --unshallow origin`.
 - Новий імпорт у `cmd/aldap-web` чи `cmd/aldapctl` (зокрема `golang.org/x/sys`) — новий рядок у `internal/licenses/licenses.go` і в обох макетах `admin-licenses.html`: `TestLicenses_CoverBinaries` падає лише в `make ci`, коли дійде до пакета `internal/licenses`; прогнати його відразу після імпорту.
-- Документ, який читає новий тест, — новий рядок у `scripts/changes.sh` (`TestDocsReadByCodeListed`), і його зміна запускає повний CI.
+- Документ, який читає новий тест, — рядок у переліку `scripts/changes.sh`: документ, пакет і назва тесту (`TestDocTests_Listed`, `TestDocsReadByCodeListed`). PR лише з документів, серед яких є такий, запускає лише ці тести. Документ-запис (`docs/AUDIT.md`, `docs/STATE.md`, `docs/DECISIONS.md`, `TASKS.md`) тест не читає: перелік чи таблиця, які звіряє тест, лежать у документі продукту.
 - Новий тест перевіряти навмисною поломкою кожного зміненого місця: зелений тест, цикл якого не має жодного проходу (хеші імен без `events.hash_accounts`), нічого не доводить.
 
 # Compact instructions

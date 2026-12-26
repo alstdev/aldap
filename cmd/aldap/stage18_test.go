@@ -317,35 +317,41 @@ func TestVersionInSync(t *testing.T) {
 	}
 }
 
-func docsOnly(t *testing.T, paths ...string) bool {
+// changeClass returns the two answers of scripts/changes.sh.
+func changeClass(t *testing.T, paths ...string) (docsOnly bool, docTests string) {
 	t.Helper()
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not available")
+	}
 	cmd := exec.CommandContext(t.Context(), "bash", append([]string{repoPath(t, "scripts", "changes.sh")}, paths...)...)
 	cmd.Stdin = strings.NewReader("")
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("changes.sh %v: %v", paths, err)
 	}
-	switch strings.TrimSpace(string(out)) {
-	case "docs_only=true":
-		return true
-	case "docs_only=false":
-		return false
+	m := regexp.MustCompile(`^docs_only=(true|false)\ndoc_tests=(.*)\n$`).FindStringSubmatch(string(out))
+	if m == nil || m[1] == "true" && m[2] != "" {
+		t.Fatalf("changes.sh %v: %q", paths, out)
 	}
-	t.Fatalf("changes.sh %v: %q", paths, out)
-	return false
+	return m[1] == "true", m[2]
+}
+
+func docsOnly(t *testing.T, paths ...string) bool {
+	t.Helper()
+	only, _ := changeClass(t, paths...)
+	return only
 }
 
 // TestChanges_Classify: documentation-only means every path is under docs/
 // or a .md file, and none of them is read by code.
 func TestChanges_Classify(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("bash not available")
-	}
 	cases := []struct {
 		paths []string
 		want  bool
 	}{
 		{[]string{"docs/cache.md"}, true},
+		{docRecords, true},
+		{[]string{"docs/AUDIT.md", "docs/vault.md"}, false},
 		{[]string{"SPEC.md", "docs/notify.md", "deploy/samba-dc/README.md"}, true},
 		{nil, false},
 		{[]string{"docs/cache.md", "cmd/aldap/main.go"}, false},
