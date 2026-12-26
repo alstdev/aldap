@@ -138,7 +138,8 @@ func TestStage38b_ToolsPinned(t *testing.T) {
 
 // TestStage38b_UnitLimits: the units of systemd and Podman bound the memory
 // and the tasks of the core and write no core dump: a dump would hold
-// passwords and keys.
+// passwords and keys. The unit of docs/podman.md that runs podman itself has
+// the same limits.
 func TestStage38b_UnitLimits(t *testing.T) {
 	for _, want := range []string{"\nLimitCORE=0\n", "\nMemoryMax=1G\n", "\nTasksMax=256\n", "\nEnvironment=GOMEMLIMIT=768MiB\n"} {
 		if !strings.Contains(systemdUnit, want) {
@@ -154,6 +155,17 @@ func TestStage38b_UnitLimits(t *testing.T) {
 		}
 		if env := strings.Join(unitKeys(t, unit)["[Container]Environment"], " "); !strings.Contains(env, "GOMEMLIMIT=768MiB") {
 			t.Errorf("%s: no GOMEMLIMIT: %q", unit, env)
+		}
+	}
+	runs := regexp.MustCompile(`(?m)^ExecStart=\S*podman run (?:.*\\\n)*.*$`).FindAllString(repoFile(t, "docs/podman.md"), -1)
+	if len(runs) == 0 {
+		t.Fatal("no unit with podman run found: the test does not read the document")
+	}
+	for _, run := range runs {
+		for _, want := range []string{" --memory=1g ", " --pids-limit=256 ", " --ulimit=core=0 ", " -e GOMEMLIMIT=768MiB "} {
+			if !strings.Contains(run, want) {
+				t.Errorf("docs/podman.md: a unit with podman run lacks %s", strings.TrimSpace(want))
+			}
 		}
 	}
 }

@@ -145,6 +145,12 @@ account with them before the password is checked (389 Directory Server:
 `unwillingToPerform`, `constraintViolation`, `noSuchObject` of PAM
 pass-through).
 
+## Versions of Active Directory
+
+The oldest supported domain controller runs Windows Server 2012 R2 (SPEC §43.4). Older ones are neither
+tested nor supported. Such a controller may offer AES-CBC cipher suites only; `aldap check --online` names
+the suite of every server.
+
 ## Transport
 
 - `ldap://` plain, `ldap://` + `starttls = true`, `ldaps://`. Default ports 389/636.

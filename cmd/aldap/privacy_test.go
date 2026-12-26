@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -233,5 +234,99 @@ func TestCheckPrivacy_Commits(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestScanScripts_PartOfTheHistory: the privacy check and the secret scan
+// refuse a copy of the repository without its older commits, which they could
+// not read, and say how to complete it.
+func TestScanScripts_PartOfTheHistory(t *testing.T) {
+	for _, tool := range []string{"bash", "git"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " not available")
+		}
+	}
+	home := t.TempDir()
+	env := append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "HOME="+home, "FORBIDDEN_TOKENS=", "ALLOWED_COMMIT_EMAILS=")
+	git := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-c", "user.name=test", "-c", "user.email=noreply@anthropic.com"}, args...)...)
+		cmd.Dir, cmd.Env = dir, env
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	full, shallow := filepath.Join(home, "full"), filepath.Join(home, "shallow")
+	if err := os.Mkdir(full, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git(full, "init", "-q")
+	for _, m := range []string{"first", "second"} {
+		git(full, "commit", "-q", "--allow-empty", "-m", m)
+	}
+	git(home, "clone", "-q", "--depth", "1", "file://"+filepath.ToSlash(full), shallow)
+	for _, script := range []string{"check-privacy.sh", "check-secrets.sh"} {
+		run := func(dir string) (string, int) {
+			cmd := exec.CommandContext(t.Context(), "bash", repoPath(t, "scripts", script), dir)
+			cmd.Env = env
+			out, err := cmd.CombinedOutput()
+			var ee *exec.ExitError
+			if err != nil && !errors.As(err, &ee) {
+				t.Fatal(err)
+			}
+			return string(out), cmd.ProcessState.ExitCode()
+		}
+		if out, code := run(shallow); code != 2 || !strings.Contains(out, "git fetch --unshallow") {
+			t.Errorf("%s of a part of the history: exit %d: %s", script, code, out)
+		}
+		if script == "check-privacy.sh" {
+			if out, code := run(full); code != 0 {
+				t.Errorf("%s of the full history: exit %d: %s", script, code, out)
+			}
+		}
+	}
+}
+
+// TestMakefile_NoVariableOfGo: the Makefile gives its values no name the go
+// command reads from the environment: with such a variable set outside, make
+// would hand its own value to every go it starts.
+func TestMakefile_NoVariableOfGo(t *testing.T) {
+	names := regexp.MustCompile(`(?m)^(?:export +|override +)*([A-Z][A-Z0-9_]*) *(?::|::|\?|\+)?=`).FindAllStringSubmatch(repoFile(t, "Makefile"), -1)
+	if len(names) < 10 {
+		t.Fatalf("%d variables found: the test does not read the Makefile", len(names))
+	}
+	out, err := exec.CommandContext(t.Context(), "go", "env").Output()
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, n := range names {
+		if regexp.MustCompile(`(?m)^(?:set )?` + n[1] + `=`).Match(out) {
+			t.Errorf("the variable %s of the Makefile is one of the go command", n[1])
+		}
+	}
+}
+
+// TestMakefile_VulnCoversModules: make vuln, which CI runs, audits every Go
+// module of the repository, the tools too: a scanner with a known flaw reads
+// every commit.
+func TestMakefile_VulnCoversModules(t *testing.T) {
+	recipe := match1(t, `(?m)^vuln:.*\n((?:\t.*\n)+)`, repoFile(t, "Makefile"), "make vuln")
+	if !strings.Contains(recipe, "$(GOVULN) ./...\n") {
+		t.Error("the product is not audited")
+	}
+	for _, pattern := range []string{"*/go.mod", "*/*/go.mod"} {
+		mods, err := filepath.Glob(filepath.Join(repoPath(t), pattern))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range mods {
+			dir, err := filepath.Rel(repoPath(t), filepath.Dir(m))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(recipe, "$(GOVULN) -C "+filepath.ToSlash(dir)+" ") {
+				t.Errorf("the module %s is not audited", dir)
+			}
+		}
 	}
 }

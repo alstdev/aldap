@@ -11,12 +11,19 @@
 # the check instead of passing it.
 #
 # Findings are printed redacted. Exit status: 0 clean, 1 findings or a failed
-# self-test, 2 usage error.
+# self-test, 2 usage error or a copy without the full history.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="$(cd "${1:-.}" && pwd)" || { echo "usage: $0 [REPO_DIR]" >&2; exit 2; }
 config="${here}/.gitleaks.toml"
+
+# A shallow clone has the latest commits only: a secret of an older one would
+# pass unseen.
+if [ "$(git -C "$repo" rev-parse --is-shallow-repository)" != false ]; then
+  echo "check-secrets: this copy of the repository lacks a part of the history; run: git fetch --unshallow" >&2
+  exit 2
+fi
 
 work="$(umask 077 && mktemp -d)"
 trap 'rm -rf "$work"' EXIT

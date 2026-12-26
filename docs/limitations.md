@@ -205,8 +205,9 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   budget of that person:** the pages and the applications share one counter (`account_directory`), so
   the directory does not lock the account, but Insigno closes the sign-ins of that person with the
   password of the directory everywhere until the lock ends. This holds for applications with
-  `auth = "upstream"` and for the transition period. Where a code is checked first, a wrong code never
-  reaches the directory and does not use up this counter. Keep the transition period short, and
+  `auth = "upstream"`, for the transition period, and in `standalone` for moved people until
+  `[migration] capture_until`. Where a code is checked first, a wrong code never
+  reaches the directory and does not use up this counter. Keep these periods short, and
   every way of `docs/AUDIT.md`, «Висновок», 1 closed while the user page faces the internet.
 - **A directory with an unusual lockout policy needs its own limits:** the defaults of
   `account_directory` fit a threshold of 5 or more and a counter that resets after at most 35
@@ -302,6 +303,34 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   server, a changed record) can still reach an internal address. Where the proxy may reach the
   internal network, its own rules have to refuse it (docs/vault.md, «Lists of breached passwords
   by link»).
+
+## Accepted deviations from the standard
+
+Insigno is checked against OWASP ASVS 5.0.0, level 2. The owner accepted these deviations (SPEC §43.10)
+until **2027-12-25** or until the yearly audit, whichever comes first; each is looked at again then.
+
+| Requirements | What remains | Why |
+|---|---|---|
+| 6.2.4, 6.2.12 | no list of breached passwords comes with Insigno, and the comparison can be switched off | the administrator chooses the source; without a list the console shows an alert, and while the comparison is off `aldap check` warns |
+| 6.3.3 | 2FA is optional for people | a decision of the organisation; the console always asks for it |
+| 6.5.2, 11.5.1 | the code of a link has 60 random bits and is kept as an HMAC | it is valid for 72 hours at most and for five attempts |
+| 11.2.2 | the data key of the store is replaced only by a new store | the halves of the key above it are replaced on their own |
+| 11.2.3 | an RSA key of 2048 bits is allowed | ECDSA P-256 is the default |
+| 11.4.1, 11.4.2 | the NT hash, only when switched on | MS-CHAPv2 does not work without it |
+| 12.1.2 | AES-CBC cipher suites in connections to the directory | a domain controller on Windows Server 2012 R2 may offer nothing newer |
+| 12.2.2 | the built-in certificate authority | for the internal network; a certificate of the organisation is a setting |
+| 12.3.1 | connections without encryption, only with a warning or a permission | some servers of an organisation offer nothing else |
+| 13.2.1 | a change of tokens once a year is advice | a token has scopes, networks and, where needed, a client certificate |
+| 6.3.1 | people behind a proxy that does not pass their addresses share one limit of wrong attempts: a stranger can close the page for everybody for a while | a mistake in the settings of the proxy does not stop the sign-in; the console shows an alert |
+| 14.3.1 | a page that lost its connection to the server stays on the screen until it is closed | a sign-out ends the session and replaces the page |
+
+Until the same date:
+
+- **Windows** stays experimental (SPEC §42.10): Insigno has not been tested there.
+- **The answer time of the user page in the transition period** depends on the directory (above, «By design»).
+
+The nightly checks of the branch `develop` start when their files reach `main` with version 1.0. Until then
+every pull request looks for known vulnerabilities of the dependencies.
 
 ## Agent build environment only
 

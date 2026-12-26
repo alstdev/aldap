@@ -6,16 +6,15 @@
 # web container (aldap-web: administrator panel, user page) and nothing of the core.
 # Verify DHI tags in https://hub.docker.com/hardened-images/catalog/ ; `docker login dhi.io` is required.
 
-ARG GO_MINOR=1.26
 # Pinned (docs/DECISIONS.md «DHI tags»), same defaults as build.sh (TestDHITagsPinned).
 ARG DHI_GOLANG_TAG=1.26.12-debian13-dev
 ARG DHI_STATIC_TAG=20250419-debian13
-# Base image digests (sha256:<64 hex>). build.sh resolves the digest of every
-# base image tag it pulls and passes it here, so the build uses exactly that
-# image (docs/release.md «Base images»); empty = the tag alone.
+# Digests of the DHI images (sha256:<64 hex>). build.sh resolves the digest of
+# each tag it pulls and passes it here, so the build uses exactly that image
+# (docs/release.md «Base images»); empty = the tag alone. The public golang
+# image has its digest in its FROM line, where Dependabot updates it.
 ARG DHI_GOLANG_DIGEST=
 ARG DHI_STATIC_DIGEST=
-ARG GOLANG_DIGEST=
 
 # ---------- build stage: DHI ----------
 FROM dhi.io/golang:${DHI_GOLANG_TAG}${DHI_GOLANG_DIGEST:+@${DHI_GOLANG_DIGEST}} AS build-dhi
@@ -35,7 +34,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     mkdir -p -m 0700 /out/state/var/lib/aldap /out/state/var/lib/aldap-seals /out/state/var/backups/aldap /out/state/run/aldap
 
 # ---------- build stage: plain ----------
-FROM golang:${GO_MINOR}-alpine${GOLANG_DIGEST:+@${GOLANG_DIGEST}} AS build-plain
+FROM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build-plain
 ARG VERSION=dev
 ARG COMMIT=none
 ARG DATE=unknown

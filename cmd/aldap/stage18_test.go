@@ -345,10 +345,10 @@ func TestChanges_Classify(t *testing.T) {
 		paths []string
 		want  bool
 	}{
-		{[]string{"docs/upstream.md"}, true},
-		{[]string{"README.md", "docs/limitations.md", "deploy/samba-dc/README.md"}, true},
+		{[]string{"docs/cache.md"}, true},
+		{[]string{"SPEC.md", "docs/notify.md", "deploy/samba-dc/README.md"}, true},
 		{nil, false},
-		{[]string{"docs/upstream.md", "cmd/aldap/main.go"}, false},
+		{[]string{"docs/cache.md", "cmd/aldap/main.go"}, false},
 		{[]string{"docs/config.md"}, false},
 		{[]string{"docs/podman.md"}, false},
 		{[]string{"docs/parity.md"}, false},
@@ -378,7 +378,7 @@ func TestDocsReadByCodeListed(t *testing.T) {
 	goRes := []*regexp.Regexp{
 		regexp.MustCompile(`"(?:\.\./)+((?:docs/)?[A-Za-z0-9_./-]+\.(?:md|ya?ml|json|html|css|js))"`),
 		regexp.MustCompile(`"docs",\s*((?:"[A-Za-z0-9_.-]+",?\s*)+)\)`),
-		regexp.MustCompile(`repoFile\(t, "([A-Za-z0-9_./-]+\.md)"\)`),
+		regexp.MustCompile(`(?:repoFile|docSection)\(t, "([A-Za-z0-9_./-]+\.md)"[,)]`),
 		regexp.MustCompile(`(?m)^//go:embed\s+(.+)$`),
 	}
 	trailingComment := regexp.MustCompile(`\s+#\s.*$`)
@@ -603,32 +603,74 @@ ports: ["127.0.0.1:6636:636"]`
 	}
 }
 
-// TestDockerfileBaseDigests: every base image of the Dockerfile but scratch
-// takes a digest build argument, and build.sh passes each of them.
+// TestDockerfileBaseDigests: a DHI base image takes a digest build argument,
+// and build.sh passes each of them; every other base image of every
+// Dockerfile has its digest in the FROM line, where Dependabot updates it.
+// The public golang image has the Go of go.mod.
 func TestDockerfileBaseDigests(t *testing.T) {
-	docker, build := repoFile(t, "Dockerfile"), repoFile(t, "build.sh")
+	build := repoFile(t, "build.sh")
 	from := regexp.MustCompile(`(?m)^FROM (\S+)`)
-	n := 0
-	for _, m := range from.FindAllStringSubmatch(docker, -1) {
-		if m[1] == "scratch" {
-			continue
-		}
-		d := regexp.MustCompile(`\$\{([A-Z_]+_DIGEST):\+@\$\{([A-Z_]+_DIGEST)\}\}$`).FindStringSubmatch(m[1])
-		if d == nil || d[1] != d[2] {
-			t.Errorf("FROM %s: no digest build argument", m[1])
-			continue
-		}
-		n++
-		if !strings.Contains(docker, "ARG "+d[1]+"=") {
-			t.Errorf("Dockerfile: no ARG %s before FROM", d[1])
-		}
-		if !strings.Contains(build, `--build-arg "`+d[1]+`=`) {
-			t.Errorf("build.sh does not pass %s", d[1])
+	arg := regexp.MustCompile(`\$\{([A-Z_]+_DIGEST):\+@\$\{([A-Z_]+_DIGEST)\}\}$`)
+	pinned := regexp.MustCompile(`^[a-z0-9./-]+:[\w.-]+@sha256:[0-9a-f]{64}$`)
+	found := map[string][]string{}
+	for _, f := range dockerfiles(t) {
+		docker := repoFile(t, f)
+		for _, m := range from.FindAllStringSubmatch(docker, -1) {
+			if m[1] == "scratch" {
+				continue
+			}
+			found[f] = append(found[f], m[1])
+			if !strings.HasPrefix(m[1], "dhi.io/") {
+				if !pinned.MatchString(m[1]) {
+					t.Errorf("%s: FROM %s has no digest of its own", f, m[1])
+				}
+				continue
+			}
+			d := arg.FindStringSubmatch(m[1])
+			if d == nil || d[1] != d[2] {
+				t.Errorf("%s: FROM %s: no digest build argument", f, m[1])
+				continue
+			}
+			if !strings.Contains(docker, "ARG "+d[1]+"=") {
+				t.Errorf("%s: no ARG %s before FROM", f, d[1])
+			}
+			if !strings.Contains(build, `--build-arg "`+d[1]+`=`) {
+				t.Errorf("build.sh does not pass %s", d[1])
+			}
 		}
 	}
-	if n != 4 {
-		t.Errorf("%d base images with a digest argument, want 4", n)
+	if len(found["Dockerfile"]) != 4 || len(found) != 4 {
+		t.Errorf("base images %v, want 4 in Dockerfile and one in each of 3 others", found)
 	}
+	if minor := match1(t, `(?m)^go (\d+\.\d+)`, repoFile(t, "go.mod"), "go of go.mod"); !strings.HasPrefix(goImage(t), "golang:"+minor+"-alpine@") {
+		t.Errorf("the image %s is not of go %s", goImage(t), minor)
+	}
+}
+
+// dockerfiles lists the Dockerfiles of the repository.
+func dockerfiles(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, pattern := range []string{"Dockerfile", "*/Dockerfile", "*/*/Dockerfile"} {
+		m, err := filepath.Glob(filepath.Join(repoPath(t), pattern))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range m {
+			rel, err := filepath.Rel(repoPath(t), f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, filepath.ToSlash(rel))
+		}
+	}
+	return out
+}
+
+// goImage is the golang image of the --plain build, tag and digest.
+func goImage(t *testing.T) string {
+	t.Helper()
+	return match1(t, `(?m)^FROM (golang:\S+) AS build-plain$`, repoFile(t, "Dockerfile"), "golang image of Dockerfile")
 }
 
 const fakeDigest = "sha256:" + "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
@@ -689,9 +731,9 @@ func runBuildScript(t *testing.T, inspectOut string, args []string, env ...strin
 	return string(l) + "\n--- output ---\n" + out.String(), string(bi), code
 }
 
-// TestBuildScript_PinsBaseDigests: build.sh builds by the digest of the pulled
-// tag (or the digest given), records it, and refuses a malformed or missing
-// digest without building.
+// TestBuildScript_PinsBaseDigests: build.sh builds --dhi by the digest of the
+// pulled tag (or the digest given) and --plain by the digest of Dockerfile,
+// records it, and refuses a malformed or missing digest without building.
 func TestBuildScript_PinsBaseDigests(t *testing.T) {
 	other := "sha256:" + strings.Repeat("0f", 32)
 	v := strings.TrimSpace(repoFile(t, "VERSION"))
@@ -702,36 +744,36 @@ func TestBuildScript_PinsBaseDigests(t *testing.T) {
 		want, base    []string
 	}{
 		{
-			name: "plain resolves the tag", inspect: "other/golang@" + other + "\ngolang@" + fakeDigest + "\n",
+			name: "plain takes the digest of Dockerfile", inspect: "golang@" + fakeDigest + "\n",
 			args: []string{"--plain"},
-			want: []string{"pull golang:1.26-alpine", "--build-arg GOLANG_DIGEST=" + fakeDigest, "--build-arg VERSION=v" + v,
+			want: []string{"pull " + goImage(t) + "\n", "--build-arg VERSION=v" + v,
 				"--target plain ", "-t aldap/aldap:v" + v + "-plain", "--target plain-web ", "-t aldap/aldap-web:v" + v + "-plain"},
-			base: []string{"golang:1.26-alpine@" + fakeDigest},
+			base: []string{goImage(t) + "\n"},
 		},
 		{
 			name: "dhi resolves both tags", inspect: "dhi.io/golang@" + fakeDigest + "\ndhi.io/static@" + fakeDigest + "\n",
 			args: []string{"--dhi"},
-			want: []string{"--build-arg DHI_GOLANG_DIGEST=" + fakeDigest, "--build-arg DHI_STATIC_DIGEST=" + fakeDigest, "--build-arg GOLANG_DIGEST= ",
+			want: []string{"--build-arg DHI_GOLANG_DIGEST=" + fakeDigest, "--build-arg DHI_STATIC_DIGEST=" + fakeDigest,
 				"--target dhi ", "tag aldap/aldap:v" + v + " aldap/aldap:latest", "--target dhi-web ", "tag aldap/aldap-web:v" + v + " aldap/aldap-web:latest"},
 			base: []string{"dhi.io/golang:", "dhi.io/static:"},
 		},
 		{
 			name: "given digest is pulled", inspect: "",
-			args: []string{"--plain"}, env: []string{"GOLANG_DIGEST=" + other},
-			want: []string{"pull golang:1.26-alpine@" + other, "--build-arg GOLANG_DIGEST=" + other},
-			base: []string{"golang:1.26-alpine@" + other},
+			args: []string{"--dhi"}, env: []string{"DHI_GOLANG_DIGEST=" + other, "DHI_STATIC_DIGEST=" + other},
+			want: []string{"-dev@" + other, "--build-arg DHI_GOLANG_DIGEST=" + other, "--build-arg DHI_STATIC_DIGEST=" + other},
+			base: []string{"dhi.io/golang:", "@" + other},
 		},
 		{
 			name: "one name for both images", inspect: "golang@" + fakeDigest + "\n",
 			args: []string{"--plain"}, env: []string{"WEB_IMAGE=aldap/aldap"}, code: 1,
 		},
 		{
-			name: "malformed digest", inspect: "golang@" + fakeDigest + "\n",
-			args: []string{"--plain"}, env: []string{"GOLANG_DIGEST=sha256:short"}, code: 1,
+			name: "malformed digest", inspect: "dhi.io/golang@" + fakeDigest + "\ndhi.io/static@" + fakeDigest + "\n",
+			args: []string{"--dhi"}, env: []string{"DHI_GOLANG_DIGEST=sha256:short"}, code: 1,
 		},
 		{
 			name: "no digest from the registry", inspect: "other/golang@" + other + "\n",
-			args: []string{"--plain"}, code: 1,
+			args: []string{"--dhi"}, code: 1,
 		},
 	}
 	for _, c := range cases {

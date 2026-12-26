@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.107.0]
+- The base images of the public build and of the test benches are pinned by digest in the Dockerfiles; Dependabot proposes the next digest. The build arguments `GO_MINOR` and `GOLANG_DIGEST` are gone.
+- `make vuln`, and with it CI, looks for known vulnerabilities in the build tools as well; three modules of the secret scanner are updated.
+- The secret scan and the privacy check refuse a copy of the repository without its full history.
+- `make` hands no value of its own to the `GOFLAGS` of the go command.
+- Documents: the conditions for a user page on the internet name the move from another directory (`[migration] capture_until`); the unit of `docs/podman.md` that runs `podman run` has limits of memory and tasks and writes no core dump; `docs/operations.md` lists every key, hash and salt, the standard behind the rules, and the logs of the web containers; `docs/limitations.md` lists the accepted deviations from OWASP ASVS; the oldest supported Active Directory is Windows Server 2012 R2.
+- **What to check during the update:**
+  - a unit of your own made after `docs/podman.md` «`podman run`»: add `--memory=1g --pids-limit=256 --ulimit=core=0 -e GOMEMLIMIT=768MiB`;
+  - while people move from another directory (`standalone`), keep the user page off the internet until `capture_until` has passed.
+
 ## [0.106.0]
 - **Old cipher suites of TLS are refused**: the LDAP listeners, the API, the user page and the console take AES-GCM and ChaCha20-Poly1305 only. `tls.legacy_ciphers = true`, for all or for one application, lets an old application connect with AES-CBC; the console and `aldap check` warn while it is on. Connections to directories work as before, and `aldap check --online` names the cipher suite of each server.
 - **The web containers open connections to the port of the core only**, where the Linux kernel can limit that (6.7 or newer). `aldapctl status` and «Overview» show it for each container.

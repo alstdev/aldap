@@ -1,8 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Samba AD DC for `make integration-samba` (test bench only, never production).
-# Ubuntu's Samba 4.19 package; the base is an ARG so a registry mirror can be used.
-ARG BASE=ubuntu:24.04
-FROM ${BASE}
+# Ubuntu's Samba 4.19 package; Dependabot updates the digest.
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 # An optional build secret `apt_ca` (a CA bundle) switches apt to HTTPS through a
 # TLS-intercepting proxy; without it the image's default sources are used.

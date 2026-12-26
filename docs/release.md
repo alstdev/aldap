@@ -63,11 +63,15 @@ files and `go.mod` in step. When the toolchain moves, move the golang tag with i
 ## Base images
 
 Every image build is pinned by digest. A digest (`sha256:…`) identifies the exact content of an
-image; a tag can be moved to other content by the registry, a digest cannot. `build.sh` pulls
-each base image by its tag, reads the digest of what it pulled and passes it as a build
-argument (`DHI_GOLANG_DIGEST`, `DHI_STATIC_DIGEST`, `GOLANG_DIGEST`), so `FROM` uses
-`<image>:<tag>@<digest>` and every stage of one build uses the same image. The pinned
-references are written to `dist/base-images.txt` (an artifact of the manual build), and the runtime base
+image; a tag can be moved to other content by the registry, a digest cannot.
+
+- **DHI images** (`--dhi`): `build.sh` pulls each by its tag, reads the digest of what it pulled and
+  passes it as a build argument (`DHI_GOLANG_DIGEST`, `DHI_STATIC_DIGEST`), so `FROM` uses
+  `<image>:<tag>@<digest>` and every stage of one build uses the same image.
+- **Public images** (`golang` of `--plain`, `ubuntu` of the test benches, the scanner): tag and digest
+  are in the `FROM` line. Dependabot proposes the next digest every week.
+
+The pinned references are written to `dist/base-images.txt` (an artifact of the manual build), and the runtime base
 is in the image labels `org.opencontainers.image.base.name` and
 `org.opencontainers.image.base.digest`:
 
@@ -75,7 +79,7 @@ is in the image labels `org.opencontainers.image.base.name` and
 docker image inspect --format '{{json .Config.Labels}}' aldap/aldap:latest
 ```
 
-A build therefore always starts from the current image of a pinned tag, with its security
+A DHI build therefore always starts from the current image of a pinned tag, with its security
 fixes, and records exactly which image that was. To rebuild from the same base images, pass the
 recorded digests: `DHI_GOLANG_DIGEST=sha256:… DHI_STATIC_DIGEST=sha256:… ./build.sh --dhi`; a
 malformed digest or one the registry does not have stops the build before it starts.

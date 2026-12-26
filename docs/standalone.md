@@ -505,7 +505,8 @@ follows the extension (`.ldif`, `.ldf`, `.csv`) or `--file-format`.
 
 SPEC §26.2. `[migration]` names the LDAP or AD server the own directory is moved from
 (docs/config.md). The server is only read: Insigno sends it binds and searches, never a change, and
-the account of `bind_dn` needs no right to change anything.
+the account of `bind_dn` needs no right to change anything. An AD server runs Windows Server 2012 R2 or
+newer.
 
 ```toml
 [migration]
@@ -607,6 +608,9 @@ of the server: in the bind of an application (profiles without 2FA) and on the u
   Insigno password and 2FA first.
 - After `capture_until`, or while the server does not answer, an account without an Insigno password
   does not sign in; it gets a password with a link (`aldapctl user link`).
+- Until that day passwords of the old directory are typed on the user page. Keep the page in the
+  internal network or behind the VPN of the organisation until then: a page that faces the internet
+  must have no way for a password of the directory (docs/vault.md, «User page»).
 - A user who already has an Insigno password, or an entry created here, is never checked on the
   server. The password of the server exists only in memory for the check.
 

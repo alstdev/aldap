@@ -9,13 +9,14 @@
 #                          --dhi when no image target is given (requires: podman login dhi.io)
 # An image target builds two images: the core (IMAGE: aldap, aldapctl) and the
 # web container (WEB_IMAGE: aldap-web).
-# Every base image is pulled by tag and built by digest: the digest of the pulled
-# tag is passed as a build argument and written to dist/base-images.txt.
+# Every base image is built by digest and written to dist/base-images.txt: the
+# --dhi images are pulled by tag, and the digest of the pulled tag is passed as
+# a build argument; the digest of the golang image of --plain is in Dockerfile.
 # The --dhi images are scanned for known vulnerabilities (Grype, pinned in
 # tools/grype/Dockerfile) before they are tagged latest, pushed or signed: a
 # critical or high finding with an available fix stops the build.
-# Env overrides: DHI_GOLANG_TAG, DHI_STATIC_TAG, DHI_GOLANG_DIGEST, DHI_STATIC_DIGEST,
-#   GOLANG_DIGEST (sha256:<64 hex>, used instead of the resolved digest), IMAGE, WEB_IMAGE, VERSION, NO_SIGN=1, PUSH=1,
+# Env overrides: DHI_GOLANG_TAG, DHI_STATIC_TAG, DHI_GOLANG_DIGEST, DHI_STATIC_DIGEST
+#   (sha256:<64 hex>, used instead of the resolved digest), IMAGE, WEB_IMAGE, VERSION, NO_SIGN=1, PUSH=1,
 #   COSIGN_KEY (key-based signature) or COSIGN_KEYLESS=1 (Sigstore OIDC, CI), both after PUSH=1,
 #   SCAN=1 (scan the --plain images too; the --dhi images are always scanned),
 #   ATTEST=1 (BuildKit provenance/SBOM attestations; needs a docker-container
@@ -28,7 +29,6 @@ WEB_IMAGE="${WEB_IMAGE:-aldap/aldap-web}"
 VERSION="${VERSION:-v$(tr -d '[:space:]' < VERSION)}"
 COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo none)"
 DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-GO_MINOR="$(sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p' go.mod 2>/dev/null || echo 1.26)"
 
 # DHI tags, pinned (docs/DECISIONS.md 2026-10-26 «DHI tags»): the golang patch release is
 # the go.mod toolchain; keep both in step with the Dockerfile ARGs (TestDHITagsPinned).
@@ -158,11 +158,17 @@ base_digest() {
   printf '%s\n' "$got"
 }
 
+# plain_base prints the golang image of the --plain build, tag and digest, as
+# its FROM line in Dockerfile has it.
+plain_base() {
+  sed -n 's/^FROM \(golang:[^ @]*@sha256:[0-9a-f]\{64\}\) AS build-plain$/\1/p' Dockerfile
+}
+
 docker_build() {
   local target="$1"
   need "$ENGINE"
   [ "$IMAGE" != "$WEB_IMAGE" ] || die "IMAGE and WEB_IMAGE name the same image"
-  local golang_digest="" dhi_golang_digest="" dhi_static_digest=""
+  local golang="" dhi_golang_digest="" dhi_static_digest=""
   mkdir -p dist
   : > dist/base-images.txt
   if [ "$target" = "dhi" ]; then
@@ -171,8 +177,9 @@ docker_build() {
     dhi_static_digest="$(base_digest "dhi.io/static:${DHI_STATIC_TAG}" "${DHI_STATIC_DIGEST:-}")" ||
       die "cannot pull dhi.io/static:${DHI_STATIC_TAG}. Set DHI_STATIC_TAG to a tag listed in the DHI catalog"
   else
-    golang_digest="$(base_digest "golang:${GO_MINOR}-alpine" "${GOLANG_DIGEST:-}")" ||
-      die "cannot pull golang:${GO_MINOR}-alpine"
+    golang="$(plain_base)"
+    [ -n "$golang" ] || die "no golang image pinned by digest in Dockerfile"
+    base_digest "${golang%@*}" "${golang#*@}" >/dev/null || die "cannot pull ${golang}"
   fi
   local extra=()
   if [ "$ENGINE" = "podman" ]; then
@@ -197,8 +204,6 @@ docker_build() {
       --build-arg "DHI_STATIC_TAG=${DHI_STATIC_TAG}" \
       --build-arg "DHI_GOLANG_DIGEST=${dhi_golang_digest}" \
       --build-arg "DHI_STATIC_DIGEST=${dhi_static_digest}" \
-      --build-arg "GOLANG_DIGEST=${golang_digest}" \
-      --build-arg "GO_MINOR=${GO_MINOR}" \
       --build-arg "VERSION=${VERSION}" \
       --build-arg "COMMIT=${COMMIT}" \
       --build-arg "DATE=${DATE}" \

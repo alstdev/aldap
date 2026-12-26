@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 38d, частина 5b: збірка й документи, версія 0.107.0 (2026-12-26)
+- N50–N55; `SPEC.md` §43.4, §43.10; документи за ASVS 11.1.1, 11.1.2, 14.2.4, 16.1.1. Етап 38d завершено: усі N1–N55 мають виправлення або записане рішення.
+- Публічні базові образи — тег і digest у `FROM`; новий Dockerfile без digest не проходить `TestDockerfileBaseDigests`. Після зміни версії Go в `go.mod` міняти й рядок `FROM golang`.
+- `make vuln` перевіряє й модуль `tools/`; новий модуль Go додати в цю ціль (`TestMakefile_VulnCoversModules`).
+- `make privacy` і `make secrets` у неповній копії репозиторію зупиняються: у сесії спершу `git fetch --unshallow origin`.
+- Новий ключ, хеш чи сіль — рядок у `docs/operations.md` «Keys and certificates»; новий прийнятий відступ — у `SPEC.md` §43.10, у `docs/limitations.md` і в `TestStage38d_AcceptedDeviations`.
+- Ручні кроки власника: контролер домену на Windows Server 2012 R2 (сценарій 485), перелік прав і власників на справжньому Windows (`docs/windows.md`).
+- Далі: Stage 38e — повторний аудит окремою сесією.
+
 ## Stage 38d, частина 5a: сервер і середовище, версія 0.106.0 (2026-12-26)
 - N45–N49; `SPEC.md` §43.3, §43.5, §42.10. Частину 38d-5 поділено на 5a і 5b.
 - Набори шифрів — лише з `internal/ciphers`: новий `tls.Config` бере `Modern()`, з'єднання з каталогом — `WithCBC()`; інакше падає `TestEveryTLSConfig_Suites`. Відмову старому клієнтові LDAP журнал називає рядком `TLS refused`.

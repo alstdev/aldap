@@ -18,12 +18,18 @@
 # other than generic examples.
 #
 # Output: "path:line: check" or "commit <hash>: check". The matched text is never
-# printed. Exit status: 0 clean, 1 findings, 2 usage error.
+# printed. Exit status: 0 clean, 1 findings, 2 usage error or a copy without the
+# full history (the commits it lacks would pass unseen).
 set -euo pipefail
 
 root="${1:-.}"
 [ -d "$root" ] || { echo "usage: $0 [DIR]" >&2; exit 2; }
 cd "$root"
+
+if git rev-parse --verify -q HEAD >/dev/null 2>&1 && [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+  echo "check-privacy: this copy of the repository lacks a part of the history; run: git fetch --unshallow" >&2
+  exit 2
+fi
 
 allowed_emails="${ALLOWED_COMMIT_EMAILS:-noreply@anthropic.com,noreply@github.com}"
 

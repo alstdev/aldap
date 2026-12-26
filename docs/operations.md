@@ -62,24 +62,41 @@ connection signed in with that password, and never in an application that asks f
 
 ## Keys and certificates
 
+The rules follow NIST SP 800-57 Part 1 Revision 5 (Recommendation for Key Management). The administrator of
+the server answers for the keys and for this list; the list is looked through with every version that adds
+or changes a key, and at the yearly audit.
+
+- One key has one use: a key of this list protects only what its row names. Keys of different uses are made
+  apart or derived with a label of their own.
+- A private key belongs to one process: the core, or the web container whose page it serves. The key of the
+  store belongs to the core alone. A shared secret (a token, the
+  secret of a webhook, the slot of a Keyholder) belongs to exactly two sides: every web container, script
+  and receiver gets its own.
+
 | Key | Algorithm | Where | Lifetime and change |
 |---|---|---|---|
 | Halves of the key of the store | 32 random bytes each; HKDF-SHA-256 | secret file; secret file or Keyholder | `aldapctl store rekey`: once a year, and at once when a half may have been read or a person who had access leaves |
-| Data key of the store | AES-256-GCM, 32 random bytes | in `vault.db`, wrapped by the key above | lives as long as the store: a re-key wraps it anew and does not change it |
-| Key of names and links in the store | HMAC-SHA-256, derived from the data key | not stored | with the data key |
+| Data key of the store | AES-256-GCM, 32 random bytes; seals every value of the store | in `vault.db`, wrapped by the key above | lives as long as the store: a re-key wraps it anew and does not change it |
+| Key of names and links in the store: codes of links, names in the log of actions, counters, technical sign-ins | HMAC-SHA-256, derived from the data key | not stored | with the data key |
 | CA of Insigno | ECDSA P-256 (`tls.key_type`: or RSA 2048), SHA-256 | `tls.ca_dir/ca.key`, `0600` | 10 years; a new CA is given to every application |
 | Certificates of the listeners, issued by that CA | as the CA | `tls.ca_dir` | 825 days; issued again `tls.auto_renew_before` (30 days) before the end |
 | Certificates of the organisation (`tls.mode = "external"`, the pages) | chosen by the organisation: ECDSA P-256 or RSA 2048 and more | files of the settings | renewed by the organisation; `cert_expiring` warns `tls.expiry_alert_before` (14 days) ahead |
 | Tokens of the API and of the web containers | 32 random bytes; compared as SHA-256 | secret files | once a year, and at once after a leak; a replaced token stops working after a reload |
 | Secret of a webhook | HMAC-SHA-256 | secret file | with the receiver, once a year |
 | Slot key of a Keyholder | HMAC-SHA-256, answer AES-256-GCM | secret file | by the rules of the Keyholder |
-| 2FA secrets of people | HMAC-SHA-1 of RFC 6238, 20 random bytes | in the store, sealed | until a reset |
-| Passwords of people | argon2id, a salt for each | in the store, sealed | until a change |
+| CA certificates Insigno trusts: of applications and API clients (`tls.client_ca`, `api.client_ca`), of the servers it connects to (every `tls_ca_file`, `vault.policy.breached_ca_file`), of the core in the web containers (`core_ca_file`) | chosen by the organisation; public, no secret | files of the settings | with the CA they come from; whoever can change such a file decides whom Insigno trusts |
+| 2FA secrets of people | HMAC-SHA-1 of RFC 6238, 20 random bytes | in the store, sealed | until a reset: when a phone is lost, changed or may have been read |
+| Passwords of people and of applications for one person | argon2id, 16 random bytes of salt for each | in the store, sealed | until a change |
+| Passwords moved from another directory (`standalone`) | as they came: salted SHA-1, SHA-256, SHA-512 (`{SSHA…}`), SHA-crypt, bcrypt, argon2 | in the store, sealed | until the first sign-in, which replaces them by argon2id |
+| Passwords of the service accounts of applications | argon2id: a hash in the settings, or one made in memory from a secret file | settings or secret file | with the application |
+| Emergency administrator: password and 2FA secret | argon2id; HMAC-SHA-1 of RFC 6238 | secret files | `aldapctl admin init` makes them anew: after every use, and when a person who knew them leaves |
 | NT hash, only when switched on | MD4 | in the store, sealed | with the password ([vault.md](vault.md) «NT hash») |
 | Key of a browser | ECDSA P-256, not exportable | in the browser; the public half in the core | a session, or a trusted browser until `trusted_browsers.idle` |
 | Sessions, forms, one-time challenges | 32 random bytes; kept as SHA-256 | memory of the core | `session_idle`, `session_max` |
+| Keys of one start: confirmation of a mass action, the codes accepted within `totp_reuse_window`, wrong passwords in the counters | HMAC-SHA-256 or SHA-256 with 32 random bytes | memory of the core | until the process stops |
 | Code of a one-time link | 60 random bits; kept as HMAC-SHA-256 | in the store | `[vault.link] ttl`, one use, `max_attempts` wrong codes |
-| Chains and seals of the logs | SHA-256 | in the store, in the file of events, `privacy.seal_dir` | the term of the log |
+| Salt of the names in events (`events.hash_accounts`) | SHA-256 | `events.salt_file`; without it random until a restart | kept: a new salt breaks the tie to older events. A hash with a salt that is known tells who is meant |
+| Chains and seals of the logs | SHA-256, no key | in the store, in the file of events, `privacy.seal_dir` | the term of the log |
 
 - Random values come from the operating system (`crypto/rand`).
 - TLS is 1.2 or 1.3 (`tls.min_version`). With TLS 1.2 Insigno takes and offers only suites with ECDHE and
@@ -87,9 +104,11 @@ connection signed in with that password, and never in an application that asks f
   domain controller on Windows Server 2012 R2 may offer nothing newer (`aldap check --online` names the suite
   of each server), and on the LDAP listeners and the API with `tls.legacy_ciphers = true`, for an old
   application; the console and `aldap check` warn while it is on.
+- SHA-256 without a key also names things: the content of a file, a certificate, a DN, a version of the
+  settings. It protects nothing there.
 - SHA-1 stays only in the codes of authenticator applications and in the comparison with lists of
-  breached passwords and with imported hashes; MD4 only in the NT hash. None of them protects a stored
-  password of Insigno.
+  breached passwords and with imported hashes; MD4 only in the NT hash. None of them protects a
+  password set in Insigno.
 - The yearly changes are a recommendation: nothing stops working after a year.
 - A key is made by Insigno (`aldapctl store init`, the first start) or with a generator of the operating
   system, is kept in a file only its account reads, and never goes to a log, a mail or a repository.
@@ -105,8 +124,8 @@ connection signed in with that password, and never in an application that asks f
 | Class | What | Rules |
 |---|---|---|
 | **Secret** | passwords and their hashes, 2FA secrets, NT hashes, keys, tokens, codes of links, session cookies, passwords in secret files | never in a log, an event, an answer of the API, a copy of data or a diagnostic file; sealed in the store; answers are `no-store` |
-| **Personal, restricted** | date of birth, the sign-in history, addresses, browsers, the log of actions, requests and data breaches, values before and after a change | the sign-in history for every role of the console that helps people, the rest for the role `admin` ([privacy.md](privacy.md)); views and exports are recorded; a term for each |
-| **Personal** | name, login, mail, groups, fields of the directory | the roles of the console; applications get only the attributes of their profile |
+| **Personal, restricted** | the sign-in history, addresses, browsers, the log of actions, requests and data breaches, values before and after a change | the sign-in history for every role of the console that helps people, the rest for the role `admin` ([privacy.md](privacy.md)); views and exports are recorded; a term for each |
+| **Personal** | name, login, mail, date of birth, groups, fields of the directory | every role of the console; only the role `admin` changes the date of birth; applications get only the attributes of their profile |
 | **Internal** | settings, addresses of servers, events without personal data, states and counters | administrators; part of it opens only with the permission of the server |
 | **Open** | the look of the sign-in page, the CA certificate | shown without a sign-in |
 
@@ -117,7 +136,9 @@ every class: a copy is protected like the store, and its key halves are kept apa
 
 | Log | Holds | Term | Who reads it |
 |---|---|---|---|
-| Log of the process (`[log]`) | starts, errors, warnings; names and addresses where an error needs them | set by the system that collects it (journald, the engine of the containers): 90 days are enough to look into a case | administrators of the server |
+| Log of the core (`server.log_level`, `server.log_format`: text or JSON lines) | starts, errors, warnings; names and addresses where an error needs them | set by the system that collects it (journald, the engine of the containers): 90 days are enough to look into a case | administrators of the server |
+| Log of a web container (`aldap-web`: JSON lines on the error output) | starts; refused requests with the address of the browser and the path of the page; calls the core did not answer, whose address can hold the identifier of an account or the text of a search; no password, code or content of a form | set by the engine of the containers, as above | administrators of the server |
+| Recording of the searches of an application (`[profile.<name>.record]`, off by default) | the searches: base, filter, attributes, the DNs of the answers; names and mail addresses can stand in a filter, passwords are replaced by `***` ([record.md](record.md)) | `max_files` files of `max_size_mb`; made for a check, deleted by hand after it | the account of the server (`0600`) |
 | `[events.file]` | events with names and addresses | `max_files` files of `max_size_mb`; a term in days is kept by the system that collects them | the account of the server (`0600`) |
 | `[events.stdout]`, `[events.syslog]`, `[[events.webhook]]` | the same events | set by the receiver | by the rules of the receiver |
 | Sign-in history in the store | sign-ins, refusals, locks | `privacy.signin_history_days` (90) | the console, every view of a person recorded |

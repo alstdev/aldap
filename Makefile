@@ -7,7 +7,9 @@ VERSION     ?= v$(strip $(file < VERSION))
 COMMIT      ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 DATE        ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS     := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DATE)
-GOFLAGS     := -trimpath -buildvcs=false
+# Not GOFLAGS: a variable of the environment with that name belongs to the go
+# command, and make would hand this value to every go it starts.
+BUILD_FLAGS := -trimpath -buildvcs=false
 # Binaries are static (CGO_ENABLED=0); tests need cgo for -race.
 
 DIST        := dist
@@ -56,27 +58,27 @@ build: ## Build binaries for all platforms into dist/
 	@for p in $(PLATFORMS); do \
 	  os=$${p%/*}; arch=$${p#*/}; ext=""; [ "$$os" = "windows" ] && ext=".exe"; \
 	  echo "building $$os/$$arch"; \
-	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldap_$${os}_$${arch}$$ext ./cmd/aldap || exit 1; \
-	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldapctl_$${os}_$${arch}$$ext ./cmd/aldapctl || exit 1; \
+	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(BUILD_FLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldap_$${os}_$${arch}$$ext ./cmd/aldap || exit 1; \
+	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(BUILD_FLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldapctl_$${os}_$${arch}$$ext ./cmd/aldapctl || exit 1; \
 	done
 	@for p in $(WEB_PLATFORMS); do \
 	  os=$${p%/*}; arch=$${p#*/}; \
 	  echo "building aldap-web $$os/$$arch"; \
-	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldap-web_$${os}_$${arch} ./cmd/aldap-web || exit 1; \
+	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(BUILD_FLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldap-web_$${os}_$${arch} ./cmd/aldap-web || exit 1; \
 	done
 
 .PHONY: windows-ctl
 windows-ctl: ## Cross-compile and vet aldapctl for windows/amd64 (tests compiled too)
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(GOFLAGS) -o /dev/null ./cmd/aldapctl
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(BUILD_FLAGS) -o /dev/null ./cmd/aldapctl
 	GOOS=windows GOARCH=amd64 go vet ./cmd/aldapctl/ ./cmd/aldap/ ./internal/api/ ./internal/store/
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o /dev/null ./cmd/aldapctl/
 
 .PHONY: build-local
 build-local: ## Build for current platform into dist/
 	@mkdir -p $(DIST)
-	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldap ./cmd/aldap
-	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldapctl ./cmd/aldapctl
-	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldap-web ./cmd/aldap-web
+	CGO_ENABLED=0 go build $(BUILD_FLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldap ./cmd/aldap
+	CGO_ENABLED=0 go build $(BUILD_FLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldapctl ./cmd/aldapctl
+	CGO_ENABLED=0 go build $(BUILD_FLAGS) -ldflags '$(LDFLAGS)' -o $(DIST)/aldap-web ./cmd/aldap-web
 
 .PHONY: test
 test: ## Unit tests with race detector and coverage gate
@@ -96,7 +98,7 @@ integration: ## Integration tests against in-memory LDAP and e2e clients
 # Linux server"): the test starts a standalone daemon on 127.0.0.1 and the
 # image in the host network; SSSD reads users, groups and SSH keys from it,
 # OpenSSH signs them in. LINUX_BUILD_FLAGS passes extra docker build flags
-# (a proxy, an apt CA as the build secret apt_ca, another BASE).
+# (a proxy, an apt CA as the build secret apt_ca).
 LINUX_IMAGE ?= aldap-linux-client:test
 LINUX_BUILD_FLAGS ?=
 integration-linux: ## Integration tests of a Linux server (SSSD, OpenSSH) in Docker
@@ -157,8 +159,9 @@ vet: ## go vet
 	go vet ./...
 
 .PHONY: vuln
-vuln: ## govulncheck
+vuln: ## govulncheck: the product and the tools of tools/go.mod
 	$(GOVULN) ./...
+	$(GOVULN) -C tools tool
 
 .PHONY: licenses
 licenses: ## Check dependency licenses and regenerate THIRD_PARTY_LICENSES.md

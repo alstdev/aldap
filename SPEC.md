@@ -570,7 +570,7 @@ OpenAPI 3.1 у `docs/openapi.yaml` (нормативний; код і тести
 `Dockerfile` — multi-stage:
 - build: `dhi.io/golang:<GO_MINOR>-debian13-dev` (тег параметризований `ARG DHI_GOLANG_TAG`), `CGO_ENABLED=0`;
 - runtime: `dhi.io/static:<DHI_STATIC_TAG>` (ARG), non-root, `COPY --chown=65532:65532`, `HEALTHCHECK` через `aldap check --quick` (не потребує shell), `VOLUME /etc/aldap /var/lib/aldap`, `EXPOSE` не фіксуємо (порти з профілів).
-`build.sh --dhi` вимагає попереднього `docker login dhi.io`; `--plain` — `golang:1.x-alpine` + `scratch` для локальних тестів; `--windows`, `--linux` — бінарники; `--all`.
+`build.sh --dhi` вимагає попереднього `docker login dhi.io`; `--plain` — `golang:1.x-alpine` (тег і digest — у рядку `FROM`) + `scratch` для локальних тестів; `--windows`, `--linux` — бінарники; `--all`.
 Теги DHI на момент написання підлягають перевірці в каталозі `https://hub.docker.com/hardened-images/catalog/` — скрипт приймає їх як змінні `DHI_GOLANG_TAG`, `DHI_STATIC_TAG` і виводить підказку, якщо pull не вдався.
 
 ### 10.3 compose
@@ -1042,7 +1042,7 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с; приймається лише п�
 ## 24. Розгортання (доповнення до §10)
 
 ### 24.1 Образи
-- `aldap` (ядро, `aldapctl`) і `aldap-web` — з одного `Dockerfile`, DHI: збірка у `-dev`, виконання у `static`; користувач 65532; оболонки немає. Базові образи релізної збірки закріплені за digest.
+- `aldap` (ядро, `aldapctl`) і `aldap-web` — з одного `Dockerfile`, DHI: збірка у `-dev`, виконання у `static`; користувач 65532; оболонки немає. Базові образи закріплені за digest: публічні, зокрема стендів, — просто в `FROM`, їх оновлює Dependabot; DHI — `build.sh` під час складання.
 - Перевірка стану без оболонки: `aldap check --quick`, `aldap-web healthcheck`.
 - `aldap-web healthcheck` з власним TLS не залежить від імен у сертифікаті й від `base_url`: ім'я для перевірки береться з сертифіката `[tls] cert`, який завантажив контейнер (перше DNS-ім'я, інакше перша IP-адреса), і сервер має віддати саме цей сертифікат (звірка байт у байт). Без `InsecureSkipVerify` і без нових ключів. За зворотним проксі в сертифікаті вебконтейнера — ім'я, за яким до нього звертається проксі (ім'я контейнера чи сервісу); публічний домен — лише коли браузери звертаються до контейнера напряму (`docs/web.md`).
 

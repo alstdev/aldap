@@ -8,7 +8,7 @@ Insigno (technical name `aldap`: the commands, the containers, the settings and 
 | `vault` | also keeps Insigno passwords and passwords of applications, which people set on the user page, so applications work while the directory does not answer |
 | `standalone` | is the directory itself: users, groups and units, moved from another directory if there is one |
 
-Insigno never writes to the upstream directory.
+Insigno never writes to the upstream directory. With Active Directory it needs domain controllers on Windows Server 2012 R2 or newer.
 
 **Windows:** Insigno on Windows is experimental: it has not been tested on Windows and is not recommended for production. The checklist is in `docs/windows.md`.
 

@@ -50,9 +50,10 @@ updates:
 
   # Base images of the Dockerfiles (the product image and the test benches
   # of Samba and of a Linux server) and the vulnerability scanner of the
-  # images (tools/grype, by digest). The tags of the base images come from
-  # build arguments; build.sh pins every build to the digest of the pulled tag
-  # (docs/release.md «Base images»).
+  # images (tools/grype). Tag and digest are in the FROM lines. Not the images
+  # of dhi.io: their tags come from build arguments, which are not updated, and
+  # build.sh pins every build to the digest of the pulled tag (docs/release.md
+  # «Base images»).
   - package-ecosystem: docker
     directories: [/, /deploy/samba-dc, /deploy/linux-client, /tools/grype]
     target-branch: develop

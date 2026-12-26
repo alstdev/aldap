@@ -206,6 +206,7 @@ SyslogIdentifier=%N
 ExecStart=/usr/bin/podman run --cidfile=/run/user/1001/%N.cid --cgroups=split --rm --replace -d \
     --name aldap-app --sdnotify=conmon --network=pasta \
     --read-only --cap-drop=all --security-opt=no-new-privileges \
+    --memory=1g --pids-limit=256 --ulimit=core=0 -e GOMEMLIMIT=768MiB \
     --userns=keep-id:uid=65532,gid=65532 \
     --tmpfs /run/aldap:rw,size=8m,mode=0700,U \
     -v /home/aldap/.config/aldap:/etc/aldap:ro,Z -v aldap-state:/var/lib/aldap:U,Z \
