@@ -642,6 +642,9 @@ func TestDockerfileBaseDigests(t *testing.T) {
 	if len(found["Dockerfile"]) != 4 || len(found) != 4 {
 		t.Errorf("base images %v, want 4 in Dockerfile and one in each of 3 others", found)
 	}
+	if bench := repoFile(t, "deploy/samba-dc/compose.yml"); strings.Contains(bench, "args:") {
+		t.Error("the Samba bench passes a build argument its Dockerfile does not have")
+	}
 	if minor := match1(t, `(?m)^go (\d+\.\d+)`, repoFile(t, "go.mod"), "go of go.mod"); !strings.HasPrefix(goImage(t), "golang:"+minor+"-alpine@") {
 		t.Errorf("the image %s is not of go %s", goImage(t), minor)
 	}

@@ -7,8 +7,6 @@ name: aldap-samba
 x-dc: &dc
   build:
     context: .
-    args:
-      BASE: ${SAMBA_BASE:-ubuntu:24.04}
     secrets: [apt_ca]
   image: aldap-samba-dc:bench
   domainname: test.aldap
