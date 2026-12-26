@@ -210,13 +210,17 @@ type adminDaemon struct {
 	bus    *events.Bus
 	socket string
 	url    string
+	// now is the time of the console.
+	now time.Time
 }
 
 func newAdminDaemon(t *testing.T, w config.Web) *adminDaemon {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 	bus := events.NewBus(events.Options{Host: "h", BufferSize: 1000, Logger: log})
-	web := webapi.New(webapi.Options{Mode: "proxy", Events: bus, Logger: log})
+	// The clock stands still: a code of 2FA is good for the whole test.
+	now := time.Now()
+	web := webapi.New(webapi.Options{Mode: "proxy", Events: bus, Logger: log, Now: func() time.Time { return now }})
 	if err := web.Configure(w, config.Default().Ratelimit, config.TOTP{}, secret.Default); err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +233,7 @@ func newAdminDaemon(t *testing.T, w config.Web) *adminDaemon {
 	if err := srv.Configure(a, secret.Default); err != nil {
 		t.Fatal(err)
 	}
-	d := &adminDaemon{web: web, bus: bus}
+	d := &adminDaemon{web: web, bus: bus, now: now}
 	sockDir, err := os.MkdirTemp("", "actl")
 	if err != nil {
 		t.Fatal(err)
@@ -350,7 +354,7 @@ func TestAdminInit_TOTPShow_Login(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code := totp.Code(sec, totp.Step(time.Now()))
+	code := totp.Code(sec, totp.Step(d.now))
 	if got := d.login(t, "rescue", adminTestPassword+"x", code); got != http.StatusUnauthorized {
 		t.Fatalf("wrong password: %d", got)
 	}

@@ -448,6 +448,7 @@ func TestDirectoryPasswordNeverStored(t *testing.T) {
 // refused, and the same string is accepted again from the same address
 // within totp_reuse_window.
 func TestOwnPassword_TOTP(t *testing.T) {
+	clk := privacyClock(t)
 	r, ctl := startLocal(t, neighborCodes, "second_factor = \"totp\"\ntotp_reuse_window = \"8h\"\n")
 	ctx := context.Background()
 	r.setOwnPassword(t, "alice.adams", aliceOwn)
@@ -457,7 +458,7 @@ func TestOwnPassword_TOTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	step := totp.Step(time.Now())
+	step := totp.Step(clk.now())
 	// Enrolment uses the previous step, so the current one is free.
 	if err := pw.EnrollTOTP(r.ownAccount(t, "alice.adams"), secret, totp.Code(secret, step-1), "alice.adams", vault.OriginSelf); err != nil {
 		t.Fatal(err)
@@ -477,7 +478,7 @@ func TestOwnPassword_TOTP(t *testing.T) {
 	if err := r.userBind(t, "bob.brown@test.aldap", bobOwn+"123456"); ldapCode(err) != ldap.LDAPResultInvalidCredentials {
 		t.Fatalf("account without 2FA: %v", err)
 	}
-	good := aliceOwn + totp.Code(secret, totp.Step(time.Now())+1)
+	good := aliceOwn + totp.Code(secret, totp.Step(clk.now())+1)
 	if err := r.userBind(t, "alice.adams@test.aldap", good); err != nil {
 		t.Fatalf("password and code: %v", err)
 	}
@@ -687,6 +688,7 @@ func TestOwnPassword_UsersRefusals(t *testing.T) {
 // passwords, the code of a link and a 2FA secret appear in no log line,
 // event, API answer about users, configuration dump or store backup.
 func TestNoSecretsInOutput_OwnPasswords(t *testing.T) {
+	clk := privacyClock(t)
 	r, ctl := startLocal(t, neighborCodes, "second_factor = \"totp\"\n")
 	ctx := context.Background()
 	pw := r.d.state.vault.pw
@@ -705,7 +707,7 @@ func TestNoSecretsInOutput_OwnPasswords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	step := totp.Step(time.Now())
+	step := totp.Step(clk.now())
 	if err := pw.EnrollTOTP(a, secret, totp.Code(secret, step-1), "alice.adams", vault.OriginSelf); err != nil {
 		t.Fatal(err)
 	}

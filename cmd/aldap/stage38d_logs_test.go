@@ -425,16 +425,16 @@ func TestStage38d_SealAhead(t *testing.T) {
 			r, clk, us, dir := sealedApp(t, "ann")
 			waitFor(t, func() bool { return len(sealLines(t, dir)) >= 1 })
 			add(t, r, clk, us[0].ID, dir)
-			before := len(sealLines(t, dir))
 			for range 3 {
 				clk.add(sealEvery)
 				if err := r.controller().CardViewed(logCtx(), us[0].ID); err != nil {
 					t.Fatal(err)
 				}
 				r.d.state.seals.pass()
-			}
-			if got := sealLines(t, dir); len(got) != before+3 {
-				t.Errorf("%d seals in three hours: %q", len(got)-before, got)
+				// The start of the core may have written one more by itself.
+				if got := sealLines(t, dir); !strings.HasPrefix(got[len(got)-1], clk.now().UTC().Format(time.RFC3339)) {
+					t.Errorf("no seal of an hour with a new record: %q", got)
+				}
 			}
 			out := verified(t, r)
 			if out.OK || out.Mismatches[0].Log != api.LogOfSeals || out.Mismatches[0].Reason != chain.Ahead {
@@ -456,7 +456,7 @@ func TestStage38d_SealAhead(t *testing.T) {
 func TestStage38d_FormerSeals(t *testing.T) {
 	r, clk, us, dir := sealedApp(t, "ann")
 	v := r.d.state.vault
-	r.d.state.seals.pass()
+	r.d.state.seals.stop() // the file is of the core below
 	if err := r.controller().CardViewed(logCtx(), us[0].ID); err != nil {
 		t.Fatal(err)
 	}
@@ -505,17 +505,17 @@ func TestStage38d_LockedStore(t *testing.T) {
 	r.d.state.seals.pass()
 	r.d.stop()
 	r.d.state.close()
+	before := sealLines(t, dir)
 
 	srv.SetMode(khtest.Refuse)
 	r2 := restart(t, r)
 	ctl := r2.controller()
 	waitFor(t, func() bool { return ctl.StoreStatus().Reason == "keyholder_refused" })
-	before := sealLines(t, dir)
 	r2.d.state.bus.Flush()
 	r2.d.state.seals.pass()
-	got := sealLines(t, dir)
-	if len(got) != len(before)+1 || !slices.Equal(sealedLogs(got[len(got)-1]), []string{"events"}) {
-		t.Errorf("the seals: %q", got[len(before):])
+	got := sealLines(t, dir)[len(before):]
+	if len(got) == 0 || slices.ContainsFunc(got, func(line string) bool { return !slices.Equal(sealedLogs(line), []string{"events"}) }) {
+		t.Errorf("the seals: %q", got)
 	}
 	if out, err := ctl.VerifyPrivacyLog(context.Background()); err == nil {
 		t.Errorf("the logs of a locked store are checked: %+v", out)

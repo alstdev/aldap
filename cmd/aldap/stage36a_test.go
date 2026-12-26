@@ -59,13 +59,14 @@ func (r *running) oldPassword(t *testing.T, name, password string) {
 // with the separator signs in once and must then be changed, which the
 // user page says.
 func TestStage36a_Separator(t *testing.T) {
+	clk := privacyClock(t)
 	r, ctl := startLocal(t, neighborCodes, "second_factor = \"totp\"\n")
 	ctx := context.Background()
 	const bobOld = "Bob-Old-Passw0rd-9@"
 	r.setOwnPassword(t, "alice.adams", aliceOwn)
 	r.oldPassword(t, "bob.brown", bobOld)
 	pw := r.d.state.vault.pw
-	step := totp.Step(time.Now())
+	step := totp.Step(clk.now())
 	secrets := map[string][]byte{}
 	for _, name := range []string{"alice.adams", "bob.brown"} {
 		secret, err := totp.NewSecret()
