@@ -5,9 +5,10 @@ import (
 	"strings"
 )
 
-// This file: who may reach the store on Windows, where files have an
-// access control list instead of a mode (SPEC §16.1, §42.10). The check
-// reads the text form of the list (SDDL), so its tests run everywhere.
+// This file: who may reach the store and the halves of its key on Windows,
+// where files have an owner and an access control list instead of a mode
+// (SPEC §16.1, §42.10). The check reads the text form of both (SDDL), so
+// its tests run everywhere.
 
 // privateSDDL is the access control list of a directory Insigno creates on
 // Windows: the system and the administrators, nobody inherited from the
@@ -21,6 +22,50 @@ const (
 	serviceSID      = "S-1-5-80-"
 	serviceSIDParts = 5
 )
+
+// aclHint and ownerHint are the commands that give a path the list and the
+// owner Insigno expects.
+const (
+	aclHint   = `icacls "%s" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F`
+	ownerHint = `icacls "%s" /setowner *S-1-5-32-544`
+)
+
+// checkReach refuses a path on Windows that others can reach or own.
+func checkReach(path string) error {
+	sddl, err := descriptorOf(path)
+	if err != nil {
+		return fmt.Errorf("%s: its owner and access control list cannot be read: %w", path, err)
+	}
+	return checkDescriptor(path, sddl)
+}
+
+// checkDescriptor is checkReach for the descriptor of path in text form.
+func checkDescriptor(path, sddl string) error {
+	if owner := sddlOwner(sddl); owner == "CO" || owner == "S-1-3-0" || !trustedSID(owner) {
+		if owner == "" {
+			owner = "nobody known"
+		}
+		return fmt.Errorf("%s: it belongs to %s; only SYSTEM, Administrators and the account of the service may own it, because an owner can always change who has access (%s): %w",
+			path, owner, fmt.Sprintf(ownerHint, path), ErrPermissions)
+	}
+	if err := checkSDDL(sddl); err != nil {
+		return fmt.Errorf("%s: %w (%s): %w", path, err, fmt.Sprintf(aclHint, path), ErrPermissions)
+	}
+	return nil
+}
+
+// sddlOwner returns the owner sddl names; "" without one. The owner is the
+// first part: "O:<sid>" up to the next part, "G:", "D:" or "S:".
+func sddlOwner(sddl string) string {
+	rest, ok := strings.CutPrefix(sddl, "O:")
+	if !ok {
+		return ""
+	}
+	if i := strings.IndexByte(rest, ':'); i > 0 {
+		return rest[:i-1]
+	}
+	return rest
+}
 
 // checkSDDL refuses an access control list that lets in anybody but the
 // system, the administrators and the account of a service. It lets in

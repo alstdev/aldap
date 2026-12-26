@@ -311,6 +311,9 @@ type Overview struct {
 	Keys []KeyNote `json:"keys,omitempty"`
 	// KeyExchange counts the client TLS handshakes of the last day.
 	KeyExchange KeyExchangeDay `json:"key_exchange"`
+	// WebContainers tells what of the outgoing connections of each web
+	// container is limited; for the role admin.
+	WebContainers []WebContainer `json:"web_containers,omitempty"`
 	// CopyOnRefusal: the applications whose directory refuses the
 	// service account keep signing in from their copies.
 	CopyOnRefusal bool `json:"copy_on_refusal"`
@@ -361,6 +364,14 @@ const (
 	CauseServiceBind  = "service_bind"
 	CauseStrongerAuth = "stronger_auth"
 )
+
+// WebContainer is a web container and the limit of its outgoing
+// connections: tcp_udp, tcp or none.
+type WebContainer struct {
+	Name   string `json:"name"`
+	App    string `json:"app"`
+	Egress string `json:"egress"`
+}
 
 // KeyExchangeDay counts the client TLS handshakes of the last day by kind
 // of key exchange.

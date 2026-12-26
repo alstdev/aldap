@@ -84,6 +84,9 @@ type Backend interface {
 	Replicas() []ReplicaStatus
 	// Alerts lists the alerts that hold now (SPEC §42.2).
 	Alerts() []Alert
+	// WebContainers lists what of the outgoing connections of each web
+	// container is limited (SPEC §43.5).
+	WebContainers() []WebContainer
 	// Held returns the snapshot of a profile held by the sync guard
 	// (ErrNotHeld when none).
 	Held(profile string) (HeldSnapshot, error)

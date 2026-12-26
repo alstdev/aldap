@@ -254,6 +254,44 @@ check fails until the server is restarted with the new one.
 The answer says that the listener works. It does not say that the core answers: without the core
 the panel starts, writes a warning to the log and shows «The service is not available right now» on its pages.
 
+## Outgoing connections
+
+The web container connects to the core and to nothing else. Whoever takes it over must not be able to send
+what people type to another host, so the way out is closed twice.
+
+**The program closes it itself.** After it has opened its port and before the first request, `aldap-web`
+tells the Linux kernel to refuse its new connections to any port but that of `core_url`. It uses Landlock and
+a filter of system calls, which only take rights away, so the container needs none for it. The limit holds
+for the whole process until it ends.
+
+| Linux kernel of the server | New connections over TCP | UDP | «Overview» of the console, `aldapctl status` |
+|---|---|---|---|
+| older than 6.7, or without Landlock | not limited | not limited | not limited; the log of the container has a warning |
+| from 6.7 | the port of the core | not limited | the port of the core, except UDP |
+| with Landlock version 10 or later | the port of the core | DNS (port 53), when `core_url` has a name | the port of the core |
+
+- Sockets of other protocols (MPTCP, SCTP, SMC) and `io_uring` are refused as well.
+- The rule knows the port, not the address: the same port of another host stays open. The network below
+  closes that.
+- A security profile of your own for the container has to allow the calls `landlock_create_ruleset`,
+  `landlock_add_rule`, `landlock_restrict_self` and `seccomp`; the default one of Docker and Podman and
+  `deploy/seccomp.json` do.
+
+**The network of the examples closes it too.** In `deploy/compose` the pages are in networks without
+address translation (`enable_ip_masquerade: "false"`): browsers come in through the published port, and an
+answer from outside never comes back to a connection the container starts. `dns: ["127.0.0.1"]` keeps the
+names of the example and sends no other name to a DNS server, for names can carry data as well.
+
+- Such a network does not stop single UDP packets on their way out. Where the kernel does not limit UDP, a
+  rule of the firewall of the server closes that, for example in the chain `DOCKER-USER` for the subnets of
+  the networks `panel` and `users`.
+- A reverse proxy that runs as a container in one of these networks has no way out either. Give it a
+  network of its own as well, for example to renew its certificates.
+- Rootless Podman needs `internal: true` instead: `docs/podman.md` «The pages under Podman».
+
+`scripts/check-compose-egress.sh` starts the examples and checks both sides; CI runs it for every pull
+request.
+
 ## Languages, themes, time
 
 - Languages: English and Ukrainian. The first visit follows `Accept-Language`; a choice in the menu
@@ -1080,6 +1118,7 @@ panel.
 | `admin` | web container | `panel`, `web` | the token of the panel, its certificate and key, the CA certificate of the core |
 | `aldapctl` | core | none | nothing of its own: one-time commands that create the store and the files of the emergency administrator; started by `compose run` only |
 
+- The networks of the browsers give the containers no way out of the server («Outgoing connections»).
 - The network `web` joins the panel and the core and has no route outside. The API of the core
   for the panel listens on the address of the core in this network alone (`web.listen`, the
   `ipv4_address` of the service `aldap`): the network `apps` does not reach it, and it is not
@@ -1312,7 +1351,8 @@ Then, in the panel, signed in as the emergency administrator:
 
 A published port of a Compose network does not keep the address of the browser
 (`docs/podman.md`, «Network: keep the client IP»), so every sign-in arrives from one address and the limits by
-address count all browsers together. A reverse proxy in front of the panel or the user page that
+address count all browsers together. The networks of the pages need one change before the first start:
+`docs/podman.md` «The pages under Podman». A reverse proxy in front of the panel or the user page that
 gives the address (`trusted_proxies`, PROXY protocol) restores it. Start after a reboot and the
 ownership of files: `docs/podman.md`.
 

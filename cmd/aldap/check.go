@@ -19,6 +19,7 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/keyholder"
 	"aldap/internal/secret"
+	"aldap/internal/term"
 	"aldap/internal/upstream"
 )
 
@@ -145,9 +146,11 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	}
 	res.OK = len(res.Errors) == 0
 	if *asJSON {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(res); err != nil {
+		b, err := json.MarshalIndent(res, "", "  ")
+		if err == nil {
+			_, err = stdout.Write(append(term.CleanJSON(b), '\n'))
+		}
+		if err != nil {
 			fmt.Fprintf(stderr, "aldap check: %v\n", err)
 			return 2
 		}
@@ -263,9 +266,11 @@ func profileBases(cfg *config.Config, upstreamName string) []string {
 	return bases
 }
 
+// printReport prints the report for a terminal: a message may hold a text of
+// the directory server.
 func printReport(w io.Writer, res checkResult) {
 	if res.ClientTest != nil {
-		fmt.Fprint(w, res.ClientTest.Text)
+		term.Printf(w, "%s", term.Text(res.ClientTest.Text))
 	}
 	for _, c := range res.Online {
 		if c.OK && !c.Warn {
@@ -273,14 +278,14 @@ func printReport(w io.Writer, res checkResult) {
 			if c.Server != "" {
 				where += " " + c.Server
 			}
-			fmt.Fprintf(w, "OK    %s %s: %s\n", where, c.Check, c.Msg)
+			term.Printf(w, "OK    %s %s: %s\n", where, c.Check, c.Msg)
 		}
 	}
 	for _, e := range res.Errors {
-		fmt.Fprintf(w, "ERROR %s\n", e)
+		term.Printf(w, "ERROR %s\n", e)
 	}
 	for _, wn := range res.Warnings {
-		fmt.Fprintf(w, "WARN  %s\n", wn)
+		term.Printf(w, "WARN  %s\n", wn)
 	}
 	status := "OK"
 	if !res.OK {
@@ -290,7 +295,7 @@ func printReport(w io.Writer, res checkResult) {
 	if source == "" {
 		source = envOnlySource
 	}
-	fmt.Fprintf(w, "%s: %s, %d errors, %d warnings\n", status, source, len(res.Errors), len(res.Warnings))
+	term.Printf(w, "%s: %s, %d errors, %d warnings\n", status, source, len(res.Errors), len(res.Warnings))
 }
 
 // fileExists reports whether path names an existing file; any error other

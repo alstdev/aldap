@@ -4,7 +4,6 @@ package store
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,9 +11,6 @@ import (
 
 	"golang.org/x/sys/windows"
 )
-
-// aclHint is the command that gives a directory the list Insigno expects.
-const aclHint = `icacls "%s" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F`
 
 // mkPrivate creates dir with the list of privateSDDL; its parents get the
 // list of theirs. A directory that exists is not changed.
@@ -50,14 +46,15 @@ func secretsDir(dir string) error {
 	return checkAccess(dir, nil)
 }
 
-// checkAccess refuses a directory or a file others can reach.
-func checkAccess(path string, _ fs.FileInfo) error {
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+// checkAccess refuses a directory or a file others can reach or own.
+func checkAccess(path string, _ fs.FileInfo) error { return checkReach(path) }
+
+// descriptorOf returns the owner and the access control list of path in
+// text form.
+var descriptorOf = func(path string) (string, error) {
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
-		return fmt.Errorf("%s: its access control list cannot be read: %w", path, err)
+		return "", err
 	}
-	if err := checkSDDL(sd.String()); err != nil {
-		return fmt.Errorf("%s: %w (%s): %w", path, err, fmt.Sprintf(aclHint, path), ErrPermissions)
-	}
-	return nil
+	return sd.String(), nil
 }

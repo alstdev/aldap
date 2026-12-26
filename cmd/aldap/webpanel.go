@@ -97,7 +97,7 @@ func (c *controller) Overview(context.Context) (webapi.Overview, error) {
 			Message: "a word of the text is the name of an account of the directory: everybody sees the text before the sign-in"})
 	}
 	out.KeyExchange.PostQuantum, out.KeyExchange.Classic = d.state.metrics.KeyExchangeDay()
-	out.CopyOnRefusal = d.copyOnRefusal()
+	out.CopyOnRefusal, out.WebContainers = d.copyOnRefusal(), d.webContainers()
 	return out, nil
 }
 

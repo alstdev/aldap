@@ -61,8 +61,8 @@ wiring in `cmd/aldap/control.go`.
 - Calls with the scope `ipc` in `docs/openapi.yaml` are served on the IPC socket only: over TCP
   every token, `admin` included, gets `403 ipc_only`. Each served call emits `api_call`.
 - Tokens, scopes, CIDRs, the rate limit and the metrics settings follow a reload. A reload also reads
-  the files of the certificate, of its key and of `client_ca` again, and `[tls]` `min_version`: new
-  connections get them (the log says «certificate loaded again»); a pair that does not fit leaves the
+  the files of the certificate, of its key and of `client_ca` again, and `[tls]` `min_version` and
+  `legacy_ciphers`: new connections get them (the log says «certificate loaded again»); a pair that does not fit leaves the
   previous one in force and is an error in the log. Another `listen`, path in `tls`, `client_auth`,
   `metrics.listen` or `ipc_socket` takes effect after a restart (a warning is logged).
 

@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"time"
 
+	"aldap/internal/ciphers"
 	"aldap/internal/secret"
 )
 
@@ -79,6 +80,7 @@ func NewWebhookSink(o WebhookOptions) (*WebhookSink, error) {
 		return nil, errors.New("events: default HTTP transport is not *http.Transport")
 	}
 	tr = tr.Clone()
+	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: ciphers.Modern()}
 	if o.TLSCAFile != "" {
 		pem, err := secret.ReadRegular(o.TLSCAFile, secret.MaxPEMBytes)
 		if err != nil {
@@ -88,7 +90,7 @@ func NewWebhookSink(o WebhookOptions) (*WebhookSink, error) {
 		if !pool.AppendCertsFromPEM(pem) {
 			return nil, fmt.Errorf("events: webhook tls_ca_file %s: no certificates", o.TLSCAFile)
 		}
-		tr.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+		tr.TLSClientConfig.RootCAs = pool
 	}
 	ua := o.UserAgent
 	if ua == "" {

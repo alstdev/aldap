@@ -28,11 +28,18 @@ part in full.
 | Mail server | notifications | `[[notify.channel]]` with `type = "email"` | StartTLS or TLS, as above |
 | Lists of breached passwords | password policy | `[vault.policy] breached_urls` | HTTPS only; addresses of the internal network are refused ([vault.md](vault.md)) |
 | The directory people are moved from | import | `[migration]` | LDAPS or StartTLS with a verified certificate |
-| The core, from a web container | every page | the address of the core in the file of the container | TLS with the CA of the core; no other connection is made |
+| The core, from a web container | every page | the address of the core in the file of the container | TLS with the CA of the core; no other connection is made, and the container cannot make one ([web.md](web.md) «Outgoing connections») |
 
 Nothing else is contacted: there is no telemetry and no check for updates. Every address comes from the
 settings, never from a request of a person. The host firewall allows these connections and closes the
-others; the web containers need none but the core ([limitations.md](limitations.md)).
+others; the web containers need none but the core ([web.md](web.md) «Outgoing connections»).
+
+The core is not limited like the web containers, because one of its connections usually goes to the internet:
+the lists of breached passwords, over HTTPS to the hosts of `breached_urls` (port 443 unless the link names
+another) or to the proxy of the variable `HTTPS_PROXY`. A rule of the firewall for the server of Insigno has
+to allow them. When it does not, the core keeps the last good copy and the console shows an alert once the
+copy is out of date; sign-ins go on. For a server without a way out use `breached_file`
+([vault.md](vault.md) «Lists of breached passwords by link»).
 
 ## Ways to sign in
 
@@ -75,7 +82,11 @@ connection signed in with that password, and never in an application that asks f
 | Chains and seals of the logs | SHA-256 | in the store, in the file of events, `privacy.seal_dir` | the term of the log |
 
 - Random values come from the operating system (`crypto/rand`).
-- TLS is 1.2 or 1.3 (`tls.min_version`); the cipher suites are those Go selects.
+- TLS is 1.2 or 1.3 (`tls.min_version`). With TLS 1.2 Insigno takes and offers only suites with ECDHE and
+  AES-GCM or ChaCha20-Poly1305. AES-CBC stays in two places: in connections to directory servers, because a
+  domain controller on Windows Server 2012 R2 may offer nothing newer (`aldap check --online` names the suite
+  of each server), and on the LDAP listeners and the API with `tls.legacy_ciphers = true`, for an old
+  application; the console and `aldap check` warn while it is on.
 - SHA-1 stays only in the codes of authenticator applications and in the comparison with lists of
   breached passwords and with imported hashes; MD4 only in the NT hash. None of them protects a stored
   password of Insigno.

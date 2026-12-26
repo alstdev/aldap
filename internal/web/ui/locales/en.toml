@@ -478,6 +478,13 @@ other = "Post-quantum: {n} connections"
 [overview.kx.classic]
 one = "Classic: {n} connection"
 other = "Classic: {n} connections"
+[overview.egress]
+title = "Outgoing connections of the pages"
+all = "Only to the port of the core"
+tcp = "Only to the port of the core, except UDP"
+tcp_note = "The Linux kernel of this server cannot limit UDP."
+none = "Not limited"
+none_note = "The log of the web container tells why."
 [overview.people]
 all = "Open the list of users"
 [overview.blocks]
@@ -530,6 +537,8 @@ self_enroll = "a person without 2FA can connect an authenticator app with the {p
 plain_syslog = "events go to another server without encryption: anyone on the way can read them. Use an encrypted connection."
 plain_webhook = "events go to another server without encryption: anyone on the way can read them. Use an https:// address."
 plain_channel = "notifications go to another server without encryption: anyone on the way can read them. Use an encrypted connection."
+legacy_ciphers = "applications may connect to LDAP and the API with old encryption (AES-CBC). Switch it off, or allow it only for the application that needs it."
+legacy_ciphers_app = "the application {app} may connect with old encryption (AES-CBC). Switch it off if the application knows a newer one."
 totp_tolerance = "a 2FA code works for up to a minute and a half instead of 30 seconds. Set 0 when the clocks of the server and the phones are exact."
 username_hint_text = "the hint under the user name has the name of an account, and everybody sees it before the sign-in. Change the text in the configuration file."
 [cause]
@@ -3870,6 +3879,7 @@ read_only = "The configuration file does not allow the console to change the con
 "tls.san" = "Extra DNS names or IP addresses to include in the server certificate."
 "tls.key_type" = "Key type of certificates issued by the built-in certificate authority: ecdsa-p256 or rsa-2048."
 "tls.min_version" = "Lowest TLS version clients may use: 1.2 or 1.3."
+"tls.legacy_ciphers" = "Let old applications connect to LDAP and the API with AES-CBC encryption in TLS 1.2. The pages never accept it."
 "tls.client_auth" = "Whether clients are asked for a certificate: none, request or require; require means mutual TLS."
 "tls.client_ca" = "Bundle of certificate authority certificates used to verify client certificates."
 "totp" = "How exact a 2FA code must be, wherever one is entered: applications, the user page and the console."
@@ -4233,6 +4243,7 @@ read_only = "The configuration file does not allow the console to change the con
 "profile.<name>.tls.san" = "Extra DNS names or IP addresses for the server certificate; when not set, tls.san applies."
 "profile.<name>.tls.key_type" = "Key type of certificates from the built-in certificate authority: ecdsa-p256 or rsa-2048; when not set, tls.key_type applies."
 "profile.<name>.tls.min_version" = "Lowest TLS version accepted: 1.2 or 1.3; when not set, tls.min_version applies."
+"profile.<name>.tls.legacy_ciphers" = "Let this application connect with AES-CBC encryption in TLS 1.2; when not set, tls.legacy_ciphers applies."
 "profile.<name>.tls.client_auth" = "Client certificates: none, request or require; when not set, tls.client_auth applies."
 "profile.<name>.tls.client_ca" = "Certificate authority bundle that verifies client certificates; when not set, tls.client_ca applies."
 "profile.<name>.upstream" = "Name of the directory this application uses; not set in standalone mode, where the application reads the own directory."

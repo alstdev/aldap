@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"aldap/internal/ciphers"
 	"aldap/internal/events"
 	"aldap/internal/secret"
 	"aldap/internal/upstream"
@@ -114,7 +115,7 @@ func newTCPClient(o connOpts) (*client, error) {
 	if err != nil {
 		return nil, err
 	}
-	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: ciphers.Modern()}
 	if o.caFile != "" {
 		pem, err := os.ReadFile(o.caFile)
 		if err != nil {
@@ -329,6 +330,15 @@ type statusView struct {
 	EventsSeq     uint64                     `json:"events_seq"`
 	Replicas      []replicaView              `json:"replicas,omitempty"`
 	Alerts        []alertView                `json:"alerts,omitempty"`
+	WebContainers []webContainerView         `json:"web_containers,omitempty"`
+}
+
+// webContainerView is what of the outgoing connections of a web container
+// is limited.
+type webContainerView struct {
+	Name   string `json:"name"`
+	App    string `json:"app"`
+	Egress string `json:"egress"`
 }
 
 // Causes of an alert, and the reason of late copies (internal/api).

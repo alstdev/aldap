@@ -504,14 +504,7 @@ func oldHalves(ctx context.Context, cfg *config.Config) ([]byte, []byte, error) 
 }
 
 func readHalfFile(key, path string) ([]byte, error) {
-	v, _, err := secret.Default.Resolve(secret.Source{File: path})
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", key, err)
-	}
-	b := v.Bytes()
-	v.Wipe()
-	defer wipe(b)
-	h, err := store.ParseHalf(b)
+	h, _, err := store.ReadHalf(secret.Default, path)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", key, err)
 	}

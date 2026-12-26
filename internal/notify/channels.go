@@ -25,6 +25,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"aldap/internal/ciphers"
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/secret"
@@ -68,7 +69,7 @@ func httpClient(timeout time.Duration, caFile string, insecure bool, roots *x509
 		return nil, errors.New("default HTTP transport is not *http.Transport")
 	}
 	tr := base.Clone()
-	tc := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
+	tc := &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: ciphers.Modern(), RootCAs: roots}
 	if caFile != "" {
 		pem, err := secret.ReadRegular(caFile, secret.MaxPEMBytes)
 		if err != nil {
@@ -450,7 +451,7 @@ func (c deadlineConn) Write(p []byte) (int, error) {
 
 func (e *email) send(ctx context.Context, m message) error {
 	addr := net.JoinHostPort(e.host, e.port)
-	tc := &tls.Config{ServerName: e.host, MinVersion: tls.VersionTLS12, RootCAs: e.roots}
+	tc := &tls.Config{ServerName: e.host, MinVersion: tls.VersionTLS12, CipherSuites: ciphers.Modern(), RootCAs: e.roots}
 	raw, err := (&net.Dialer{Timeout: e.timeout}).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return transient(fmt.Errorf("smtp: %w", err), 0)

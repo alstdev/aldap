@@ -16,7 +16,7 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 | **Linux servers other than Ubuntu 24.04 LTS** (SPEC §29.6) | `make integration-linux` signs in to a server with the SSSD and OpenSSH packages of Ubuntu 24.04 LTS set up by docs/standalone.md «Connecting a Linux server». Debian has the same PAM layout but was not run; the RHEL family sets up PAM with `authselect`, which the guide does not cover | The steps and checks of the guide on that system |
 | **Memory of `standalone` under load in a container** | `make integration-load` measures one process (Insigno and its test client) with the `GOMEMLIMIT` of `deploy/compose/standalone.yml` set by the test and compares its peak resident memory with `mem_limit`; the limit of a cgroup is not applied (docs/standalone.md «Load») | `docker stats` of the `aldap` container during an import and a burst of binds |
 | **`podman compose` on a host** | CI runs the core of `deploy/quickstart/compose.yml` with Podman 4.9.3 (`ubuntu-24.04`, rootless, Docker Compose as the provider of `podman compose`) and with Docker on every pull request and nightly: the socket directory and `aldapctl status` (`scripts/check-socket-dir.sh`). Other providers (`podman-compose`) are not run | `podman compose -f <file> up -d`, then `podman compose exec aldap aldapctl status` |
-| **`standalone` under Podman Compose** | `deploy/compose/standalone.yml` started with Docker Compose and the `plain` images in the build environment; no Podman there | `podman compose -f standalone.yml` by docs/web.md «Standalone» |
+| **`standalone` under Podman Compose** | `deploy/compose/standalone.yml` started by hand in the build environment with rootless Podman 4.9.3 and `podman-compose` 1.6.0, with the change of `docs/podman.md` «The pages under Podman»; health checks run by hand, because there is no systemd | `podman compose -f standalone.yml` by docs/web.md «Standalone» |
 | **DHI image build** | tags pinned from the public DHI build log (`docs/DECISIONS.md` «DHI tags»); the agent environment cannot reach `dhi.io`. CI builds it nightly and in the release dry run when `DHI_USERNAME`/`DHI_TOKEN` exist | `make docker-dhi` after `docker login dhi.io` |
 
 ## By design
@@ -35,6 +35,11 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   given there, e.g. `profile.*.bases`; use the configuration file (`docs/config.md`).
 - **Compose file secrets keep their host owner and mode** (uid/gid/mode apply in Swarm only):
   secret files for the containers must be owned by uid 65532 (README).
+- **The limit of outgoing connections of the web containers names a port, not an address**, and over UDP it
+  holds only where the Linux kernel has Landlock version 10 or later (`docs/web.md` «Outgoing
+  connections»). A web container that was taken over can still reach the port of the core at another host
+  its network leads to, and services of the server itself at that port. The networks of the examples close
+  the way out of the server for connections, not for single UDP packets.
 - **Client addresses behind Docker's userland proxy** (connections to a published port from the
   host itself) arrive as the bridge gateway; external clients keep their address. Behind proxies
   use PROXY protocol (`docs/proxy-protocol.md`); for Podman see `docs/podman.md`.
@@ -193,9 +198,6 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   the sign-in of the panel over it. Such a request still needs the password, the 2FA code and the
   sign-in limits of the panel, and the core accepts each token only from the address of its own
   container. Separate networks need a core that listens on several addresses.
-- **The web containers can open outbound connections:** the networks `panel` and `users` publish the
-  pages and so route outside; a taken-over web container can reach the network and the internet.
-  A host firewall rule for the subnets of these networks closes it.
 - **All containers run as user 65532:** after an escape from a container, its process has the host
   user (or the mapped user of rootless Podman) that owns the secret files and the store of the core.
 - **Where a password of the directory is checked, anybody who knows a name can use up the directory

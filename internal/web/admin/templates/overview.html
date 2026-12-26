@@ -143,6 +143,14 @@
 <span>{{.Classic}}</span>
 <span class="small muted">{{$.T "overview.kx.note"}}</span>
 </section>{{end}}
+{{if .Egress}}<section class="card card-gap" aria-labelledby="eg-h">
+<h2 id="eg-h">{{.T "overview.egress.title"}}</h2>
+{{range .Egress}}<div class="card-item">
+<span>{{.Page}} <span class="small muted mono">{{.Name}}</span></span>
+{{template "chip" .State}}
+{{if .Note}}<span class="small muted">{{.Note}}</span>{{end}}
+</div>
+{{end}}</section>{{end}}
 </div>
 {{if .Weaker}}<section class="section" aria-labelledby="wr-h">
 <div class="section-head">

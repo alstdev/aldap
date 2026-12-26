@@ -584,6 +584,9 @@ func effectiveTLS(global config.TLS, o config.TLSOverride) config.TLS {
 	if o.MinVersion != nil {
 		t.MinVersion = *o.MinVersion
 	}
+	if o.LegacyCiphers != nil {
+		t.LegacyCiphers = *o.LegacyCiphers
+	}
 	if o.ClientAuth != nil {
 		t.ClientAuth = *o.ClientAuth
 	}
@@ -631,7 +634,7 @@ func (d *daemon) buildTLS(name string, pcfg *config.Profile) (*tlsutil.Manager, 
 	m, err := tlsutil.New(tlsutil.Options{
 		Profile: name, Mode: t.Mode, CADir: t.CADir, AutoInit: t.AutoInit, Cert: t.Cert, Key: t.Key, KeyType: tlsutil.KeyType(t.KeyType),
 		SANs: certSANs(pcfg.Listen, t.SAN, hostname), AutoRenewBefore: t.AutoRenewBefore.D(), ExpiryAlertBefore: t.ExpiryAlertBefore.D(),
-		MinVersion: t.MinVersion, ClientAuth: t.ClientAuth, ClientCA: t.ClientCA, NoPersist: d.opts.NoPersistCerts, Metrics: d.state.metrics,
+		MinVersion: t.MinVersion, LegacyCiphers: t.LegacyCiphers, ClientAuth: t.ClientAuth, ClientCA: t.ClientCA, NoPersist: d.opts.NoPersistCerts, Metrics: d.state.metrics,
 		Logger: d.log, Events: d.events,
 	})
 	if err != nil {

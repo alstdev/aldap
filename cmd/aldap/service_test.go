@@ -132,7 +132,8 @@ func TestServiceConfig_Platforms(t *testing.T) {
 // account needs no rights on the directory of the configuration.
 func TestStage38b_ServiceAccess(t *testing.T) {
 	defer func(was string) { hostOS = was }(hostOS)
-	path := writeTemp(t, validTOML(t)+"\n[store]\ndir = \"/data/store\"\n[store.backup]\ndir = \"/data/backup\"\n")
+	path := writeTemp(t, validTOML(t)+"\n[store]\ndir = \"/data/store\"\n[store.backup]\ndir = \"/data/backup\"\n"+
+		"[store.key]\nhalf1_file = \"/data/keys/half1\"\nhalf2_file = \"/data/keys/half2\"\n")
 	install := func() string {
 		t.Helper()
 		useFakeService(t, &fakeService{})
@@ -157,10 +158,14 @@ func TestStage38b_ServiceAccess(t *testing.T) {
 		`icacls "` + logFile + `" /grant "NT SERVICE\insigno:(M)"`,
 		`icacls "/data/store" /grant "NT SERVICE\insigno:(OI)(CI)(M)"`,
 		`icacls "/data/backup" /grant "NT SERVICE\insigno:(OI)(CI)(M)"`,
+		`icacls "/data/keys" /grant "NT SERVICE\insigno:(OI)(CI)(R)"`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the answer lacks %s:\n%s", want, out)
 		}
+	}
+	if n := strings.Count(out, "/data/keys"); n != 1 {
+		t.Errorf("the directory of the halves is named %d times:\n%s", n, out)
 	}
 	if _, err := os.Stat(logFile); err != nil {
 		t.Errorf("the log file is not created: %v", err)

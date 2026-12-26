@@ -360,8 +360,9 @@ delegation (`ulimits: core: 0`): a core dump of Insigno would hold passwords and
 
 ## Compose files and host ports
 
-`docker-compose.yml`, `deploy/quickstart/compose.yml` and the other Compose files run unchanged
-with `podman compose` and `docker compose`. They publish host ports of 1024 or higher (the LDAPS
+`docker-compose.yml`, `deploy/quickstart/compose.yml` and `deploy/compose/proxy.yml` run unchanged
+with `podman compose` and `docker compose`; the examples with pages need the change of the next
+section. They publish host ports of 1024 or higher (the LDAPS
 profile on `${ALDAP_LDAPS_PORT:-1636}`), and Insigno keeps listening on 636 inside the container:
 `sysctls: net.ipv4.ip_unprivileged_port_start: 0` applies to the container's own network
 namespace only. The client address caveat of [Network](#network-keep-the-client-ip) applies to
@@ -374,6 +375,34 @@ options, which Podman refuses for a tmpfs, and no directory writable by everyone
 every pull request and nightly with Podman 4.9.3 and Docker (`scripts/check-socket-dir.sh`: the
 core of the quick start creates its socket there and `aldapctl status` answers through it; under
 Podman the same core also runs with the `/run/aldap` options of the Quadlet unit).
+
+### The pages under Podman
+
+In `proxy-admin.yml`, `vault.yml` and `standalone.yml` the networks of the pages, `panel` and `users`,
+have an option of Docker that leaves the web containers no way out of the server (`docs/web.md`
+«Outgoing connections»). Podman does not know it: `podman-compose` stops with `unsupported bridge
+network option`, and Docker Compose as the provider of `podman compose` drops the option without a word,
+so the containers keep their way out. For rootless Podman replace these two lines in each of the two
+networks before the first start:
+
+```yaml
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+```
+
+with
+
+```yaml
+    internal: true
+```
+
+Published ports of such a network still open from other hosts, because rootless Podman passes them on
+with a program of its own (`rootlessport`). The line `dns: ["127.0.0.1"]` stays. For containers of Podman
+without Compose the same is `podman network create --internal <name>` and `--dns 127.0.0.1`.
+
+Checked with rootless Podman 4.9.3 and `podman-compose` 1.6.0 on `standalone.yml`: both pages open from
+another host, their containers do not reach it, the core does, and `aldapctl status` shows the limit of
+each web container. A published port of an internal network under Podman run by root is not checked.
 
 ## Checks after start
 

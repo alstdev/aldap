@@ -46,6 +46,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `tls.san` | []string | `[]` | Additional DNS names or IPs for the server certificate. |
 | `tls.key_type` | string | `"ecdsa-p256"` | Key type of certificates issued by the built-in CA: ecdsa-p256 or rsa-2048. |
 | `tls.min_version` | string | `"1.2"` | Minimum TLS version: 1.2 or 1.3. |
+| `tls.legacy_ciphers` | bool | `false` | Also accept AES-CBC with TLS 1.2 on the LDAP listeners and the API, for an old application that knows nothing newer; aldap check warns while it is true. The pages never accept it. |
 | `tls.client_auth` | string | `"none"` | Client certificates: none, request or require (mTLS). |
 | `tls.client_ca` | string |  | CA bundle used to verify client certificates, at most 4MiB. |
 | `ratelimit` | table |  | Global rate limiting and locking; a profile may override any key. |
@@ -449,6 +450,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `profile.<name>.tls.san` | []string | `inherit` | See tls.san. |
 | `profile.<name>.tls.key_type` | string | `inherit` | See tls.key_type. |
 | `profile.<name>.tls.min_version` | string | `inherit` | See tls.min_version. |
+| `profile.<name>.tls.legacy_ciphers` | bool | `inherit` | See tls.legacy_ciphers; only for the listeners of this profile. |
 | `profile.<name>.tls.client_auth` | string | `inherit` | See tls.client_auth. |
 | `profile.<name>.tls.client_ca` | string | `inherit` | See tls.client_ca. |
 | `profile.<name>.upstream` | string |  | Name of the upstream to use; not set in server.mode = standalone (the profile reads the own directory). |

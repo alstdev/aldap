@@ -114,7 +114,7 @@
 | А.3 Протокол і DoS | довжина перевіряється до читання тіла, 2^31..2^63/indefinite відкидаються, slowloris закривається дедлайном на повідомлення, fuzz 1,2 M виконань без падінь; 33-тє з'єднання/IP відхиляється, глобальний ліміт на accept(), TLS-handshake під first-packet deadline; StartTLS: буферизовані байти → розрив, небуферизовані ламають handshake; PROXY: недовірений → розрив + подія, фрагментований/TLV-сміття/>4096 — ок; paging cookie 128 біт, прив'язана до з'єднання | 1 High, 3 Medium, 1 Low |
 | А.4 Обхід vdir | 28 варіантів base/scope → upstream отримує лише `bases`; `*`/`+`/`1.1`/`;binary`/`;range`/OID — лише allowlist; 29 пар denied-фільтрів (вкл. `(!(denied=*))`, `(!(!(…)))`, extensible, `:dn:`) — ідентичні результати без оракула; комп'ютери/вимкнені/exclude не прослизають через пошук, групи, include, `require_membership`, replica, ttl; усі write/compare/extended → відмова + `op_denied`, інвентар викликів go-ldap: лише Bind/Search/StartTLS | 1 Medium, 1 Low |
 | А.5 Rate limit/IDS | reload зберігає стан; профілі ділять лічильники; `allow_cidrs` лише IP-ліміти; honeytoken-lock поважає `allow_cidrs`; IPv4-mapped IPv6 нормалізується; недовірений PROXY відкидається; заблоковані bind'и живлять детектори | 2 High, 4 Medium |
-| А.6 TLS і секрети | мін. TLS 1.2 усюди, шифри Go-дефолт, перевірка сертифіката upstream + SNI + IP SAN, `tls_insecure_skip_verify` лише явно з WARN+подією, StartTLS без fallback; API без TLS поза loopback відхиляється двічі; notify — без редиректів, URL без токена в помилках; IPC 0600; record 0600 + Lstat; bundle 0600; матриця `TestNoSecretsInOutput` і таблиця обнулення — у звіті субагента | 2 Medium, 3 Low |
+| А.6 TLS і секрети | мін. TLS 1.2 усюди, набори шифрів — `SPEC.md` §43.3, перевірка сертифіката upstream + SNI + IP SAN, `tls_insecure_skip_verify` лише явно з WARN+подією, StartTLS без fallback; API без TLS поза loopback відхиляється двічі; notify — без редиректів, URL без токена в помилках; IPC 0600; record 0600 + Lstat; bundle 0600; матриця `TestNoSecretsInOutput` і таблиця обнулення — у звіті субагента | 2 Medium, 3 Low |
 | А.7 API | повна матриця маршрут × scope збігається зі SPEC §7 і `x-scope`; HEAD/OPTIONS/PATCH/TRACE/нормалізація шляху — без обходу; токен лише в `Authorization: Bearer`; `X-Forwarded-For` не читається; rate limit до авторизації; `MaxBytesReader` 4 MiB; `api_call` для всіх викликів з 401/403/429 | 2 Medium, 1 Low, 3 Info |
 | А.8 Upstream | referrals не слідуються (wire-тест з пасткою-слухачем: 0 з'єднань); URL без userinfo/path/query; bind-only пул ніколи не шукає; invalidCredentials не повторюється на іншому DC; paged cookie не переносяться між DC; `tls_ca_file` виключає системні корені | 1 Medium, 2 Low |
 | А.9 Ланцюг постачання | govulncheck недоступний (проксі блокує `vuln.go.dev`) — прямі залежності звірені з базою advisories (0 діючих), `go1.26.10` = найновіший 1.26.x; ліцензії: 0 copyleft у 36 модулях; Dockerfile non-root, без shell, read-only; `aldap.service` має всі директиви §10.4 + додаткове посилення (`systemd-analyze security` = 1.4 OK); два збирання → однаковий sha256; секретів у дереві й останніх 50 комітах немає; cosign-команда верифікації в `docs/release.md` збігається з workflow | 1 High, 3 Medium, 3 Low |
@@ -464,8 +464,9 @@ Podman Compose і справжній Keyholder у сесії аудиту нед
    або за зворотним проксі зі списку `trusted_proxies` (TCP-проксі — з PROXY protocol). Без цього
    всі браузери мають одну адресу, і ліміт адреси спільний для всіх.
 3. **Окрема мережа.** Контейнер сторінки не в мережі LDAP-клієнтів; API ядра для вебконтейнерів
-   слухає лише мережу `web` (E-36). Вихідні з'єднання мереж `panel` і `users` закрито правилом
-   брандмауера хоста.
+   слухає лише мережу `web` (E-36). Контейнер сторінки не має виходу назовні (`docs/web.md`
+   «Outgoing connections»); де ядро Linux не обмежує UDP, вихідний UDP мереж `panel` і `users` закрито
+   правилом брандмауера хоста.
 4. **Паролі.** Список зламаних паролів підключено, політику паролів не послаблено, вартість
    `[vault.hash]` не нижча за типову.
 5. **Ліміти.** Ліміти входу (адреса — 20 різних облікових записів із хибним паролем за 5 хв,

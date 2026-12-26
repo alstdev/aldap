@@ -295,7 +295,7 @@ func (s *Server) handleStartTLS(w *gldap.ResponseWriter, r *gldap.Request) {
 	if err := w.Write(res); err != nil {
 		return
 	}
-	_ = r.StartTLS(s.certs.serverConfig())
+	_ = r.StartTLS(s.certs.serverConfig(s.opts.suites))
 }
 
 // handleReadOnly answers add/modify/delete with insufficientAccessRights.

@@ -251,6 +251,14 @@ components:
         store: { type: string, enum: [none, locked, unlocked], description: "state of the store" }
         replicas: { type: array, items: { $ref: "#/components/schemas/ReplicaStatus" }, description: "the copies of the profiles with cache.mode = replica" }
         alerts: { type: array, items: { $ref: "#/components/schemas/Alert" }, description: "the alerts that hold now (SPEC §42.2); empty when there is none" }
+        web_containers: { type: array, items: { $ref: "#/components/schemas/WebContainer" }, description: "the web containers that called since the start of the core" }
+    WebContainer:
+      type: object
+      required: [name, app, egress]
+      properties:
+        name: { type: string, description: "name of the [[web.client]]" }
+        app: { type: string, enum: [admin, portal] }
+        egress: { type: string, enum: [tcp_udp, tcp, none], description: "which new outgoing connections of the container go to the port of the core only (SPEC §43.5); none: they are not limited, and the log of the container tells why" }
     Alert:
       type: object
       required: [cause, since]
@@ -2510,6 +2518,7 @@ components:
           properties:
             post_quantum: { type: integer }
             classic: { type: integer }
+        web_containers: { type: array, items: { $ref: "#/components/schemas/WebContainer" }, description: "the web containers that called since the start of the core; absent for the roles below admin" }
         experimental: { type: boolean, description: "the core runs on Windows, where it is not tested; absent on other systems and for the roles below admin" }
         copy_on_refusal: { type: boolean, description: the applications whose directory refuses the service account keep signing in from their copies }
         breached: { $ref: "#/components/schemas/BreachedStatus" }

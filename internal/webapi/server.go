@@ -45,6 +45,9 @@ const (
 	// HeaderClientProxy is "1" when that address is one of the reverse
 	// proxies of the web container, not the one of a person.
 	HeaderClientProxy = "X-Aldap-Client-Proxy"
+	// HeaderEgress tells what of the outgoing connections of the web
+	// container is limited (internal/egress, SPEC §43.5).
+	HeaderEgress      = "X-Aldap-Web-Egress"
 	HeaderClientAgent = "X-Aldap-Client-Agent"
 )
 
@@ -507,6 +510,7 @@ type Server struct {
 	networks *networks
 	// proxies are the web containers that name a proxy as the browser.
 	proxies proxyAddrs
+	egress  egressStates
 	// imports keeps the checks of the Import page.
 	imports imports
 
@@ -785,6 +789,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	c.addr = addr.Unmap()
 	c.ip = c.addr.String()
 	c.proxied = r.Header.Get(HeaderClientProxy) != ""
+	s.egress.note(cl.name, r.Header.Get(HeaderEgress))
 	if r.Method == http.MethodPost {
 		// Forms only: the check of a proxy itself opens pages.
 		s.proxies.note(cl.name, app, c.addr, c.proxied, s.o.Now())

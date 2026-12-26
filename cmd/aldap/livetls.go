@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"aldap/internal/ciphers"
 	"aldap/internal/secret"
 	"aldap/internal/tlsutil"
 )
@@ -58,10 +59,11 @@ func (l *liveTLS) load(o tlsutil.Options) error {
 	return nil
 }
 
-// config is the TLS configuration of the listener.
+// config is the TLS configuration of the listener: the one in force answers
+// every handshake, with its own suites.
 func (l *liveTLS) config() *tls.Config {
 	return &tls.Config{
-		MinVersion: tls.VersionTLS12, SessionTicketsDisabled: true,
+		MinVersion: tls.VersionTLS12, CipherSuites: ciphers.Modern(), SessionTicketsDisabled: true,
 		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) { return l.cur.Load().cfg, nil },
 	}
 }
@@ -73,11 +75,15 @@ func (l *liveTLS) Check() { l.cur.Load().m.Check() }
 // they name.
 func tlsSum(o tlsutil.Options) (sum [sha256.Size]byte, err error) {
 	h := sha256.New()
-	_, _ = fmt.Fprintf(h, "%q %q %q %q %q %v %q %q %q %v %v\n", o.Mode, o.CADir, o.Cert, o.Key, o.KeyType, o.SANs, o.MinVersion, o.ClientAuth, o.ClientCA,
+	_, _ = fmt.Fprintf(h, "%q %q %q %q %q %v %q %v %q %q %v %v\n", o.Mode, o.CADir, o.Cert, o.Key, o.KeyType, o.SANs, o.MinVersion, o.LegacyCiphers, o.ClientAuth, o.ClientCA,
 		o.AutoRenewBefore, o.ExpiryAlertBefore)
 	files := []string{o.Cert, o.Key, o.ClientCA}
 	if o.Cert == "" {
-		files = append(files, filepath.Join(o.CADir, tlsutil.CACertFile), filepath.Join(o.CADir, tlsutil.CAKeyFile))
+		// The built-in CA and the pair of the server it stored: the
+		// listener serves that pair when it covers its names.
+		for _, name := range []string{tlsutil.CACertFile, tlsutil.CAKeyFile, tlsutil.ServerCertFile, tlsutil.ServerKeyFile} {
+			files = append(files, filepath.Join(o.CADir, name))
+		}
 	}
 	for _, p := range files {
 		if p == "" {

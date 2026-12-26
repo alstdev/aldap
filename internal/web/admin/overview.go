@@ -31,6 +31,13 @@ type serverView struct {
 	KX    string
 }
 
+// egressView is one web container of the card about outgoing connections.
+type egressView struct {
+	Page, Name string
+	State      ui.Chip
+	Note       string
+}
+
 type copyView struct {
 	// Count is empty when there is no copy; Empty then says why.
 	Count   string
@@ -92,6 +99,7 @@ type overviewPage struct {
 	Copy    copyView
 	Backup  *backupView
 	KX      *kxView
+	Egress  []egressView
 	Store   storeView
 	// ShowStore is false in proxy mode without a storage: there is
 	// nothing to say about it.
@@ -168,6 +176,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 		p.Copy.Note = cat.T("overview.copy.refused")
 	}
 	p.Backup, p.KX, p.Weaker = backupOf(cat, ov.Store.Backup, p.Now), kxOf(cat, ov.KeyExchange), weakerOf(cat, ov)
+	p.Egress = egressOf(cat, ov.WebContainers)
 	p.Store, p.ShowStore = storeOf(cat, ov), p.Vault() || ov.Store.Configured
 	p.Store.Retry = ov.Store.State == "locked" && p.Admin()
 

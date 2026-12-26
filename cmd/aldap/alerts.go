@@ -148,4 +148,16 @@ func (d *daemon) proxyAlerts() []api.Alert {
 	return out
 }
 
+// WebContainers implements api.Backend.
+func (c *controller) WebContainers() []api.WebContainer { return c.daemon().webContainers() }
+
+// webContainers are the web containers that called; none without [web].
+func (d *daemon) webContainers() []api.WebContainer {
+	w := d.state.web.Load()
+	if w == nil {
+		return nil
+	}
+	return w.WebContainers()
+}
+
 func (d *daemon) diskAlerts() []api.Alert { return d.state.disks.alerts() }

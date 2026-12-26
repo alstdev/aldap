@@ -107,6 +107,13 @@ func serviceAccess(o serviceOptions, cfg *config.Config, goos string) string {
 			out += grant(dir, "(OI)(CI)(M)")
 		}
 	}
+	for _, file := range []string{cfg.Store.Key.Half1File, cfg.Store.Key.Half2File} {
+		// The core reads the list of the directory too.
+		if dir := filepath.Dir(file); file != "" && !seen[dir] {
+			seen[dir] = true
+			out += grant(dir, "(OI)(CI)(R)")
+		}
+	}
 	return out + "The account also needs to read every other file the configuration names (certificates, keys, passwords) and to write the files of events and of the recording.\n"
 }
 

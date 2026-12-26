@@ -2,12 +2,15 @@ package upstream
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/go-ldap/ldap/v3"
+
+	"aldap/internal/ciphers"
 )
 
 // Finding is one result of Check (`aldap check --online`).
@@ -82,7 +85,7 @@ func (u *Upstream) checkServer(ctx context.Context, srv ServerURL, bases []strin
 		return []Finding{{Server: url, Check: "connect", Msg: fmt.Sprintf("%s: %v", classify(err).Text(), err)}}, false
 	}
 	defer closeQuietly(c, u.log)
-	out := []Finding{{Server: url, Check: "connect", OK: true, Msg: "connected"}}
+	out := []Finding{{Server: url, Check: "connect", OK: true, Msg: connectedAs(c)}}
 	switch {
 	case u.cfg.BindDN == "":
 	case refused != "":
@@ -116,6 +119,20 @@ func (u *Upstream) checkServer(ctx context.Context, srv ServerURL, bases []strin
 		out = append(out, Finding{Server: url, Check: "base", OK: true, Msg: b + " ok"})
 	}
 	return out, false
+}
+
+// connectedAs is the text of a connection that stands: the version of TLS
+// and the cipher suite agreed with the server (SPEC §43.3).
+func connectedAs(c ldapConn) string {
+	st, ok := c.TLSConnectionState()
+	if !ok {
+		return "connected without TLS"
+	}
+	s := "connected, " + tls.VersionName(st.Version) + ", " + tls.CipherSuiteName(st.CipherSuite)
+	if ciphers.CBC(st.CipherSuite) {
+		s += " (an old suite, AES-CBC, chosen by the server)"
+	}
+	return s
 }
 
 // checkRootDSE is the rootdse row of a server.

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"aldap/internal/ciphers"
 	"aldap/internal/netguard"
 	"aldap/internal/secret"
 )
@@ -87,7 +88,7 @@ type Client struct {
 // verification always on, the internal network refused unless allowed,
 // at most MaxRedirects redirects to https only.
 func NewClient(o ClientOptions) (*Client, error) {
-	tc := &tls.Config{MinVersion: tls.VersionTLS12}
+	tc := &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: ciphers.Modern()}
 	if o.CAFile != "" {
 		pem, err := secret.ReadRegular(o.CAFile, secret.MaxPEMBytes)
 		if err != nil {

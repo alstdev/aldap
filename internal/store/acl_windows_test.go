@@ -15,13 +15,17 @@ import (
 // the checklist of docs/windows.md: CI does not run it.
 func TestStage38b_PrivateDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "a", "store")
-	if err := SecretsDir(dir); err != nil {
+	err := SecretsDir(dir)
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		if err == nil {
+			t.Error("a directory of a person without the rights of an administrator is accepted")
+		}
+		t.Skip("only an elevated shell can create a private directory")
+	}
+	if err != nil {
 		t.Fatalf("a new directory: %v", err)
 	}
 	file := filepath.Join(dir, "half1")
-	if !windows.GetCurrentProcessToken().IsElevated() {
-		t.Skip("only an elevated shell can write there")
-	}
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

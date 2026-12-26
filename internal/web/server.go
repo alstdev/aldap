@@ -12,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"aldap/internal/ciphers"
 )
 
 // Limits of the listener (SPEC §20.3).
@@ -144,7 +146,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			_ = ln.Close() //nolint:errcheck // the listener is not used
 			return fmt.Errorf("tls: %w", err)
 		}
-		hs.TLSConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+		hs.TLSConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12, CipherSuites: ciphers.Modern()}
 		ln = tls.NewListener(ln, hs.TLSConfig)
 	}
 	done := make(chan struct{})

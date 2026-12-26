@@ -43,6 +43,7 @@ allow_cidrs = ["192.0.2.10/32"]
 | `X-Aldap-Client-Addr` | address of the person's browser, required on every call; limits and events use it |
 | `X-Aldap-Client-Proxy` | `1` when that address is one of the reverse proxies of the web container and the address of the person is not known: people share its limits, it opens no window of `self_enroll_cidrs` and is not remembered as the network of a person; the alert `proxy_address` names it |
 | `X-Aldap-Client-Agent` | the browser and its system for the list of sessions, optional: two codes, `firefox/linux`. Codes: `chrome`, `edge`, `firefox`, `opera`, `safari`, `samsung` and `android`, `chromeos`, `ios`, `linux`, `macos`, `windows`; anything else, a whole `User-Agent` included, is read as `other` |
+| `X-Aldap-Web-Egress` | which new outgoing connections of the web container go to the port of the core only: `tcp_udp`, `tcp`, or `none` when they are not limited; `GET /v1/status`, `aldapctl status` and the overview of the console show it. Another word is dropped |
 | `X-Aldap-Session` | session identifier, on calls that need a session |
 | `X-Aldap-Csrf` | CSRF token of the session, on every call that is not `GET` or `HEAD` |
 

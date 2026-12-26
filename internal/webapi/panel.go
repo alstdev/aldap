@@ -306,6 +306,9 @@ type Overview struct {
 	// KeyExchange counts the client TLS handshakes of the last day by
 	// kind of key exchange (SPEC §9).
 	KeyExchange KeyExchangeDay `json:"key_exchange"`
+	// WebContainers tells what of the outgoing connections of each web
+	// container is limited (SPEC §43.5); for the role admin.
+	WebContainers []api.WebContainer `json:"web_containers,omitempty"`
 	// CopyOnRefusal: the applications whose directory refuses the service
 	// account keep signing in from their copies (on_service_refusal =
 	// use_copy, SPEC §32.4).

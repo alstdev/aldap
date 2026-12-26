@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.106.0]
+- **Old cipher suites of TLS are refused**: the LDAP listeners, the API, the user page and the console take AES-GCM and ChaCha20-Poly1305 only. `tls.legacy_ciphers = true`, for all or for one application, lets an old application connect with AES-CBC; the console and `aldap check` warn while it is on. Connections to directories work as before, and `aldap check --online` names the cipher suite of each server.
+- **The web containers open connections to the port of the core only**, where the Linux kernel can limit that (6.7 or newer). `aldapctl status` and «Overview» show it for each container.
+- In the examples `proxy-admin.yml`, `vault.yml` and `standalone.yml` the networks of the pages have no way out of the server, and the containers of the pages ask no DNS server outside.
+- A certificate of the server replaced in the directory of the built-in CA is served after a reload, without a restart.
+- `aldap check --online` and the test of an application no longer pass control characters of the directory to the terminal.
+- **Windows:** the store, the key halves and their directories may belong only to SYSTEM, Administrators or the account of the service; the files of the key halves are checked like the store.
+- **What to check during the update:**
+  - an application of before about 2013 that knows only AES-CBC no longer connects: the log has a line `TLS refused` with the application and the address. Set `tls.legacy_ciphers = true` in the section `[profile.<name>]` of it until it is replaced (`docs/config.md`);
+  - carry the changes of the networks and the `dns` line over to a Compose file of your own (`docs/install.md`); rootless Podman needs one change (`docs/podman.md` «The pages under Podman»);
+  - a reverse proxy that runs as a container in the networks `panel` or `users` has no way out there: give it a network of its own as well;
+  - Windows: when the start names an owner or an access list, run the printed `icacls` command.
+
 ## [0.105.0]
 - **A refused sign-in under a former login belongs to the person who had it**: Insigno remembers the names each account had. Such a record is in the copy of data of the person and loses the name when the person is anonymised. The register of processing and the copy of data name the logins kept.
 - **The sign-ins of the emergency administrator of the console are of no person of the directory**, whoever has the same login: they are no longer in the copy of data of that person.

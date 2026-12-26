@@ -160,6 +160,19 @@ Podman with Quadlet: `docs/podman.md`.
      before the update belong to nobody and leave the history with its term
      (`privacy.signin_history_days`).
 
+   **An update from a version before 0.106.0:**
+   - an application that knows no cipher suite newer than AES-CBC no longer connects. After the update look
+     for `TLS refused` in the log of Insigno: the line names the application and the address. Set
+     `tls.legacy_ciphers = true` in its section `[profile.<name>]`, and `legacy_ciphers = true` in `[tls]`
+     only for such a client of the API (`docs/config.md`). The connections to the directory need nothing;
+   - in your Compose file give the networks `panel` and `users` the lines `driver_opts` and the services
+     `admin` and `portal` the line `dns` of the new example. `docker compose up -d` makes these networks
+     anew by itself. With rootless Podman read `docs/podman.md` «The pages under Podman» first;
+   - a reverse proxy that is a container in one of these networks gets a network of its own as well, or it
+     cannot renew its certificates;
+   - after the update look at «Overview»: «Not limited» beside a web container means that the Linux kernel
+     of the server is older than 6.7 or has no Landlock (`docs/web.md` «Outgoing connections»).
+
 4. Check the configuration with the new image, then restart:
 
    ```sh

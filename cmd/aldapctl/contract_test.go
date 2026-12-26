@@ -58,6 +58,10 @@ func heldSample() api.HeldSnapshot {
 
 func (b *realBackend) Alerts() []api.Alert { return nil }
 
+func (b *realBackend) WebContainers() []api.WebContainer {
+	return []api.WebContainer{{Name: "admin-panel", App: "admin", Egress: "none"}, {Name: "user-page", App: "portal", Egress: "tcp_udp"}}
+}
+
 func (b *realBackend) Replicas() []api.ReplicaStatus {
 	return []api.ReplicaStatus{{Profile: "app", Synced: true, AgeS: 75, Entries: 40, Source: "disk", Held: true}}
 }
@@ -275,7 +279,9 @@ func TestContract_RealAPI(t *testing.T) {
 				}
 				return res.stdout + res.stderr
 			}
-			for _, want := range []string{"aldap v1.4.0 (go1.", "profiles: app", "ldaps://dc1:636"} {
+			for _, want := range []string{"aldap v1.4.0 (go1.", "profiles: app", "ldaps://dc1:636",
+				"web container admin-panel (admin): outgoing connections NOT LIMITED; its log tells why\n",
+				"web container user-page (portal): outgoing connections limited to the port of the core\n"} {
 				if out := run(0, "status"); !strings.Contains(out, want) {
 					t.Errorf("status lacks %q:\n%s", want, out)
 				}

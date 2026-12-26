@@ -41,7 +41,13 @@ Run the daemon from an **elevated** PowerShell (`aldap.exe run --config ...`).
       `icacls <directory>` lists these two and nobody inherited.
 - [ ] A store directory or a file in it that `Users` can read is refused at the start and by `aldapctl.exe`,
       and the message has the `icacls` command to repair it.
-- [ ] Elevated shell: `go test -run TestStage38b_PrivateDir ./internal/store/` passes without the skip.
+- [ ] The same for a file of a key half and for its directory (`half1_file`, `half2_file`): readable for
+      `Users`, it is refused at the start, at `aldapctl.exe store rekey` and at a reload.
+- [ ] A store directory, a directory of key halves or a file in them that belongs to an ordinary person
+      (`icacls <path> /setowner <person>`) is refused, and the message has the command that gives it to
+      Administrators: `icacls "<path>" /setowner *S-1-5-32-544`. After that command, run as printed, the
+      core starts.
+- [ ] Elevated shell: `go test -run TestStage38 ./internal/store/` passes without the skip.
 - [ ] With `aldap.exe` running, `aldapctl.exe store rekey` on the same store is refused (the second-process
       lock); after a stop it works, and compaction replaces the files.
 

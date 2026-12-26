@@ -61,6 +61,7 @@ type options struct {
 	anonSearch  bool
 	noStartTLS  bool
 	hostName    string
+	suites      []uint16
 	// lockoutAt and lockoutWindow: the account lockout policy of the
 	// domain (lockoutThreshold, lockOutObservationWindow); 0 turns it off.
 	lockoutAt     int
@@ -81,6 +82,10 @@ func WithDirectory(d *Directory) Option { return func(o *options) { o.dir = d } 
 // WithTLS serves ldaps:// instead of ldap:// (StartTLS is always offered on
 // plain connections).
 func WithTLS() Option { return func(o *options) { o.tls = true } }
+
+// WithCipherSuites is a server of TLS 1.2 that knows these suites only, like
+// an old domain controller.
+func WithCipherSuites(ids ...uint16) Option { return func(o *options) { o.suites = ids } }
 
 // WithMaxPageSize caps the paged results page size (AD MaxPageSize, 1000).
 func WithMaxPageSize(n int) Option { return func(o *options) { o.maxPageSize = n } }
@@ -244,7 +249,7 @@ func (s *Server) startBackend() error {
 	_ = probe.Close()
 	var runOpts []gldap.Option
 	if s.opts.tls {
-		runOpts = append(runOpts, gldap.WithTLSConfig(s.certs.serverConfig()))
+		runOpts = append(runOpts, gldap.WithTLSConfig(s.certs.serverConfig(s.opts.suites)))
 	}
 	s.backend = srv
 	go func() { _ = srv.Run(s.backAddr, runOpts...) }()

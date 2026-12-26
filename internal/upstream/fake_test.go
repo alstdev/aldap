@@ -156,6 +156,12 @@ func (c *fakeConn) Search(req *ldap.SearchRequest) (*ldap.SearchResult, error) {
 func (c *fakeConn) StartTLS(*tls.Config) error { return c.srv.startTLS }
 func (c *fakeConn) SetTimeout(time.Duration)   {}
 func (c *fakeConn) IsClosing() bool            { return c.closed.Load() }
+
+// TLSConnectionState: the fake has no TLS of its own.
+func (c *fakeConn) TLSConnectionState() (tls.ConnectionState, bool) {
+	return tls.ConnectionState{}, false
+}
+
 func (c *fakeConn) Close() error {
 	if !c.closed.Swap(true) {
 		c.srv.mu.Lock()

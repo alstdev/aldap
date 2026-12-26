@@ -16,7 +16,8 @@
 cmd/aldap, cmd/aldapctl, cmd/aldap-web, cmd/aldap-keyholder, cmd/aldap-passwd
 internal/{config,secret,listener,profile,vdir,ldapfilter,upstream,cache,ratelimit,ids,events,notify,api,tlsutil,record,metrics,testdir,
           store,keyholder,khproto,khserver,dirstate,vault,totp,webapi,web,directory,migrate,privacy,adpasswd,
-          breached,netguard,diag,inactivity,signin,browsers,useragent,approve,chain}
+          breached,netguard,diag,inactivity,signin,browsers,useragent,approve,chain,
+          ciphers,term,egress}
 docs/            SPEC-похідна документація, openapi.yaml, events.schema.json, ui/ (макети вебу)
 deploy/          aldap.service, seccomp.json, docker-compose.yml, samba-dc/ (тестовий DC), compose/ (приклади за режимами)
 testdata/        LDIF, конфіги, записи replay

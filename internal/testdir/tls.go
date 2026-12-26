@@ -71,8 +71,14 @@ func newCertBundle() (*certBundle, error) {
 	}, nil
 }
 
-func (b *certBundle) serverConfig() *tls.Config {
-	return &tls.Config{Certificates: []tls.Certificate{b.server}, MinVersion: tls.VersionTLS12}
+// serverConfig is the configuration of the server; suites limits it to
+// those of TLS 1.2 (WithCipherSuites).
+func (b *certBundle) serverConfig(suites []uint16) *tls.Config {
+	c := &tls.Config{Certificates: []tls.Certificate{b.server}, MinVersion: tls.VersionTLS12}
+	if len(suites) > 0 {
+		c.CipherSuites, c.MaxVersion = suites, tls.VersionTLS12
+	}
+	return c
 }
 
 func (b *certBundle) clientConfig() *tls.Config {

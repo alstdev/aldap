@@ -27,6 +27,8 @@ import (
 	// the pages show times in the zone of the TZ variable.
 	_ "time/tzdata"
 
+	"aldap/internal/ciphers"
+	"aldap/internal/egress"
 	"aldap/internal/secret"
 	"aldap/internal/web"
 	"aldap/internal/web/admin"
@@ -219,6 +221,7 @@ func serve(ctx context.Context, role role, args, environ []string, stderr io.Wri
 		log.Error("listener not opened", "err", err)
 		return 1
 	}
+	limitConnections(cfg.CoreURL, client, log)
 	// The role starts without the core and says so on its pages; the log
 	// tells the operator at once.
 	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -233,6 +236,35 @@ func serve(ctx context.Context, role role, args, environ []string, stderr io.Wri
 	}
 	log.Info(role.title + " stopped")
 	return 0
+}
+
+// limitEgress limits the whole process and cannot be taken back: the tests,
+// which run many roles in one process, replace it.
+var limitEgress = egress.Limit
+
+// limitConnections leaves the process no new connection but those to the
+// port of the core, and tells the core what of that is in force (SPEC
+// §43.5). A server that cannot limit them serves the pages all the same.
+func limitConnections(coreURL string, client *core.Client, log *slog.Logger) {
+	rule, err := egress.RuleFor(coreURL)
+	state := egress.None
+	if err == nil {
+		state, err = limitEgress(rule)
+	}
+	told := state
+	if err != nil {
+		// A limit with a gap is no limit: what is left open is the way out.
+		told = egress.None
+	}
+	client.SetEgress(string(told))
+	switch {
+	case state == egress.None:
+		log.Warn("outgoing connections are not limited: this container can reach whatever its network can", "err", err)
+	case err != nil:
+		log.Warn("outgoing connections are limited in part", "limited", state, "port", rule.Port, "err", err)
+	default:
+		log.Info("outgoing connections are limited to the port of the core", "limited", state, "port", rule.Port)
+	}
 }
 
 // runHealthcheck asks the server of this container for web.HealthPath
@@ -292,7 +324,7 @@ func ownCertificate(file string) (*tls.Config, error) {
 	default:
 		return nil, errors.New("the certificate names no DNS name and no IP address (subjectAltName)")
 	}
-	return &tls.Config{RootCAs: pool, ServerName: name, MinVersion: tls.VersionTLS12, VerifyConnection: func(cs tls.ConnectionState) error {
+	return &tls.Config{RootCAs: pool, ServerName: name, MinVersion: tls.VersionTLS12, CipherSuites: ciphers.Modern(), VerifyConnection: func(cs tls.ConnectionState) error {
 		if len(cs.PeerCertificates) == 0 || !cs.PeerCertificates[0].Equal(own) {
 			return errors.New("the server presents another certificate than tls.cert")
 		}

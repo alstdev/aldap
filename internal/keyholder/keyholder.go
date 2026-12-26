@@ -37,6 +37,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"aldap/internal/ciphers"
 )
 
 // Protocol constants of Keyholder.
@@ -167,8 +169,9 @@ func (c *Client) connect(ctx context.Context) (*tls.Conn, error) {
 	}
 	pin := c.cfg.Fingerprint
 	conf := &tls.Config{
-		ServerName: c.name,
-		MinVersion: tls.VersionTLS12,
+		ServerName:   c.name,
+		MinVersion:   tls.VersionTLS12,
+		CipherSuites: ciphers.Modern(),
 		// Keyholder's certificate is self-signed: no CA and no host name
 		// are checked. VerifyConnection pins the exact certificate instead
 		// and runs inside the handshake, before any request byte is sent.

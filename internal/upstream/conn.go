@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 
+	"aldap/internal/ciphers"
 	"aldap/internal/config"
 	"aldap/internal/metrics"
 	"aldap/internal/secret"
@@ -27,6 +28,7 @@ type ldapConn interface {
 	StartTLS(*tls.Config) error
 	SetTimeout(time.Duration)
 	IsClosing() bool
+	TLSConnectionState() (tls.ConnectionState, bool)
 	Close() error
 }
 
@@ -35,9 +37,11 @@ var _ ldapConn = (*ldap.Conn)(nil)
 // dialFunc opens a connection to one server (transport only, no bind).
 type dialFunc func(ctx context.Context, srv ServerURL) (ldapConn, error)
 
-// buildTLSConfig builds the client TLS configuration of an upstream.
+// buildTLSConfig builds the client TLS configuration of an upstream: the
+// one connection that may still need AES-CBC, because an old domain
+// controller has nothing newer (SPEC §43.3).
 func buildTLSConfig(cfg *config.Upstream) (*tls.Config, error) {
-	tc := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: cfg.TLSServerName}
+	tc := &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: ciphers.WithCBC(), ServerName: cfg.TLSServerName}
 	if cfg.TLSCAFile != "" {
 		pem, err := secret.ReadRegular(cfg.TLSCAFile, secret.MaxPEMBytes)
 		if err != nil {

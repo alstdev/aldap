@@ -582,9 +582,25 @@ func (g *generation) readFailed(c *Conn, err error) {
 		c.writeQuietly(g.log, encodeNotice(ldap.LDAPResultProtocolError, "request too large"), g.cfg.WriteTimeout)
 	case errors.Is(err, ErrNotLDAP), errors.Is(err, ErrMalformed):
 		g.log.Debug("not an LDAP message", "conn_id", c.id, "client_ip", c.ClientIP(), "err", err)
+	case noSharedSuite(err):
+		g.refusedSuites(c, err)
 	default:
-		g.log.Debug("read failed", "conn_id", c.id, "err", err)
+		g.log.Debug("read failed", "conn_id", c.id, "client_ip", c.ClientIP(), "err", err)
 	}
+}
+
+// noSharedSuite reports a TLS handshake that failed because the client knows
+// none of the cipher suites of the listener (crypto/tls has no error value
+// for it).
+func noSharedSuite(err error) bool {
+	return strings.Contains(err.Error(), "no cipher suite supported by both client and server")
+}
+
+// refusedSuites names the client that no longer connects and the key that
+// lets an old application in (SPEC §43.3).
+func (g *generation) refusedSuites(c *Conn, err error) {
+	g.log.Warn("TLS refused: the client offers no cipher suite this listener accepts; for an old application with AES-CBC only see tls.legacy_ciphers",
+		"conn_id", c.id, "client_ip", c.ClientIP(), "err", err)
 }
 
 // dispatch handles one message; it returns false when the connection must end.
@@ -771,6 +787,10 @@ func (g *generation) startTLS(ctx context.Context, c *Conn, m *message) bool {
 	defer cancel()
 	tc := tls.Server(c.nc, g.tlsFor(c))
 	if err := tc.HandshakeContext(hctx); err != nil {
+		if noSharedSuite(err) {
+			g.refusedSuites(c, err)
+			return false
+		}
 		g.log.Debug("StartTLS handshake failed", "conn_id", c.id, "client_ip", c.ClientIP(), "err", err)
 		return false
 	}

@@ -23,6 +23,7 @@ import (
 
 	"aldap/internal/config"
 	"aldap/internal/events"
+	"aldap/internal/term"
 	"aldap/internal/upstream"
 )
 
@@ -106,7 +107,7 @@ func (s *session) printJSON(v any) error {
 
 // writeJSON writes a JSON text of the server.
 func (s *session) writeJSON(b []byte) error {
-	_, err := s.out().Write(cleanJSON(b))
+	_, err := s.out().Write(term.CleanJSON(b))
 	return err
 }
 
@@ -114,7 +115,7 @@ func (s *session) writeJSON(b []byte) error {
 // program; on a screen only what a screen may show.
 func (s *session) writeText(b []byte) error {
 	if s.app.screen {
-		b = []byte(cleanText(string(b)))
+		b = []byte(term.CleanText(string(b)))
 	}
 	_, err := s.out().Write(b)
 	return err
@@ -209,6 +210,9 @@ func writeStatus(w io.Writer, st statusView) {
 		}
 		putln(w, "")
 	}
+	for _, c := range st.WebContainers {
+		putf(w, "web container %s (%s): outgoing connections %s\n", c.Name, c.App, egressText(c.Egress))
+	}
 	if len(st.Upstreams) == 0 {
 		return
 	}
@@ -222,6 +226,20 @@ func writeStatus(w io.Writer, st statusView) {
 		}
 	}
 	_ = tw.Flush() //nolint:errcheck // stdout
+}
+
+// egressText describes the limit of a web container; a state this version
+// does not know is shown by its name.
+func egressText(state string) string {
+	switch state {
+	case "tcp_udp":
+		return "limited to the port of the core"
+	case "tcp":
+		return "limited to the port of the core over TCP, not limited over UDP"
+	case "none":
+		return "NOT LIMITED; its log tells why"
+	}
+	return dash(safeField(state))
 }
 
 // alertText describes an alert; a cause this version does not know is
@@ -544,7 +562,7 @@ func eventLine(r events.Record, layout string) string {
 // attacker can put into a bind name) is quoted, so it cannot forge or erase
 // lines on the operator's screen.
 func safeField(s string) string {
-	if strings.ContainsRune(s, ' ') || !printed(s) {
+	if strings.ContainsRune(s, ' ') || !term.Printed(s) {
 		return strconv.Quote(s)
 	}
 	return s
@@ -649,7 +667,7 @@ func cmdEvents(s *session, _ []string) error {
 		if s.o.json {
 			return s.writeJSON(append(r.JSON(), '\n'))
 		}
-		_, err := io.WriteString(s.out(), cleanText(eventLine(r, time.RFC3339)+"\n"))
+		_, err := io.WriteString(s.out(), term.CleanText(eventLine(r, time.RFC3339)+"\n"))
 		return err
 	}, func(err error) {
 		putf(s.app.stderr, "aldapctl: event stream: %v; reconnecting\n", err)

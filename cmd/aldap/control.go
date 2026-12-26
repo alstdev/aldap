@@ -503,7 +503,7 @@ func (rt *apiRuntime) buildTLS(d *daemon) (*tls.Config, error) {
 // the listener was opened with; false without TLS.
 func (rt *apiRuntime) tlsOptions(d *daemon) (tlsutil.Options, bool) {
 	a := rt.listen
-	o := tlsutil.Options{Profile: "api", KeyType: tlsutil.KeyType(d.cfg.TLS.KeyType), MinVersion: d.cfg.TLS.MinVersion, ClientAuth: a.ClientAuth, ClientCA: a.ClientCA,
+	o := tlsutil.Options{Profile: "api", KeyType: tlsutil.KeyType(d.cfg.TLS.KeyType), MinVersion: d.cfg.TLS.MinVersion, LegacyCiphers: d.cfg.TLS.LegacyCiphers, ClientAuth: a.ClientAuth, ClientCA: a.ClientCA,
 		AutoRenewBefore: d.cfg.TLS.AutoRenewBefore.D(), ExpiryAlertBefore: d.cfg.TLS.ExpiryAlertBefore.D(), NoPersist: true, Metrics: d.state.metrics, Logger: d.log, Events: d.events}
 	switch {
 	case a.TLS.Builtin:

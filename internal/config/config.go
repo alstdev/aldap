@@ -85,6 +85,7 @@ type TLS struct {
 	SAN               []string `toml:"san" doc:"Additional DNS names or IPs for the server certificate."`
 	KeyType           string   `toml:"key_type" doc:"Key type of certificates issued by the built-in CA: ecdsa-p256 or rsa-2048."`
 	MinVersion        string   `toml:"min_version" doc:"Minimum TLS version: 1.2 or 1.3."`
+	LegacyCiphers     bool     `toml:"legacy_ciphers" doc:"Also accept AES-CBC with TLS 1.2 on the LDAP listeners and the API, for an old application that knows nothing newer; aldap check warns while it is true. The pages never accept it."`
 	ClientAuth        string   `toml:"client_auth" doc:"Client certificates: none, request or require (mTLS)."`
 	ClientCA          string   `toml:"client_ca" doc:"CA bundle used to verify client certificates, at most 4MiB."`
 }
@@ -959,6 +960,7 @@ type TLSOverride struct {
 	SAN               *[]string `toml:"san" doc:"See tls.san."`
 	KeyType           *string   `toml:"key_type" doc:"See tls.key_type."`
 	MinVersion        *string   `toml:"min_version" doc:"See tls.min_version."`
+	LegacyCiphers     *bool     `toml:"legacy_ciphers" doc:"See tls.legacy_ciphers; only for the listeners of this profile."`
 	ClientAuth        *string   `toml:"client_auth" doc:"See tls.client_auth."`
 	ClientCA          *string   `toml:"client_ca" doc:"See tls.client_ca."`
 }

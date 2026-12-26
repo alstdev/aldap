@@ -2,6 +2,15 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 38d, частина 5a: сервер і середовище, версія 0.106.0 (2026-12-26)
+- N45–N49; `SPEC.md` §43.3, §43.5, §42.10. Частину 38d-5 поділено на 5a і 5b.
+- Набори шифрів — лише з `internal/ciphers`: новий `tls.Config` бере `Modern()`, з'єднання з каталогом — `WithCBC()`; інакше падає `TestEveryTLSConfig_Suites`. Відмову старому клієнтові LDAP журнал називає рядком `TLS refused`.
+- Вивід чужих значень у термінал — лише через `internal/term`.
+- Половина ключа з файлу — `store.ReadHalf`; права й власник на Windows — `internal/store/acl.go` (розбір SDDL іде й на Linux), на справжньому Windows не перевірено (`docs/windows.md`).
+- Вихід вебконтейнера — `internal/egress` (Landlock і фільтр seccomp), стан — заголовок `X-Aldap-Web-Egress`. Нове з'єднання `aldap-web` не до ядра Insigno не працюватиме. Тест обмежує окремий процес (`testdata/probe`), бо обмеження не знімається до кінця процесу.
+- Приклади compose перевіряє `scripts/check-compose-egress.sh` (потрібні Docker і root); для rootless Podman — `internal: true` (`docs/podman.md`).
+- Далі: 38d-5b — збірка й документи (N50–N55; §43.4, §43.10, документи за ASVS).
+
 ## Stage 38d, частина 4b: персональні дані в журналах, версія 0.105.0 (2026-12-26)
 - N35, N39–N44; `SPEC.md` §27.3, §27.6, §38.5. Частину 38d-4 завершено.
 - Чий запис: `daemon.signinKey` (`cmd/aldap/signinhistory.go`) — за іменем тепер, інакше за колишнім (`dirstate.Logins`, відро `logins`, схема 22). Імена запам'ятовує `noteLogins` після кожної копії каталогу й зміни власного каталогу; видаляють `forgetLost`, `forgetGone` і прохід видалення без історії.

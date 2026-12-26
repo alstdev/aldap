@@ -84,6 +84,17 @@ type upstreamServer struct {
 	Suspended bool            `json:"suspended,omitempty"`
 }
 
+// WebContainer is one web container that called the core since its start.
+type WebContainer struct {
+	// Name is that of [[web.client]], App its role: portal or admin.
+	Name string `json:"name"`
+	App  string `json:"app"`
+	// Egress tells which new outgoing connections of the container go to
+	// the port of the core only: tcp_udp, tcp, or none when the kernel of
+	// its host cannot limit them.
+	Egress string `json:"egress"`
+}
+
 type status struct {
 	Version       string                      `json:"version"`
 	GoVersion     string                      `json:"go_version"`
@@ -103,6 +114,8 @@ type status struct {
 	// Alerts are the states in which the server cannot work as it should
 	// or is under attack (SPEC §42.2).
 	Alerts []Alert `json:"alerts"`
+	// WebContainers lists the web containers that called.
+	WebContainers []WebContainer `json:"web_containers,omitempty"`
 }
 
 func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
@@ -144,6 +157,7 @@ func (s *Server) statusView() status {
 		vs := s.o.Vault.StoreStatus()
 		st.Mode, st.Store = vs.Mode, vs.State
 	}
+	st.WebContainers = s.o.Backend.WebContainers()
 	if st.Replicas = s.o.Backend.Replicas(); st.Replicas == nil {
 		st.Replicas = []ReplicaStatus{}
 	}

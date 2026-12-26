@@ -29,6 +29,7 @@ const (
 	headerClientAddr  = "X-Aldap-Client-Addr"
 	headerClientProxy = "X-Aldap-Client-Proxy"
 	headerClientAgent = "X-Aldap-Client-Agent"
+	headerEgress      = "X-Aldap-Web-Egress"
 )
 
 // Bounds of a call.
@@ -248,7 +249,15 @@ type Client struct {
 	// long serves the checks and the imports of the Import page, which
 	// may take up to ImportTimeout.
 	long *http.Client
+	// egress is what of the outgoing connections of this container is
+	// limited (internal/egress); empty: not told.
+	egress string
 }
+
+// SetEgress sets what every call tells the core about the limit of the
+// outgoing connections of this container (SPEC §43.5). It is called before
+// the first call.
+func (c *Client) SetEgress(state string) { c.egress = state }
 
 // ImportTimeout bounds a check or an import of the Import page: a
 // directory server with many entries takes long to read.
@@ -377,6 +386,9 @@ func (c *Client) open(ctx context.Context, hc *http.Client, who Caller, method, 
 	req.Header.Set("Accept", "application/json")
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
+	}
+	if c.egress != "" {
+		req.Header.Set(headerEgress, c.egress)
 	}
 	if who.Addr.IsValid() {
 		req.Header.Set(headerClientAddr, who.Addr.Unmap().String())

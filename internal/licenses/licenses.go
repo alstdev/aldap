@@ -84,10 +84,11 @@ var std = Part{License: "BSD-3-Clause", file: "go.txt"}
 var (
 	toml = Part{Module: "github.com/BurntSushi/toml", License: "MIT", file: "toml.txt", src: "COPYING"}
 	qr   = Part{Module: "rsc.io/qr", License: "BSD-3-Clause", file: "qr.txt"}
+	xsys = Part{Module: "golang.org/x/sys", License: "BSD-3-Clause", file: "x-sys.txt"}
 )
 
 // web are the third-party parts of aldap-web.
-var web = []Part{toml, qr, std}
+var web = []Part{toml, xsys, qr, std}
 
 // ctl are the third-party parts of aldapctl.
 var ctl = []Part{
@@ -107,7 +108,7 @@ var ctl = []Part{
 	{Module: "github.com/prometheus/procfs", License: "Apache-2.0", GOOS: "linux", file: "procfs.txt", notice: "procfs.notice.txt"},
 	{Module: "go.etcd.io/bbolt", License: "MIT", file: "bbolt.txt"},
 	{Module: "golang.org/x/crypto", License: "BSD-3-Clause", file: "x-crypto.txt"},
-	{Module: "golang.org/x/sys", License: "BSD-3-Clause", file: "x-sys.txt"},
+	xsys,
 	{Module: "golang.org/x/term", License: "BSD-3-Clause", file: "x-term.txt"},
 	{Module: "google.golang.org/protobuf", License: "BSD-3-Clause", file: "protobuf.txt"},
 	std,

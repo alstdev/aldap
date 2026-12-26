@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"aldap/internal/ciphers"
 	"aldap/internal/events"
 	"aldap/internal/metrics"
 )
@@ -46,6 +47,8 @@ type Options struct {
 	ExpiryAlertBefore time.Duration
 	// MinVersion is "1.2" or "1.3".
 	MinVersion string
+	// LegacyCiphers also lets clients of TLS 1.2 use AES-CBC (SPEC §43.3).
+	LegacyCiphers bool
 	// Metrics publishes cert_expiry_seconds (nil = none).
 	Metrics *metrics.Metrics
 	// ClientAuth is none, request or require; ClientCA verifies client certificates.
@@ -140,7 +143,10 @@ func Check(o Options) error {
 }
 
 func baseConfig(o Options) (*tls.Config, error) {
-	tc := &tls.Config{MinVersion: tls.VersionTLS12}
+	tc := &tls.Config{MinVersion: tls.VersionTLS12, CipherSuites: ciphers.Modern()}
+	if o.LegacyCiphers {
+		tc.CipherSuites = ciphers.WithCBC()
+	}
 	switch o.MinVersion {
 	case "", "1.2":
 	case "1.3":

@@ -327,6 +327,7 @@ func (d *fakeDir) ConsolePasswordChange(_ context.Context, key, current, code, p
 // fakePanel is a Panel that records the actions and answers with fixed
 // data; err, when set, is returned by every call that can fail.
 type fakePanel struct {
+	containers []api.WebContainer
 	// technical is the DN of the technical login of an application.
 	technical string
 	// password is the name of the password of the directory.
@@ -410,7 +411,7 @@ func (p *fakePanel) reset() {
 }
 
 func (p *fakePanel) Overview(context.Context) (Overview, error) {
-	return Overview{Mode: "vault", Upstreams: []OverviewUpstream{}, Replicas: []api.ReplicaStatus{}, Apps: []App{}, Events: []events.Record{}, Warnings: []Warning{}}, p.note("overview")
+	return Overview{Mode: "vault", Upstreams: []OverviewUpstream{}, Replicas: []api.ReplicaStatus{}, Apps: []App{}, Events: []events.Record{}, Warnings: []Warning{}, WebContainers: p.containers}, p.note("overview")
 }
 
 func (p *fakePanel) UserList(_ context.Context, q UserQuery) (UserPage, error) {

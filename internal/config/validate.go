@@ -371,6 +371,9 @@ func (v Validator) validateTLS(path string, t *TLS, listenHosts []string, rep *R
 	}
 	oneOf(rep, path+".key_type", t.KeyType, "ecdsa-p256", "rsa-2048")
 	oneOf(rep, path+".min_version", t.MinVersion, "1.2", "1.3")
+	if t.LegacyCiphers {
+		rep.warnf(path+".legacy_ciphers", "true: old applications may use AES-CBC on the LDAP listeners and the API; set it for the one profile that needs it")
+	}
 	if oneOf(rep, path+".client_auth", t.ClientAuth, "none", "request", "require") && t.ClientAuth != "none" && t.ClientCA == "" {
 		rep.errorf(path+".client_ca", "required for client_auth = %s", t.ClientAuth)
 	}
@@ -1138,6 +1141,9 @@ func (v Validator) validateTLSOverride(path string, t *TLSOverride, rep *Report)
 	}
 	if t.MinVersion != nil {
 		oneOf(rep, path+".min_version", *t.MinVersion, "1.2", "1.3")
+	}
+	if t.LegacyCiphers != nil && *t.LegacyCiphers {
+		rep.warnf(path+".legacy_ciphers", "true: old applications may use AES-CBC on the listeners of the profile; remove it when no application needs it")
 	}
 	if t.ClientAuth != nil {
 		oneOf(rep, path+".client_auth", *t.ClientAuth, "none", "request", "require")

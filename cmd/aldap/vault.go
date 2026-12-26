@@ -427,17 +427,10 @@ func (v *vaultState) loadDirectory(ended map[string]dirstate.End) (again directo
 
 // readHalf reads and decodes a key half file.
 func (v *vaultState) readHalf(key, path string) ([]byte, error) {
-	val, warns, err := v.secrets.Resolve(secret.Source{File: path})
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", key, err)
-	}
+	h, warns, err := store.ReadHalf(v.secrets, path)
 	for _, w := range warns {
 		v.logger().Warn("secret warning", "key", key, "msg", w.Msg)
 	}
-	b := val.Bytes()
-	val.Wipe()
-	h, err := store.ParseHalf(b)
-	wipe(b)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", key, err)
 	}

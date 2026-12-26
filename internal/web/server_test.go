@@ -700,6 +700,30 @@ func TestServe_TLS(t *testing.T) {
 	}
 }
 
+// TestServe_OldCiphers covers TESTING.md 473 for the pages: a client that
+// knows AES-CBC only gets no connection, one of today without TLS 1.3 does.
+func TestServe_OldCiphers(t *testing.T) {
+	t.Parallel()
+	l := startLive(t, nil)
+	for _, c := range []struct {
+		name   string
+		suites []uint16
+		ok     bool
+	}{
+		{"new", nil, true},
+		{"AES-CBC only", []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA, tls.TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA, tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, tls.TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA}, false},
+	} {
+		d := &tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true, MaxVersion: tls.VersionTLS12, CipherSuites: c.suites}}
+		conn, err := d.DialContext(context.Background(), "tcp", l.addr)
+		if err == nil {
+			_ = conn.Close()
+		}
+		if (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
 func TestServe_HeaderLimit(t *testing.T) {
 	t.Parallel()
 	l := startLive(t, nil)

@@ -144,6 +144,10 @@ func (f *fakeBackend) Reload(context.Context) error {
 
 func (f *fakeBackend) Alerts() []Alert { return f.alerts }
 
+func (f *fakeBackend) WebContainers() []WebContainer {
+	return []WebContainer{{Name: "user-page", App: "portal", Egress: "tcp"}}
+}
+
 func (f *fakeBackend) Replicas() []ReplicaStatus {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -538,6 +542,9 @@ func TestEndpoints_StatusProfilesUpstreamsHealth(t *testing.T) {
 	if st.Version != "v1.2.3" || st.UptimeS != 90 || !st.Lockdown || st.LocksActive != 0 || len(st.Profiles) != 1 || st.Upstreams["ad"][0].State != "up" ||
 		st.Upstreams["ad"][0].LatencyP95MS != 5 || st.EventsSeq == 0 || !st.Learning {
 		t.Errorf("status = %+v", st)
+	}
+	if want := (WebContainer{Name: "user-page", App: "portal", Egress: "tcp"}); len(st.WebContainers) != 1 || st.WebContainers[0] != want {
+		t.Errorf("the status has the web containers %+v, want %+v", st.WebContainers, want)
 	}
 	if ps := decode[[]ProfileInfo](t, e.do("GET", "/v1/profiles", tokStatus, "")); len(ps) != 1 || ps[0].Name != "app" {
 		t.Errorf("profiles = %+v", ps)

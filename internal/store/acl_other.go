@@ -16,6 +16,10 @@ func mkPrivate(dir string) error { return os.MkdirAll(dir, 0o700) }
 // because every secret file has a mode of its own.
 func secretsDir(dir string) error { return mkPrivate(dir) }
 
+// descriptorOf reads the owner and the access control list of a path on
+// Windows; elsewhere files have a mode.
+var descriptorOf func(path string) (string, error)
+
 // checkAccess refuses a directory or a file that group or others can reach.
 func checkAccess(path string, fi fs.FileInfo) error {
 	if fi.Mode().Perm()&0o077 == 0 {

@@ -173,6 +173,13 @@ jobs:
       # The Compose examples parse; their secret files are not needed for that.
       - run: |
           for f in deploy/compose/*.yml; do docker compose -f "$f" config -q; done
+      # TESTING.md 475: the pages of the examples open from another host, their
+      # containers have no way out, and the core has one.
+      - name: The way out of the web containers
+        shell: bash
+        run: |
+          v="v$(tr -d '[:space:]' < VERSION)-plain"
+          ALDAP_IMAGE="aldap/aldap:$v" ALDAP_WEB_IMAGE="aldap/aldap-web:$v" scripts/check-compose-egress.sh | tee -a "$GITHUB_STEP_SUMMARY"
       # TESTING.md 213: the core of the quick start example keeps its socket
       # in /run/aldap (owner 65532, 0700), and aldapctl status answers.
       - name: The socket directory under Docker

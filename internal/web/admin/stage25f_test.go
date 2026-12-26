@@ -152,14 +152,14 @@ func TestLicenses_PanelPage(t *testing.T) {
 		e.has(r, "licenses.title", "licenses.lead.panel", "licenses.own", "licenses.third", "licenses.go")
 		for _, want := range []string{
 			"<span>Insigno</span>", "Copyright (c) 2026 Insigno contributors", "Permission is hereby granted, free of charge",
-			`<span class="mono">github.com/BurntSushi/toml</span>`, `<span class="mono">rsc.io/qr</span>`, "Copyright 2009 The Go Authors.",
+			`<span class="mono">github.com/BurntSushi/toml</span>`, `<span class="mono">golang.org/x/sys</span>`, `<span class="mono">rsc.io/qr</span>`, "Copyright 2009 The Go Authors.",
 		} {
 			if !strings.Contains(r.body, want) {
 				t.Errorf("%s: the page lacks %q", role, want)
 			}
 		}
-		if n := strings.Count(r.body, `<details class="license">`); n != 4 {
-			t.Errorf("%s: %d license texts, want 4", role, n)
+		if n := strings.Count(r.body, `<details class="license">`); n != 5 {
+			t.Errorf("%s: %d license texts, want 5", role, n)
 		}
 		if strings.Contains(r.body, `aria-current="page">`+e.text("nav.overview")) || strings.Count(r.body, `aria-current="page"`) != 1 {
 			t.Errorf("%s: a menu item is current on the page of the licenses", role)

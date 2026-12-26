@@ -195,6 +195,8 @@ type webCall struct {
 	body  any
 	// proxied marks addr as the one of a reverse proxy.
 	proxied bool
+	// egress is what the web container says of its limit.
+	egress string
 }
 
 func (r *webRun) call(t *testing.T, method, path string, c webCall) (int, []byte) {
@@ -221,6 +223,9 @@ func (r *webRun) call(t *testing.T, method, path string, c webCall) (int, []byte
 	req.Header.Set(webapi.HeaderClientAddr, c.addr)
 	if c.proxied {
 		req.Header.Set(webapi.HeaderClientProxy, "1")
+	}
+	if c.egress != "" {
+		req.Header.Set(webapi.HeaderEgress, c.egress)
 	}
 	if c.session != "" {
 		for next := r.cookies[c.session]; next != ""; next = r.cookies[c.session] {

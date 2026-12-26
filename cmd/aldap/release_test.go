@@ -113,7 +113,8 @@ func TestSeccompCoversObservedSyscalls(t *testing.T) {
 		getppid getrandom getsockname getsockopt gettid getuid listen madvise mmap mprotect munmap nanosleep
 		newfstatat openat pidfd_open pidfd_send_signal pipe2 prctl pread64 prlimit64 read readlinkat renameat
 		restart_syscall rseq rt_sigaction rt_sigprocmask rt_sigreturn sched_getaffinity sched_yield set_robust_list
-		set_tid_address setsockopt sigaltstack socket statfs tgkill uname unlinkat waitid write`)
+		set_tid_address setsockopt sigaltstack socket statfs tgkill uname unlinkat waitid write
+		landlock_add_rule landlock_create_ruleset landlock_restrict_self seccomp`) // the last line: aldap-web, internal/egress
 	for _, n := range observed {
 		if !allowed[n] {
 			t.Errorf("syscall %s is used by aldap but not allowed by deploy/seccomp.json", n)

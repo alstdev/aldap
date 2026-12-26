@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"aldap/internal/ciphers"
 	"aldap/internal/config"
 	"aldap/internal/secret"
 )
@@ -66,7 +67,7 @@ func NewSyslogSink(network, address, facility string) (*SyslogSink, error) {
 		if err != nil {
 			return nil, fmt.Errorf("events: syslog address: %w", err)
 		}
-		s.TLS = &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+		s.TLS = &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, CipherSuites: ciphers.Modern()}
 	}
 	return s, nil
 }

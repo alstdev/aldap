@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"aldap/internal/listener"
+	"aldap/internal/term"
 )
 
 // TestRequest describes a search run on behalf of a client for
@@ -89,38 +90,40 @@ func (d *Directory) Evaluate(ctx context.Context, req TestRequest) (listener.Res
 	return d.search(ctx, sc)
 }
 
-// String renders the result as LDIF-like text with the diagnostics.
+// String renders the result as LDIF-like text with the diagnostics, for a
+// terminal: a value with characters that are not printed is quoted, so no
+// entry of the directory erases or forges a line.
 func (r TestResult) String() string {
 	s := ""
 	for _, e := range r.Entries {
-		s += "dn: " + e.DN + "\n"
+		s += "dn: " + term.Quoted(e.DN) + "\n"
 		for _, a := range e.Attrs {
 			for _, v := range a.Values {
-				s += a.Name + ": " + v + "\n"
+				s += term.Quoted(a.Name) + ": " + term.Quoted(v) + "\n"
 			}
 		}
 		s += "\n"
 	}
 	s += fmt.Sprintf("# result: %d, entries: %d, upstream_queries: %d, duration: %s\n", r.Result.Code, len(r.Entries), r.UpstreamQueries, r.Duration.Round(time.Millisecond))
 	if r.UpstreamFilter != "" {
-		s += "# upstream_filter: " + r.UpstreamFilter + "\n"
+		s += "# upstream_filter: " + term.Quoted(r.UpstreamFilter) + "\n"
 	}
 	if len(r.UpstreamRequests) > 1 {
 		for _, rq := range r.UpstreamRequests {
-			s += "# upstream_request: " + rq.Base + " " + rq.Filter + "\n"
+			s += "# upstream_request: " + term.Quoted(rq.Base) + " " + term.Quoted(rq.Filter) + "\n"
 		}
 	}
 	if r.PostFilter != "" {
-		s += "# post_filter: " + r.PostFilter + "\n"
+		s += "# post_filter: " + term.Quoted(r.PostFilter) + "\n"
 	}
 	if len(r.DeniedAttrs) > 0 {
-		s += fmt.Sprintf("# denied_attrs: %v\n", r.DeniedAttrs)
+		s += "# denied_attrs: " + term.Quoted(fmt.Sprint(r.DeniedAttrs)) + "\n"
 	}
 	if len(r.DeniedTerms) > 0 {
-		s += fmt.Sprintf("# denied_terms: %v\n", r.DeniedTerms)
+		s += "# denied_terms: " + term.Quoted(fmt.Sprint(r.DeniedTerms)) + "\n"
 	}
 	if r.Honeytoken != "" {
-		s += "# honeytoken: " + r.Honeytoken + "\n"
+		s += "# honeytoken: " + term.Quoted(r.Honeytoken) + "\n"
 	}
 	return s
 }

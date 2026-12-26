@@ -124,6 +124,44 @@ func composeTop(t *testing.T, path, block string) map[string]string {
 	return out
 }
 
+// TestComposeExamples_NoWayOut (TESTING.md 475): no network of a web
+// container of the examples lets it out: it is the closed one of the core or
+// hides no address behind the host, so that no answer comes back from
+// outside; and names the example does not have go to no DNS server.
+// scripts/check-compose-egress.sh checks the same on running containers.
+func TestComposeExamples_NoWayOut(t *testing.T) {
+	closed := regexp.MustCompile(`(?m)^    (internal: true|driver_opts:\n      com\.docker\.network\.bridge\.enable_ip_masquerade: "false")$`)
+	webs := 0
+	for _, f := range composeExamples(t) {
+		networks := composeTop(t, f, "networks")
+		for _, svc := range composeServices(t, f) {
+			if svc.image() != composeWebImage {
+				continue
+			}
+			webs++
+			if got := svc.list("dns"); !slices.Equal(got, []string{"127.0.0.1"}) {
+				t.Errorf("%s %s: dns %v: names go to the DNS server of the host", svc.file, svc.name, got)
+			}
+			joined := 0
+			for n, body := range networks {
+				if !strings.Contains(svc.key("networks"), "      "+n+":") {
+					continue
+				}
+				joined++
+				if !closed.MatchString(body) {
+					t.Errorf("%s %s: the network %s lets the container out", svc.file, svc.name, n)
+				}
+			}
+			if joined != 2 {
+				t.Errorf("%s %s: in %d networks of the file, want 2", svc.file, svc.name, joined)
+			}
+		}
+	}
+	if webs != 5 {
+		t.Errorf("%d web containers in the examples, want 5", webs)
+	}
+}
+
 // TestComposeExamples_WebContainerHoldsNoCoreData: a web container mounts no
 // named volume (the store lives in one of them) and nothing of /etc/aldap or
 // /var/lib/aldap, shares with the core no secret but its own token, reaches

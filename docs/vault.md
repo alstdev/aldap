@@ -1508,7 +1508,7 @@ period, `[web.portal] password = "aldap"`, no window of `self_enroll_until`, and
 that checks a code before the password of the directory — or the terms given there for each of these
 ways; the real address of each browser (the page
 with its own certificate, or behind a reverse proxy of `trusted_proxies`); the container of the
-page apart from the network of LDAP clients, with outbound connections closed by the host firewall;
+page apart from the network of LDAP clients and without a way out ([web.md](web.md) «Outgoing connections»);
 the breached list connected, the password policy and the hash costs not below the defaults; the
 sign-in limits not raised; the events `web_blocked`, `web_login_fail` and `store_locked` watched;
 password links sent apart from the account name, with a short `[vault.link] ttl`; and the manual

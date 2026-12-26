@@ -217,6 +217,31 @@ func kxOf(cat *ui.Catalog, k core.KeyExchangeDay) *kxView {
 	return &kxView{PostQuantum: cat.N("overview.kx.pq", k.PostQuantum), Classic: cat.N("overview.kx.classic", k.Classic)}
 }
 
+// egressOf shows what of the outgoing connections of the web containers is
+// limited (SPEC §43.5); a state the page does not know is not shown.
+func egressOf(cat *ui.Catalog, list []core.WebContainer) []egressView {
+	var out []egressView
+	for _, c := range list {
+		page, ok := alertPages[c.App]
+		if !ok {
+			continue
+		}
+		v := egressView{Page: cat.T(page), Name: c.Name}
+		switch c.Egress {
+		case "tcp_udp":
+			v.State = ui.Chip{Kind: "ok", Text: cat.T("overview.egress.all")}
+		case "tcp":
+			v.State, v.Note = ui.Chip{Kind: "ok", Text: cat.T("overview.egress.tcp")}, cat.T("overview.egress.tcp_note")
+		case "none":
+			v.State, v.Note = ui.Chip{Kind: "warn", Text: cat.T("overview.egress.none")}, cat.T("overview.egress.none_note")
+		default:
+			continue
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
 // weakerOf describes the weaker settings the core reports. A setting the
 // page knows reads in the language of the page; any other shows the key
 // and the text of the core.
@@ -249,6 +274,8 @@ func weakerText(cat *ui.Catalog, w core.SettingWarning, hosts map[string]string)
 		return weakerView{Code: `[directory] on_service_refusal = "use_copy"`, Text: cat.T("overview.weaker.use_copy")}
 	case parts[len(parts)-1] == "allow_plaintext":
 		return unencryptedText(cat, w.Key)
+	case parts[len(parts)-1] == "legacy_ciphers":
+		return oldCiphersText(cat, parts)
 	case len(parts) == 3 && parts[0] == "profile" && parts[2] == "include_disabled":
 		return weakerView{Code: w.Key + " = true", Text: cat.T("overview.weaker.include_disabled", "app", parts[1])}
 	case len(parts) == 3 && parts[0] == "profile" && parts[2] == "on_service_refusal":
@@ -261,6 +288,15 @@ func weakerText(cat *ui.Catalog, w core.SettingWarning, hosts map[string]string)
 		return weakerView{Code: w.Key, Text: cat.T("overview.weaker.unnamed")}
 	}
 	return weakerView{Code: w.Key, Text: w.Message, Lang: "en"}
+}
+
+// oldCiphersText is the line of accepted old cipher suites, of every
+// listener or of one application (SPEC §43.3).
+func oldCiphersText(cat *ui.Catalog, parts []string) weakerView {
+	if len(parts) == 4 && parts[0] == "profile" {
+		return weakerView{Code: strings.Join(parts, ".") + " = true", Text: cat.T("overview.weaker.legacy_ciphers_app", "app", parts[1])}
+	}
+	return weakerView{Code: "[tls] legacy_ciphers = true", Text: cat.T("overview.weaker.legacy_ciphers")}
 }
 
 // unencryptedText is the line of an allowed connection without encryption (SPEC

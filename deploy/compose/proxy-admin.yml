@@ -87,6 +87,9 @@ services:
     pids_limit: 128
     ulimits:
       core: 0
+    # Docker answers the names of this file itself; any other name would go to
+    # the DNS server of the host, so it is sent nowhere.
+    dns: ["127.0.0.1"]
     networks:
       panel: {}
       web:
@@ -151,8 +154,12 @@ services:
 networks:
   # Applications and the directory.
   apps: {}
-  # Browsers of the administrators.
-  panel: {}
+  # Browsers of the administrators. They come in through the published port;
+  # the panel itself gets no way out of this host. Rootless Podman: replace
+  # the two lines of driver_opts with "internal: true" (docs/podman.md).
+  panel:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
   # The panel and the core, nothing else; no route outside.
   web:
     internal: true
