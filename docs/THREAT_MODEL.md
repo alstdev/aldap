@@ -74,7 +74,7 @@
 | Tampering | downgrade: bind без TLS при `starttls_required` | ✅ `confidentialityRequired` на bind і search (крім RootDSE) |
 | Repudiation | з'єднання без `session_summary`/без IP | ✅ подія на кожне з'єднання; PROXY дає реальний IP |
 | Information disclosure | діагностичні повідомлення з деталями upstream/стеками | ✅ фіксовані короткі рядки; panic → лише тип |
-| DoS | оголошена довжина > реальна, гігантська довжина, глибина BER, slowloris, флуд з'єднань (T1) | ✅ `readMessage` відкидає до читання тіла; first-packet 5 s; idle timeout; `max_conns_per_ip`; `max_connections`; handshake timeout; `scanBER` до декодера (глибина 64, ≤ 10 000 елементів — FP-2) |
+| DoS | оголошена довжина > реальна, гігантська довжина, глибина BER, slowloris, флуд з'єднань (T1) | ✅ `readMessage` відкидає до читання тіла; first-packet 5 s; idle timeout; `max_conns_per_ip`; `max_connections`; handshake timeout; `scanMessage` до декодера (глибина 64, ≤ 10 000 елементів разом зі значеннями, що розбираються окремо — FP-2) |
 | Elevation | обробка write-операцій | ✅ dispatch → `deny` без виклику Handler |
 
 ### 4.2 `internal/vdir` + `internal/profile` + `internal/ldapfilter` (віртуальний каталог)

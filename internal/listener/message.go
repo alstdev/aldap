@@ -154,6 +154,60 @@ func scanBER(b []byte) error {
 	return scanTLV(b, 0, &n)
 }
 
+// tlv is one element of a message: its identifier octet, tag number and
+// content.
+type tlv struct {
+	ident   byte
+	tag     int
+	content []byte
+}
+
+func (e tlv) constructed() bool { return e.ident&0x20 != 0 }
+
+// nextTLV returns the first element of b and what follows it.
+func nextTLV(b []byte) (e tlv, rest []byte, err error) {
+	e.ident, e.tag = b[0], int(b[0]&0x1f)
+	i := 1
+	if e.tag == 0x1f { // high tag number: base-128 digits
+		e.tag = 0
+		for {
+			if i >= len(b) || i > 5 {
+				return tlv{}, nil, errors.New("bad tag")
+			}
+			more := b[i]&0x80 != 0
+			e.tag = e.tag<<7 | int(b[i]&0x7f)
+			i++
+			if !more {
+				break
+			}
+		}
+	}
+	if i >= len(b) {
+		return tlv{}, nil, errors.New("truncated length")
+	}
+	l := int(b[i])
+	i++
+	switch {
+	case l == 0x80:
+		return tlv{}, nil, errors.New("indefinite length")
+	case l > 0x80:
+		octets := l & 0x7f
+		if octets > 4 || i+octets > len(b) {
+			return tlv{}, nil, errors.New("bad length")
+		}
+		l = 0
+		for _, c := range b[i : i+octets] {
+			l = l<<8 | int(c)
+		}
+		i += octets
+	}
+	if l < 0 || l > len(b)-i {
+		return tlv{}, nil, errors.New("length exceeds the message")
+	}
+	e.content = b[i : i+l]
+	return e, b[i+l:], nil
+}
+
 func scanTLV(b []byte, depth int, n *int) error {
 	for len(b) > 0 {
 		if depth >= maxBERDepth { // an element at this depth, as in ber.readPacket
@@ -162,55 +216,70 @@ func scanTLV(b []byte, depth int, n *int) error {
 		if *n++; *n > maxBERElements {
 			return fmt.Errorf("more than %d BER elements", maxBERElements)
 		}
-		constructed := b[0]&0x20 != 0
-		i := 1
-		if b[0]&0x1f == 0x1f { // high tag number: base-128 digits
-			for {
-				if i >= len(b) || i > 5 {
-					return errors.New("bad tag")
-				}
-				more := b[i]&0x80 != 0
-				i++
-				if !more {
-					break
-				}
-			}
+		e, rest, err := nextTLV(b)
+		if err != nil {
+			return err
 		}
-		if i >= len(b) {
-			return errors.New("truncated length")
-		}
-		l := int(b[i])
-		i++
-		switch {
-		case l == 0x80:
-			return errors.New("indefinite length")
-		case l > 0x80:
-			octets := l & 0x7f
-			if octets > 4 || i+octets > len(b) {
-				return errors.New("bad length")
-			}
-			l = 0
-			for _, c := range b[i : i+octets] {
-				l = l<<8 | int(c)
-			}
-			i += octets
-		}
-		if l < 0 || l > len(b)-i {
-			return errors.New("length exceeds the message")
-		}
-		if constructed {
-			if err := scanTLV(b[i:i+l], depth+1, n); err != nil {
+		if e.constructed() {
+			if err := scanTLV(e.content, depth+1, n); err != nil {
 				return err
 			}
 		}
-		b = b[i+l:]
+		b = rest
 	}
 	return nil
 }
 
+// scanMessage is scanBER for an LDAPMessage: the value of a control that is
+// decoded as BER of its own (decodeControl) is held to the same limits, its
+// elements counted with those of the message, before anything is decoded.
+func scanMessage(raw []byte) error {
+	n := 0
+	if err := scanTLV(raw, 0, &n); err != nil {
+		return err
+	}
+	each := func(b []byte, f func(i int, e tlv) error) error {
+		for i := 0; len(b) > 0; i++ {
+			e, rest, err := nextTLV(b)
+			if err == nil {
+				err = f(i, e)
+			}
+			if err != nil {
+				return err
+			}
+			b = rest
+		}
+		return nil
+	}
+	return each(raw, func(_ int, msg tlv) error {
+		if !msg.constructed() {
+			return nil
+		}
+		return each(msg.content, func(i int, controls tlv) error {
+			if i != 2 || !controls.constructed() { // messageID, protocolOp, controls
+				return nil
+			}
+			return each(controls.content, func(_ int, control tlv) error {
+				if !control.constructed() {
+					return nil
+				}
+				paging := false
+				return each(control.content, func(i int, e tlv) error {
+					if i == 0 {
+						paging = string(e.content) == ldap.ControlTypePaging
+					} else if paging && !e.constructed() && e.tag == int(ber.TagOctetString) {
+						return scanTLV(e.content, 0, &n)
+					}
+					return nil
+				})
+			})
+		})
+	})
+}
+
 // parseMessage decodes the envelope: messageID, protocolOp and controls.
 func parseMessage(raw []byte) (*message, error) {
-	if err := scanBER(raw); err != nil {
+	if err := scanMessage(raw); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrMalformed, err)
 	}
 	p, err := ber.DecodePacketErr(raw)
@@ -254,7 +323,8 @@ func parseMessage(raw []byte) (*message, error) {
 // value decoded; any other control is kept as it came, so a request control
 // that the client decoders of go-ldap read as a response is not refused:
 // the password policy request control has no value, and SSSD sends it with
-// its binds. The second result is the criticality.
+// its binds. scanMessage has checked the value that is decoded. The second
+// result is the criticality.
 func decodeControl(p *ber.Packet) (ldap.Control, bool, error) {
 	if p.ClassType != ber.ClassUniversal || p.Tag != ber.TagSequence || len(p.Children) < 1 || len(p.Children) > 3 {
 		return nil, false, errors.New("not a control")

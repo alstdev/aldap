@@ -1,5 +1,8 @@
 # Changelog
 
+## [0.108.0]
+- The limits of a request over LDAP cover the values of request controls as well. Applications notice nothing.
+
 ## [0.107.0]
 - The base images of the public build and of the test benches are pinned by digest in the Dockerfiles; Dependabot proposes the next digest. The build arguments `GO_MINOR` and `GOLANG_DIGEST` are gone.
 - `make vuln`, and with it CI, looks for known vulnerabilities in the build tools as well; three modules of the secret scanner are updated.

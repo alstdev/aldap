@@ -1464,3 +1464,9 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 31.8-11 | Посилання приймачів і каналів у чернетці, на сторінці ключа й у переліку значень — лише схема й хост; незмінений рядок зберігає повне посилання | `internal/config/links.go` (`KeepLinks`); `cmd/aldap/drafts.go` | `TestStage38d_LinksOfDraft`, `TestKeepLinks`, `TestShortenedLinkRefused` | виконано (38d-3b) |
 | 43.10-1 | Прийняті відступи від ASVS — у документах, із тією самою датою (сценарій 486) | `docs/limitations.md` «Accepted deviations from the standard» | `TestStage38d_AcceptedDeviations` | виконано (38d-5b) |
 | 43.12-1 | Попередження про пароль Insigno: форма змін застосунку, редактор ключа, форма нового застосунку (сценарій 505) | `internal/web/admin/consoleapps_passwords.go` (`takesMain`), `draft.go` (`warnTakes`), `templates/app_form.html` | `TestStage38d_PasswordWarningOfApp`, `TestStage38d_PasswordWarningOfKey`, `TestStage38d_PasswordWarningOfNewApp`, `TestBrowser_PasswordWarning` | виконано (38d-3b) |
+
+## Stage 38f — виправлення після повторного аудиту (SPEC §45)
+
+| ID | Вимога | Код | Тест | Статус |
+|---|---|---|---|---|
+| 9-6 | Межа 10 000 елементів діє для запиту разом зі значеннями, які ядро розбирає окремо, до розбору (сценарій 549) | `internal/listener/message.go` (`scanMessage`) | `TestStage38f_ControlValueLimit`, `FuzzParseMessage` | виконано (38f-1) |
