@@ -122,8 +122,17 @@ func TestNextPass(t *testing.T) {
 			t.Errorf("NextPass(%v) = %v, want %v", c.in, got, c.want)
 		}
 	}
-	if got := RetentionCut(time.Date(2028, 1, 1, 0, 0, 0, 0, kyiv)); !got.Equal(time.Date(2027, 1, 1, 0, 0, 0, 0, kyiv)) {
-		t.Errorf("RetentionCut = %v", got)
+	// The year of a record ends by UTC, whatever the time zone is.
+	for _, c := range []struct {
+		in   time.Time
+		year int
+	}{
+		{time.Date(2028, 1, 1, 0, 0, 0, 0, kyiv), 2026}, {time.Date(2028, 1, 1, 2, 0, 0, 0, kyiv), 2027},
+		{time.Date(2027, 12, 31, 20, 0, 0, 0, time.FixedZone("EST", -5*3600)), 2027},
+	} {
+		if got := RetentionCut(c.in); !got.Equal(time.Date(c.year, 1, 1, 0, 0, 0, 0, time.UTC)) {
+			t.Errorf("RetentionCut(%v) = %v", c.in, got)
+		}
 	}
 }
 

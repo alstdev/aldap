@@ -1004,8 +1004,10 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с; приймається лише п�
 | `store_backup_done` / `store_backup_failed` | low / high | `{file, bytes}` / `{reason: dir\|write\|rotate}` (§16.1) |
 | `store_backup_downloaded` | medium | `{by, bytes, complete}`, `client_ip`: копію сховища забрано через API (§16.1) |
 | `disk_low` / `disk_ok` | medium / low | `{volume: store\|backup\|seals\|events, free_percent}` (§42.2) |
-| `privacy_seal_failed` | medium | `{reason: not_set\|unavailable}`, раз на добу (§42.4) |
-| `privacy_log_mismatch` | high | `{log: actions\|directory\|seals, reason, number, seal}`, без імен людей (§42.4) |
+| `privacy_seal_failed` | medium | `{reason: not_set\|unavailable}`: журнали не дістають печаток, раз на добу (§42.4, §43.6) |
+| `privacy_log_mismatch` | high | `{log: actions\|directory\|seals, reason, number, seal}`, без імен людей (§42.4); поруч із `log_mismatch` для тих самих журналів |
+| `log_mismatch` | high | `{log: actions\|directory\|signin_history\|values\|card_values\|events\|seals, reason, number, seal}`, без імен людей (§43.6) |
+| `log_records_lost` | medium | `{log, count}`: записи журналу не записано; щонайбільше раз на годину для журналу (§43.6) |
 | `ended_access_repeated` | high | `{deleted, disabled, expired, blocked}`: після відновлення сховища зі старішої копії знову закрито доступ стільком людям (`expired` — повернено дату завершення доступу); без імен (§42.12) |
 | `ended_access_failed` | high | `{reason: unavailable\|damaged\|missing}`, раз на добу, доки триває (§42.12) |
 
@@ -2607,6 +2609,9 @@ RFC 6238: SHA-1, 6 цифр, крок 30 с; приймається лише п�
 - Видалення за строком і знеособлення ланцюжків не ламають: лишається контрольна точка, як у §42.4. Межі строків перевірка рахує сама, а не бере із записаного.
 - Ланцюжок пишеться поза шляхом входу: збій або черга журналу вхід не затримують і не зупиняють. Втрачені записи називає примітка в ланцюжку, тривога й подія.
 - Перевірка одна на всі журнали: консоль (`admin`) і `aldapctl log verify`; `aldapctl privacy log verify` лишається тим самим викликом. Розбіжність — подія `log_mismatch{log}` рівня high і тривога (§42.2). Вивантажені файли подій перевіряє `aldapctl log verify --file`.
+- Рядок файлу подій має поле `chain`: номер, хеш попереднього рядка, за ротації — номер найстаршого рядка, що лишився, а після втрати — кількість втрачених. Файл, який ротує чи обрізає стороння програма, перевірка називає розбіжністю: ротує його саме ядро.
+- Рядок печатки, час якого пізніший за можливий, — розбіжність `ahead`: такий рядок печаткою «сьогодні» не вважається, і наступні ставляться далі. Крок годинника назад до години розбіжністю не є.
+- У `proxy` без `[store]` теку `privacy.seal_dir` задавати дозволено, коли є `[events.file]`.
 - Межа: печатка показує зміну, але не заважає їй; записи, новіші за останню печатку, перевірка не доводить. `docs/THREAT_MODEL.md` каже це прямо й радить копіювати теку печаток на інший сервер та надсилати події туди ж.
 - Вимога: OWASP ASVS 5.0.0, 16.4.2.
 

@@ -1,11 +1,12 @@
 package main
 
-// This file: the seals of the log of actions with personal data and its
-// check (SPEC §42.4). Once a day, by UTC, the core checks the log and the
-// history of the own directory and adds the end of the chain to the file
-// in privacy.seal_dir, which lies outside the store. A seal that is not
-// written and a log that does not match its seals are alerts of the role
-// admin and events; they stop nothing.
+// This file: the seals of the logs (SPEC §42.4, §43.6). Every log has a
+// chain; once an hour, and when it stops, the core adds the ends of all of
+// them as one line to the file in privacy.seal_dir, which lies outside the
+// store. An hour without a new record has no line. A seal that is not
+// written, records that are lost and a log that does not match (see
+// logcheck.go) are alerts of the role admin and events; they stop nothing.
+// proxy without a store seals its file of events.
 
 import (
 	"bytes"
@@ -13,23 +14,31 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"aldap/internal/api"
 	"aldap/internal/chain"
-	"aldap/internal/dirstate"
+	"aldap/internal/config"
 	"aldap/internal/events"
-	"aldap/internal/privacy"
 	"aldap/internal/store"
 )
 
 const (
-	// sealTicker is how often the core looks whether the seal of the day
-	// is written.
-	sealTicker = time.Hour
-	// sealWait is how long the core waits for the volume of the seals.
-	sealWait = 10 * time.Second
+	// sealEvery is how often the core writes a seal, lostEvery how often
+	// it looks for lost records.
+	sealEvery = time.Hour
+	lostEvery = time.Minute
+	// sealWait is how long the core waits for the volume of the seals,
+	// sealWaitStop when it stops.
+	sealWait     = 10 * time.Second
+	sealWaitStop = 3 * time.Second
+	// lostAlert is how long the alert of lost records stays after the last
+	// one.
+	lostAlert = 24 * time.Hour
 )
 
 // errVolumeSilent: the volume of the seals does not answer.
@@ -39,63 +48,74 @@ var errVolumeSilent = errors.New("the volume of the seals does not answer")
 // put back from an older copy is noticed.
 const keyLastSeal = "privacy_log_seal"
 
-// lastSeal is the record keyLastSeal.
+// lastSeal is the record keyLastSeal: the line, or the day and the end of
+// the log of actions of a former version.
 type lastSeal struct {
-	Day string `json:"day"`
-	chain.Head
+	Line string `json:"line,omitempty"`
+	Day  string `json:"day,omitempty"`
+	*chain.Head
 }
 
-// sealState keeps the state of the seals and of the last check.
+// sealState keeps the state of the seals and of the last check. It belongs
+// to the process, with a store or without.
 type sealState struct {
-	v    *vaultState
-	kick chan struct{}
+	// v is the store; nil without one.
+	v   *vaultState
+	bus *events.Bus
+	ev  events.Sink
+	now func() time.Time
+
+	kick   chan struct{}
+	cancel context.CancelFunc
+	done   chan struct{}
+	// ending ends the check that goes on: a check of large logs takes
+	// longer than a server has to stop.
+	ending atomic.Bool
 	// turn holds one pass or check at a time.
 	turn sync.Mutex
 	vol  volume
 
 	mu  sync.Mutex
+	log *slog.Logger
 	dir string
-	// reason says why the seal of the day is not written: a SealReason of
-	// internal/api; "" when it is. since is when that began, told the day
-	// of the last event about it.
+	// reason says why no seal is written: a SealReason of internal/api; ""
+	// when they are. since is when that began, told the day of the last
+	// event about it.
 	reason string
 	since  time.Time
 	told   string
-	// last is the last seal in the file.
-	last *chain.Point
+	// last is the last seal in the file; it is noted in the store too.
+	last *chain.SealLine
 	// checked is the last check and day its day; badSince when the checks
 	// began to find a mismatch.
 	checked  *logCheck
 	day      string
 	badSince time.Time
+	// lost are the lost records of each log.
+	lost map[string]*lostRecords
 }
 
-// logCheck is a check of the log with the keys of the accounts it names,
-// which only a daemon turns into names.
-type logCheck struct {
-	api.LogCheck
-	keys []string
+func newSealState(v *vaultState, bus *events.Bus, ev events.Sink, log *slog.Logger, dir string) *sealState {
+	return &sealState{v: v, bus: bus, ev: ev, now: vaultClock, log: log, dir: dir, kick: make(chan struct{}, 1), lost: map[string]*lostRecords{}}
 }
 
-func newSealState(v *vaultState, dir string) *sealState {
-	return &sealState{v: v, dir: dir, kick: make(chan struct{}, 1)}
-}
-
-// configure follows privacy.seal_dir of a reload.
-func (s *sealState) configure(dir string) {
-	if s == nil {
-		return
-	}
+func (s *sealState) logger() *slog.Logger {
 	s.mu.Lock()
-	changed := s.dir != dir
-	if changed {
+	defer s.mu.Unlock()
+	return s.log
+}
+
+// configure follows a reload and wakes the seals: another directory, or a
+// term that belongs into a seal.
+func (s *sealState) configure(cfg *config.Config, log *slog.Logger) {
+	s.mu.Lock()
+	s.log = log
+	if dir := cfg.Privacy.SealDir; s.dir != dir {
 		// Another file: what is known of the old one does not count.
 		s.dir, s.last, s.day, s.told = dir, nil, "", ""
 	}
 	s.mu.Unlock()
-	if changed {
-		s.wake()
-	}
+	s.wake()
 }
 
 func (s *sealState) wake() {
@@ -108,19 +128,70 @@ func (s *sealState) wake() {
 	}
 }
 
-// run writes the seal of every day until ctx ends.
+// start writes the seals in the background until stop; once started it
+// does nothing.
+func (s *sealState) start() {
+	if s.done != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel, s.done = cancel, make(chan struct{})
+	go func() {
+		defer close(s.done)
+		s.run(ctx)
+	}()
+}
+
 func (s *sealState) run(ctx context.Context) {
-	t := time.NewTicker(sealTicker)
-	defer t.Stop()
+	seal, lost := time.NewTicker(sealEvery), time.NewTicker(lostEvery)
+	defer seal.Stop()
+	defer lost.Stop()
 	for {
 		s.pass()
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		case <-s.kick:
+		s.watchLost()
+		for again := false; !again; {
+			select {
+			case <-ctx.Done():
+				return
+			case <-seal.C:
+				again = true
+			case <-s.kick:
+				again = true
+			case <-lost.C:
+				s.watchLost()
+			}
 		}
 	}
+}
+
+// stop ends the passes, a check that goes on too; no other starts.
+func (s *sealState) stop() {
+	s.ending.Store(true)
+	if s.done != nil {
+		s.cancel()
+		<-s.done
+	}
+}
+
+// finish writes the last seal of the process: no log gets a record after
+// it.
+func (s *sealState) finish() {
+	if s.done == nil {
+		return // never started: nothing was served
+	}
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	if dir := s.where(); dir != "" {
+		if err := s.seal(dir, sealWaitStop); err != nil && !errors.Is(err, store.ErrLocked) {
+			s.logger().Error("the last seal of the logs is not written", "err", err)
+		}
+	}
+}
+
+func (s *sealState) where() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dir
 }
 
 // volume is a mounted directory that may not answer.
@@ -133,7 +204,7 @@ type volume struct {
 // onVolume runs fn, which reads or writes a file of the volume, and gives
 // up when the volume does not answer; until it does, further calls fail at
 // once.
-func onVolume[T any](vol *volume, fn func() (T, error)) (T, error) {
+func onVolume[T any](vol *volume, wait time.Duration, fn func() (T, error)) (T, error) {
 	var none T
 	vol.mu.Lock()
 	if vol.busy {
@@ -154,7 +225,7 @@ func onVolume[T any](vol *volume, fn func() (T, error)) (T, error) {
 		vol.mu.Unlock()
 		ch <- answer{out, err}
 	}()
-	timeout := time.NewTimer(sealWait)
+	timeout := time.NewTimer(wait)
 	defer timeout.Stop()
 	select {
 	case a := <-ch:
@@ -164,110 +235,156 @@ func onVolume[T any](vol *volume, fn func() (T, error)) (T, error) {
 	}
 }
 
-// pass checks the log and writes the seal of the day unless both are done.
+// pass checks the logs once a day and writes a seal when one of them has a
+// new record.
 func (s *sealState) pass() {
 	s.turn.Lock()
 	defer s.turn.Unlock()
-	v := s.v
-	if v.Locked() || v.plog == nil {
-		return
+	if s.v == nil && s.bus.File() == nil {
+		return // no log
 	}
-	today := v.now().UTC().Format(time.DateOnly)
+	today := s.now().UTC().Format(time.DateOnly)
 	s.mu.Lock()
-	dir := s.dir
-	checked := s.day == today
-	sealed := s.last != nil && s.last.Day >= today && s.reason == ""
+	dir, checked := s.dir, s.day == today
 	s.mu.Unlock()
-	if checked && sealed {
-		return
-	}
-	if !checked {
+	if !checked && (s.v == nil || !s.v.Locked()) {
 		if _, err := s.check(dir); err != nil {
-			v.logger().Error("log of actions with personal data not checked", "err", err)
+			if errors.Is(err, chain.ErrStopped) {
+				return
+			}
+			s.logger().Error("the logs are not checked", "err", err)
 			return
 		}
 	}
 	if dir == "" {
-		s.failed(api.SealNotSet, today, nil)
+		if s.v != nil {
+			s.failed(api.SealNotSet, today, nil)
+		}
 		return
 	}
-	err := s.seal(dir, today)
-	switch {
+	switch err := s.seal(dir, sealWait); {
 	case err == nil, errors.Is(err, store.ErrLocked):
 	case errors.Is(err, store.ErrCorrupted):
 		// The check of the day found the damage and is an alert of its own.
-		v.logger().Error("seal of the log of actions with personal data not written: the log does not open", "err", err)
+		s.logger().Error("a log is left out of the seal: it does not open", "err", err)
 	default:
 		s.failed(api.SealUnavailable, today, err)
 	}
 }
 
-// seal adds the line of the day unless the file has one of that day or a
-// later one.
-func (s *sealState) seal(dir, today string) error {
-	v := s.v
-	f, err := onVolume(&s.vol, func() (*chain.Seals, error) { return chain.OpenSeals(dir) })
+// ends are the ends of the chains of all logs there are; a log that does
+// not open is left out and reported.
+func (s *sealState) ends() ([]chain.End, error) {
+	var out []chain.End
+	var errs []error
+	add := func(log, term string, first uint64, head chain.Head, ok bool, err error) {
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", log, err))
+		} else if ok && head.N > 0 {
+			out = append(out, chain.End{Log: log, First: first, Head: head, Term: term})
+		}
+	}
+	if v := s.v; v != nil && !v.Locked() {
+		head, err := v.plog.Head()
+		add(chain.LogActions, "", 0, head, true, err)
+		own := v.dir != nil && v.dir.Loaded()
+		if own {
+			head, err = v.dir.HistoryHead()
+			add(chain.LogDirectory, "", 0, head, true, err)
+		}
+		if days := v.signinDays(); v.history != nil && days >= 0 {
+			first, head, ok, err := v.history.h.ChainEnd()
+			add(chain.LogSignins, strconv.Itoa(days), first, head, ok, err)
+		}
+		if days := v.valueDays(); days >= 0 {
+			first, head, ok, err := v.values.log.ChainEnd()
+			add(chain.LogValues, strconv.Itoa(days), first, head, ok, err)
+			if own {
+				first, head, ok, err = v.dir.ValuesEnd()
+				add(chain.LogCardValues, strconv.Itoa(days), first, head, ok, err)
+			}
+		}
+	}
+	if f := s.bus.File(); f != nil {
+		head, term := f.End()
+		add(f.SealName(), term, 0, head, true, nil)
+	}
+	return out, errors.Join(errs...)
+}
+
+// seal adds a line with the ends of the logs unless the last one has them;
+// the caller has the turn.
+func (s *sealState) seal(dir string, wait time.Duration) error {
+	now := s.now()
+	f, err := onVolume(&s.vol, wait, func() (*chain.Seals, error) { return chain.OpenSeals(dir, now) })
 	if err != nil {
 		return err
 	}
-	last, ok := f.Last()
-	add := !ok || last.Day < today
+	ends, damaged := s.ends()
+	last := f.Last()
+	add := !sealed(last, ends)
 	if add {
-		if last.Head, err = v.logHead(); err == nil {
-			last.Day = today
-		}
+		line := chain.NewSeal(now, ends)
+		last = &line
 	}
-	_, closed := onVolume(&s.vol, func() (struct{}, error) {
-		if add && err == nil {
-			err := f.Add(last)
+	if _, err := onVolume(&s.vol, wait, func() (struct{}, error) {
+		if add {
+			err := f.Add(*last)
 			_ = f.Close() //nolint:errcheck // Add made sure of the line
 			return struct{}{}, err
 		}
 		return struct{}{}, f.Close()
-	})
-	if err != nil || closed != nil {
-		return errors.Join(err, closed)
+	}); err != nil {
+		return err
 	}
 	if add {
-		v.logger().Info("seal of the log of actions with personal data written", "day", today, "records", last.N)
-	}
-	if err := v.noteSeal(last); err != nil {
-		return err
+		s.logger().Info("seal of the logs written", "time", last.When, "logs", len(ends))
 	}
 	s.mu.Lock()
-	s.last, s.reason, s.told = &last, "", ""
+	s.last, s.reason, s.told = last, "", ""
 	s.mu.Unlock()
-	return nil
+	return errors.Join(damaged, s.noteSeal(last))
 }
 
-// logHead is the end of the chain of the log for a seal, with the end of
-// the history of the own directory noted in it.
-func (v *vaultState) logHead() (chain.Head, error) {
-	if v.dir == nil || !v.dir.Loaded() {
-		return v.plog.Seal(nil)
+// sealed reports whether the seal last has all of ends.
+func sealed(last *chain.SealLine, ends []chain.End) bool {
+	for i := range ends {
+		var known *chain.End
+		if last != nil {
+			known = last.End(ends[i].Log)
+		}
+		if known == nil || known.N != ends[i].N || !bytes.Equal(known.Hash, ends[i].Hash) || known.Term != ends[i].Term {
+			return false
+		}
 	}
-	head, err := v.dir.HistoryHead()
-	if err != nil {
-		return chain.Head{}, err
-	}
-	return v.plog.Seal(&head)
+	return true
 }
 
-// noteSeal keeps the last seal written in the store.
-func (v *vaultState) noteSeal(p chain.Point) error {
-	raw, err := json.Marshal(lastSeal{Day: p.Day, Head: p.Head})
+// noteSeal keeps the last seal in the store.
+func (s *sealState) noteSeal(p *chain.SealLine) error {
+	if s.v == nil || s.v.Locked() || p == nil {
+		return nil
+	}
+	raw, err := json.Marshal(lastSeal{Line: p.String()})
 	if err != nil {
 		return err
 	}
-	if old, err := v.st.Get(store.BucketSettings, keyLastSeal); err == nil && bytes.Equal(old, raw) {
+	if old, err := s.v.st.Get(store.BucketSettings, keyLastSeal); err == nil && bytes.Equal(old, raw) {
 		return nil
 	}
-	return v.st.Put(store.BucketSettings, keyLastSeal, raw)
+	return s.v.st.Put(store.BucketSettings, keyLastSeal, raw)
 }
 
-// notedSeal is the last seal written; nil without one.
-func (v *vaultState) notedSeal() (*chain.Point, error) {
-	raw, err := v.st.Get(store.BucketSettings, keyLastSeal)
+// notedSeal is the last seal written: the one the process knows, or the
+// one in the store; nil without one.
+func (s *sealState) notedSeal() (*chain.SealLine, error) {
+	s.mu.Lock()
+	last := s.last
+	s.mu.Unlock()
+	if last != nil || s.v == nil {
+		return last, nil
+	}
+	raw, err := s.v.st.Get(store.BucketSettings, keyLastSeal)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, nil
 	}
@@ -278,16 +395,21 @@ func (v *vaultState) notedSeal() (*chain.Point, error) {
 	if err := json.Unmarshal(raw, &l); err != nil {
 		return nil, fmt.Errorf("last seal: %w", store.ErrCorrupted)
 	}
-	return &chain.Point{Day: l.Day, Head: l.Head}, nil
+	if l.Line == "" && l.Head != nil {
+		l.Line = fmt.Sprintf("%s %d %x", l.Day, l.N, l.Hash)
+	}
+	p, ok := chain.ParseSeal(l.Line)
+	if !ok {
+		return nil, fmt.Errorf("last seal: %w", store.ErrCorrupted)
+	}
+	return p, nil
 }
 
-// failed keeps why the seal of the day is not written and tells it once a
-// day.
+// failed keeps why no seal is written and tells it once a day.
 func (s *sealState) failed(reason, today string, err error) {
-	v := s.v
 	s.mu.Lock()
 	if s.reason == "" {
-		s.since = v.now()
+		s.since = s.now()
 	}
 	tell := s.told != today || s.reason != reason
 	s.reason, s.told = reason, today
@@ -296,131 +418,79 @@ func (s *sealState) failed(reason, today string, err error) {
 		return
 	}
 	if reason == api.SealNotSet {
-		v.logger().Warn("the log of actions with personal data gets no seals: set privacy.seal_dir")
+		s.logger().Warn("the logs get no seals: set privacy.seal_dir")
 	} else {
-		v.logger().Error("seal of the log of actions with personal data not written", "err", err)
+		s.logger().Error("seal of the logs not written", "err", err)
 	}
-	v.ev.Emit(events.Event{Event: events.PrivacySealFailed, Level: events.LevelMedium, Data: map[string]any{"reason": reason}})
+	s.ev.Emit(events.Event{Event: events.PrivacySealFailed, Level: events.LevelMedium, Data: map[string]any{"reason": reason}})
 }
 
-// verify checks the log at once.
-func (s *sealState) verify() (logCheck, error) {
-	s.turn.Lock()
-	defer s.turn.Unlock()
-	s.mu.Lock()
-	dir := s.dir
-	s.mu.Unlock()
-	return s.check(dir)
+// lostRecords counts the records of a log that were never written.
+type lostRecords struct {
+	// seen is the count of the log, told how many of them the events said
+	// and toldAt when the last event was.
+	seen, told uint64
+	toldAt     time.Time
+	// since is when the first of them was missed, last when the last one
+	// was.
+	since, last time.Time
 }
 
-// check compares the log, the history of the own directory and the seals
-// of dir and keeps what it found; the caller has the turn.
-func (s *sealState) check(dir string) (logCheck, error) {
-	v := s.v
-	out := logCheck{LogCheck: api.LogCheck{Checked: v.now().UTC().Truncate(time.Second), Mismatches: []api.LogMismatch{}}}
-	var seals *chain.Seals
-	if dir == "" {
-		out.Seals = api.SealNotSet
-	} else {
-		var err error
-		if seals, err = onVolume(&s.vol, func() (*chain.Seals, error) { return chain.ReadSeals(dir) }); err != nil {
-			v.logger().Error("seals of the log of actions with personal data not read", "err", err)
-			out.Seals = api.SealUnavailable
+// losses are the counts of the lost records of every log.
+func (s *sealState) losses() map[string]uint64 {
+	out := map[string]uint64{}
+	if v := s.v; v != nil {
+		out[chain.LogActions] = v.plog.Lost()
+		if v.history != nil {
+			out[chain.LogSignins] = v.history.h.Dropped()
+		}
+		if v.values != nil {
+			out[chain.LogValues] = v.values.log.Lost()
+		}
+		if v.dir != nil {
+			out[chain.LogCardValues] = v.dir.ValuesLost()
 		}
 	}
-	var points []chain.Point
-	if seals != nil {
-		points = seals.Points
-		out.SealDays = len(points)
-		if last, ok := seals.Last(); ok {
-			out.LastSeal = last.Day
-		}
-		bad, err := v.sealMissing(seals)
-		if err != nil {
-			return logCheck{}, err
-		}
-		out.add(api.LogOfSeals, bad, "")
+	if f := s.bus.File(); f != nil {
+		out[chain.LogEvents] = f.Losses()
 	}
-	log, err := v.plog.Check(points)
-	if err != nil {
-		return logCheck{}, err
-	}
-	out.Entries, out.Removed = log.Entries, log.Removed
-	out.add(api.LogOfActions, log.Bad, log.Key)
-	if v.dir != nil && v.dir.Loaded() {
-		hist, err := v.dir.CheckHistory(log.Directory)
-		if err != nil {
-			return logCheck{}, err
-		}
-		out.History = hist.Records
-		key := ""
-		if hist.ID != "" {
-			key = dirstate.IDKey(hist.ID)
-		}
-		out.add(api.LogOfDirectory, hist.Bad, key)
-	}
-	out.OK = len(out.Mismatches) == 0
-	s.keep(out)
-	return out, nil
+	return out
 }
 
-// sealMissing compares the file with the last seal the core wrote.
-func (v *vaultState) sealMissing(seals *chain.Seals) (*chain.Mismatch, error) {
-	if seals.Bad != nil {
-		return seals.Bad, nil
-	}
-	noted, err := v.notedSeal()
-	if err != nil || noted == nil || seals.Has(*noted) {
-		return nil, err
-	}
-	return &chain.Mismatch{Reason: chain.Gone, Date: noted.Day}, nil
-}
-
-// add adds a mismatch of one of the logs with the account of its record.
-func (c *logCheck) add(log string, m *chain.Mismatch, key string) {
-	if m == nil {
-		return
-	}
-	out := api.LogMismatch{Log: log, Reason: m.Reason, Number: m.Number, To: m.To, Action: m.Action, Seal: m.Date}
-	if !m.Time.IsZero() {
-		at := m.Time.UTC()
-		out.Time = &at
-	}
-	c.Mismatches, c.keys = append(c.Mismatches, out), append(c.keys, key)
-}
-
-// keep remembers a check and reports what does not match.
-func (s *sealState) keep(c logCheck) {
-	v := s.v
-	s.mu.Lock()
-	s.checked, s.day = &c, c.Checked.Format(time.DateOnly)
-	switch {
-	case c.OK:
-		s.badSince = time.Time{}
-	case s.badSince.IsZero():
-		s.badSince = c.Checked
-	}
-	s.mu.Unlock()
-	for i := range c.Mismatches {
-		m := &c.Mismatches[i]
-		// No name: the event goes to the logs and channels outside.
-		data := map[string]any{"log": m.Log, "reason": m.Reason}
-		if m.Number > 0 {
-			data["number"] = m.Number
+// watchLost reports the records lost since the last look: an event for a
+// log at most once an hour, and an alert.
+func (s *sealState) watchLost() {
+	now := s.now()
+	for log, n := range s.losses() {
+		s.mu.Lock()
+		l := s.lost[log]
+		if l == nil || n < l.seen {
+			// Another file of events counts from its start.
+			l = &lostRecords{}
+			s.lost[log] = l
 		}
-		if m.Seal != "" {
-			data["seal"] = m.Seal
+		if n > l.seen {
+			if l.last.IsZero() || now.Sub(l.last) >= lostAlert {
+				l.since = now
+			}
+			l.seen, l.last = n, now
 		}
-		v.logger().Error("the log of actions with personal data does not match", "log", m.Log, "reason", m.Reason, "number", m.Number, "seal", m.Seal)
-		v.ev.Emit(events.Event{Event: events.PrivacyLogMismatch, Level: events.LevelHigh, Data: data})
+		count := l.seen - l.told
+		tell := count > 0 && (l.toldAt.IsZero() || now.Sub(l.toldAt) >= sealEvery)
+		if tell {
+			l.told, l.toldAt = l.seen, now
+		}
+		s.mu.Unlock()
+		if tell {
+			s.logger().Error("records of a log are lost", "log", log, "count", count)
+			s.ev.Emit(events.Event{Event: events.LogRecordsLost, Level: events.LevelMedium, Data: map[string]any{"log": log, "count": count}})
+		}
 	}
 }
 
-// alerts are the seal that is not written and the log that does not match.
+// alerts are the seal that is not written, the logs that do not match and
+// the records that are lost.
 func (s *sealState) alerts() []api.Alert {
-	if s == nil {
-		return nil
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []api.Alert
@@ -430,74 +500,14 @@ func (s *sealState) alerts() []api.Alert {
 	if s.reason != "" {
 		out = append(out, api.Alert{Since: s.since, Reason: s.reason})
 	}
-	return out
-}
-
-// sealAlerts tells that the seal of the log is not written or that the
-// log does not match (SPEC §42.4).
-func (d *daemon) sealAlerts() []api.Alert {
-	if v := d.state.vault; v != nil {
-		return v.seals.alerts()
-	}
-	return nil
-}
-
-// logCheckView is a check with the names of the people it is about.
-func (d *daemon) logCheckView(c *logCheck) api.LogCheck {
-	out := c.LogCheck
-	out.Mismatches = append([]api.LogMismatch{}, c.Mismatches...)
-	for i, key := range c.keys {
-		if key != "" && !privacy.IsNameKey(key) {
-			out.Mismatches[i].Account = d.personOfKey(key).account
+	for _, log := range []string{chain.LogActions, chain.LogSignins, chain.LogValues, chain.LogCardValues, chain.LogEvents} {
+		if l := s.lost[log]; l != nil && !l.last.IsZero() && s.now().Sub(l.last) < lostAlert {
+			out = append(out, api.Alert{Since: l.since, Reason: api.SealLost, Object: log})
 		}
 	}
 	return out
 }
 
-// PrivacyLogState implements api.Vault and webapi.Panel: the state of the
-// seals and the last check.
-func (c *controller) PrivacyLogState(context.Context) (api.LogSeals, error) {
-	d := c.daemon()
-	s, err := c.sealState()
-	if err != nil {
-		return api.LogSeals{}, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := api.LogSeals{State: s.reason}
-	if s.dir == "" {
-		out.State = api.SealNotSet
-	}
-	if s.last != nil {
-		out.Last = s.last.Day
-	}
-	if s.checked != nil {
-		view := d.logCheckView(s.checked)
-		out.Check = &view
-	}
-	return out, nil
-}
-
-// VerifyPrivacyLog implements api.Vault and webapi.Panel.
-func (c *controller) VerifyPrivacyLog(context.Context) (api.LogCheck, error) {
-	s, err := c.sealState()
-	if err != nil {
-		return api.LogCheck{}, err
-	}
-	if s.v.Locked() {
-		return api.LogCheck{}, api.ErrStoreLocked
-	}
-	out, err := s.verify()
-	if err != nil {
-		return api.LogCheck{}, vaultAPIError(err)
-	}
-	return c.daemon().logCheckView(&out), nil
-}
-
-func (c *controller) sealState() (*sealState, error) {
-	v, err := c.vault()
-	if err != nil {
-		return nil, err
-	}
-	return v.seals, nil
-}
+// sealAlerts tells that the seals are not written, that a log does not
+// match or that records are lost (SPEC §42.4, §43.6).
+func (d *daemon) sealAlerts() []api.Alert { return d.state.seals.alerts() }

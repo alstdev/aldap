@@ -854,8 +854,8 @@ with any `[store]`, `proxy` included, where it holds the views of the card only.
 - `GET privacy/compliance` answers the compliance page as `GET /v1/privacy/compliance`; `POST
   privacy/compliance/backup` marks the backup and emits `admin_action` with `backup_mark`.
 - `GET log-check` and `POST log-check` answer as `GET /v1/privacy/log/seals` and `POST
-  /v1/privacy/log/verify` (docs/api.md «Privacy»), with any `[store]`, `proxy` included. The check
-  emits `admin_action` with `log_verify`. The alert `log_seal` of `GET session` is for the role
+  /v1/privacy/log/verify` (docs/api.md «Privacy»), with any `[store]` or with `[events.file]`,
+  `proxy` included. The check emits `admin_action` with `log_verify`. The alert `log_seal` of `GET session` is for the role
   `admin` only.
 
 ### Own directory

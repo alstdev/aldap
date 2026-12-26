@@ -107,7 +107,8 @@ Commands:
   privacy request copy <id>      form the copy of data of a request for a copy in --lang and close the request *
   privacy request download <id>  the copy of data of a written request as an HTML file; every download is in the log of the person
   privacy log <user>             actions with the personal data of a person: who, when, what and why
-  privacy log verify             check that log and its seals; exit code 1 when a record does not match
+  privacy log verify             the same as log verify, without --file
+  log verify                     check every log against its chain and the seals; with --file, files of events taken from a server (offline); exit code 1 when a record does not match
   privacy planned                what is deleted or anonymised in the next 7 days, and a held deletion
   privacy postpone <user>        postpone the next deletion of a user by --days with a --reason *
   privacy confirm                run a deletion held over privacy.mass_guard accounts after checking its list *
@@ -153,7 +154,7 @@ Connection flags (default: the local IPC socket, no token):
   --ca-file FILE         CA certificates (PEM) for the API certificate (default: system roots)
   --client-cert FILE     client certificate (PEM) for API mTLS, with --client-key
   --client-key FILE      client key (PEM) for API mTLS
-  --timeout DURATION     timeout of one API call (default 30s)
+  --timeout DURATION     timeout of one API call (default 30s; log verify: 10m)
 
 Command flags:
   --account              lock, unlock: treat the key as an account even if it looks like an IP address
@@ -181,7 +182,7 @@ Command flags:
   --dir DIR              directory for the secret files (created 0700); existing files are never overwritten
   --effects TEXT         the effects
   --events N             number of recent events in the bundle (default 10000)
-  --file FILE            LDIF or CSV file to import, at most 10 MiB
+  --file FILE            dir import, dir apply: LDIF or CSV file to import, at most 10 MiB; log verify: file of events, also .gz (repeatable)
   --file-format FMT      ldif or csv (default: by the extension of --file)
   --filter FILTER        LDAP filter, e.g. (uid=jdoe); test: required; app: the people must match it too, empty: none
   --follow               keep streaming new events (Ctrl+C stops); -f for short
@@ -215,6 +216,7 @@ Command flags:
   --reset                app set: return every value the console set over an application of the file to the file first
   --result RESULT        events: sign-ins with this result: ok, fail, blocked, lock or unlock
   --scope SCOPE          test: base, one or sub (default sub); unlock: all or directory, only the lock of all applications or of the directory
+  --seals FILE           log verify: copy of the file aldap-privacy-log.seals of privacy.seal_dir to compare the files with
   --search TEXT          only entries whose names or mail address contain TEXT
   --second-factor on|off app: ask for a 2FA code after the password (for passwords of the directory the file must have the user page and cache.mode = "replica")
   --set KEY=VALUE        set a value kept in the store; repeat for more; an empty value returns to the configuration

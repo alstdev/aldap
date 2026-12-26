@@ -68,6 +68,7 @@ var alertReasons = map[string]string{
 // or its seals.
 var sealReasons = map[string]string{
 	core.SealNotSet: "overview.alert.seal_not_set", core.SealUnavailable: "overview.alert.seal_unavailable", core.SealMismatch: "overview.alert.seal_mismatch",
+	core.SealLost: "overview.alert.seal_lost",
 }
 
 // endedReasons say what is wrong with the list of deleted and blocked
@@ -135,7 +136,7 @@ func (h *Handler) alertDetail(r *http.Request, p *overviewPage, ov core.Overview
 		v.Text = p.T("overview.store.locked_note")
 	case core.AlertBackup, core.AlertSeal, core.AlertEnded:
 		if key := reasonTexts[a.Cause][a.Reason]; key != "" {
-			v.Text = p.T(key)
+			v.Text = p.T(key, "log", p.logName(a.Object))
 		}
 	case core.AlertBreached:
 		v.Text = p.T("overview.alert.breached_text")

@@ -109,8 +109,6 @@ type Vault interface {
 	// UserLog returns a page of the log of actions with personal data of
 	// an account (SPEC §27.6).
 	UserLog(ctx context.Context, account string, offset, limit int) (PrivacyLog, error)
-	// LogVerifier checks that log against its seals (SPEC §42.4).
-	LogVerifier
 	// CardViewed records a view of the card of a user of the own
 	// directory in the log; with an error the card is not shown.
 	CardViewed(ctx context.Context, dirID string) error

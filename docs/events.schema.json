@@ -22,7 +22,7 @@
         "api_call", "api_denied", "startup", "shutdown",
         "store_locked", "store_unlocked", "local_block_set", "local_block_removed",
         "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "store_keys_migrated",
-        "store_backup_done", "store_backup_failed", "store_backup_downloaded", "privacy_seal_failed", "privacy_log_mismatch", "ended_access_repeated", "ended_access_failed", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed", "breached_list_missing", "technical_login_failed",
+        "store_backup_done", "store_backup_failed", "store_backup_downloaded", "privacy_seal_failed", "privacy_log_mismatch", "log_mismatch", "log_records_lost", "ended_access_repeated", "ended_access_failed", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed", "breached_list_missing", "technical_login_failed",
         "password_set", "password_changed", "password_removed", "password_captured",
         "password_link_created", "password_link_used", "password_link_revoked",
         "totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
@@ -54,7 +54,19 @@
     "upstream": { "type": ["string", "null"] },
     "upstream_server": { "type": ["string", "null"] },
     "duration_ms": { "type": ["number", "null"] },
-    "data": { "type": "object" }
+    "data": { "type": "object" },
+    "chain": {
+      "type": "object",
+      "description": "Only in the lines of [events.file]: the link of the line in the chain of the file",
+      "required": ["n"],
+      "additionalProperties": false,
+      "properties": {
+        "n": { "type": "integer", "minimum": 1, "description": "The number of the line" },
+        "prev": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of the line before, without its end; missing in the first line" },
+        "first": { "type": "integer", "minimum": 1, "description": "The number of the oldest line kept; in the first line of a file after a rotation deleted an older file" },
+        "lost": { "type": "integer", "minimum": 1, "description": "How many records before this line were not written" }
+      }
+    }
   },
   "allOf": [
     {
@@ -425,9 +437,43 @@
             "additionalProperties": false,
             "properties": {
               "log": { "enum": ["actions", "directory", "seals"] },
-              "reason": { "enum": ["changed", "missing", "extra", "seal", "short", "early", "damaged", "gone", "unreadable"] },
+              "reason": { "enum": ["changed", "missing", "extra", "seal", "short", "early", "damaged", "ahead", "gone", "unreadable"] },
               "number": { "type": "integer", "minimum": 1 },
-              "seal": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+              "seal": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)?$" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "log_mismatch" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["log", "reason"],
+            "additionalProperties": false,
+            "properties": {
+              "log": { "enum": ["actions", "directory", "signin_history", "values", "card_values", "events", "seals"] },
+              "reason": { "enum": ["changed", "missing", "extra", "seal", "short", "early", "damaged", "ahead", "gone", "unreadable"] },
+              "number": { "type": "integer", "minimum": 1 },
+              "seal": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)?$" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "log_records_lost" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["log", "count"],
+            "additionalProperties": false,
+            "properties": {
+              "log": { "enum": ["actions", "signin_history", "values", "card_values", "events"] },
+              "count": { "type": "integer", "minimum": 1 }
             }
           }
         }

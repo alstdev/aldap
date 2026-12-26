@@ -80,8 +80,8 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 - **Losses of access while the core is stopped (`proxy`).** The copies of `proxy` stay in memory. An
   account that left the directory in that time is found by its records after the start, its terms run
   from then, and the page of planned deletion shows it without a name.
-- **The seals of the log of actions prove nothing on their own server.** Whoever controls the server
-  can change the log and the file of the seals together. Only a copy of the file outside the server
+- **The seals of the logs prove nothing on their own server.** Whoever controls the server can change
+  a log and the file of the seals together, and the records after the last seal have none yet. Only a copy of the file outside the server
   shows it, and making that copy is up to the operator. A volume of its own for `privacy.seal_dir` is
   not checked either: `aldap check` refuses the directories of the store and of its copies only.
 - **A restore keeps out only those the list names.** Deleted, disabled and blocked people stay out

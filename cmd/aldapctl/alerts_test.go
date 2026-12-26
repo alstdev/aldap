@@ -19,7 +19,7 @@ func TestAlertText(t *testing.T) {
 		api.AlertAttack:      "attack: spray, accounts 14, addresses 3",
 		api.AlertHeld:        "a snapshot of app waits for review: aldapctl sync review app",
 		api.AlertDisk:        "disk space is running out: volume store, 7% free",
-		api.AlertSeal:        "the log of actions with personal data does not match: aldapctl privacy log verify",
+		api.AlertSeal:        "the logs do not match: aldapctl log verify",
 		api.AlertEnded:       "the list of deleted and blocked people is not written: check the volume of privacy.seal_dir",
 		api.AlertTechnical:   "application wiki: 7 wrong passwords of its technical login from its address 192.0.2.10, which stays open: check the password set in the application; if it is right, somebody types the name into its sign-in form",
 		api.AlertProxy:       "web container portal: the address of a proxy, 192.0.2.10, arrives instead of the addresses of people, who share one limit of failed sign-ins: let the proxy send X-Forwarded-For, or take the address out of trusted_proxies",
@@ -51,10 +51,10 @@ func TestAlertText(t *testing.T) {
 		{alertView{Cause: api.AlertDirectory, Object: "corp", Reason: "refused"}, "directory corp: the service account is refused"},
 		{alertView{Cause: api.AlertBackup, Reason: api.BackupStale}, "the scheduled copies of the store are late"},
 		{alertView{Cause: api.AlertBackup, Reason: api.BackupAhead}, "a copy of the store is named with a time after the clock of the server"},
-		{alertView{Cause: api.AlertSeal, Reason: api.SealNotSet}, "the log of actions with personal data gets no seals, and a restore from a backup lets deleted and blocked people in again: set privacy.seal_dir"},
+		{alertView{Cause: api.AlertSeal, Reason: api.SealNotSet}, "the logs get no seals, and a restore from a backup lets deleted and blocked people in again: set privacy.seal_dir"},
 		{alertView{Cause: api.AlertEnded, Reason: api.EndedDamaged}, "the list of deleted and blocked people has lines this server did not write"},
 		{alertView{Cause: api.AlertEnded, Reason: api.EndedMissing}, "the list of deleted and blocked people was gone or older than the store"},
-		{alertView{Cause: api.AlertSeal, Reason: api.SealUnavailable}, "the seal of the log of actions with personal data is not written: check the volume of privacy.seal_dir"},
+		{alertView{Cause: api.AlertSeal, Reason: api.SealUnavailable}, "the seal of the logs is not written: check the volume of privacy.seal_dir"},
 		{alertView{Cause: "newer", Object: "x\x1b[2J"}, "newer "},
 	} {
 		if got := alertText(c.a); !strings.HasPrefix(got, c.want) || strings.Contains(got, "\x1b") {

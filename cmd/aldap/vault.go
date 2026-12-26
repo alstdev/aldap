@@ -102,8 +102,11 @@ type vaultState struct {
 	// when the last one ran and lastNames are the names of the accounts
 	// of the copies the last time they were read, with the names kept of
 	// known accounts that left them (vault mode).
-	planned   atomic.Pointer[plannedHooks]
-	passMu    sync.Mutex
+	planned atomic.Pointer[plannedHooks]
+	passMu  sync.Mutex
+	// filesMu lets either a check of the logs read the files of the store or
+	// compact write them anew.
+	filesMu   sync.Mutex
 	passAt    time.Time
 	namesMu   sync.Mutex
 	lastNames map[string]string
@@ -122,6 +125,7 @@ type vaultState struct {
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
 	lastSweep time.Time
+	stopOnce  sync.Once
 
 	// guardCfg is the [directory] guard in force (vault mode).
 	guardCfg atomic.Pointer[dirstate.Guard]
@@ -155,8 +159,8 @@ type vaultState struct {
 	// bk runs the scheduled copies of the store (nil while
 	// [store.backup] is off).
 	bk *backupState
-	// seals writes the seals of the log of actions with personal data
-	// (SPEC §42.4, logseal.go).
+	// seals are those of the process; an unlock and a change of a term
+	// wake them (SPEC §43.6, logseal.go).
 	seals *sealState
 	// ended keeps the list of deleted and blocked people outside the
 	// store (SPEC §42.12, endedaccess.go).
@@ -229,7 +233,6 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	v := &vaultState{ev: ev, secrets: secrets, now: vaultClock, st: st, log: log, cfg: cfg.Store, mode: cfg.Server.Mode, adminKick: make(chan struct{}, 1), ntKick: make(chan struct{}, 1),
 		lostKick: make(chan struct{}, 1), lockedAt: vaultClock()}
 	v.keys = newKeyMover(v)
-	v.seals = newSealState(v, cfg.Privacy.SealDir)
 	v.ended = newEndedAccess(v, cfg.Privacy.SealDir)
 	v.ctx, v.cancel = context.WithCancel(context.Background())
 	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log, Changed: v.ended.wake})
@@ -304,7 +307,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 			v.ownExpiryLoop(v.ctx)
 		}()
 	}
-	v.wg.Add(4)
+	v.wg.Add(3)
 	go func() {
 		defer v.wg.Done()
 		v.ended.run(v.ctx)
@@ -312,10 +315,6 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	go func() {
 		defer v.wg.Done()
 		v.remindLoop(v.ctx)
-	}()
-	go func() {
-		defer v.wg.Done()
-		v.seals.run(v.ctx)
 	}()
 	go func() {
 		defer v.wg.Done()
@@ -792,7 +791,6 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 	v.configureBrowsers(cfg)
 	v.configureApprovals(cfg)
 	v.configureSystems(cfg)
-	v.seals.configure(cfg.Privacy.SealDir)
 	v.ended.configure(cfg.Privacy.SealDir)
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -845,11 +843,18 @@ func (v *vaultState) backup(ctx context.Context, w io.Writer) error {
 	return v.st.Backup(ctx, w)
 }
 
-// close stops the Keyholder loop and closes the store.
+// stop ends the loops of the store: the logs get their last records.
+func (v *vaultState) stop() {
+	v.stopOnce.Do(func() {
+		v.approvals.Close()
+		v.cancel()
+		v.wg.Wait()
+	})
+}
+
+// close ends the loops and closes the store.
 func (v *vaultState) close() {
-	v.approvals.Close()
-	v.cancel()
-	v.wg.Wait()
+	v.stop()
 	if err := v.st.Close(); err != nil {
 		v.logger().Warn("store close failed", "err", err)
 	}

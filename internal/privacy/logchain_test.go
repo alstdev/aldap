@@ -317,7 +317,7 @@ func TestLogChain_TermAndAccounts(t *testing.T) {
 	var seals []chain.Point
 	seal := func() {
 		t.Helper()
-		h, err := f.log.Seal(nil)
+		h, err := f.log.Head()
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -204,15 +204,20 @@ func (h *history) replaceAuthors(authors map[string]string, now time.Time) error
 	return nil
 }
 
-// startHistory begins the chain; once begun it does nothing. The caller
-// holds mu.
+// startHistory begins the chains of the history and of the log of values;
+// once begun it does nothing. The caller holds mu.
 func (d *Directory) startHistory() error {
 	return d.st.DirectoryUpdate(func(tx *store.DirTx) error {
-		h, err := d.openHistory(tx, d.o.Now().UTC())
+		now := d.o.Now().UTC()
+		h, err := d.openHistory(tx, now)
 		if err != nil {
 			return err
 		}
-		return h.close()
+		w, err := valuesWriter(tx, now)
+		if err != nil {
+			return err
+		}
+		return errors.Join(w.Close(), h.close())
 	})
 }
 
@@ -240,9 +245,10 @@ type HistoryState struct {
 }
 
 // CheckHistory reads the whole history and compares every record with its
-// link, every link with the one before and the chain with its ends kept in
-// the log of actions with personal data.
-func (d *Directory) CheckHistory(ends []chain.Point) (HistoryState, error) {
+// link, every link with the one before and the chain with its ends kept
+// elsewhere; lawful is the time the records may be deleted up to
+// (PruneHistory).
+func (d *Directory) CheckHistory(ends []chain.Point, lawful time.Time) (HistoryState, error) {
 	var out HistoryState
 	err := d.st.DirectoryView(func(tx *store.DirTx) error {
 		rep, err := chain.Read(tx, store.BucketDirChain)
@@ -256,7 +262,7 @@ func (d *Directory) CheckHistory(ends []chain.Point) (HistoryState, error) {
 			return err
 		}
 		c.compare()
-		out = HistoryState{Records: n, Bad: chain.First(c.bad, chain.First(rep.Bad, rep.Hold(ends)))}
+		out = HistoryState{Records: n, Bad: chain.First(c.bad, chain.First(rep.Bad, rep.Hold(ends, lawful)))}
 		if out.Bad != nil && out.Bad.To == 0 {
 			out.ID = c.ids[out.Bad.Number]
 		}

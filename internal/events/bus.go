@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"os"
 	"sort"
@@ -285,17 +286,19 @@ func (b *Bus) Last(n int) []Record {
 type Subscription struct {
 	C       chan Record
 	bus     *Bus
+	kinds   map[string]bool
 	dropped atomic.Uint64
 	closed  atomic.Bool
 }
 
-// Subscribe registers a consumer with a queue of size n; records are
-// dropped (and counted) when the consumer lags.
-func (b *Bus) Subscribe(n int) *Subscription {
+// Subscribe registers a consumer of kinds (none: of every event) with a
+// queue of size n; records are dropped (and counted) when the consumer
+// lags.
+func (b *Bus) Subscribe(n int, kinds ...string) *Subscription {
 	if n <= 0 {
 		n = 256
 	}
-	s := &Subscription{C: make(chan Record, n), bus: b}
+	s := &Subscription{C: make(chan Record, n), bus: b, kinds: set(kinds)}
 	b.mu.Lock()
 	b.subs[s] = struct{}{}
 	b.mu.Unlock()
@@ -303,7 +306,7 @@ func (b *Bus) Subscribe(n int) *Subscription {
 }
 
 func (s *Subscription) offer(r Record) {
-	if s.closed.Load() {
+	if s.closed.Load() || s.kinds != nil && !s.kinds[r.Event] {
 		return
 	}
 	select {
@@ -480,8 +483,12 @@ func (r *runner) loop() {
 			return
 		}
 		if err := r.sink.Write(context.Background(), batch); err != nil {
-			r.drop(len(batch))
-			r.log.Warn("event sink write failed", "records", len(batch), "err", err)
+			lost := len(batch)
+			if p := (*PartialError)(nil); errors.As(err, &p) {
+				lost -= p.Written
+			}
+			r.drop(lost)
+			r.log.Warn("event sink write failed", "records", lost, "err", err)
 		}
 		batch = nil
 	}
@@ -542,6 +549,9 @@ func (r *runner) drop(n int) {
 	}
 	r.dropped.Add(uint64(n))
 	r.m.Dropped(r.o.Name, float64(n))
+	if l, ok := r.sink.(interface{ Lost(n int) }); ok {
+		l.Lost(n)
+	}
 }
 
 // flush waits until the records queued before the call are written.

@@ -157,8 +157,12 @@ func (v *vaultState) runPass(ctx context.Context, p *privacy.Service, h *planned
 }
 
 // compact rewrites the files of the store after a deletion: the deleted
-// values are not left in them (SPEC §27.5).
+// values are not left in them (SPEC §27.5). A check of the logs reads them
+// for long, and a rewriting that waited for it in the store would hold
+// every sign-in meanwhile: it waits here instead.
 func (v *vaultState) compact() {
+	v.filesMu.Lock()
+	defer v.filesMu.Unlock()
 	if err := v.st.Compact(); err != nil {
 		v.logger().Warn("store files not rewritten after a deletion", "err", err)
 	}

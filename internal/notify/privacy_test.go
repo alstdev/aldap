@@ -44,7 +44,7 @@ func pdEvent(kind string) events.Event {
 		reason = "wrong_key"
 	case events.PrivacySealFailed, events.EndedAccessFailed:
 		reason = "unavailable"
-	case events.PrivacyLogMismatch:
+	case events.PrivacyLogMismatch, events.LogMismatch:
 		reason = "changed"
 	case events.StoreBackupFailed:
 		reason = "write"
@@ -80,7 +80,9 @@ func leaks(out string) string {
 // body, carries personal data; a digest neither.
 func TestNotify_NoPersonalData(t *testing.T) {
 	dir := t.TempDir()
-	whole := `{{json .}} {{.Account}} {{.AccountHash}} {{.ClientIP}} {{.ConnID}} {{range $k, $v := .Data}}{{$k}}={{json $v}} {{end}}`
+	// The number of sources stands first: a message is cut at the limit of
+	// its channel, and the digest names every type of event.
+	whole := `{{with .Digest}}Sources={{.Sources}} {{end}}{{json .}} {{.Account}} {{.AccountHash}} {{.ClientIP}} {{.ConnID}} {{range $k, $v := .Data}}{{$k}}={{json $v}} {{end}}`
 	for _, name := range []string{"default", "digest", "lock", "honeytoken", "attack_start"} {
 		if err := os.WriteFile(filepath.Join(dir, name+".tmpl"), []byte(whole), 0o600); err != nil {
 			t.Fatal(err)
@@ -122,7 +124,7 @@ func TestNotify_NoPersonalData(t *testing.T) {
 		if bad := leaks(out); bad != "" {
 			t.Errorf("%s digest carries %q:\n%s", c.Name, bad, out)
 		}
-		if c.Name == "custom" && !strings.Contains(out, `"Sources":2`) {
+		if c.Name == "custom" && !strings.Contains(out, "Sources=2 ") {
 			t.Errorf("digest without the number of sources:\n%s", out)
 		}
 	}

@@ -1,12 +1,13 @@
 package admin
 
-// This file: the page of the log of actions with personal data (SPEC
-// §42.4): the seals of the log and its check. It works with any storage,
-// the personal data section being off included.
+// This file: the page of the check of the logs (SPEC §42.4, §43.6): their
+// seals and what the last check found. It works with any storage, the
+// personal data section being off included.
 
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 	"aldap/internal/web/ui"
 )
 
-// Paths of the page of the log of actions with personal data.
+// Paths of the page of the check of the logs.
 const (
 	pathLogCheck  = "/privacy/log"
 	pathLogVerify = "/privacy/log/verify"
@@ -25,9 +26,15 @@ const (
 type logMismatchRow struct {
 	Log    string
 	Reason string
-	// Record says which record it is, Seal the day of the seal.
+	// Record says which record it is, Seal the time of the seal.
 	Record string
 	Seal   string
+}
+
+// logCheckedRow is one log the last check read.
+type logCheckedRow struct {
+	Name                      string
+	Records, Unfinished, Lost string
 }
 
 // logCheckPage is the data of the page.
@@ -37,12 +44,14 @@ type logCheckPage struct {
 	// WarnTitle and WarnText say why no seal is written.
 	WarnTitle string
 	WarnText  []textPart
-	// Last is the day of the last seal; Checked, State and Count tell of
-	// the last check.
-	Last    string
-	Checked string
-	State   ui.Chip
-	Count   string
+	// Last is the time of the last seal; Checked, State and Logs tell of
+	// the last check, Unfinished and Lost whether one of the logs has such
+	// records.
+	Last             string
+	Checked          string
+	State            ui.Chip
+	Logs             []logCheckedRow
+	Unfinished, Lost bool
 	// Failed says that the last check found a mismatch, or that the one
 	// asked for was not made.
 	Failed string
@@ -54,12 +63,13 @@ type logCheckPage struct {
 // logNames and logReasons are the texts of a mismatch.
 var (
 	logNames = map[string]string{
-		"actions": "logcheck.log.actions", "directory": "logcheck.log.directory", "seals": "logcheck.log.seals",
+		"actions": "logcheck.log.actions", "directory": "logcheck.log.directory", "signin_history": "logcheck.log.signin_history", "values": "logcheck.log.values",
+		"card_values": "logcheck.log.card_values", "events": "logcheck.log.events", "seals": "logcheck.log.seals",
 	}
 	logReasons = map[string]string{
 		"changed": "logcheck.reason.changed", "missing": "logcheck.reason.missing", "extra": "logcheck.reason.extra",
 		"seal": "logcheck.reason.seal", "short": "logcheck.reason.short", "early": "logcheck.reason.early",
-		"damaged": "logcheck.reason.damaged", "gone": "logcheck.reason.gone",
+		"damaged": "logcheck.reason.damaged", "ahead": "logcheck.reason.ahead", "gone": "logcheck.reason.gone",
 		"unreadable": "logcheck.reason.unreadable",
 	}
 )
@@ -93,7 +103,7 @@ func (h *Handler) logCheckShow(w http.ResponseWriter, r *http.Request, base *pan
 		p.Sections = base.sections(pathLogCheck)
 	} else {
 		// A page of its own: nothing else of the section works.
-		p.Title = p.T("log.title") + " · " + p.T("brand.name")
+		p.Title = p.T("logcheck.title") + " · " + p.T("brand.name")
 	}
 	switch v.State {
 	case core.SealNotSet:
@@ -102,7 +112,7 @@ func (h *Handler) logCheckShow(w http.ResponseWriter, r *http.Request, base *pan
 		p.WarnTitle, p.WarnText = p.T("logcheck.unavailable.title"), p.codeText("logcheck.unavailable.text", map[string]string{"key": "privacy.seal_dir"})
 	}
 	if v.Last != "" {
-		p.Last = p.sealDay(v.Last)
+		p.Last = p.sealTime(v.Last)
 	}
 	if c := v.Check; c != nil {
 		p.fill(c)
@@ -116,7 +126,10 @@ func (h *Handler) logCheckShow(w http.ResponseWriter, r *http.Request, base *pan
 // fill shows a check.
 func (p *logCheckPage) fill(c *core.LogCheck) {
 	p.Checked = p.Catalog().DayTime(c.Checked, p.Now)
-	p.Count = p.N("logcheck.count", c.Entries+c.History)
+	for _, l := range c.Logs {
+		p.Logs = append(p.Logs, logCheckedRow{Name: p.logName(l.Log), Records: strconv.Itoa(l.Records), Unfinished: strconv.Itoa(l.Unfinished), Lost: strconv.FormatUint(l.Lost, 10)})
+		p.Unfinished, p.Lost = p.Unfinished || l.Unfinished > 0, p.Lost || l.Lost > 0
+	}
 	p.State = ui.Chip{Kind: "ok", Text: p.T("logcheck.state.ok")}
 	if !c.OK {
 		p.State = ui.Chip{Kind: "bad", Icon: "warning", Text: p.T("logcheck.state.bad")}
@@ -127,18 +140,24 @@ func (p *logCheckPage) fill(c *core.LogCheck) {
 	}
 	for i := range c.Mismatches {
 		m := &c.Mismatches[i]
-		row := logMismatchRow{Log: m.Log, Reason: m.Reason, Record: p.mismatchRecord(m), Seal: "—"}
-		if key, ok := logNames[m.Log]; ok {
-			row.Log = p.T(key)
-		}
+		row := logMismatchRow{Log: p.logName(m.Log), Reason: m.Reason, Record: p.mismatchRecord(m), Seal: "—"}
 		if key, ok := logReasons[m.Reason]; ok {
 			row.Reason = p.T(key)
 		}
 		if m.Seal != "" {
-			row.Seal = p.sealDay(m.Seal)
+			row.Seal = p.sealTime(m.Seal)
 		}
 		p.Rows = append(p.Rows, row)
 	}
+}
+
+// logName is the name of a log; one this version does not know is shown as
+// it is.
+func (p *panelPage) logName(log string) string {
+	if key, ok := logNames[log]; ok {
+		return p.T(key)
+	}
+	return log
 }
 
 // mismatchRecord says which record does not match and whom it is about.
@@ -162,11 +181,15 @@ func (p *logCheckPage) mismatchRecord(m *core.LogMismatch) string {
 	return strings.Join(parts, " · ")
 }
 
-// sealDay is the day of a seal, which the core counts by UTC.
-func (p *logCheckPage) sealDay(day string) string {
-	t, err := time.ParseInLocation(dateLayout, day, time.Local)
+// sealTime is the time of a seal, or the day of a seal of a former
+// version, which the core counted by UTC.
+func (p *logCheckPage) sealTime(when string) string {
+	if t, err := time.Parse(time.RFC3339, when); err == nil {
+		return p.Catalog().DayTime(t, p.Now)
+	}
+	t, err := time.ParseInLocation(dateLayout, when, time.Local)
 	if err != nil {
-		return day
+		return when
 	}
 	return p.Catalog().DayYear(t)
 }
@@ -180,6 +203,7 @@ func (h *Handler) logVerify(w http.ResponseWriter, r *http.Request) {
 		h.Fail(w, r, http.StatusForbidden)
 		return
 	}
+	longAnswer(w, 0)
 	c, err := h.core.AdminVerifyLog(r.Context(), p.who)
 	switch {
 	case errors.Is(err, core.ErrStoreLocked):

@@ -72,7 +72,7 @@ connection signed in with that password, and never in an application that asks f
 | Key of a browser | ECDSA P-256, not exportable | in the browser; the public half in the core | a session, or a trusted browser until `trusted_browsers.idle` |
 | Sessions, forms, one-time challenges | 32 random bytes; kept as SHA-256 | memory of the core | `session_idle`, `session_max` |
 | Code of a one-time link | 60 random bits; kept as HMAC-SHA-256 | in the store | `[vault.link] ttl`, one use, `max_attempts` wrong codes |
-| Chain and seals of the log of actions | SHA-256 | in the store, `privacy.seal_dir` | the term of the log |
+| Chains and seals of the logs | SHA-256 | in the store, in the file of events, `privacy.seal_dir` | the term of the log |
 
 - Random values come from the operating system (`crypto/rand`).
 - TLS is 1.2 or 1.3 (`tls.min_version`); the cipher suites are those Go selects.

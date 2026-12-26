@@ -141,6 +141,17 @@ Podman with Quadlet: `docs/podman.md`.
    - after the update, look at the notices of the console: values of the console that do not apply are
      listed there, each group with its reason.
 
+   **An update from a version before 0.104.0:**
+   - `logrotate` or another program must not move, compress or cut the file of `[events.file]`: every line
+     has the hash of the one before, and the check of the logs reports the break. Take the path out of its
+     rules and set `max_size_mb` and `max_files` of `[events.file]` instead;
+   - in `proxy` without `[store]` you may now set `[privacy] seal_dir` (a directory of its own, on another
+     volume than the events): the file of events then gets hourly seals (`docs/privacy.md` «Seals and the
+     check»);
+   - a rule of a monitoring system that looks for `privacy_log_mismatch` looks for `log_mismatch` too: it
+     covers every log;
+   - after the update run `aldapctl log verify` once: it shows every log with its number of records.
+
 4. Check the configuration with the new image, then restart:
 
    ```sh

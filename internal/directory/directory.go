@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"aldap/internal/events"
@@ -165,6 +166,10 @@ type Directory struct {
 	batch *batch
 	// guarded refuses the changes of ErrRole while a call of Guarded runs.
 	guarded bool
+	// valuesLost counts the changes of secrets that did not reach the log
+	// of values, valuesNoted those of them its chain names.
+	valuesLost  atomic.Uint64
+	valuesNoted uint64
 }
 
 // New returns a directory over st; Load reads it once the store is

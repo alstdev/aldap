@@ -152,6 +152,8 @@ type Options struct {
 	Metrics *metrics.Metrics
 	// Vault serves the store and the ALDAP blocks (nil = no [store]).
 	Vault Vault
+	// Logs checks the logs and tells of their seals (nil = 404 no_store).
+	Logs LogVerifier
 	// Directory serves /v1/dir (nil = server.mode is not standalone).
 	Directory Directory
 	// Importer serves /v1/dir/import (nil = server.mode is not

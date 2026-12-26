@@ -329,6 +329,7 @@ var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the e
 	"store_backup_done": "event.store_backup_done", "store_backup_failed": "event.store_backup_failed",
 	"store_backup_downloaded": "event.store_backup_downloaded",
 	"privacy_seal_failed":     "event.privacy_seal_failed", "privacy_log_mismatch": "event.privacy_log_mismatch",
+	"log_mismatch": "event.log_mismatch", "log_records_lost": "event.log_records_lost",
 	"ended_access_repeated": "event.ended_access_repeated", "ended_access_failed": "event.ended_access_failed",
 	"disk_low": "event.disk_low", "disk_ok": "event.disk_ok",
 	"breached_list_updated": "event.breached_list_updated", "breached_list_failed": "event.breached_list_failed", "breached_list_missing": "event.breached_list_missing",

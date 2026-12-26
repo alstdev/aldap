@@ -18,19 +18,22 @@ import (
 // notAccountBuckets are the buckets of the store without records of the
 // accounts of a directory, each with the reason.
 var notAccountBuckets = map[string]string{
-	store.BucketAdmins:       "the selection of the administrators; every sync writes it whole",
-	store.BucketSettings:     "settings of the store itself; the scheme of the keys is one of them",
-	store.BucketWebCounters:  "short counters by the name typed and the address",
-	store.BucketPrivacy:      "notices, breaches and marks; no account",
-	store.BucketConsoleApps:  "applications of the console",
-	store.BucketChangeValues: "by time; people by name",
-	store.BucketReplica:      "copies of the directory; every sync writes them whole",
-	store.BucketDirEntries:   "the own directory: its accounts keep their identifiers",
-	store.BucketDirHistory:   "the own directory",
-	store.BucketDirMeta:      "the own directory",
-	store.BucketDirChain:     "links of the history of the own directory; no account",
-	store.BucketDirValues:    "the own directory, by entryUUID",
-	store.BucketPrivacyChain: "links of the log of actions; its notes keep the pairs of a move, or the log could not be checked",
+	store.BucketAdmins:         "the selection of the administrators; every sync writes it whole",
+	store.BucketSettings:       "settings of the store itself; the scheme of the keys is one of them",
+	store.BucketWebCounters:    "short counters by the name typed and the address",
+	store.BucketPrivacy:        "notices, breaches and marks; no account",
+	store.BucketConsoleApps:    "applications of the console",
+	store.BucketChangeValues:   "by time; people by name",
+	store.BucketReplica:        "copies of the directory; every sync writes them whole",
+	store.BucketDirEntries:     "the own directory: its accounts keep their identifiers",
+	store.BucketDirHistory:     "the own directory",
+	store.BucketDirMeta:        "the own directory",
+	store.BucketDirChain:       "links of the history of the own directory; no account",
+	store.BucketDirValues:      "the own directory, by entryUUID",
+	store.BucketSigninChain:    "links of the sign-in history; its notes keep the pairs of a move",
+	store.BucketValuesChain:    "links of the log of values; no account",
+	store.BucketDirValuesChain: "links of the log of values of the own directory",
+	store.BucketPrivacyChain:   "links of the log of actions; its notes keep the pairs of a move, or the log could not be checked",
 }
 
 // storeBuckets reads the constants Bucket… of internal/store.

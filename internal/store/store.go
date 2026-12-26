@@ -33,7 +33,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -49,7 +51,7 @@ const (
 
 // SchemaVersion is the newest schema this binary reads and writes.
 // Migrations only add; a newer schema is refused.
-const SchemaVersion = 20
+const SchemaVersion = 21
 
 // Buckets of vault.db known to this schema.
 const (
@@ -153,13 +155,18 @@ const (
 	// personal data (SPEC §42.4): the links that hold the hash of every
 	// entry and of the link before, keyed by number (schema 20).
 	BucketPrivacyChain = "privacy_chain"
+	// BucketSigninChain and BucketValuesChain hold the chains of the
+	// sign-in history and of the log of values (SPEC §43.6), keyed by
+	// number (schema 21).
+	BucketSigninChain = "signin_chain"
+	BucketValuesChain = "values_chain"
 	// BucketReplica holds the directory copy of each profile, keyed by
 	// profile name. It lives in replica.db.
 	BucketReplica = "replica"
 )
 
 // dataBuckets are created by Init and by the migrations.
-var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain}
+var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain}
 
 // Sentinel errors, matched with errors.Is. None of them carries a value
 // of a record or a key.
@@ -226,7 +233,7 @@ func Init(dir string, half1, half2 []byte) error {
 	if _, err := os.Lstat(path); err == nil {
 		return fmt.Errorf("%s: %w", path, ErrExists)
 	}
-	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: lockTimeout, OpenFile: openExclusive})
+	db, err := openFile(path, openExclusive)
 	if err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return fmt.Errorf("%s: %w", path, ErrExists)
@@ -317,7 +324,7 @@ func openReplica(path string) (*bolt.DB, error) {
 	fi, err := os.Lstat(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: lockTimeout, OpenFile: openExclusive})
+		db, err := openFile(path, openExclusive)
 		if err != nil {
 			return nil, fmt.Errorf("create %s: %w", path, err)
 		}
@@ -414,11 +421,11 @@ func safeOpen(path string) (db *bolt.DB, err error) {
 		}
 	}()
 	var f *os.File
-	db, err = bolt.Open(path, 0o600, &bolt.Options{Timeout: lockTimeout, OpenFile: func(name string, flag int, perm os.FileMode) (*os.File, error) {
+	db, err = openFile(path, func(name string, flag int, perm os.FileMode) (*os.File, error) {
 		var err error
 		f, err = openNoCreate(name, flag, perm)
 		return f, err
-	}})
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -427,6 +434,37 @@ func safeOpen(path string) (db *bolt.DB, err error) {
 	if ferr != nil || perr != nil || !os.SameFile(locked, named) {
 		_ = db.Close() //nolint:errcheck // the file is not the one to use
 		return nil, fmt.Errorf("%w: the file was replaced while waiting for its lock", ErrInUse)
+	}
+	return db, nil
+}
+
+// mapRoom is the address space a file of the store is mapped with when it
+// opens; it takes no memory and no disk. bbolt maps a file anew when it
+// outgrows its map, and for that a write waits for every read that goes on,
+// and every new read for the write: with a check of a large log or a backup
+// among them, the sign-ins would wait too.
+const mapRoom = 1 << 30
+
+// growStep is how much a file grows at once beyond what a write needs.
+const growStep = 256 << 10
+
+// openFile opens the file of the store at path, for reading and writing.
+func openFile(path string, open func(string, int, os.FileMode) (*os.File, error)) (*bolt.DB, error) {
+	o := &bolt.Options{Timeout: lockTimeout, OpenFile: open}
+	// Windows makes a file as large as its map, and a 32-bit process has no
+	// room for it.
+	room := runtime.GOOS != "windows" && strconv.IntSize == 64
+	if room {
+		o.InitialMmapSize = mapRoom
+	}
+	db, err := bolt.Open(path, 0o600, o)
+	if err != nil {
+		return nil, err
+	}
+	if room {
+		// With a map larger than the default step every file would be at
+		// least that step large.
+		db.AllocSize = growStep
 	}
 	return db, nil
 }

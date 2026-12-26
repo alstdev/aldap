@@ -33,7 +33,8 @@ const (
 	// noteMoved holds the pairs of a move of the account keys.
 	noteMoved = "moved"
 	// noteDirectory holds the end of the chain of the history of the own
-	// directory, so that one seal holds both.
+	// directory. Former versions wrote it before every seal; now a seal
+	// holds the ends of all logs (SPEC §43.6).
 	noteDirectory = "directory"
 )
 
@@ -76,9 +77,13 @@ type keyed struct {
 
 // add writes entries and their links in one transaction.
 func (l *Log) add(entries []keyed) error {
-	return l.st.DataUpdate(func(tx *store.Tx) error {
+	lost := l.lost.Load() - l.noted.Load()
+	err := l.st.DataUpdate(func(tx *store.Tx) error {
 		w, err := l.open(tx)
 		if err != nil {
+			return err
+		}
+		if err := w.Lost(l.now(), lost); err != nil {
 			return err
 		}
 		for i := range entries {
@@ -92,6 +97,10 @@ func (l *Log) add(entries []keyed) error {
 		}
 		return w.Close()
 	})
+	if err == nil {
+		l.noted.Add(lost)
+	}
+	return err
 }
 
 // link gives r the next number and writes it under key with its link.
@@ -274,23 +283,13 @@ func (l *Log) Moved(tx *store.Tx, pairs map[string]string) error {
 	return w.Close()
 }
 
-// Seal returns the end of the chain for a seal. With the end of the chain
-// of the history of the own directory it notes that end first, so that the
-// seal holds both.
-func (l *Log) Seal(directory *chain.Head) (chain.Head, error) {
+// Head returns the end of the chain for a seal.
+func (l *Log) Head() (chain.Head, error) {
 	var head chain.Head
-	err := l.st.DataUpdate(func(tx *store.Tx) error {
-		w, err := l.open(tx)
-		if err != nil {
-			return err
-		}
-		if directory != nil {
-			if err := w.Note(l.now(), noteDirectory, directory); err != nil {
-				return err
-			}
-		}
-		head = w.Head()
-		return w.Close()
+	err := l.st.DataView(func(tx *store.Tx) error {
+		var err error
+		head, err = chain.HeadOf(tx, store.BucketPrivacyChain)
+		return err
 	})
 	return head, err
 }
@@ -300,9 +299,11 @@ type LogState struct {
 	// Entries counts the entries in the log, Removed those of accounts
 	// without traces.
 	Entries, Removed int
-	Head             chain.Head
+	// Lost counts the entries the chain says were never written.
+	Lost uint64
+	Head chain.Head
 	// Directory are the ends of the chain of the history of the own
-	// directory the log holds, the oldest first.
+	// directory the notes of former versions hold, the oldest first.
 	Directory []chain.Point
 	// Bad is the first entry that does not match; Key the account key of
 	// the entry when it is there.
@@ -329,7 +330,7 @@ func (l *Log) Check(seals []chain.Point) (LogState, error) {
 			return err
 		}
 		out.Head = rep.Head
-		out.Bad = chain.First(c.bad, chain.First(rep.Bad, rep.Hold(seals)))
+		out.Bad = chain.First(c.bad, chain.First(rep.Bad, rep.Hold(seals, RetentionCut(l.now()))))
 		if out.Bad != nil && out.Bad.To == 0 {
 			out.Key = c.keyOf(out.Bad.Number)
 		}
@@ -393,6 +394,10 @@ func (c *logCheck) notes(out *LogState) {
 			p := chain.Point{Day: ln.T.Format(time.DateOnly)}
 			err = json.Unmarshal(ln.Data, &p.Head)
 			out.Directory = append(out.Directory, p)
+		default:
+			var n uint64
+			n, err = ln.Lost()
+			out.Lost += n
 		}
 		if err != nil {
 			// Not a note this program wrote.

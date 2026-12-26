@@ -2225,9 +2225,9 @@ const (
 )
 
 // validateProxyPrivacy: without the personal data section [privacy] holds
-// only the terms of the sign-in history and of the log of values and the
-// directory of the seals, and those only with [store], which keeps what
-// they are for (SPEC §38.5, §42.3, §42.4).
+// only the terms of the sign-in history and of the log of values, and those
+// only with [store], which keeps what they are for, and the directory of
+// the seals (SPEC §38.5, §42.3, §42.4).
 func validateProxyPrivacy(c *Config, rep *Report) {
 	if c.PrivacySection() {
 		return
@@ -2244,18 +2244,19 @@ func validateProxyPrivacy(c *Config, rep *Report) {
 	}
 }
 
-// validateSealDir checks privacy.seal_dir (SPEC §42.4): an absolute
-// directory of its own, apart from the store and its copies. A store
-// without one is a warning: nothing outside the store shows how the log
-// of actions with personal data was.
+// validateSealDir checks privacy.seal_dir (SPEC §42.4, §43.6): an absolute
+// directory of its own, apart from the store, its copies and the file of
+// events. A store without one is a warning: nothing outside the store shows
+// how its logs were. Without a store it is for the seals of the file of
+// events.
 func validateSealDir(c *Config, rep *Report) {
 	const path = "privacy.seal_dir"
 	switch dir := c.Privacy.SealDir; {
 	case dir == "" && c.Store.Enabled():
-		rep.warnf(path, "empty: the log of actions with personal data gets no seals, and a restore from a backup lets deleted and blocked people in again; set a directory of its own, mounted from another volume")
+		rep.warnf(path, "empty: the logs get no seals, and a restore from a backup lets deleted and blocked people in again; set a directory of its own, mounted from another volume")
 	case dir == "":
-	case !c.Store.Enabled():
-		rep.errorf(path, "[store] is required: the log of actions with personal data is kept in the store")
+	case !c.Store.Enabled() && !c.Events.File.Enabled:
+		rep.errorf(path, "[store] or [events.file] is required: there is no log to seal")
 	case !filepath.IsAbs(dir):
 		rep.errorf(path, "must be an absolute path")
 	default:
@@ -2263,6 +2264,9 @@ func validateSealDir(c *Config, rep *Report) {
 			if other != "" && nestedDirs(dir, other) {
 				rep.errorf(path, "must be its own directory, outside %s", other)
 			}
+		}
+		if f := c.Events.File; f.Enabled && filepath.IsAbs(f.Path) && nestedDirs(dir, filepath.Dir(f.Path)) {
+			rep.warnf(path, "shares the directory of events.file.path: whoever can change the events can change their seals; set a directory of its own, mounted from another volume")
 		}
 	}
 }

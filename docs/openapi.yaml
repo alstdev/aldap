@@ -258,8 +258,8 @@ components:
       properties:
         cause: { type: string, enum: [directory_down, store_locked, backup_failed, lockdown, attack, sync_held, disk_low, log_seal, ended_access, breached_list, technical_login, proxy_address], description: "a later version may add causes; log_seal, ended_access, breached_list, technical_login and proxy_address are for the scope and the role admin only" }
         since: { type: string, format: date-time }
-        object: { type: string, description: "what the alert is about: the upstream of directory_down, the profile of sync_held, the kind of the attack, the volume of disk_low (store, backup, seals, events), the application of technical_login, the web application of proxy_address (portal, admin)" }
-        reason: { type: string, description: "directory_down: refused when the directory refuses the service account; store_locked: why the store is locked; backup_failed: dir, write or rotate, stale when the copies are late, ahead when a copy is named with a time after the clock of the server; log_seal: not_set or unavailable when the seal of the day is not written, mismatch when the last check of the log found one; ended_access: unavailable when the list of deleted and blocked people cannot be written, damaged when it has lines this server did not write, missing for 7 days after the list was found gone or older than the store" }
+        object: { type: string, description: "what the alert is about: the upstream of directory_down, the profile of sync_held, the kind of the attack, the volume of disk_low (store, backup, seals, events), the log of log_seal with the reason lost (as in LogChecked), the application of technical_login, the web application of proxy_address (portal, admin)" }
+        reason: { type: string, description: "directory_down: refused when the directory refuses the service account; store_locked: why the store is locked; backup_failed: dir, write or rotate, stale when the copies are late, ahead when a copy is named with a time after the clock of the server; log_seal: not_set or unavailable when the logs get no seals, mismatch when the last check of the logs found one, lost for a day after records of a log were never written; ended_access: unavailable when the list of deleted and blocked people cannot be written, damaged when it has lines this server did not write, missing for 7 days after the list was found gone or older than the store" }
         accounts: { type: integer, description: "attack: how many accounts it tried" }
         addresses: { type: integer, description: "attack: from how many addresses" }
         address: { type: string, description: "technical_login: the address the wrong passwords come from; proxy_address: the address of the proxy that arrives instead of those of people" }
@@ -2145,34 +2145,44 @@ components:
     LogMismatch:
       type: object
       required: [log, reason]
-      description: the first record of a log that does not match (SPEC §42.4)
+      description: the first record of a log that does not match (SPEC §42.4, §43.6)
       properties:
-        log: { type: string, enum: [actions, directory, seals], description: "the log of actions, the history of the own directory or the file of the seals" }
-        reason: { type: string, enum: [changed, missing, extra, seal, short, early, damaged, gone, unreadable], description: "see docs/privacy.md; a later version may add reasons" }
+        log: { type: string, enum: [actions, directory, signin_history, values, card_values, events, seals], description: "the log of actions, the history of the own directory, the sign-in history, the values of the settings, those of the cards of people, the file of events or the file of the seals" }
+        reason: { type: string, enum: [changed, missing, extra, seal, short, early, damaged, ahead, gone, unreadable], description: "see docs/privacy.md; a later version may add reasons" }
         number: { type: integer, description: "the number of the record; with to, one of number to to" }
         to: { type: integer }
         time: { type: string, format: date-time }
         action: { type: string }
         account: { type: string, description: whom the record is about }
-        seal: { type: string, format: date, description: the day of the seal that does not match }
+        seal: { type: string, description: "the time of the seal that does not match, RFC 3339 in UTC; the day (YYYY-MM-DD) of a seal of a former version" }
+    LogChecked:
+      type: object
+      required: [log, records]
+      description: what a check read of one log
+      properties:
+        log: { type: string, enum: [actions, directory, signin_history, values, card_values, events] }
+        records: { type: integer }
+        unfinished: { type: integer, description: "records that still change and are tied later: the successful sign-ins of the current hour" }
+        lost: { type: integer, description: records the log says were never written }
     LogCheck:
       type: object
-      required: [checked, ok, entries, mismatches]
+      required: [checked, ok, logs, entries, mismatches]
       properties:
         checked: { type: string, format: date-time }
         ok: { type: boolean }
-        entries: { type: integer, description: entries of the log }
+        logs: { type: array, items: { $ref: "#/components/schemas/LogChecked" }, description: the logs that were read }
+        entries: { type: integer, description: entries of the log of actions }
         removed: { type: integer, description: entries that left the log with an anonymised account }
         history: { type: integer, description: records of the history of the own directory }
-        seals: { type: string, enum: [not_set, unavailable], description: why the log was not compared with the seals; absent when it was }
-        seal_days: { type: integer }
-        last_seal: { type: string, format: date }
+        seals: { type: string, enum: [not_set, unavailable], description: why the logs were not compared with the seals; absent when they were }
+        seal_days: { type: integer, description: the number of the seals }
+        last_seal: { type: string, description: "the time of the last seal, written as seal of LogMismatch" }
         mismatches: { type: array, items: { $ref: "#/components/schemas/LogMismatch" }, description: at most one of each log }
     LogSeals:
       type: object
       properties:
-        state: { type: string, enum: [not_set, unavailable], description: why the seal of the day is not written; absent when it is }
-        last: { type: string, format: date, description: the day of the last seal }
+        state: { type: string, enum: [not_set, unavailable], description: why the seals are not written; absent while they are }
+        last: { type: string, description: "the time of the last seal, written as seal of LogMismatch" }
         check:
           description: the last check; absent before the first one
           allOf: [{ $ref: "#/components/schemas/LogCheck" }]
@@ -4378,8 +4388,8 @@ paths:
     get:
       x-scope: admin
       description: |
-        The state of the daily seals of the log of actions with personal data and its last
-        check (SPEC §42.4). Served with any [store], proxy mode included.
+        The state of the hourly seals of the logs and their last check (SPEC §42.4, §43.6).
+        Served with any [store] or with [events.file], proxy mode included.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LogSeals" } } } }
         "409": { $ref: "#/components/responses/Err" }
@@ -4388,11 +4398,11 @@ paths:
     post:
       x-scope: admin
       description: |
-        Checks the log of actions with personal data and the history of the own directory now:
-        the chain of the records and the seals of privacy.seal_dir. The answer is 200 also when
-        a record does not match: ok is false and mismatches names the first one of each log. A
-        mismatch emits privacy_log_mismatch and holds the alert log_seal until a check finds
-        none. Nothing is changed in the log.
+        Checks every log now: the chains of the records of the store and of the file of events,
+        and the seals of privacy.seal_dir. The answer is 200 also when a record does not match: ok
+        is false and mismatches names the first one of each log. A mismatch emits log_mismatch and
+        holds the alert log_seal until a check finds none. Nothing is changed in the logs. The
+        check reads every record: the answer may take up to ten minutes.
       responses:
         "200": { description: checked, content: { application/json: { schema: { $ref: "#/components/schemas/LogCheck" } } } }
         "409": { $ref: "#/components/responses/Err" }
@@ -5114,8 +5124,8 @@ paths:
     get:
       x-scope: web:admin
       description: |
-        The state of the daily seals of the log of actions with personal data and its last
-        check (SPEC §42.4). Served with any [store], proxy mode included. Role admin.
+        The state of the hourly seals of the logs and their last check (SPEC §42.4, §43.6).
+        Served with any [store] or with [events.file], proxy mode included. Role admin.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LogSeals" } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -5125,7 +5135,7 @@ paths:
     post:
       x-scope: web:admin
       description: |
-        Checks that log now, as POST /v1/privacy/log/verify. Role admin; emits admin_action
+        Checks the logs now, as POST /v1/privacy/log/verify. Role admin; emits admin_action
         with log_verify.
       responses:
         "200": { description: checked, content: { application/json: { schema: { $ref: "#/components/schemas/LogCheck" } } } }

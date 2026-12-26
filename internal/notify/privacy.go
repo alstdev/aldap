@@ -82,6 +82,8 @@ var notifyData = map[string][]string{
 	// Which log and record; neither names anybody.
 	events.PrivacySealFailed:   {"reason"},
 	events.PrivacyLogMismatch:  {"log", "reason", "number", "seal"},
+	events.LogMismatch:         {"log", "reason", "number", "seal"},
+	events.LogRecordsLost:      {"log", "count"},
 	events.EndedAccessRepeated: {"deleted", "disabled", "expired", "blocked"},
 	events.EndedAccessFailed:   {"reason"},
 	events.DiskOK:              {"volume", "free_percent"},

@@ -8,14 +8,14 @@ company are in [legal.md](legal.md). This file describes how the section works.
 
 | Mode | The section |
 |---|---|
-| `proxy` without `[store]` | nothing: no route, page or file |
-| `proxy` with `[store]` | only the log of actions with personal data, which records the views of the card and of the sign-ins of a user, with its seals and its check (`seal_dir`), and the terms of the sign-in history (`signin_history_days`) and of the log of values (`change_values_days`), the only other keys of `[privacy]` there |
+| `proxy` without `[store]` | nothing of the section; with `[events.file]` only the check of the file of events and its seals (`seal_dir`) |
+| `proxy` with `[store]` | only the log of actions with personal data, which records the views of the card and of the sign-ins of a user, with the seals and the check of every log (`seal_dir`), and the terms of the sign-in history (`signin_history_days`) and of the log of values (`change_values_days`), the only other keys of `[privacy]` there |
 | `proxy` with `[store]` and a profile that checks a 2FA code before the password of the directory (`auth = "upstream"`, `second_factor = "totp"`) | everything below, with the differences of «In `proxy`» |
 | `vault`, `standalone` | everything below |
 
 Every page and call of the section is for the role `admin` only. In the console it is the menu
 item «Personal data» with six tabs: «Requests», «Planned deletion», «Data breaches», «Notice»,
-«Compliance» and «Log of actions». Every action of the console is also a command of `aldapctl privacy`
+«Compliance» and «Check of the logs». Every action of the console is also a command of `aldapctl privacy`
 ([aldapctl.md](aldapctl.md)) and a call of the API ([api.md](api.md) «Privacy»). Every download
 from the console asks for a 2FA code each time.
 
@@ -125,28 +125,58 @@ the year of the record.
 ### Seals and the check
 
 A record is never changed or deleted before its term. Every record has a number and is tied to
-the one before by a hash (SHA-256). In `standalone` the history of the own directory is tied in
-the same way, and the log keeps the end of it. Whoever changes a record, takes one out or adds one
-in the file of the store leaves a trace the check finds.
+the one before by a hash (SHA-256): whoever changes a record, takes one out or adds one behind the
+server leaves a trace the check finds. Each of these logs has a chain of its own:
 
-A hash alone does not stop somebody who writes the whole log anew. For that there is a seal: once
-a day, by UTC, the core adds a line to the file `aldap-privacy-log.seals` in `privacy.seal_dir`:
-the date, the number of the last record and its hash. No name and no data of people is in it, and
-the core never deletes or changes a line.
+| Log | Where | Name in the seals and in the check |
+|---|---|---|
+| actions with personal data | store | `actions` |
+| history of the own directory (`standalone`) | store | `directory` |
+| sign-in history | store | `signin_history` |
+| values of the settings before and after a change | store | `values` |
+| values of the cards of people (`standalone`) | store | `card_values` |
+| file of events (`[events.file]`) | the file itself, rotated files included | `events`, with a hash of its path in the seals |
+
+A hash alone does not stop somebody who writes a whole log anew. For that there is a seal: once an
+hour, and when the core stops, it adds a line to the file `aldap-privacy-log.seals` in
+`privacy.seal_dir`: the time and, for each log, the number of its last record, its hash and the term
+of the log. An hour without a new record adds no line. No name and no data of people is in it, and
+the core never deletes or changes a line. Lines of a former version, one a day with the log of actions
+alone, stay valid.
 
 - Set `privacy.seal_dir` to a directory of its own on another volume than the store; the examples of
   `deploy/compose/` have the volume `aldap-seals`. The core does not create the directory.
-- **Copy the file to a place outside the server regularly.** Whoever controls the server can
-  change the log and the file together; the earlier seals in your copy prove what the log was.
+- **Copy the file to a place outside the server regularly**, and send the events to another server
+  as they happen (`[events.syslog]`, `[events.webhook]`). Whoever controls the server can change a
+  log and the file together; the earlier seals in your copy prove what the log was.
+- A seal shows a change, it does not prevent one, and it says nothing of the records after it: the
+  check proves the records up to the last seal you hold a copy of.
+- Without a store (`proxy`) the file of events is the only log: `privacy.seal_dir` works there with
+  `[events.file]`, the check and the alerts too.
 - Without the directory, or when it cannot be written, the role `admin` has an alert on the
   «Overview» page and in `aldapctl status`, and the event `privacy_seal_failed` is sent once a day.
   Sign-ins go on.
 
-The core checks the log once a day and at every start. An administrator checks it at once in the
-console («Personal data», «Log of actions») or with `aldapctl privacy log verify`, which ends with
-the exit code 1 when something does not match. The first record that does not match is named, with
-its person; the alert stays until a check finds nothing. The event `privacy_log_mismatch` names
-nobody.
+The core checks the logs once a day and at every start. An administrator checks them at once in the
+console («Personal data», «Check of the logs») or with `aldapctl log verify`, which ends with the exit
+code 1 when something does not match (`aldapctl privacy log verify` is the same command). The first
+record of each log that does not match is named, with its person; the alert stays until a check finds
+nothing. The event `log_mismatch` names nobody; `privacy_log_mismatch` is sent beside it for the log of
+actions, the history of the own directory and the file of the seals.
+
+- **Sign-ins of the current hour.** The successful sign-ins of an account from one address are one
+  record with a number that grows, so the record is tied when its hour is over. The check counts such
+  records as «still counted»: until then it proves nothing about them.
+- **Lost records.** A log never holds up a sign-in. A record that could not be written (a full queue, a
+  full disk) is lost, and that is said: the next record of the log names how many, the check shows
+  them, the role `admin` has an alert for a day, and the event `log_records_lost` is sent at most once an
+  hour for each log.
+- **Files of events taken from the server** are checked anywhere: `aldapctl log verify --file FILE`, for
+  every file, compressed ones too, with `--seals FILE` and a copy of the seals. Without the seals the
+  check finds a line changed, taken out or added, but not lines cut off at the end or files written
+  anew whole.
+- **Only the core rotates its file of events** (`events.file.max_size_mb`, `events.file.max_files`).
+  A file that `logrotate` or another program moves or cuts short is a mismatch.
 
 | `reason` | What it means |
 |---|---|
@@ -157,6 +187,7 @@ nobody.
 | `short` | the log ends before a seal does: records are gone, or an older copy of the store was restored |
 | `early` | records were deleted before their term |
 | `damaged` | the file of the seals has a line that is not a seal |
+| `ahead` | the time of a seal is later than it can be: the clock of the server was ahead, or somebody added the line. The seals go on after it |
 | `gone` | the last seal the core wrote is not in the file: it was replaced or put back from an older copy |
 | `unreadable` | the end of the chain cannot be read: the store was changed or damaged |
 
@@ -172,8 +203,11 @@ together with the date of the restore; the core begins a new file. Leave
 says `gone` until the seal of that day is
 written and the log is checked again.
 
-The records made before version 0.90.0 were tied when that version first started: the check covers
-them from then on, and says nothing about what happened to them before.
+The records made before a log had its chain are tied at the first start of the version that brought
+it: 0.90.0 for the log of actions and the history of the own directory, 0.104.0 for the other logs of
+the store. The check covers them from then on, and says nothing about what happened to them before.
+The lines the file of events already has stay as they are, without a number: the chain begins with the
+first line after them.
 
 ### Deleted and blocked people after a restore
 

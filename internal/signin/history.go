@@ -34,6 +34,7 @@ import (
 	"sync"
 	"time"
 
+	"aldap/internal/chain"
 	"aldap/internal/events"
 	"aldap/internal/store"
 )
@@ -80,7 +81,8 @@ const (
 // Store is what the history needs from internal/store.
 type Store interface {
 	Locked() bool
-	PutMany(bucket string, records map[string][]byte) error
+	DataView(fn func(*store.Tx) error) error
+	DataUpdate(fn func(*store.Tx) error) error
 	ForEach(bucket string, fn func(key string, value []byte) error) error
 	ForEachRange(bucket, from, to string, reverse bool, fn func(key string, value []byte) error) error
 	DeleteBefore(bucket, key string, limit int) (int, error)
@@ -93,6 +95,9 @@ type Options struct {
 	// Days returns privacy.signin_history_days in force; 0 keeps nothing.
 	Days   func() int
 	Logger *slog.Logger
+	// Missed returns how many records were lost on their way to the
+	// history so far (nil: none).
+	Missed func() uint64
 	// FlushEvery is how often the records reach the store (default 1s).
 	FlushEvery time.Duration
 	// MaxPending bounds the records waiting for the store (default 10000).
@@ -119,8 +124,16 @@ type History struct {
 	hour   time.Time
 	// moved are the account keys of a former scheme with the new ones.
 	moved map[string]string
-	// dropped counts the records lost to a full queue or a locked store.
-	dropped uint64
+	// dropped counts the records lost to a full queue or a locked store,
+	// missed what Options.Missed said last, noted those of both the chain
+	// names.
+	dropped, missed, noted uint64
+
+	// held are the joined records in the store without a link (chain.go);
+	// begun tells that the chain holds the records written before it. Both
+	// belong to writing.
+	held  map[string]bool
+	begun bool
 }
 
 type joinedRecord struct {
@@ -145,7 +158,7 @@ func New(st Store, o Options) *History {
 	if o.MaxPending <= 0 {
 		o.MaxPending = 10000
 	}
-	return &History{st: st, o: o, log: o.Logger, pending: map[string]*events.Record{}, joined: map[string]joinedRecord{}}
+	return &History{st: st, o: o, log: o.Logger, pending: map[string]*events.Record{}, joined: map[string]joinedRecord{}, held: map[string]bool{}}
 }
 
 // Kept reports whether the history is kept: privacy.signin_history_days
@@ -160,19 +173,28 @@ func (h *History) Run(ctx context.Context, sub <-chan events.Record) {
 	for {
 		select {
 		case <-ctx.Done():
-			h.flushLogged()
+			for {
+				select {
+				case r := <-sub:
+					h.Note(r)
+					continue
+				default:
+				}
+				break
+			}
+			logged(h.log, h.Settle())
 			return
 		case r := <-sub:
 			h.Note(r)
 		case <-t.C:
-			h.flushLogged()
+			logged(h.log, h.Flush())
 		}
 	}
 }
 
-func (h *History) flushLogged() {
-	if err := h.Flush(); err != nil && !errors.Is(err, store.ErrLocked) {
-		h.log.Warn("sign-in history: records not written", "err", err)
+func logged(log *slog.Logger, err error) {
+	if err != nil && !errors.Is(err, store.ErrLocked) {
+		log.Warn("sign-in history: records not written", "err", err)
 	}
 }
 
@@ -271,6 +293,8 @@ var keptData = map[string]bool{"app": true, "kind": true, "bind_kind": true, "fo
 type stored struct {
 	events.Record
 	AccountKey string `json:"account_key,omitempty"`
+	// Mark is the link of the record in the chain.
+	chain.Mark
 }
 
 func encode(r *events.Record) ([]byte, error) {
@@ -278,13 +302,18 @@ func encode(r *events.Record) ([]byte, error) {
 }
 
 func decode(key string, raw []byte) (events.Record, error) {
+	s, err := decodeStored(key, raw)
+	return s.Record, err
+}
+
+func decodeStored(key string, raw []byte) (stored, error) {
 	var s stored
 	if err := json.Unmarshal(raw, &s); err != nil {
-		return events.Record{}, fmt.Errorf("sign-in history: record %s: %w", key, err)
+		return stored{}, fmt.Errorf("sign-in history: record %s: %w", key, err)
 	}
 	s.Key = s.AccountKey
 	s.Time, _ = time.Parse(time.RFC3339Nano, s.TS) //nolint:errcheck // a record without a time matches no period
-	return s.Record, nil
+	return s, nil
 }
 
 // RecordAccount returns the account key a stored record names; "" without
@@ -297,12 +326,12 @@ func RecordAccount(raw []byte) (string, error) {
 // MovedRecord gives a stored record the account key to.
 func MovedRecord(to string) func(raw []byte) ([]byte, error) {
 	return func(raw []byte) ([]byte, error) {
-		r, err := decode("", raw)
+		s, err := decodeStored("", raw)
 		if err != nil {
 			return nil, err
 		}
-		r.Key = to
-		return encode(&r)
+		s.Key, s.AccountKey = to, to
+		return json.Marshal(s)
 	}
 }
 
@@ -344,42 +373,70 @@ func timeKey(at time.Time) string {
 	return fmt.Sprintf("%016x", n)
 }
 
-// Flush writes the records noted since the last flush. While the store is
-// locked they wait, up to MaxPending.
+// Flush writes the records noted since the last flush, each with its link
+// in the chain (chain.go). While the store is locked they wait, up to
+// MaxPending.
 func (h *History) Flush() error {
 	h.writing.Lock()
 	defer h.writing.Unlock()
 	h.mu.Lock()
+	h.endHour(h.o.Now())
+	if h.o.Missed != nil {
+		h.missed = h.o.Missed()
+	}
 	if h.o.Days() <= 0 {
 		// The term went to 0 after the records came: none is kept.
 		clear(h.pending)
 		clear(h.joined)
 	}
-	if len(h.pending) == 0 || h.st.Locked() {
+	if h.st.Locked() {
 		h.mu.Unlock()
-		if h.st.Locked() {
-			return store.ErrLocked
-		}
-		return nil
+		return store.ErrLocked
 	}
-	out := make(map[string][]byte, len(h.pending))
+	w := batch{open: make(map[string]bool, len(h.joined)), records: make(map[string][]byte, len(h.pending)), lost: h.dropped + h.missed - h.noted}
+	for _, j := range h.joined {
+		w.open[j.key] = true
+	}
 	for k, r := range h.pending {
 		raw, err := encode(r)
 		if err != nil {
 			h.mu.Unlock()
 			return fmt.Errorf("sign-in history: %w", err)
 		}
-		out[k] = raw
+		w.records[k] = raw
 	}
+	taken := maps.Clone(h.pending)
 	clear(h.pending)
 	h.mu.Unlock()
-	if err := h.st.PutMany(store.BucketSigninHistory, out); err != nil {
-		h.mu.Lock()
-		h.dropped += uint64(len(out))
-		h.mu.Unlock()
+	if h.begun && len(w.records) == 0 && w.lost == 0 && !h.due(w.open) {
+		return nil
+	}
+	err := h.write(&w)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err != nil {
+		for k, r := range taken {
+			switch _, newer := h.pending[k]; {
+			case newer:
+			case w.open[k] || h.held[k]:
+				// The count of the record goes on; it is written again.
+				h.pending[k] = r
+			default:
+				h.dropped++
+			}
+		}
 		return fmt.Errorf("sign-in history: %w", err)
 	}
+	h.noted += w.lost
 	return nil
+}
+
+// endHour ends the hour of the joined records a minute after the clock
+// did: a record on its way may still belong to it. The caller holds mu.
+func (h *History) endHour(now time.Time) {
+	if len(h.joined) > 0 && !now.Before(h.hour.Add(time.Hour+time.Minute)) {
+		clear(h.joined)
+	}
 }
 
 // Dropped counts the records the history lost: a full queue, a locked
@@ -387,7 +444,7 @@ func (h *History) Flush() error {
 func (h *History) Dropped() uint64 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.dropped
+	return h.dropped + h.missed
 }
 
 // Query selects records of the history; the zero fields select all.
@@ -602,9 +659,13 @@ func (h *History) Prune(now time.Time, days int) (int, error) {
 			return total, fmt.Errorf("sign-in history: %w", err)
 		}
 		if n < pruneBatch {
-			return total, nil
+			break
 		}
 	}
+	if err := h.pruneChain(now.AddDate(0, 0, -max(days, 0))); err != nil {
+		return total, fmt.Errorf("sign-in history: %w", err)
+	}
+	return total, nil
 }
 
 // forgetPerson removes from r what names the person.
@@ -641,32 +702,26 @@ func (h *History) Forget(q Query) (int, error) {
 		}
 	}
 	h.mu.Unlock()
-	changed := map[string][]byte{}
+	var named []string
 	err := h.st.ForEach(store.BucketSigninHistory, func(key string, v []byte) error {
 		r, err := decode(key, v)
 		if err != nil {
 			return err
 		}
-		if !q.matchPerson(&r) && !q.namedInKey(&r) {
-			return nil
+		if q.matchPerson(&r) || q.namedInKey(&r) {
+			named = append(named, key)
 		}
-		forgetPerson(&r)
-		raw, err := encode(&r)
-		if err != nil {
-			return err
-		}
-		changed[key] = raw
 		return nil
 	})
 	if err != nil {
 		return len(done), err
 	}
-	if len(changed) > 0 {
-		if err := h.st.PutMany(store.BucketSigninHistory, changed); err != nil {
+	if len(named) > 0 {
+		if err := h.forget(named); err != nil {
 			return len(done), fmt.Errorf("sign-in history: %w", err)
 		}
 	}
-	for k := range changed {
+	for _, k := range named {
 		done[k] = true
 	}
 	return len(done), nil

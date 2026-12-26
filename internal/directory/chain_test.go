@@ -30,9 +30,10 @@ func historyOf(t *testing.T, tx *store.DirTx, n uint64) (string, histRecord) {
 	return key, out
 }
 
+// check checks the history; records of the day before may be deleted.
 func (f *fixture) check(t *testing.T, ends ...chain.Point) HistoryState {
 	t.Helper()
-	st, err := f.d.CheckHistory(ends)
+	st, err := f.d.CheckHistory(ends, f.now.AddDate(0, 0, -1))
 	if err != nil {
 		t.Fatal(err)
 	}

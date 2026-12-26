@@ -6,16 +6,18 @@ import (
 	"time"
 )
 
-// States of the seals of the log of actions with personal data and the
-// Reasons of AlertSeal (SPEC §42.4).
+// States of the seals of the logs and the Reasons of AlertSeal (SPEC §42.4,
+// §43.6).
 const (
 	SealNotSet      = "not_set"
 	SealUnavailable = "unavailable"
 	SealMismatch    = "mismatch"
+	SealLost        = "lost"
 )
 
 // LogMismatch is the first record of a log that does not match: Log is
-// actions, directory or seals.
+// actions, directory, signin_history, values, card_values, events or seals. Seal
+// is the time of a seal in RFC 3339, or the day of an old one.
 type LogMismatch struct {
 	Log     string     `json:"log"`
 	Reason  string     `json:"reason"`
@@ -27,10 +29,19 @@ type LogMismatch struct {
 	Seal    string     `json:"seal"`
 }
 
-// LogCheck is a check of the log.
+// LogChecked is what a check read of one log.
+type LogChecked struct {
+	Log        string `json:"log"`
+	Records    int    `json:"records"`
+	Unfinished int    `json:"unfinished"`
+	Lost       uint64 `json:"lost"`
+}
+
+// LogCheck is a check of the logs.
 type LogCheck struct {
 	Checked    time.Time     `json:"checked"`
 	OK         bool          `json:"ok"`
+	Logs       []LogChecked  `json:"logs"`
 	Entries    int           `json:"entries"`
 	Removed    int           `json:"removed"`
 	History    int           `json:"history"`
@@ -47,14 +58,15 @@ type LogSeals struct {
 	Check *LogCheck `json:"check"`
 }
 
-// AdminLogSeals returns the state of the seals of the log.
+// AdminLogSeals returns the state of the seals of the logs.
 func (c *Client) AdminLogSeals(ctx context.Context, who Caller) (LogSeals, error) {
 	var out LogSeals
 	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"log-check", nil, &out)
 }
 
-// AdminVerifyLog checks the log against its chain and its seals now.
+// AdminVerifyLog checks the logs against their chains and seals now; it may
+// take up to ImportTimeout.
 func (c *Client) AdminVerifyLog(ctx context.Context, who Caller) (LogCheck, error) {
 	var out LogCheck
-	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"log-check", struct{}{}, &out)
+	return out, c.sendJSON(ctx, c.long, who, http.MethodPost, adminPrefix+"log-check", struct{}{}, &out)
 }

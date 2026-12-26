@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"aldap/internal/chain"
 	"aldap/internal/store"
 )
 
@@ -60,6 +61,69 @@ type valueRecord struct {
 	Secret bool `json:"s,omitempty"`
 	// Author is the entryUUID of the user By names; "" for another author.
 	Author string `json:"a,omitempty"`
+	// Mark is the link of the record in the chain (SPEC §43.6).
+	chain.Mark
+}
+
+// linkedValues is the log of values as its chain sees it. The author has a
+// hash of its own: when the author is anonymised, the record keeps its
+// link and names the entryUUID.
+var linkedValues = chain.Log{
+	Records: store.BucketDirValues, Chain: store.BucketDirValuesChain, Removes: true,
+	Read: func(raw []byte) (chain.Record, error) {
+		var r valueRecord
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return chain.Record{}, errValueRecord()
+		}
+		names := [2]string{r.By, r.Author}
+		out := chain.Record{Mark: r.Mark, At: r.At, Kind: r.Field, Names: func(string) any { return names }, Left: r.By}
+		if r.Author != r.By {
+			out.Left += "/" + r.Author
+		}
+		r.By, r.Author, r.Mark = "", "", chain.Mark{}
+		out.Fields = r
+		return out, nil
+	},
+	Marked: func(raw []byte, m chain.Mark) ([]byte, error) {
+		var r valueRecord
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return nil, errValueRecord()
+		}
+		r.Mark = m
+		return json.Marshal(r)
+	},
+}
+
+// valuesWriter opens the chain of the log of values, begun over the
+// records already there.
+func valuesWriter(tx *store.DirTx, now time.Time) (*chain.Writer, error) {
+	if _, err := linkedValues.Begin(tx, now, 0); err != nil {
+		return nil, err
+	}
+	return linkedValues.Open(tx)
+}
+
+// ValuesEnd is the end of the chain of the log of values for a seal, with
+// the number of the first link; false while there is nothing to seal.
+func (d *Directory) ValuesEnd() (first uint64, head chain.Head, ok bool, err error) {
+	err = d.st.DirectoryView(func(tx *store.DirTx) error {
+		first, head, ok, err = linkedValues.End(tx)
+		return err
+	})
+	return first, head, ok, err
+}
+
+// ValuesLost counts the changes of secrets that are not in the log of
+// values.
+func (d *Directory) ValuesLost() uint64 { return d.valuesLost.Load() }
+
+// CheckValues compares every record of the log of values with its link.
+func (d *Directory) CheckValues(o chain.CheckOptions) (out chain.State, err error) {
+	err = d.st.DirectoryView(func(tx *store.DirTx) error {
+		out, err = linkedValues.Check(tx, o)
+		return err
+	})
+	return out, err
 }
 
 // valueRec is a record of the user id before it is written.
@@ -220,22 +284,34 @@ func (d *Directory) eraseNotes(c *change, gone []*entry, ids map[string]bool) {
 
 // writeValues writes the records of c, numbered in st.
 func (h *history) writeValues(c change, st *state, now time.Time) error {
+	if len(c.vals) == 0 {
+		return nil
+	}
+	w, err := valuesWriter(h.tx, now)
+	if err != nil {
+		return err
+	}
 	for i := range c.vals {
 		v := &c.vals[i]
 		v.r.At, v.r.Author = now, h.author(v.r.By)
 		st.Seq++
-		if err := putJSON(h.tx, store.BucketDirValues, historyKey(v.id, st.Seq), v.r); err != nil {
+		raw, err := json.Marshal(v.r)
+		if err != nil {
+			return fmt.Errorf("log of values: %w", err)
+		}
+		if err := linkedValues.Put(h.tx, w, historyKey(v.id, st.Seq), raw); err != nil {
 			return err
 		}
 	}
-	return nil
+	return w.Close()
 }
 
 // eraseValues deletes the records of the users gone, and puts the entryUUID
-// in the place of their logins in the records they are the authors of.
-func eraseValues(tx *store.DirTx, gone map[string]bool, authors map[string]string) error {
+// in the place of their logins in the records they are the authors of; the
+// chain says which records those were.
+func eraseValues(tx *store.DirTx, gone map[string]bool, authors map[string]string, now time.Time) error {
 	var del []string
-	todo := map[string]valueRecord{}
+	todo := map[string][]string{}
 	err := tx.ForEach(store.BucketDirValues, func(k string, v []byte) error {
 		id, _, _ := strings.Cut(k, "/")
 		if gone[id] {
@@ -251,25 +327,33 @@ func eraseValues(tx *store.DirTx, gone map[string]bool, authors map[string]strin
 			author = authors[fold(r.By)]
 		}
 		if gone[author] && r.By != author {
-			r.By, r.Author = author, author
-			todo[k] = r
+			todo[author] = append(todo[author], k)
 		}
 		return nil
 	})
+	if err != nil || len(del)+len(todo) == 0 {
+		return err
+	}
+	w, err := valuesWriter(tx, now)
 	if err != nil {
 		return err
 	}
-	for _, k := range del {
-		if err := tx.Delete(store.BucketDirValues, k); err != nil {
+	if err := linkedValues.Remove(tx, w, now, del); err != nil {
+		return err
+	}
+	for _, author := range slices.Sorted(maps.Keys(todo)) {
+		if _, err := linkedValues.Forget(tx, w, now, todo[author], func(raw []byte) ([]byte, error) {
+			var r valueRecord
+			if err := json.Unmarshal(raw, &r); err != nil {
+				return nil, errValueRecord()
+			}
+			r.By, r.Author = author, author
+			return json.Marshal(r)
+		}); err != nil {
 			return err
 		}
 	}
-	for k, r := range todo {
-		if err := putJSON(tx, store.BucketDirValues, k, r); err != nil {
-			return err
-		}
-	}
-	return nil
+	return w.Close()
 }
 
 // Values returns the newest records of the log of values of the user id,
@@ -336,12 +420,25 @@ func (d *Directory) NoteSecret(id, secret, by string) error {
 	now := d.o.Now().UTC()
 	st := state{Seeded: true, Seq: d.seq, numbers: d.nums}
 	c := change{vals: []valueRec{{id: id, r: valueRecord{By: by, Field: secret, Secret: true}}}}
+	lost := d.valuesLost.Load() - d.valuesNoted
 	err := d.st.DirectoryUpdate(func(tx *store.DirTx) error {
+		w, err := valuesWriter(tx, now)
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(w.Lost(now, lost), w.Close()); err != nil {
+			return err
+		}
 		if err := (&history{tx: tx, author: d.authorOf}).writeValues(c, &st, now); err != nil {
 			return err
 		}
 		return putJSON(tx, store.BucketDirMeta, metaState, &st)
 	})
+	if err != nil {
+		d.valuesLost.Add(1)
+	} else {
+		d.valuesNoted += lost
+	}
 	if errors.Is(err, store.ErrLocked) {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
@@ -373,14 +470,15 @@ func (d *Directory) PruneValues(before time.Time, all bool) (int, error) {
 			return nil
 		})
 	})
-	if err == nil && len(old) > 0 {
+	if err == nil {
 		err = d.st.DirectoryUpdate(func(tx *store.DirTx) error {
 			for _, k := range old {
 				if err := tx.Delete(store.BucketDirValues, k); err != nil {
 					return err
 				}
 			}
-			return nil
+			_, err := linkedValues.Cut(tx, before, 0)
+			return err
 		})
 	}
 	if errors.Is(err, store.ErrLocked) {

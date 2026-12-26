@@ -56,7 +56,7 @@ services:
       # the image user with mode 0700, as the directory of the image is.
       - aldap-run:/run/aldap
       - aldap-backups:/var/backups/aldap    # scheduled copies of the store ([store.backup])
-      - aldap-seals:/var/lib/aldap-seals    # daily seals of the log of actions with personal data ([privacy] seal_dir)
+      - aldap-seals:/var/lib/aldap-seals    # hourly seals of the logs ([privacy] seal_dir)
     environment:
       ALDAP_CONFIG: /etc/aldap/aldap.toml
       # The memory the Go runtime keeps the process under, below mem_limit:
@@ -234,7 +234,7 @@ volumes:
   # with driver_opts of the local driver over a directory there, owned by
   # uid 65532, mode 0700) or copy its files elsewhere.
   aldap-backups:
-  # The daily seals of the log of actions with personal data and the list of
+  # The hourly seals of the logs and the list of
   # deleted and blocked people (docs/privacy.md, "Seals and the check",
   # "Deleted and blocked people after a restore"). Copy this volume regularly
   # to a place outside this host: earlier seals in such a copy prove what the

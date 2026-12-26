@@ -669,7 +669,7 @@ password signs in with the password of the server, which then becomes the Insign
 - `by` is the name of the API token, `ipc` for the IPC socket, or `aldap` for the default tree.
 - The history is kept with the entry; the last 100 records are shown.
 - The values before and after a change of a user are kept apart, in the bucket `dir_values` of
-  `directory.db` (format 3), for `privacy.change_values_days` days: the fields and the custom fields,
+  `directory.db` (format 4, with their chain in `dir_values_chain`), for `privacy.change_values_days` days: the fields and the custom fields,
   the login, the unit, the state, the mark for deletion, the group the user was added to or taken
   out of. They are written in the transaction of the change. An SSH key is its fingerprint; a
   password, 2FA, a password of an application or of the console is only named. A new user has no

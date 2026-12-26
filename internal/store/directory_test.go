@@ -259,10 +259,12 @@ func TestDirectory_OlderFormat(t *testing.T) {
 		gone   []string
 		want   error
 	}{
-		{"first", 1, []string{BucketDirChain, BucketDirValues}, nil},
-		{"before_values", 2, []string{BucketDirValues}, nil},
-		{"damaged_chain", 2, []string{BucketDirChain, BucketDirValues}, ErrCorrupted},
-		{"damaged_values", directoryFormat, []string{BucketDirValues}, ErrCorrupted},
+		{"first", 1, []string{BucketDirChain, BucketDirValues, BucketDirValuesChain}, nil},
+		{"before_values", 2, []string{BucketDirValues, BucketDirValuesChain}, nil},
+		{"before_chain_of_values", 3, []string{BucketDirValuesChain}, nil},
+		{"damaged_chain", 2, []string{BucketDirChain, BucketDirValues, BucketDirValuesChain}, ErrCorrupted},
+		{"damaged_values", 3, []string{BucketDirValues, BucketDirValuesChain}, ErrCorrupted},
+		{"damaged_chain_of_values", directoryFormat, []string{BucketDirValuesChain}, ErrCorrupted},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -300,6 +302,7 @@ func TestDirectory_OlderFormat(t *testing.T) {
 					}
 					dirPut(t, r, BucketDirChain, "1", "a link")
 					dirPut(t, r, BucketDirValues, "e1/1", "a value")
+					dirPut(t, r, BucketDirValuesChain, "1", "a link")
 					if v, err := dirGet(r, BucketDirHistory, "e1/1"); err != nil || v != "a record" {
 						t.Fatalf("record = %q, %v", v, err)
 					}

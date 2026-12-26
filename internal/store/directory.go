@@ -42,6 +42,9 @@ const (
 	// the value of a field before and after a change, keyed by the
 	// entryUUID of the user and a number.
 	BucketDirValues = "dir_values"
+	// BucketDirValuesChain holds the chain of that log (SPEC §43.6), keyed
+	// by number (format 4).
+	BucketDirValuesChain = "dir_values_chain"
 	// bucketDirHeader is the open header of the file: the store it
 	// belongs to and its format. Nothing in it is a value of a person.
 	bucketDirHeader = "dir_header"
@@ -49,7 +52,7 @@ const (
 
 // directoryFormat is the format of directory.db this binary reads and
 // writes; a newer one is refused, migrations only add.
-const directoryFormat = 3
+const directoryFormat = 4
 
 // Keys of the open header of directory.db.
 const (
@@ -58,11 +61,11 @@ const (
 )
 
 // dirBuckets are the sealed buckets of directory.db.
-var dirBuckets = []string{BucketDirEntries, BucketDirHistory, BucketDirMeta, BucketDirChain, BucketDirValues}
+var dirBuckets = []string{BucketDirEntries, BucketDirHistory, BucketDirMeta, BucketDirChain, BucketDirValues, BucketDirValuesChain}
 
 // dirBucketSince is the first format with a bucket that came after the
 // first one.
-var dirBucketSince = map[string]uint32{BucketDirChain: 2, BucketDirValues: 3}
+var dirBucketSince = map[string]uint32{BucketDirChain: 2, BucketDirValues: 3, BucketDirValuesChain: 4}
 
 // Errors of the own directory.
 var (
@@ -144,7 +147,7 @@ func (s *Store) createDirectory(path string) (*bolt.DB, error) {
 	if err := s.refuseOtherMode(); err != nil {
 		return nil, err
 	}
-	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: lockTimeout, OpenFile: openExclusive})
+	db, err := openFile(path, openExclusive)
 	if err != nil {
 		return nil, fmt.Errorf("create %s: %w", path, err)
 	}
@@ -391,6 +394,22 @@ func (t *Tx) Keys(bucket string) ([]string, error) {
 	return out, err
 }
 
+// Count returns how many records bucket has; it opens no value.
+func (t *Tx) Count(bucket string) (int, error) {
+	b, err := t.bucket(bucket)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	err = b.ForEach(func(_, v []byte) error {
+		if v != nil {
+			n++
+		}
+		return nil
+	})
+	return n, err
+}
+
 // ForEach calls fn with every record of bucket in key order. A record that
 // does not open stops the walk with ErrCorrupted.
 func (t *Tx) ForEach(bucket string, fn func(key string, value []byte) error) error {
@@ -399,13 +418,22 @@ func (t *Tx) ForEach(bucket string, fn func(key string, value []byte) error) err
 
 // ForEachPrefix is ForEach for the keys that start with prefix.
 func (t *Tx) ForEachPrefix(bucket, prefix string, fn func(key string, value []byte) error) error {
+	return t.walk(bucket, prefix, prefix, fn)
+}
+
+// ForEachFrom is ForEach for the keys from from on.
+func (t *Tx) ForEachFrom(bucket, from string, fn func(key string, value []byte) error) error {
+	return t.walk(bucket, from, "", fn)
+}
+
+func (t *Tx) walk(bucket, from, prefix string, fn func(key string, value []byte) error) error {
 	b, err := t.bucket(bucket)
 	if err != nil {
 		return err
 	}
 	c := b.Cursor()
 	p := []byte(prefix)
-	for k, v := c.Seek(p); k != nil && bytes.HasPrefix(k, p); k, v = c.Next() {
+	for k, v := c.Seek([]byte(from)); k != nil && bytes.HasPrefix(k, p); k, v = c.Next() {
 		if v == nil {
 			continue // nested bucket
 		}

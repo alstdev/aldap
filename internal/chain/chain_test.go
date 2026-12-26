@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -140,7 +141,7 @@ func TestChain_Points(t *testing.T) {
 			if r.Bad != nil {
 				t.Errorf("the chain itself: %+v", r.Bad)
 			}
-			if m := r.Hold(p); reason(m) != tc.want {
+			if m := r.Hold(p, t0.AddDate(0, 0, 3)); reason(m) != tc.want {
 				t.Errorf("points: %+v, want %q", m, tc.want)
 			}
 		})
@@ -207,13 +208,24 @@ func head(n uint64) Head {
 	return Head{N: n, Hash: sum[:]}
 }
 
+// daySeal is a seal of a former version: of one day and one log.
+func daySeal(t *testing.T, day string, n uint64) SealLine {
+	t.Helper()
+	h := head(n)
+	p, ok := ParseSeal(fmt.Sprintf("%s %d %x", day, n, h.Hash))
+	if !ok {
+		t.Fatalf("no seal: %s %d", day, n)
+	}
+	return *p
+}
+
 func addSeal(t *testing.T, dir, day string, n uint64) {
 	t.Helper()
-	s, err := OpenSeals(dir)
+	s, err := OpenSeals(dir, t0.AddDate(0, 1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Add(Point{Day: day, Head: head(n)}); err != nil {
+	if err := s.Add(daySeal(t, day, n)); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -229,7 +241,8 @@ func addSeal(t *testing.T, dir, day string, n uint64) {
 func TestSeals_Lines(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	if s, err := ReadSeals(dir); err != nil || len(s.Points) != 0 {
+	now := t0.AddDate(0, 1, 0)
+	if s, err := ReadSeals(dir, now); err != nil || len(s.Seals) != 0 || s.Last() != nil {
 		t.Fatalf("without the file: %+v, %v", s, err)
 	}
 	addSeal(t, dir, "2026-03-01", 7)
@@ -250,15 +263,21 @@ func TestSeals_Lines(t *testing.T) {
 		t.Fatal(err)
 	}
 	addSeal(t, dir, "2026-03-03", 12)
-	s, err := ReadSeals(dir)
-	if err != nil || s.Bad != nil || len(s.Points) != 3 {
+	s, err := ReadSeals(dir, now)
+	if err != nil || s.Bad != nil || len(s.Points(LogActions)) != 3 {
 		t.Fatalf("%+v, %v", s, err)
 	}
-	if last, ok := s.Last(); !ok || last.Day != "2026-03-03" || last.N != 12 || !bytes.Equal(last.Hash, head(12).Hash) {
+	if last := s.Last(); last == nil || last.When != "2026-03-03" || last.Ends[0].N != 12 || !bytes.Equal(last.Ends[0].Hash, head(12).Hash) {
 		t.Errorf("last %+v", last)
 	}
-	if !s.Has(Point{Day: "2026-03-02", Head: head(9)}) || s.Has(Point{Day: "2026-03-02", Head: head(8)}) || s.Has(Point{Day: "2026-03-04", Head: head(9)}) {
-		t.Error("the seals there are not told from others")
+	for _, tc := range []struct {
+		day  string
+		n    uint64
+		want bool
+	}{{"2026-03-02", 9, true}, {"2026-03-02", 8, false}, {"2026-03-04", 9, false}} {
+		if p := daySeal(t, tc.day, tc.n); s.Has(&p) != tc.want {
+			t.Errorf("the seal %s %d there: %v", tc.day, tc.n, !tc.want)
+		}
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil || !strings.Contains(string(raw), "2026-03-03 1 !\n") || strings.Count(string(raw), "\n") != 4 {
@@ -282,8 +301,8 @@ func TestSeals_Refused(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, SealsFile), []byte(good+line+strings.Replace(good, "03-01 1", "03-05 5", 1)), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			s, err := ReadSeals(dir)
-			if err != nil || len(s.Points) != 2 || s.Bad == nil || s.Bad.Reason != Damaged || s.Bad.Date != "2026-03-01" {
+			s, err := ReadSeals(dir, t0.AddDate(0, 1, 0))
+			if err != nil || len(s.Seals) != 2 || s.Bad == nil || s.Bad.Reason != Damaged || s.Bad.Date != "2026-03-01" {
 				t.Errorf("%+v, %v", s, err)
 			}
 		})
@@ -291,10 +310,10 @@ func TestSeals_Refused(t *testing.T) {
 	t.Run("directory", func(t *testing.T) {
 		t.Parallel()
 		dir := filepath.Join(t.TempDir(), "gone")
-		if _, err := ReadSeals(dir); !errors.Is(err, ErrSeals) {
+		if _, err := ReadSeals(dir, t0); !errors.Is(err, ErrSeals) {
 			t.Errorf("read: %v", err)
 		}
-		if _, err := OpenSeals(dir); !errors.Is(err, ErrSeals) {
+		if _, err := OpenSeals(dir, t0); !errors.Is(err, ErrSeals) {
 			t.Errorf("opened: %v", err)
 		}
 		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
@@ -304,7 +323,7 @@ func TestSeals_Refused(t *testing.T) {
 		if err := os.WriteFile(file, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ReadSeals(file); !errors.Is(err, ErrSeals) {
+		if _, err := ReadSeals(file, t0); !errors.Is(err, ErrSeals) {
 			t.Errorf("a file for a directory: %v", err)
 		}
 	})
@@ -317,7 +336,7 @@ func TestSeals_Refused(t *testing.T) {
 		if err := os.Symlink(other, filepath.Join(dir, SealsFile)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := OpenSeals(dir); !errors.Is(err, ErrSeals) {
+		if _, err := OpenSeals(dir, t0); !errors.Is(err, ErrSeals) {
 			t.Errorf("opened: %v", err)
 		}
 		if raw, err := os.ReadFile(other); err != nil || string(raw) != "kept" {
@@ -330,26 +349,26 @@ func TestSeals_Refused(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, SealsFile), make([]byte, maxSeals+1), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ReadSeals(dir); !errors.Is(err, ErrSeals) {
+		if _, err := ReadSeals(dir, t0); !errors.Is(err, ErrSeals) {
 			t.Errorf("read: %v", err)
 		}
 	})
 	t.Run("closed", func(t *testing.T) {
 		t.Parallel()
-		s, err := OpenSeals(t.TempDir())
+		s, err := OpenSeals(t.TempDir(), t0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := s.lines.f.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.Add(Point{Day: "2026-03-01", Head: head(1)}); !errors.Is(err, ErrSeals) {
+		if err := s.Add(daySeal(t, "2026-03-01", 1)); !errors.Is(err, ErrSeals) {
 			t.Errorf("added: %v", err)
 		}
 		if err := s.Close(); !errors.Is(err, ErrSeals) {
 			t.Errorf("closed: %v", err)
 		}
-		if _, ok := s.Last(); ok {
+		if s.Last() != nil {
 			t.Error("a seal that was not written")
 		}
 	})

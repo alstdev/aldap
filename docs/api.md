@@ -132,7 +132,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET /v1/privacy/planned`, `POST /v1/privacy/planned/{id}/postpone`, `POST /v1/privacy/planned/held/confirm` (`admin`) | the planned deletion: the steps of the next seven days, postponements and the held pass ([below](#privacy)); `404 not_vault` where the section does not work |
 | `GET/POST /v1/privacy/breaches`, `GET/PATCH /v1/privacy/breaches/{id}`, `GET /v1/privacy/register?lang=en\|uk`, `GET /v1/privacy/compliance`, `POST /v1/privacy/compliance/backup` (`admin`) | the journal of data breaches, the register of processing and the compliance page ([below](#privacy)); `404 not_vault` where the section does not work |
 | `GET /v1/privacy/log?account=NAME` (`admin`) | the log of actions with personal data of one person ([below](#privacy)); with any `[store]`, `proxy` included |
-| `GET /v1/privacy/log/seals`, `POST /v1/privacy/log/verify` (`admin`) | the seals of that log and its check ([below](#privacy)); with any `[store]`, `proxy` included |
+| `GET /v1/privacy/log/seals`, `POST /v1/privacy/log/verify` (`admin`) | the seals of the logs and the check of all of them ([below](#privacy)); with any `[store]` or with `[events.file]`, `proxy` included; else `404 no_store` |
 | `GET /v1/admin/totp` (IPC socket only) | name, 2FA secret and `otpauth` URI of the emergency administrator of the panel for `aldapctl admin totp-show` (`Cache-Control: no-store`); `404` when none is configured (docs/web-api.md) |
 | `GET /v1/requests`, `GET /v1/requests/{code}`, `POST /v1/requests/{code}/approve`, `.../reject`, `.../revoke`, `POST /v1/requests/revoke-all` (IPC socket only) | the requests of the admin console for the permission of the server (SPEC §33.4) for `aldapctl request`: the list gives the first two characters of each code, the other calls take the full code; `approve {"for": "30m"}` up to `[web.admin] permit_max` (`400` beyond it), `409 answered` for a request with an answer; `revoke-all` answers how many ended. `404` without the web API. The events `server_request` name `ipc` (docs/web-api.md «Permission of the server») |
 | `GET /v1/drafts`, `GET /v1/drafts/{account}`, `DELETE /v1/drafts/{account}`, `GET /v1/console/values`, `POST /v1/console/values/reset` (IPC socket only) | the drafts of the admin console and the values of the console over keys of the configuration file (SPEC §33.6, §33.9) for `aldapctl draft` and `aldapctl console`: the list gives the account, the number of changes and the times; a draft and the values never carry the value of a secret (`secret: true`); `reset {"keys": [...]}` or `{"all": true}` returns keys to the value of the file, also with `console_read_only`, and answers `{"keys"}`; `404 no_store` without `[store]`, `409 ambiguous` for a name several drafts share |
@@ -325,14 +325,18 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
   a request to correct data, a deletion or a restriction a request to delete data. `404 not_found`
   for an unknown account, `503 store_locked` while the store is locked. A view of the card by the
   same employee is written once in ten minutes.
-- `GET /v1/privacy/log/seals` answers the seals of that log: `state` (absent while the seal of the day
-  is written, `not_set` or `unavailable`), `last` (the day of the last seal) and `check`, the last
-  check. `POST /v1/privacy/log/verify` checks the log now and answers the check: `checked`, `ok`,
-  `entries` (records), `removed` (those of accounts that left without traces), `history` (changes of the
-  own directory), `seals` (`not_set` or `unavailable` when they were not compared), `seal_days`,
-  `last_seal` and `mismatches`: `log` (`actions`, `directory`, `seals`), `reason`
-  (docs/privacy.md «Seals and the check»), `number` (with `to`, one of them), `time`, `action`,
-  `account` and `seal` (the day of the seal that does not match).
+- `GET /v1/privacy/log/seals` answers the seals of the logs: `state` (absent while the seals are
+  written, `not_set` or `unavailable`), `last` (the time of the last seal) and `check`, the last
+  check. `POST /v1/privacy/log/verify` checks every log now and answers the check: `checked`, `ok`,
+  `logs` (each with `log`, `records`, `unfinished`: the sign-ins of the current hour, which still
+  count, and `lost`: the records it says were never written), `entries` (records of the log of
+  actions), `removed` (those of accounts that left without traces), `history` (changes of the own
+  directory), `seals` (`not_set` or `unavailable` when they were not compared), `seal_days` (their
+  number), `last_seal` and `mismatches`: `log` (`actions`, `directory`, `signin_history`, `values`,
+  `card_values`, `events`, `seals`), `reason` (docs/privacy.md «Seals and the check»), `number` (with
+  `to`, one of them), `time`, `action`, `account` and `seal` (the time of the seal that does not
+  match). The time of a seal is RFC 3339 in UTC, or a day for a seal of a former version. The check
+  reads every record: the answer may take minutes, up to ten.
 - `GET /v1/privacy/planned` answers the planned deletion (SPEC §27.5): `items`, the steps due
   within seven days or overdue, each with `id` (the account key), `account`, `name`, `dir_id`,
   `cause` (`access`: the access was lost; `marked`: the user is marked for deletion), `since`,

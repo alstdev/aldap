@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"aldap/internal/store"
@@ -120,7 +121,21 @@ type Log struct {
 	mu    sync.Mutex
 	known map[string]bool
 	views map[string]time.Time
+	// lost counts the entries of actions that took place without one,
+	// noted those of them the chain names.
+	lost, noted atomic.Uint64
 }
+
+// Missed notes that n actions took place whose entries are not in the log:
+// the next entry says so in the chain.
+func (l *Log) Missed(n int) {
+	if l != nil && n > 0 {
+		l.lost.Add(uint64(n))
+	}
+}
+
+// Lost counts the entries Missed told of.
+func (l *Log) Lost() uint64 { return l.lost.Load() }
 
 // ViewWindow joins views of one card: another view by the same employee
 // within it adds no entry, so paging the card or opening it again does not

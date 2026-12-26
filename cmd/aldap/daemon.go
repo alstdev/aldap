@@ -81,6 +81,8 @@ type runtimeState struct {
 	tech *techAddrs
 	// disks watches the free space of the volumes (SPEC §42.2).
 	disks *diskWatch
+	// seals writes the seals of the logs and checks them (SPEC §43.6).
+	seals *sealState
 }
 
 // ipLimiter returns the per-IP connection limiter of a profile.
@@ -124,12 +126,26 @@ func newRuntimeState(cfg *config.Config, log *slog.Logger, host string, secrets 
 		rs.vault.openSignins(bus)
 		rs.vault.openValues()
 	}
+	rs.seals = newSealState(rs.vault, bus, rs, log, cfg.Privacy.SealDir)
+	if rs.vault != nil {
+		rs.vault.seals = rs.seals
+	}
 	return rs, nil
 }
 
-// close closes the store, flushes the event sinks and delivers the queued
-// notifications.
+// close writes the last records of the logs and their seal, closes the
+// store, flushes the event sinks and delivers the queued notifications.
 func (r *runtimeState) close() {
+	if r.seals != nil {
+		r.seals.stop()
+	}
+	if r.vault != nil {
+		r.vault.stop()
+	}
+	if r.seals != nil {
+		r.bus.Flush()
+		r.seals.finish()
+	}
 	if r.vault != nil {
 		r.vault.close()
 	}
@@ -735,6 +751,8 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 			v.start()
 		}
 	}
+	d.state.seals.configure(d.cfg, d.log)
+	d.state.seals.start()
 	d.startUpstreams(ctx)
 	names := make([]string, 0, len(d.profiles))
 	for _, sp := range d.profiles {

@@ -3,7 +3,8 @@
 // for privacy.change_values_days days. A secret is only named: its record
 // has no value. The records are sealed with the key of the store; a key
 // of the bucket is the time of the record, a number and a random suffix, so
-// the keys name nobody and nothing.
+// the keys name nobody and nothing. Every record has a link in the chain of
+// the log (SPEC §43.6, internal/chain).
 package changes
 
 import (
@@ -16,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"aldap/internal/chain"
 	"aldap/internal/store"
 )
 
@@ -59,7 +61,8 @@ type Record struct {
 
 // Store is what the log needs from internal/store.
 type Store interface {
-	PutMany(bucket string, records map[string][]byte) error
+	DataView(fn func(*store.Tx) error) error
+	DataUpdate(fn func(*store.Tx) error) error
 	ForEachRange(bucket, from, to string, reverse bool, fn func(key string, value []byte) error) error
 	DeleteBefore(bucket, key string, limit int) (int, error)
 }
@@ -70,6 +73,37 @@ type Log struct {
 	now func() time.Time
 	// seq orders the records of the same moment.
 	seq atomic.Uint32
+	// lost counts the records that were not written, noted those of them
+	// the chain names.
+	lost, noted atomic.Uint64
+}
+
+// stored is a record as the store keeps it.
+type stored struct {
+	Record
+	chain.Mark
+}
+
+// linked is the log as its chain sees it. A record names its author by
+// name and is deleted at the end of the term only, so all of it is one
+// hash.
+var linked = chain.Log{
+	Records: store.BucketChangeValues, Chain: store.BucketValuesChain,
+	Read: func(raw []byte) (chain.Record, error) {
+		var s stored
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return chain.Record{}, fmt.Errorf("log of values: %w", err)
+		}
+		return chain.Record{Mark: s.Mark, At: s.Time, Kind: s.Field, Fields: s.Record}, nil
+	},
+	Marked: func(raw []byte, m chain.Mark) ([]byte, error) {
+		var s stored
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, fmt.Errorf("log of values: %w", err)
+		}
+		s.Mark = m
+		return json.Marshal(s)
+	},
 }
 
 // New returns the log over st; now is time.Now when nil.
@@ -87,7 +121,11 @@ func (l *Log) Add(by, ip string, list []Change) error {
 		return nil
 	}
 	at := l.now().UTC()
-	out := make(map[string][]byte, len(list))
+	type rec struct {
+		key string
+		raw []byte
+	}
+	out := make([]rec, 0, len(list))
 	for _, c := range list {
 		if c.Field == "" {
 			return fmt.Errorf("log of values: %w: a record needs a field", ErrInvalid)
@@ -99,12 +137,73 @@ func (l *Log) Add(by, ip string, list []Change) error {
 		if err != nil {
 			return fmt.Errorf("log of values: %w", err)
 		}
-		out[l.newKey(at)] = raw
+		out = append(out, rec{l.newKey(at), raw})
 	}
-	if err := l.st.PutMany(store.BucketChangeValues, out); err != nil {
+	lost := l.lost.Load() - l.noted.Load()
+	err := l.update(func(tx *store.Tx, w *chain.Writer) error {
+		if err := w.Lost(at, lost); err != nil {
+			return err
+		}
+		for _, r := range out {
+			if err := linked.Put(tx, w, r.key, r.raw); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		l.lost.Add(uint64(len(out)))
 		return fmt.Errorf("log of values: %w", err)
 	}
+	l.noted.Add(lost)
 	return nil
+}
+
+// update runs fn with the chain of the log, begun over the records already
+// there.
+func (l *Log) update(fn func(tx *store.Tx, w *chain.Writer) error) error {
+	return l.st.DataUpdate(func(tx *store.Tx) error {
+		if _, err := linked.Begin(tx, l.now(), 0); err != nil {
+			return err
+		}
+		w, err := linked.Open(tx)
+		if err != nil {
+			return err
+		}
+		if err := fn(tx, w); err != nil {
+			return err
+		}
+		return w.Close()
+	})
+}
+
+// Start begins the chain over the records already there; once begun it
+// does nothing.
+func (l *Log) Start() error {
+	return l.update(func(*store.Tx, *chain.Writer) error { return nil })
+}
+
+// Lost counts the records that were not written.
+func (l *Log) Lost() uint64 { return l.lost.Load() }
+
+// ChainEnd is the end of the chain for a seal, with the number of the
+// first link; false while there is nothing to seal.
+func (l *Log) ChainEnd() (first uint64, head chain.Head, ok bool, err error) {
+	err = l.st.DataView(func(tx *store.Tx) error {
+		first, head, ok, err = linked.End(tx)
+		return err
+	})
+	return first, head, ok, err
+}
+
+// Check compares every record of the log with its link (SPEC §43.6).
+func (l *Log) Check(o chain.CheckOptions) (chain.State, error) {
+	var out chain.State
+	err := l.st.DataView(func(tx *store.Tx) (err error) {
+		out, err = linked.Check(tx, o)
+		return err
+	})
+	return out, err
 }
 
 // newKey is the key of the next record at the time at: records of the same
@@ -182,7 +281,15 @@ func (l *Log) Prune(now time.Time, days int) (int, error) {
 			return total, fmt.Errorf("log of values: %w", err)
 		}
 		if n < pruneBatch {
-			return total, nil
+			break
 		}
 	}
+	err := l.st.DataUpdate(func(tx *store.Tx) error {
+		_, err := linked.Cut(tx, now.AddDate(0, 0, -max(days, 0)), 0)
+		return err
+	})
+	if err != nil {
+		return total, fmt.Errorf("log of values: %w", err)
+	}
+	return total, nil
 }

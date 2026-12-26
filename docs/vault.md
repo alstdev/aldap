@@ -44,7 +44,8 @@ checks:
   links for connecting 2FA in the bucket `totp_links`, schema 17 the trusted browsers in the bucket
   `browsers`, schema 18 the systems people connected to their accounts in the bucket `systems`, schema 19 the
   log of values in the bucket `change_values`, schema 20 the chain of the log of actions with personal
-  data in the bucket `privacy_chain`); a migration only adds.
+  data in the bucket `privacy_chain`, schema 21 the chains of the sign-in history and of the log of
+  values in the buckets `signin_chain` and `values_chain`); a migration only adds.
 
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.
@@ -180,7 +181,7 @@ Restore: stop aldap, extract `vault.db` and `replica.db` (in `standalone` also `
 `store.dir` (owner the aldap user, mode `0600`), start aldap with the halves of the backup. Without
 `replica.db` the copies are rebuilt from the directory. `directory.db` is the own directory itself:
 nothing rebuilds it. In `privacy.seal_dir` two files matter: `aldap-privacy-log.seals` is moved away
-first, because the seals made after the backup do not match the restored log (docs/privacy.md «Seals
+first, because the seals made after the backup do not match the restored logs (docs/privacy.md «Seals
 and the check»); `aldap-ended-access.list` stays, and on a new host is copied there before the first
 start, so that people blocked or deleted after the backup do not get in again (docs/privacy.md
 «Deleted and blocked people after a restore»).

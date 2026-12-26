@@ -34,12 +34,16 @@ func (d *daemon) recordData(ctx context.Context, key string, e privacy.LogEntry)
 	if key == "" {
 		return
 	}
-	switch err := d.record(ctx, []string{key}, e); {
-	case errors.Is(err, store.ErrLocked):
-		d.state.vault.logger().Debug("log of actions with personal data: store locked, entry not written", "action", e.Action)
-	case err != nil:
-		d.state.vault.logger().Error("log of actions with personal data: entry not written", "action", e.Action, "err", err)
+	err := d.record(ctx, []string{key}, e)
+	if err == nil {
+		return
 	}
+	d.state.vault.plog.Missed(1)
+	if errors.Is(err, store.ErrLocked) {
+		d.state.vault.logger().Debug("log of actions with personal data: store locked, entry not written", "action", e.Action)
+		return
+	}
+	d.state.vault.logger().Error("log of actions with personal data: entry not written", "action", e.Action, "err", err)
 }
 
 // recordRead writes an entry of the reading of data for every account key

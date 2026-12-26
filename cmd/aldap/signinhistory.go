@@ -50,9 +50,9 @@ type signinState struct {
 func (v *vaultState) openSignins(bus *events.Bus) {
 	s := &signinState{}
 	s.days.Store(-1) // unknown until the configuration is committed
-	s.h = signin.New(v.st, signin.Options{Now: v.now, Days: func() int { return int(max(s.days.Load(), 0)) }, Logger: v.log})
+	sub := bus.Subscribe(signinQueue, signin.Kinds...)
+	s.h = signin.New(v.st, signin.Options{Now: v.now, Days: func() int { return int(max(s.days.Load(), 0)) }, Logger: v.log, Missed: sub.Dropped})
 	v.history = s
-	sub := bus.Subscribe(signinQueue)
 	v.wg.Add(1)
 	go func() {
 		defer v.wg.Done()
@@ -86,6 +86,8 @@ func (v *vaultState) noteLogDays() {
 	if v.values != nil {
 		v.values.days.Store(int64(t.ChangeValuesDays))
 	}
+	// A seal holds the terms.
+	v.seals.wake()
 }
 
 // signinDays is privacy.signin_history_days in force; -1 before the

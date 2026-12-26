@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.104.0]
+- **Every log is now protected against a change behind the server**: besides the log of actions with personal data, the sign-in history, the values of the settings and of the cards of people, and the file of `[events.file]`, through its rotations and restarts. The check names the first record of each log that was changed, taken out or added.
+- **The seals are written once an hour and when the core stops**, one line with the ends of all logs. Lines of the former daily seals stay valid.
+- **`aldapctl log verify` checks all logs**; `aldapctl privacy log verify` is the same command. With `--file` it checks files of events taken from the server, compressed ones too, without a connection to it, and with `--seals` against a copy of the seals.
+- `proxy` without a store can seal and check its file of events: `[privacy] seal_dir` works with `[events.file]` alone.
+- Records that could not be written are said to be lost: by the log itself, by an alert and by the event `log_records_lost`. Sign-ins never wait for a log, nor for a check of a large one, and a server that stops does not wait for the end of a check.
+- A seal with a time that has not come yet no longer stops the seals after it; the check reports it.
+- The deletion at the end of the year goes by UTC, like the terms and the seals.
+- The console shows what was read of each log on «Check of the logs».
+- **What to check during the update:**
+  - `logrotate` or another program must no longer move or cut the file of `[events.file]`: the check reports it as a break. The core rotates the file itself (`max_size_mb`, `max_files`);
+  - the store and the own directory get a new version of their schema: take a backup first, an older version does not open them;
+  - the event `log_mismatch` covers every log; `privacy_log_mismatch` stays beside it for the logs it named before;
+  - `aldapctl` waits up to ten minutes for the check of the logs.
+
 ## [0.103.0]
 - **When an address of the API set in the console cannot be opened at a start, only that address is left out**; the certificates of the clients, their CA and the TLS set in the console stay. When these cannot be used, the API does not open on the network at all, instead of opening with the settings of the file alone; LDAP, the IPC socket and the console work.
 - **The console names every group of its values that does not apply**, each with its reason, and the event `config_reload` holds all the reasons.

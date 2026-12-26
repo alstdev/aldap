@@ -251,7 +251,7 @@ func newVaultEnv(t *testing.T) (*env, *fakeVault) {
 	t.Helper()
 	e := newEnv(t, nil)
 	v := &fakeVault{status: StoreStatus{Mode: "vault", Configured: true, State: StoreUnlocked, Half2: "file", Schema: 1}, backupOK: true}
-	e.s.o.Vault = v
+	e.s.o.Vault, e.s.o.Logs = v, v
 	return e, v
 }
 

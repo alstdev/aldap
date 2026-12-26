@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"aldap/internal/chain"
 	"aldap/internal/store"
 )
 
@@ -338,5 +339,104 @@ func TestValues_Damaged(t *testing.T) {
 	// The erasure does not read what it deletes.
 	if err := f.d.Anonymise(u.ID, f.now); err != nil {
 		t.Errorf("Anonymise: %v", err)
+	}
+}
+
+// checkValues compares the log of values with its chain and the seals.
+func (f *fixture) checkValues(t *testing.T, o chain.CheckOptions) (string, chain.State) {
+	t.Helper()
+	if o.Lawful.IsZero() {
+		o.Lawful = f.now.AddDate(0, 0, -90)
+	}
+	st, err := f.d.CheckValues(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Bad == nil {
+		return "", st
+	}
+	return st.Bad.Reason, st
+}
+
+// TestValues_Chain is TESTING.md 482 and 483 for the values of the cards:
+// the chain holds over changes, an erasure, the author of others erased and
+// the end of the term, and what was changed behind the program is found.
+func TestValues_Chain(t *testing.T) {
+	t.Parallel()
+	f := newValuesFixture(t)
+	people := f.ouID(t, "ou=people,dc=example,dc=org")
+	ivan, olha := f.user(t, "ivan", people), f.user(t, "olha", people)
+	must[User](t)(f.d.UpdateUser(ivan.ID, UserInput{Title: sp("Engineer")}, "olha"))
+	must[User](t)(f.d.UpdateUser(olha.ID, UserInput{Title: sp("Lead"), Disabled: bp(true)}, "alice"))
+	must[User](t)(f.d.UpdateUser(ivan.ID, UserInput{Title: sp("Lead")}, "alice"))
+	var seals []chain.Point
+	matches := func(what string) {
+		t.Helper()
+		if why, st := f.checkValues(t, chain.CheckOptions{Points: seals}); why != "" {
+			t.Fatalf("%s: %+v", what, st.Bad)
+		}
+		_, head, ok, err := f.d.ValuesEnd()
+		if err != nil || !ok {
+			t.Fatalf("%s: the end %v, %v", what, ok, err)
+		}
+		seals = append(seals, chain.Point{Day: f.now.Format(time.RFC3339), At: f.now, Head: head})
+	}
+	matches("as written")
+
+	// Behind the program: another value, another author, no record.
+	for _, c := range []struct{ from, to, want string }{
+		{"Engineer", "Director", chain.Changed}, {`"alice"`, `"eve"`, chain.Changed}, {"Engineer", "", chain.Missing},
+	} {
+		var key string
+		var was []byte
+		if err := f.st.DirectoryUpdate(func(tx *store.DirTx) error {
+			keys, err := tx.Keys(store.BucketDirValues)
+			if err != nil {
+				return err
+			}
+			for _, k := range keys {
+				raw, err := tx.Get(store.BucketDirValues, k)
+				if err != nil {
+					return err
+				}
+				if !strings.Contains(string(raw), c.from) {
+					continue
+				}
+				key, was = k, slices.Clone(raw)
+				if c.to == "" {
+					return tx.Delete(store.BucketDirValues, k)
+				}
+				return tx.Put(store.BucketDirValues, k, []byte(strings.Replace(string(raw), c.from, c.to, 1)))
+			}
+			return errors.New("no such record")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if why, st := f.checkValues(t, chain.CheckOptions{Points: seals}); why != c.want {
+			t.Errorf("%s → %q: %+v, want %q", c.from, c.to, st.Bad, c.want)
+		}
+		if err := f.st.DirectoryUpdate(func(tx *store.DirTx) error { return tx.Put(store.BucketDirValues, key, was) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	matches("as it was")
+
+	if err := f.d.Anonymise(olha.ID, f.now); err != nil {
+		t.Fatal(err)
+	}
+	matches("a person erased, who changed others too")
+	if _, st := f.checkValues(t, chain.CheckOptions{}); st.Removed == 0 {
+		t.Errorf("no record removed with the person: %+v", st)
+	}
+	f.now = f.now.AddDate(0, 0, 91)
+	must[User](t)(f.d.UpdateUser(ivan.ID, UserInput{Title: sp("Director")}, "alice"))
+	if n, err := f.d.PruneValues(f.now.AddDate(0, 0, -90), false); err != nil || n == 0 {
+		t.Fatalf("PruneValues = %d, %v", n, err)
+	}
+	matches("after the term")
+	f.reopen(t)
+	matches("after a restart")
+	if why, st := f.checkValues(t, chain.CheckOptions{Points: seals, Kept: 1, Lawful: f.now.AddDate(-1, 0, 0)}); why != chain.Early {
+		t.Errorf("deleted before the term: %+v", st.Bad)
 	}
 }

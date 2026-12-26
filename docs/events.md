@@ -48,6 +48,23 @@ The names of the administrators and tokens who did something (`by`), of applicat
 own directory and settings stay. A record in the memory of the process also has the key of the account
 (`Record.Key`), which no sink writes.
 
+## Chain of the file
+
+Every line of `[events.file]` ends with one field more than the record has, `chain`:
+
+| field | meaning |
+|---|---|
+| `n` | the number of the line; it goes on through rotations and restarts |
+| `prev` | SHA-256 of the line before, without its line feed (`""` in the first one) |
+| `first` | in the first line of a new file only: the number of the oldest line still kept |
+| `lost` | how many records before this line were never written |
+
+The other sinks do not have it. The core writes the line and its link outside the path of a sign-in,
+and seals the end of the chain once an hour (`docs/privacy.md` «Seals and the check»);
+`aldapctl log verify --file` checks files taken from the server. Only the core rotates the file:
+`logrotate` and the like break the chain. A core that starts finds the end of the chain in the file or
+in the last rotated one; a last line without an end counts as lost.
+
 ## Bus
 
 - `Emit` never blocks producers: the record is stored in the ring buffer
@@ -133,8 +150,10 @@ SPEC §23.4 (docs/vault.md).
 | `store_backup_done` | low | `file` (the name of the copy in `[store.backup] dir`), `bytes`, `keep` (how many copies `[store.backup] keep` keeps): a scheduled copy, or one asked for at once (`aldapctl store backup-now`, the console), was written, checked and renamed (SPEC §16.1, §33.3) |
 | `store_backup_failed` | high | `reason`: `dir` (the directory of copies is missing or not a directory), `write` (the copy was not written or did not pass the check; nothing is left of it), `rotate` (the copy was made, an older one was not removed). The copies already there stay |
 | `store_backup_downloaded` | medium | `by` (the name of the API token; `local` on the IPC socket), `bytes`, `complete` (false: the copy broke off): a copy of the store was taken through the API (`GET /v1/store/backup`, `aldapctl store backup`); `client_ip` is the address of the caller |
-| `privacy_seal_failed` | medium | `reason`: `not_set` (no `[privacy] seal_dir`) or `unavailable` (the directory cannot be read or written): the daily seal of the log of actions with personal data is not written; once a day while it lasts. Sign-ins go on (`docs/privacy.md`) |
-| `privacy_log_mismatch` | high | `log`: `actions` (the log of actions with personal data), `directory` (the history of the own directory) or `seals` (the file of the seals); `reason`: `changed`, `missing`, `extra`, `seal`, `short`, `early`, `damaged`, `gone` or `unreadable`; `number` of the record and the day of the `seal` when known: a check found a record that does not match. The event names nobody; who and when are in the console and in `aldapctl privacy log verify` |
+| `privacy_seal_failed` | medium | `reason`: `not_set` (no `[privacy] seal_dir`) or `unavailable` (the directory cannot be read or written): the logs get no seals; once a day while it lasts. Sign-ins go on (`docs/privacy.md`) |
+| `log_mismatch` | high | `log`: `actions` (the log of actions with personal data), `directory` (the history of the own directory), `signin_history` (the sign-in history), `values` and `card_values` (the values of the settings and of the cards of people), `events` (the file of `[events.file]`) or `seals` (the file of the seals); `reason`: `changed`, `missing`, `extra`, `seal`, `short`, `early`, `damaged`, `ahead`, `gone` or `unreadable` (`docs/privacy.md` «Seals and the check»); `number` of the record and the time of the `seal` when known: a check found a record that does not match. The event names nobody; who and when are in the console and in `aldapctl log verify` |
+| `log_records_lost` | medium | `log`: as in `log_mismatch`, without `directory` and `seals`; `count`: how many records of the log were never written since the last such event; at most once an hour for each log. The next record of the log names them too. Sign-ins go on |
+| `privacy_log_mismatch` | high | the same as `log_mismatch`, for the logs `actions`, `directory` and `seals` only, beside it; `log`: `actions` (the log of actions with personal data), `directory` (the history of the own directory) or `seals` (the file of the seals); `reason`: `changed`, `missing`, `extra`, `seal`, `short`, `early`, `damaged`, `ahead`, `gone` or `unreadable`; `number` and `seal` as there |
 | `ended_access_repeated` | high | `deleted`, `disabled`, `expired` (the end date of the access was set again), `blocked`: the store was restored from an older backup, and the access of so many people was closed again by the list of deleted and blocked people (SPEC §42.12, `docs/privacy.md`). The event names nobody |
 | `ended_access_failed` | high | `reason`: `unavailable` (the list cannot be read or written), `damaged` (it has lines this server did not write; they do not count) or `missing` (the list was gone or older than the store; it begins again with what the store knows); once a day while it lasts. Sign-ins go on |
 | `disk_low` | medium | `volume`: what the server keeps on the volume: `store`, `backup` (`[store.backup] dir`), `seals` (`[privacy] seal_dir`) or `events` (`[events.file]`); directories on one volume have one event, with the first of them; `free_percent`: the free space is below `server.disk_free_warn_percent` (SPEC §42.2). Checked every minute, on Linux |

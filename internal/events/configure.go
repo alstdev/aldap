@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"time"
 
 	"aldap/internal/config"
@@ -74,13 +75,28 @@ func (b *Bus) Configure(cfg config.Events, o ConfigureOptions) error {
 	if err != nil {
 		return err
 	}
-	specs, err := buildSinks(cfg, o)
+	specs, file, err := buildSinks(cfg, o, b.File())
 	if err != nil {
 		return err
 	}
 	b.rules.Store(ru)
 	b.resize(cfg.BufferSize)
+	if file != nil {
+		file.follow(cfg.File.MaxSizeMB, cfg.File.MaxFiles, cfg.File.Compress)
+	}
 	b.SetSinks(specs)
+	return nil
+}
+
+// File is the sink of [events.file]; nil without one.
+func (b *Bus) File() *FileSink {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, r := range b.sinks {
+		if f, ok := r.sink.(*FileSink); ok {
+			return f
+		}
+	}
 	return nil
 }
 
@@ -112,7 +128,25 @@ func CheckFile(path string) error {
 	return nil
 }
 
-func buildSinks(cfg config.Events, o ConfigureOptions) ([]SinkSpec, error) {
+// buildSinks makes the sinks of cfg; cur is the sink of the file now, which
+// stays when the file does: two would write two chains into it.
+func buildSinks(cfg config.Events, o ConfigureOptions, cur *FileSink) (specs []SinkSpec, file *FileSink, err error) {
+	if cfg.File.Enabled {
+		if cur != nil && filepath.Clean(cur.Path) == filepath.Clean(cfg.File.Path) {
+			file = cur
+			file.use()
+		} else if file, err = NewFileSink(cfg.File.Path, cfg.File.MaxSizeMB, cfg.File.MaxFiles, cfg.File.Compress); err != nil {
+			return nil, nil, err
+		}
+	}
+	specs, err = sinksOf(cfg, o, file)
+	if err != nil && file != nil {
+		closeQuietly(file)
+	}
+	return specs, file, err
+}
+
+func sinksOf(cfg config.Events, o ConfigureOptions, file *FileSink) ([]SinkSpec, error) {
 	if o.Stdout == nil {
 		o.Stdout = os.Stdout
 	}
@@ -120,12 +154,8 @@ func buildSinks(cfg config.Events, o ConfigureOptions) ([]SinkSpec, error) {
 	if cfg.Stdout.Enabled {
 		specs = append(specs, SinkSpec{Sink: &WriterSink{W: o.Stdout}, Options: SinkOptions{Name: "stdout", QueueSize: 10000, BatchSize: 256}})
 	}
-	if cfg.File.Enabled {
-		fs, err := NewFileSink(cfg.File.Path, cfg.File.MaxSizeMB, cfg.File.MaxFiles, cfg.File.Compress)
-		if err != nil {
-			return nil, err
-		}
-		specs = append(specs, SinkSpec{Sink: fs, Options: SinkOptions{Name: "file", QueueSize: 10000, BatchSize: 256}})
+	if file != nil {
+		specs = append(specs, SinkSpec{Sink: file, Options: SinkOptions{Name: "file", QueueSize: 10000, BatchSize: 256}})
 	}
 	if cfg.Syslog.Enabled {
 		ss, err := newSyslog(cfg.Syslog)

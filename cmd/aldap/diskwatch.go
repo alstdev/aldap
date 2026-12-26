@@ -58,9 +58,9 @@ func watchedDirs(cfg *config.Config) []watchedDir {
 		if cfg.Store.Backup.Enabled() {
 			out = append(out, watchedDir{volumeBackup, cfg.Store.Backup.Dir})
 		}
-		if cfg.Privacy.SealDir != "" {
-			out = append(out, watchedDir{volumeSeals, cfg.Privacy.SealDir})
-		}
+	}
+	if cfg.Privacy.SealDir != "" {
+		out = append(out, watchedDir{volumeSeals, cfg.Privacy.SealDir})
 	}
 	if cfg.Events.File.Enabled {
 		out = append(out, watchedDir{volumeEvents, filepath.Dir(cfg.Events.File.Path)})

@@ -587,6 +587,9 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 				if err := noteKeyAttr(tx, name, rec); err != nil {
 					return err
 				}
+				if err := signin.Moved(tx, rec.At, p.signIns); err != nil {
+					return err
+				}
 				return k.v.plog.Moved(tx, movedLogs(done))
 			})
 		return err
@@ -696,6 +699,10 @@ type movePlan struct {
 	// accounts are the former account keys of the counted moves, by
 	// record.
 	accounts map[[2]string]string
+	// signIns are the accounts with moved sign-ins, from the former key to
+	// the new one: those records keep their own keys, so the moves do not
+	// tell them.
+	signIns map[string]string
 	// left are the account keys whose records stay.
 	left []string
 }
@@ -720,7 +727,7 @@ func (p *movePlan) mergeLeft(taken []store.Move) []string {
 // keys of the form of a DN or an id_attribute key (the objectGUID keys of
 // Active Directory are shorter) and blocks of no other upstream.
 func (k *keyMover) plan(upstream string, pairs map[string]string, everyone map[string]bool) (movePlan, error) {
-	p := movePlan{accounts: map[[2]string]string{}}
+	p := movePlan{accounts: map[[2]string]string{}, signIns: map[string]string{}}
 	left := map[string]bool{}
 	targets := map[string]bool{}
 	for _, to := range pairs {
@@ -746,6 +753,9 @@ func (k *keyMover) plan(upstream string, pairs map[string]string, everyone map[s
 			case ok && to != r.account:
 				m := bucket.move(r, to)
 				p.moves = append(p.moves, m)
+				if bucket.name == store.BucketSigninHistory {
+					p.signIns[r.account] = to
+				}
 				if bucket.counted(r) {
 					p.accounts[[2]string{m.Bucket, m.From}] = r.account
 				}

@@ -286,7 +286,7 @@ func (d *Directory) eraseLocked(gone []*entry, closed time.Time) ([]events.Event
 		if err := writeEntries(h, c, &st, now); err != nil {
 			return err
 		}
-		if err := eraseValues(tx, ids, authors); err != nil {
+		if err := eraseValues(tx, ids, authors, now); err != nil {
 			return err
 		}
 		if err := h.replaceAuthors(authors, now); err != nil {

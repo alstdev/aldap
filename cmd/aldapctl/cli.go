@@ -251,7 +251,7 @@ func alertText(a alertView) string {
 	case alertHeld:
 		return fmt.Sprintf("a snapshot of %s waits for review: aldapctl sync review %s", object, object)
 	case alertSeal:
-		return sealText(a.Reason)
+		return sealText(a.Reason, a.Object)
 	case alertEnded:
 		return endedText(a.Reason)
 	case alertBreached:
@@ -268,16 +268,18 @@ func alertText(a alertView) string {
 	return strings.TrimSpace(safeField(a.Cause) + " " + object)
 }
 
-// sealText and endedText say what is wrong with the seals of the log and
+// sealText and endedText say what is wrong with the seals of the logs and
 // with the list of closed accesses.
-func sealText(reason string) string {
+func sealText(reason, log string) string {
 	switch reason {
 	case sealNotSet:
-		return "the log of actions with personal data gets no seals, and a restore from a backup lets deleted and blocked people in again: set privacy.seal_dir in the configuration file"
+		return "the logs get no seals, and a restore from a backup lets deleted and blocked people in again: set privacy.seal_dir in the configuration file"
 	case sealUnavailable:
-		return "the seal of the log of actions with personal data is not written: check the volume of privacy.seal_dir"
+		return "the seal of the logs is not written: check the volume of privacy.seal_dir"
+	case sealLost:
+		return fmt.Sprintf("records of the log «%s» are lost: check the free space of its volume and the log of the program", wordOf(logNames, log))
 	}
-	return "the log of actions with personal data does not match: aldapctl privacy log verify"
+	return "the logs do not match: aldapctl log verify"
 }
 
 func endedText(reason string) string {

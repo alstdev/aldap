@@ -5,7 +5,7 @@
 {{template "pinned" .}}
 {{if .Sections}}{{template "privacy-head" .}}
 {{else}}<div class="head head-start">
-<h1>{{.T "log.title"}}</h1>
+<h1>{{.T "logcheck.title"}}</h1>
 <span class="muted">{{.T "logcheck.lead"}}</span>
 </div>
 {{end}}{{if .Failed}}{{template "alert" .Failed}}
@@ -16,13 +16,12 @@
 <span>{{template "parts" .WarnText}}</span>
 </div>
 </section>
-{{end}}{{if .Sections}}<h2>{{.T "log.title"}}</h2>
+{{end}}{{if .Sections}}<h2>{{.T "logcheck.title"}}</h2>
 <span class="muted">{{.T "logcheck.lead"}}</span>
 {{end}}<dl class="values">
 <div><dt>{{.T "logcheck.result"}}</dt><dd>{{template "chip" .State}}</dd></div>
 <div><dt>{{.T "logcheck.checked"}}</dt><dd>{{.Checked}}</dd></div>
-{{if .Count}}<div><dt>{{.T "logcheck.compared"}}</dt><dd>{{.Count}}</dd></div>
-{{end}}<div><dt>{{.T "logcheck.last"}}</dt><dd>{{.Last}}</dd></div>
+<div><dt>{{.T "logcheck.last"}}</dt><dd>{{.Last}}</dd></div>
 </dl>
 {{if .Compared}}<span class="small muted">{{.Compared}}</span>
 {{end}}{{if .Rows}}<div class="table-box">
@@ -34,7 +33,17 @@
 </table>
 </div>
 <span class="small muted">{{.T "logcheck.next"}}</span>
-{{end}}<form class="form-fill" method="post" action="/privacy/log/verify" data-once>
+{{end}}{{if .Logs}}<h3 id="lc-h">{{.T "logcheck.compared"}}</h3>
+<div class="table-box">
+<table aria-labelledby="lc-h">
+<thead><tr><th scope="col">{{.T "logcheck.col.name"}}</th><th scope="col">{{.T "logcheck.col.records"}}</th>{{if .Unfinished}}<th scope="col">{{.T "logcheck.col.unfinished"}}</th>{{end}}{{if .Lost}}<th scope="col">{{.T "logcheck.col.lost"}}</th>{{end}}</tr></thead>
+<tbody>
+{{range .Logs}}<tr><td>{{.Name}}</td><td>{{.Records}}</td>{{if $.Unfinished}}<td>{{.Unfinished}}</td>{{end}}{{if $.Lost}}<td>{{.Lost}}</td>{{end}}</tr>
+{{end}}</tbody>
+</table>
+</div>
+{{if .Unfinished}}<span class="small muted">{{.T "logcheck.unfinished"}}</span>
+{{end}}{{end}}<form class="form-fill" method="post" action="/privacy/log/verify" data-once>
 {{template "csrf" .}}
 <div class="actions">
 <button class="btn" type="submit">{{.T "logcheck.submit"}}</button>

@@ -24,7 +24,9 @@ type fixture struct {
 	h1   []byte
 	h2   []byte
 	days atomic.Int64
-	h    *History
+	// now is the clock of the history.
+	now time.Time
+	h   *History
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -39,6 +41,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := store.Init(f.dir, f.h1, f.h2); err != nil {
 		t.Fatal(err)
 	}
+	f.now = t0
 	f.open(t)
 	f.days.Store(90)
 	return f
@@ -61,7 +64,7 @@ func (f *fixture) open(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.st = st
-	f.h = New(st, Options{Days: func() int { return int(f.days.Load()) }})
+	f.h = New(st, Options{Now: func() time.Time { return f.now }, Days: func() int { return int(f.days.Load()) }})
 }
 
 var t0 = time.Date(2026, 12, 21, 10, 5, 0, 0, time.UTC)
@@ -532,12 +535,12 @@ type slowStore struct {
 	once             sync.Once
 }
 
-func (s *slowStore) PutMany(bucket string, records map[string][]byte) error {
+func (s *slowStore) DataUpdate(fn func(*store.Tx) error) error {
 	s.once.Do(func() {
 		close(s.started)
 		<-s.release
 	})
-	return s.Store.PutMany(bucket, records)
+	return s.Store.DataUpdate(fn)
 }
 
 // TestHistory_WhileWritten: records on their way to the store are found

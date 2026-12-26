@@ -48,7 +48,7 @@ services:
       # The IPC socket of aldapctl: a volume of this container only, owned by
       # the image user with mode 0700, as the directory of the image is.
       - aldap-run:/run/aldap
-      - aldap-seals:/var/lib/aldap-seals    # daily seals of the log of actions with personal data ([privacy] seal_dir)
+      - aldap-seals:/var/lib/aldap-seals    # hourly seals of the logs ([privacy] seal_dir)
     environment:
       ALDAP_CONFIG: /etc/aldap/aldap.toml
     secrets:
@@ -163,7 +163,7 @@ networks:
 volumes:
   aldap-state:
   aldap-run:
-  # The daily seals of the log of actions with personal data and the list of
+  # The hourly seals of the logs and the list of
   # deleted and blocked people (docs/privacy.md, "Seals and the check",
   # "Deleted and blocked people after a restore"). Copy this volume regularly
   # to a place outside this host: earlier seals in such a copy prove what the

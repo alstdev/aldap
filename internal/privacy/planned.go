@@ -244,9 +244,11 @@ func NextPass(t time.Time) time.Time {
 
 // RetentionCut returns the oldest time a record kept until the end of
 // its year plus 12 months may have at now: the start of the previous
-// year. A record of 2026 is deleted on 1 January 2028.
+// year. A record of 2026 is deleted on 1 January 2028. The years are those
+// of UTC, like the times of the records and of the seals: the check of a
+// log and its deletion agree whatever the time zone of the server is.
 func RetentionCut(now time.Time) time.Time {
-	return time.Date(now.Year()-1, time.January, 1, 0, 0, 0, 0, now.Location())
+	return time.Date(now.UTC().Year()-1, time.January, 1, 0, 0, 0, 0, time.UTC)
 }
 
 // DeletionTerms returns grace_days and anonymise_after_days as the
@@ -815,6 +817,7 @@ func (s *Service) logDeletion(key, what string) {
 		return
 	}
 	if err := s.plog.Record(key, LogEntry{Action: ActDelete, What: []string{what}, Purpose: PurposeRecords}); err != nil {
+		s.plog.Missed(1)
 		s.log.Warn("log of actions with personal data: entry not written", "action", ActDelete, "err", err)
 	}
 }

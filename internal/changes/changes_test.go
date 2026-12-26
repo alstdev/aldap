@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"aldap/internal/chain"
 	"aldap/internal/store"
 )
 
@@ -175,5 +176,110 @@ func TestLog_Prune(t *testing.T) {
 		if list, _, err := l.List(Query{}); err != nil || len(list) != tc.left {
 			t.Errorf("%d days: %d left %v, want %d", tc.days, len(list), err, tc.left)
 		}
+	}
+}
+
+// TestLog_Chain is TESTING.md 482 and 483 for the log of values: a record
+// changed, deleted or added behind the program is found; the end of the
+// term and a term of 0 days keep the chain.
+func TestLog_Chain(t *testing.T) {
+	at := t0
+	l, st, _ := newLog(t, &at)
+	if err := l.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Add("anna.admin", "192.0.2.10", []Change{{Field: "a", From: "1", To: "2"}, {Field: "b", Secret: true, To: "never kept"}}); err != nil {
+		t.Fatal(err)
+	}
+	at = t0.AddDate(0, 0, 60)
+	if err := l.Add("anna.admin", "", []Change{{Field: "c", To: "3"}}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(what, want string, o chain.CheckOptions) chain.State {
+		t.Helper()
+		got, err := l.Check(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reason := ""
+		if got.Bad != nil {
+			reason = got.Bad.Reason
+		}
+		if reason != want {
+			t.Errorf("%s: %+v, want %q", what, got.Bad, want)
+		}
+		return got
+	}
+	first, head, ok, err := l.ChainEnd()
+	if err != nil || !ok || first != 1 || head.N != 4 { // the note of the start and three records
+		t.Fatalf("the end %d-%d, %v, %v", first, head.N, ok, err)
+	}
+	seal := chain.Point{Day: at.Format(time.RFC3339), At: at, Head: head}
+	o := chain.CheckOptions{Points: []chain.Point{seal}, Kept: 1, Lawful: at.AddDate(0, 0, -90)}
+	if got := check("as written", "", o); got.Records != 3 {
+		t.Errorf("%+v", got)
+	}
+	// with changes the first record that has the text from, or deletes it.
+	with := func(from, to string) (undo func()) {
+		t.Helper()
+		var key string
+		var was []byte
+		if err := st.DataUpdate(func(tx *store.Tx) error {
+			keys, err := tx.Keys(store.BucketChangeValues)
+			if err != nil {
+				return err
+			}
+			for _, k := range keys {
+				raw, err := tx.Get(store.BucketChangeValues, k)
+				if err != nil {
+					return err
+				}
+				if !bytes.Contains(raw, []byte(from)) {
+					continue
+				}
+				key, was = k, bytes.Clone(raw)
+				if to == "" {
+					return tx.Delete(store.BucketChangeValues, k)
+				}
+				return tx.Put(store.BucketChangeValues, k, bytes.Replace(raw, []byte(from), []byte(to), 1))
+			}
+			return errors.New("no such record")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return func() {
+			if err := st.DataUpdate(func(tx *store.Tx) error { return tx.Put(store.BucketChangeValues, key, was) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, c := range []struct{ from, to, want string }{
+		{`"to":"2"`, `"to":"9"`, chain.Changed}, {"anna.admin", "eve.admin", chain.Changed}, {"192.0.2.10", "192.0.2.66", chain.Changed},
+		{`"s":true`, `"s":false`, chain.Changed}, {`"f":"b"`, "", chain.Missing},
+	} {
+		undo := with(c.from, c.to)
+		check(c.from+" → "+c.to, c.want, o)
+		undo()
+	}
+	check("as it was", "", o)
+
+	at = t0.AddDate(0, 0, 91)
+	if n, err := l.Prune(at, 90); err != nil || n != 2 {
+		t.Fatalf("%d deleted, %v", n, err)
+	}
+	o.Lawful = at.AddDate(0, 0, -90)
+	if got := check("after the term", "", o); got.Records != 1 {
+		t.Errorf("%+v", got)
+	}
+	check("deleted while the term is a year", chain.Early, chain.CheckOptions{Points: o.Points, Kept: 1, Lawful: at.AddDate(-1, 0, 0)})
+	if n, err := l.Prune(at, 0); err != nil || n != 1 {
+		t.Fatalf("%d deleted, %v", n, err)
+	}
+	check("a log that keeps nothing", "", chain.CheckOptions{Points: o.Points, Kept: 1, Lawful: at})
+	if err := l.Add("anna.admin", "", []Change{{Field: "d", To: "4"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := check("kept again", "", chain.CheckOptions{Points: o.Points, Kept: 1, Lawful: at}); got.Records != 1 {
+		t.Errorf("%+v", got)
 	}
 }

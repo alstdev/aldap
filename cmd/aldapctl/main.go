@@ -127,6 +127,8 @@ type opts struct {
 	parent     string
 	deleted    bool
 	file       string
+	files      []string
+	seals      string
 	fileFormat string
 	unit       string
 	update     bool
@@ -206,7 +208,7 @@ var connFlagDocs = []flagDoc{
 	{"ca-file", "FILE", "CA certificates (PEM) for the API certificate (default: system roots)"},
 	{"client-cert", "FILE", "client certificate (PEM) for API mTLS, with --client-key"},
 	{"client-key", "FILE", "client key (PEM) for API mTLS"},
-	{"timeout", "DURATION", "timeout of one API call (default 30s)"},
+	{"timeout", "DURATION", "timeout of one API call (default 30s; log verify: 10m)"},
 }
 
 var optFlagDocs = map[string]flagDoc{
@@ -246,7 +248,8 @@ var optFlagDocs = map[string]flagDoc{
 	"deleted":              {"deleted", "", "only entries marked for deletion"},
 	"page":                 {"page", "N", "page of the list, from 1 (default 1)"},
 	"all":                  {"all", "", "user app-password-revoke: every password of applications of the account instead of one profile; request revoke: every permission of the server and every request without an answer"},
-	"file":                 {"file", "FILE", "LDIF or CSV file to import, at most 10 MiB"},
+	"file":                 {"file", "FILE", "dir import, dir apply: LDIF or CSV file to import, at most 10 MiB; log verify: file of events, also .gz (repeatable)"},
+	"seals":                {"seals", "FILE", "log verify: copy of the file aldap-privacy-log.seals of privacy.seal_dir to compare the files with"},
 	"file-format":          {"file-format", "FMT", "ldif or csv (default: by the extension of --file)"},
 	"unit":                 {"unit", "UNIT", "import every entry into this unit: name, DN or entryUUID (default: the units of the file)"},
 	"update":               {"update", "", "change existing entries that differ from the file"},
@@ -409,7 +412,8 @@ var commands = []command{
 	{name: "privacy request copy", args: "<id>", summary: "form the copy of data of a request for a copy in --lang and close the request", mutating: true, flags: []string{"lang", "json"}, min: 1, max: 1, run: cmdPrivacyRequestCopy},
 	{name: "privacy request download", args: "<id>", summary: "the copy of data of a written request as an HTML file; every download is in the log of the person", flags: []string{"out", "force"}, min: 1, max: 1, run: cmdPrivacyRequestDownload},
 	{name: "privacy log", args: "<user>", summary: "actions with the personal data of a person: who, when, what and why", flags: []string{"json"}, min: 1, max: 1, run: cmdPrivacyLog},
-	{name: "privacy log verify", summary: "check that log and its seals; exit code 1 when a record does not match", flags: []string{"json"}, run: cmdPrivacyLogVerify},
+	{name: "privacy log verify", summary: "the same as log verify, without --file", flags: []string{"json"}, run: cmdLogVerify},
+	{name: "log verify", summary: "check every log against its chain and the seals; with --file, files of events taken from a server (offline); exit code 1 when a record does not match", flags: []string{"file", "seals", "json"}, run: cmdLogVerify},
 	{name: "privacy planned", summary: "what is deleted or anonymised in the next 7 days, and a held deletion", flags: []string{"json"}, run: cmdPrivacyPlanned},
 	{name: "privacy postpone", args: "<user>", summary: "postpone the next deletion of a user by --days with a --reason", mutating: true, flags: []string{"days", "reason", "json"}, min: 1, max: 1, run: cmdPrivacyPostpone},
 	{name: "privacy confirm", summary: "run a deletion held over privacy.mass_guard accounts after checking its list", mutating: true, flags: []string{"json"}, run: cmdPrivacyConfirm},
@@ -556,7 +560,7 @@ func flagSet(o *opts, events bool) *flag.FlagSet {
 	fs.StringVar(&o.conn.caFile, "ca-file", "", "")
 	fs.StringVar(&o.conn.clientCert, "client-cert", "", "")
 	fs.StringVar(&o.conn.clientKey, "client-key", "", "")
-	fs.DurationVar(&o.conn.timeout, "timeout", 30*time.Second, "")
+	fs.DurationVar(&o.conn.timeout, "timeout", 0, "")
 	fs.BoolVar(&o.yes, "yes", false, "")
 	fs.BoolVar(&o.yes, "y", false, "")
 	fs.BoolVar(&o.json, "json", false, "")
@@ -601,7 +605,11 @@ func flagSet(o *opts, events bool) *flag.FlagSet {
 	fs.BoolVar(&o.deleted, "deleted", false, "")
 	fs.IntVar(&o.page, "page", 0, "")
 	fs.BoolVar(&o.all, "all", false, "")
-	fs.StringVar(&o.file, "file", "", "")
+	fs.Func("file", "", func(v string) error {
+		o.file, o.files = v, append(o.files, v)
+		return nil
+	})
+	fs.StringVar(&o.seals, "seals", "", "")
 	fs.StringVar(&o.fileFormat, "file-format", "", "")
 	fs.StringVar(&o.unit, "unit", "", "")
 	fs.BoolVar(&o.update, "update", false, "")

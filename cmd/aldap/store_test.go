@@ -210,7 +210,7 @@ func storeEvents(t *testing.T, logs string) []map[string]any {
 		switch doc["event"] {
 		case "store_locked", "store_unlocked", "local_block_set", "local_block_removed", "bind_fail", "store_keys_migrated",
 			"store_backup_done", "store_backup_failed", "store_backup_downloaded",
-			"privacy_seal_failed", "privacy_log_mismatch":
+			"privacy_seal_failed", "privacy_log_mismatch", "log_mismatch", "log_records_lost":
 			var v any
 			_ = json.Unmarshal([]byte(line), &v)
 			if errs := s.Validate(v); len(errs) > 0 {

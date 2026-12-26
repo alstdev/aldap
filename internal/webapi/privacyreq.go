@@ -217,6 +217,7 @@ func (s *Server) handleLogVerify(w http.ResponseWriter, r *http.Request, c *call
 	if !ok {
 		return
 	}
+	longCall(w, s.o.Now())
 	out, err := p.VerifyPrivacyLog(r.Context())
 	if err != nil {
 		s.panelError(w, err)

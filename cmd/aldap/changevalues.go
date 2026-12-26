@@ -49,6 +49,15 @@ func (v *vaultState) openValues() {
 	v.values.days.Store(-1)
 }
 
+// valueDays is privacy.change_values_days in force; -1 before the
+// configuration is known.
+func (v *vaultState) valueDays() int {
+	if v.values == nil {
+		return -1
+	}
+	return int(v.values.days.Load())
+}
+
 // logValues writes the changes by made from ip into the log of values.
 // The changes are in force already: a log that cannot be written is
 // reported and does not undo them.

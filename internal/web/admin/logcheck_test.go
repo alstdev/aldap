@@ -29,28 +29,33 @@ func TestLogCheck_Page(t *testing.T) {
 
 	at := testNow.Add(-26 * time.Hour)
 	e.core.set(func(f *fakeCore) {
-		f.seals = core.LogSeals{State: core.SealUnavailable, Last: "2026-07-14", Check: &core.LogCheck{Checked: testNow, Entries: 40, History: 2, Seals: core.SealUnavailable,
+		f.seals = core.LogSeals{State: core.SealUnavailable, Last: "2026-07-14", Check: &core.LogCheck{Checked: testNow, Seals: core.SealUnavailable,
+			Logs: []core.LogChecked{{Log: "actions", Records: 40}, {Log: "signin_history", Records: 1200, Unfinished: 6}, {Log: "events", Records: 77, Lost: 5}, {Log: "a-new-log", Records: 1}},
 			Mismatches: []core.LogMismatch{
 				{Log: "actions", Reason: "changed", Number: 17, Time: &at, Account: "j.smith", Seal: "2026-07-13"},
 				{Log: "directory", Reason: "missing", Number: 3, To: 9},
+				{Log: "values", Reason: "early", Number: 1, Seal: "2026-07-13T09:30:05Z"},
+				{Log: "card_values", Reason: "ahead"},
 				{Log: "seals", Reason: "a-new-reason"},
 			}}}
 	})
 	r = e.get(pathLogCheck)
 	e.has(r, "logcheck.unavailable.title", "logcheck.state.bad", "logcheck.without_seals", "logcheck.log.actions", "logcheck.log.directory", "logcheck.log.seals",
-		"logcheck.reason.changed", "logcheck.reason.missing", "logcheck.next")
-	for _, want := range []string{"14 Jul 2026", "13 Jul 2026", "No. 17", "j.smith", "one of No. 3–9", "42 records", "a-new-reason"} {
+		"logcheck.log.values", "logcheck.log.card_values", "logcheck.log.signin_history", "logcheck.log.events", "logcheck.reason.early", "logcheck.reason.ahead",
+		"logcheck.reason.changed", "logcheck.reason.missing", "logcheck.next", "logcheck.compared", "logcheck.col.unfinished", "logcheck.unfinished", "logcheck.col.lost")
+	for _, want := range []string{"14 Jul 2026", "13 Jul 2026", "No. 17", "j.smith", "one of No. 3–9", "<td>1200</td><td>6</td><td>0</td>", "<td>77</td><td>0</td><td>5</td>", "a-new-log", "a-new-reason"} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
 
 	e.core.set(func(f *fakeCore) {
-		f.seals = core.LogSeals{Last: "2026-07-14", Check: &core.LogCheck{Checked: testNow, OK: true, Entries: 1}}
+		f.seals = core.LogSeals{Last: "2026-07-14", Check: &core.LogCheck{Checked: testNow, OK: true, Logs: []core.LogChecked{{Log: "actions", Records: 1}}}}
 	})
 	r = e.get(pathLogCheck)
 	e.has(r, "logcheck.state.ok")
-	e.hasNot(r, "logcheck.not_set.title", "logcheck.unavailable.title", "logcheck.next")
+	e.has(r, "logcheck.compared")
+	e.hasNot(r, "logcheck.not_set.title", "logcheck.unavailable.title", "logcheck.next", "logcheck.col.unfinished", "logcheck.unfinished", "logcheck.col.lost")
 }
 
 // TestLogCheck_Verify: the button checks at once and the page says what
@@ -114,10 +119,15 @@ func TestLogCheck_Access(t *testing.T) {
 	}
 	e := actionEnv(t, core.RoleAdmin)
 	e.core.set(func(f *fakeCore) {
-		f.alerts = []core.Alert{{Cause: core.AlertSeal, Since: testNow, Reason: core.SealNotSet}, {Cause: core.AlertSeal, Since: testNow, Reason: core.SealMismatch}}
+		f.alerts = []core.Alert{{Cause: core.AlertSeal, Since: testNow, Reason: core.SealNotSet}, {Cause: core.AlertSeal, Since: testNow, Reason: core.SealMismatch},
+			{Cause: core.AlertSeal, Since: testNow, Reason: core.SealLost, Object: "events"}}
 	})
 	r := e.get(pathHome)
 	e.has(r, "overview.alert.seal", "overview.alert.seal_not_set", "overview.alert.seal_mismatch", "overview.alert.seal_open")
+	en := e.h.Renderer().Bundle().Catalog("en")
+	if want := en.T("overview.alert.seal_lost", "log", en.T("logcheck.log.events")); !strings.Contains(r.body, want) {
+		t.Errorf("the alert does not name the log with lost records: want %q", want)
+	}
 	if !strings.Contains(r.body, `href="`+pathLogCheck+`"`) {
 		t.Error("the alert does not lead to the page")
 	}
@@ -161,6 +171,6 @@ func TestLogCheck_Access(t *testing.T) {
 		t.Error("the page links the section that is off")
 	}
 	// It is a page of its own then, without the words of the section.
-	e.has(r, "log.title", "logcheck.lead")
+	e.has(r, "logcheck.title", "logcheck.lead")
 	e.hasNot(r, "privacy.title", "privacy.lead")
 }

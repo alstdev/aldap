@@ -181,7 +181,7 @@ func (e *endedAccess) unseen() (*dirstate.EndList, map[string]dirstate.End) {
 	if dir == "" {
 		return nil, nil
 	}
-	list, err := onVolume(&e.vol, func() (*dirstate.EndList, error) { return dirstate.ReadEndList(dir, e.v.mac()) })
+	list, err := onVolume(&e.vol, sealWait, func() (*dirstate.EndList, error) { return dirstate.ReadEndList(dir, e.v.mac()) })
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return nil, nil // the first pass tells whether one should be there
@@ -243,6 +243,7 @@ func (e *endedAccess) repeated(blocks []dirstate.Block, n directory.Repeated) {
 	}
 	if len(keys) > 0 && v.plog != nil {
 		if err := v.plog.RecordAll(keys, privacy.LogEntry{Action: privacy.ActRestrict, What: []string{whatBlock}, Purpose: privacy.PurposeAccount}); err != nil {
+			v.plog.Missed(len(keys))
 			v.logger().Error("log of actions with personal data: entry not written", "action", privacy.ActRestrict, "err", err)
 		}
 	}
@@ -278,7 +279,7 @@ func (e *endedAccess) pass() time.Duration {
 // sync is one pass over the file of dir; the caller has the turn.
 func (e *endedAccess) sync(dir string) error {
 	v := e.v
-	list, err := onVolume(&e.vol, func() (*dirstate.EndList, error) { return dirstate.OpenEndList(dir, v.st.MAC) })
+	list, err := onVolume(&e.vol, sealWait, func() (*dirstate.EndList, error) { return dirstate.OpenEndList(dir, v.st.MAC) })
 	if err != nil {
 		return err
 	}
@@ -307,7 +308,7 @@ func (e *endedAccess) sync(dir string) error {
 		return err
 	}
 	if lines = append(lines, list.Missing(v.now(), accounts)...); len(lines) > 0 {
-		if _, err := onVolume(&e.vol, func() (struct{}, error) { return struct{}{}, list.Add(rec.N, lines) }); err != nil {
+		if _, err := onVolume(&e.vol, sealWait, func() (struct{}, error) { return struct{}{}, list.Add(rec.N, lines) }); err != nil {
 			return err
 		}
 	}

@@ -155,7 +155,7 @@ type Privacy struct {
 	ChangeNoticeDays   int    `toml:"change_notice_days" doc:"Days (1-90) the user page shows a line about a change of the person's data."`
 	SigninHistoryDays  int    `toml:"signin_history_days" doc:"Days (1-365) the store keeps the sign-in history: sign-ins, refusals, locks and their removal. 0: no history is kept and the history kept goes at the next pass of deletion. With change_values_days and seal_dir, the only key of [privacy] that proxy takes without such a profile; it needs [store] there, and without [store] only the buffer of events in memory exists."`
 	ChangeValuesDays   int    `toml:"change_values_days" doc:"Days (0-3650, not more than anonymise_after_days) the store keeps the log of values: the value of a setting before and after a change in the console and, in standalone, the data of a user before and after a change, with who changed it and when; a secret is only named. Only administrators read it. The privacy notice of standalone names this term. 0: no log is kept and the log kept goes at the next pass of deletion. In proxy mode it needs [store]."`
-	SealDir            string `toml:"seal_dir" doc:"Directory of the seals of the log of actions with personal data and of the list of deleted, disabled and blocked people: its own mounted volume, not the store directory and not that of its copies; Insigno does not create it. Once a day the core adds a line to the file of the seals with the day, the number and the hash of the last record; the list keeps the keys of the records of the people, without names, so that a store restored from an older backup lets none of them in again. Nothing is taken out of either file. Keep a copy of the volume away from the server. Empty (default) = neither, which is an alert for the administrators. It needs [store]."`
+	SealDir            string `toml:"seal_dir" doc:"Directory of the seals of the logs and of the list of deleted, disabled and blocked people: its own mounted volume, not the store directory and not that of its copies; Insigno does not create it. Once an hour, when a log has a new record, and when it stops, the core adds a line to the file of the seals with the number and the hash of the last record of every log: the actions with personal data, the own directory, the sign-in history, the log of values and [events.file]; the list keeps the keys of the records of the people, without names, so that a store restored from an older backup lets none of them in again. Nothing is taken out of either file. Keep a copy of the volume away from the server. Empty (default) = neither, which is an alert for the administrators when there is a store. It needs [store] or [events.file]; without [store] there are only the seals of the file of events."`
 }
 
 // Values of trusted_browsers.portal and console (SPEC §39.2).
@@ -1138,7 +1138,7 @@ type FileSink struct {
 	Enabled   bool   `toml:"enabled" doc:"Enable the sink."`
 	Path      string `toml:"path" doc:"Output file."`
 	MaxSizeMB int    `toml:"max_size_mb" doc:"Rotate after this size."`
-	MaxFiles  int    `toml:"max_files" doc:"Rotated files to keep."`
+	MaxFiles  int    `toml:"max_files" doc:"Rotated files to keep. Only the core rotates the file: a file another program moves or cuts breaks its chain (docs/events.md)."`
 	Compress  bool   `toml:"compress" doc:"Compress rotated files."`
 }
 

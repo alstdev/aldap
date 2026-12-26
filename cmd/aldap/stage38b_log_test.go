@@ -51,6 +51,9 @@ func sealLines(t *testing.T, dir string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(raw) == 0 {
+		return nil // the first line is on its way
+	}
 	return strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
 }
 
@@ -93,31 +96,47 @@ func TestSealsFile_OneName(t *testing.T) {
 	}
 }
 
-// TestStage38b_SealOfTheDay is TESTING.md 453: one line a day without a
-// name; nothing in the file is ever taken out; without the directory there
-// is an alert of the role admin and an event, and sign-ins go on.
-func TestStage38b_SealOfTheDay(t *testing.T) {
+// sealForm is a line of the file of the seals: the time, and of each log its
+// name, the numbers of its first and last record, the hash and the term.
+var sealForm = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ( [a-z_]+(\.[0-9a-f]{16})?:(\d+-)?\d+:[0-9a-f]{64}(:[0-9x]+)?)+$`)
+
+// TestStage38b_Seals is TESTING.md 453 and 482: one line with the ends of
+// all logs without a name, none when there is no new record; nothing in the
+// file is ever taken out; without the directory there is an alert of the
+// role admin and an event, and sign-ins go on.
+func TestStage38b_Seals(t *testing.T) {
 	r, clk, us, dir := sealedApp(t, "ann")
-	v := r.d.state.vault
+	c := r.controller()
 	const pw = "Correct-Horse-Battery-7"
 	r.setOwnPassword(t, "ann", pw)
 	r.syncCopy(t)
-	waitFor(t, func() bool { return len(sealLines(t, dir)) == 1 })
-	form := regexp.MustCompile(`^\d{4}-\d\d-\d\d \d+ [0-9a-f]{64}$`)
-	first := sealLines(t, dir)[0]
-	if !form.MatchString(first) || !strings.HasPrefix(first, clk.now().UTC().Format(time.DateOnly)) || strings.Contains(first, us[0].ID) {
-		t.Fatalf("the seal %q", first)
+	waitFor(t, func() bool { return len(sealLines(t, dir)) >= 1 })
+	r.d.state.seals.pass()
+	was := sealLines(t, dir)
+	for _, line := range was {
+		if !sealForm.MatchString(line) || !strings.HasPrefix(line, clk.now().UTC().Format(time.DateOnly)) || strings.Contains(line, us[0].ID) || strings.Contains(line, "ann") {
+			t.Fatalf("the seal %q", line)
+		}
 	}
-	v.seals.pass() // the same day
-	if got := sealLines(t, dir); len(got) != 1 {
-		t.Fatalf("a second seal of the day: %q", got)
+	for _, log := range []string{" actions:", " directory:"} {
+		if !strings.Contains(was[len(was)-1], log) {
+			t.Errorf("the seal %q lacks%s", was[len(was)-1], log)
+		}
 	}
-	clk.add(24 * time.Hour)
-	v.seals.pass()
+	clk.add(sealEvery)
+	r.d.state.seals.pass() // no new record
+	if got := sealLines(t, dir); !slices.Equal(got, was) {
+		t.Fatalf("a seal of a quiet hour: %q", got)
+	}
+	if err := c.CardViewed(logCtx(), us[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	r.d.state.seals.pass()
 	got := sealLines(t, dir)
-	if len(got) != 2 || got[0] != first || !form.MatchString(got[1]) {
-		t.Fatalf("the seals of two days: %q", got)
+	if len(got) != len(was)+1 || !slices.Equal(got[:len(was)], was) || !strings.HasPrefix(got[len(was)], clk.now().UTC().Format(time.RFC3339)) {
+		t.Fatalf("the seal of an hour with a new record: %q", got)
 	}
+	was = got
 	if a := r.d.sealAlerts(); len(a) != 0 {
 		t.Fatalf("alerts: %+v", a)
 	}
@@ -129,7 +148,7 @@ func TestStage38b_SealOfTheDay(t *testing.T) {
 	}
 	clk.add(24 * time.Hour)
 	for range 2 {
-		v.seals.pass()
+		r.d.state.seals.pass()
 	}
 	a := r.d.sealAlerts()
 	if len(a) != 1 || a[0].Reason != api.SealUnavailable || !a[0].Since.Equal(clk.now()) {
@@ -147,16 +166,19 @@ func TestStage38b_SealOfTheDay(t *testing.T) {
 		t.Errorf("the state without the volume: %+v, %v", st, err)
 	}
 
-	// Back, with the seal of the day.
+	// Back: a sign-in and a view are there to seal.
+	if err := c.CardViewed(logCtx(), us[0].ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Rename(away, dir); err != nil {
 		t.Fatal(err)
 	}
-	v.seals.pass()
-	if a := r.d.sealAlerts(); len(a) != 0 || len(sealLines(t, dir)) != 3 {
+	r.d.state.seals.pass()
+	if a := r.d.sealAlerts(); len(a) != 0 || len(sealLines(t, dir)) != len(was)+1 {
 		t.Errorf("after the volume came back: %+v, %q", a, sealLines(t, dir))
 	}
 	out, err := r.controller().VerifyPrivacyLog(logCtx())
-	if err != nil || !out.OK || out.SealDays != 3 || out.Entries == 0 || out.History == 0 || out.LastSeal != clk.now().UTC().Format(time.DateOnly) {
+	if err != nil || !out.OK || out.SealDays != len(was)+1 || out.Entries == 0 || out.History == 0 || out.LastSeal != clk.now().UTC().Format(time.RFC3339) {
 		t.Errorf("the check: %+v, %v", out, err)
 	}
 }
@@ -177,7 +199,7 @@ func TestStage38b_SealDirNotSet(t *testing.T) {
 	r.reloadWith(t, func(s string) string {
 		return strings.Replace(s, "[privacy]\n", fmt.Sprintf("[privacy]\nseal_dir = %q\n", dir), 1)
 	})
-	waitFor(t, func() bool { return len(r.d.sealAlerts()) == 0 && len(sealLines(t, dir)) == 1 })
+	waitFor(t, func() bool { return len(r.d.sealAlerts()) == 0 && len(sealLines(t, dir)) >= 1 })
 }
 
 // TestStage38b_LogChecked is TESTING.md 452 and 453: the check names the
@@ -192,7 +214,7 @@ func TestStage38b_LogChecked(t *testing.T) {
 	if err := c.CardViewed(logCtx(), us[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return len(sealLines(t, dir)) == 1 })
+	waitFor(t, func() bool { return len(sealLines(t, dir)) >= 1 })
 	if out, err := c.VerifyPrivacyLog(logCtx()); err != nil || !out.OK || len(out.Mismatches) != 0 {
 		t.Fatalf("an untouched log: %+v, %v", out, err)
 	}
@@ -216,18 +238,18 @@ func TestStage38b_LogChecked(t *testing.T) {
 	mismatch := func(s *sealState) bool {
 		return slices.ContainsFunc(s.alerts(), func(a api.Alert) bool { return a.Reason == api.SealMismatch })
 	}
-	if !mismatch(v.seals) {
+	if !mismatch(r.d.state.seals) {
 		t.Error("no alert of the mismatch")
 	}
 	// A core that starts again checks before anything else.
-	again := newSealState(v, dir)
+	again := newSealState(v, r.d.state.bus, r.d.state, v.logger(), dir)
 	again.pass()
 	if !mismatch(again) {
 		t.Error("no alert after a new start")
 	}
 
 	rewriteEntry(t, v, key, `"by":"nobody"`, `"by":"keeper"`)
-	if out, err := c.VerifyPrivacyLog(logCtx()); err != nil || !out.OK || mismatch(v.seals) || was == "" {
+	if out, err := c.VerifyPrivacyLog(logCtx()); err != nil || !out.OK || mismatch(r.d.state.seals) || was == "" {
 		t.Errorf("the record as it was: %+v, %v", out, err)
 	}
 
@@ -392,7 +414,7 @@ func TestStage38b_ReadsNeedTheLog(t *testing.T) {
 	}
 	// The check of the day finds it, and no volume is blamed.
 	clk.add(24 * time.Hour)
-	v.seals.pass()
+	r.d.state.seals.pass()
 	a := r.d.sealAlerts()
 	if len(a) != 1 || a[0].Reason != api.SealMismatch {
 		t.Errorf("alerts: %+v", a)

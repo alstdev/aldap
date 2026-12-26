@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"aldap/internal/store"
@@ -34,7 +35,22 @@ type Tx interface {
 const (
 	keyHead = "head"
 	keyCut  = "start"
+	// keyOlder is there while the records older than the chain are being
+	// linked (Log.Begin).
+	keyOlder = "older"
+	// keyHeld starts the key of a record that gets its link later
+	// (Log.Hold).
+	keyHeld = "held/"
 )
+
+// special reports a key of a chain bucket that is no link; all of them
+// stand after the links.
+func special(key string) bool {
+	return key == keyHead || key == keyCut || key == keyOlder || strings.HasPrefix(key, keyHeld)
+}
+
+// errStop ends a walk.
+var errStop = errors.New("stop")
 
 // Link is one link of a chain.
 type Link struct {
@@ -42,6 +58,10 @@ type Link struct {
 	T time.Time `json:"t"`
 	// Kind is the action of the record, or what a note says.
 	Kind string `json:"k"`
+	// Ref is the key of the record in its bucket (Log). The hash of the
+	// link leaves it out and Body holds it: when the record is deleted
+	// with a person, the key goes too and the chain holds.
+	Ref string `json:"r,omitempty"`
 	// Prev is the hash of the link before; empty for the first link.
 	Prev []byte `json:"p,omitempty"`
 	// Body is the hash of the record (Body); empty for a note.
@@ -145,6 +165,15 @@ func read(tx Tx, bucket, key string, v any) (bool, error) {
 	return true, nil
 }
 
+// HeadOf returns the end of the chain of bucket.
+func HeadOf(tx Tx, bucket string) (Head, error) {
+	w, err := Open(tx, bucket)
+	if err != nil {
+		return Head{}, err
+	}
+	return w.head, nil
+}
+
 // Started reports whether the chain has begun.
 func (w *Writer) Started() bool { return w.found }
 
@@ -198,38 +227,48 @@ func linkKey(n uint64) string { return fmt.Sprintf("%016x", n) }
 // deleted; 0: none was. A link is deleted only when every link before it
 // is: after a clock set back or ahead the chain keeps more, never less.
 func (w *Writer) Cut(before time.Time) (uint64, error) {
+	last, _, err := w.cut(before, 0)
+	return last, err
+}
+
+// cut is Cut for at most limit links (0: all); more tells that others are
+// older than before too.
+func (w *Writer) cut(before time.Time, limit int) (upTo uint64, more bool, err error) {
 	var last Head
 	var keys []string
-	stop := errors.New("stop")
-	err := w.tx.ForEach(w.bucket, func(key string, value []byte) error {
-		if key == keyHead || key == keyCut {
-			return stop
+	err = w.tx.ForEach(w.bucket, func(key string, value []byte) error {
+		if special(key) {
+			return errStop
 		}
 		var l Link
 		if err := json.Unmarshal(value, &l); err != nil {
 			return fmt.Errorf("chain: %w", store.ErrCorrupted)
 		}
 		if !l.T.Before(before) {
-			return stop
+			return errStop
+		}
+		if limit > 0 && len(keys) == limit {
+			more = true
+			return errStop
 		}
 		last = Head{N: l.N, Hash: l.Hash()}
 		keys = append(keys, key)
 		return nil
 	})
-	if err != nil && !errors.Is(err, stop) {
-		return 0, err
+	if err != nil && !errors.Is(err, errStop) {
+		return 0, false, err
 	}
 	if len(keys) == 0 {
-		return 0, nil
+		return 0, false, nil
 	}
 	for _, k := range keys {
 		if err := w.tx.Delete(w.bucket, k); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 	}
 	raw, err := json.Marshal(Cut{Head: last, Before: before.UTC()})
 	if err != nil {
-		return 0, fmt.Errorf("chain: %w", err)
+		return 0, false, fmt.Errorf("chain: %w", err)
 	}
-	return last.N, w.tx.Put(w.bucket, keyCut, raw)
+	return last.N, more, w.tx.Put(w.bucket, keyCut, raw)
 }

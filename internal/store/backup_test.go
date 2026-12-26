@@ -141,3 +141,53 @@ func TestOpen_RemovesLeftCopies(t *testing.T) {
 		}
 	}
 }
+
+// TestStage38d_GrowsWhileRead: a file grows while a long read goes on, so
+// a check of a large log holds neither the writers nor, behind them, the
+// readers of a sign-in.
+func TestStage38d_GrowsWhileRead(t *testing.T) {
+	t.Parallel()
+	s, _, _, _ := newStore(t)
+	if err := errors.Join(s.OpenDirectory(), s.Put(BucketPasswords, "k", []byte("v")), s.DirectoryUpdate(func(tx *DirTx) error {
+		return tx.Put(BucketDirEntries, "k", []byte("v"))
+	})); err != nil {
+		t.Fatal(err)
+	}
+	reading, over := make(chan struct{}, 2), make(chan struct{})
+	read := make(chan error, 2)
+	hold := func(*Tx) error {
+		reading <- struct{}{}
+		<-over
+		return nil
+	}
+	go func() { read <- s.DataView(hold) }()
+	go func() { read <- s.DirectoryView(hold) }()
+	<-reading
+	<-reading
+	done := make(chan error, 1)
+	go func() {
+		for i := range 40 {
+			key, v := "grow"+string(rune('a'+i)), make([]byte, 64<<10)
+			if err := errors.Join(s.Put(BucketPasswords, key, v), s.DirectoryUpdate(func(tx *DirTx) error {
+				return tx.Put(BucketDirEntries, key, v)
+			})); err != nil {
+				done <- err
+				return
+			}
+		}
+		_, err := s.Get(BucketPasswords, "k")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Error("the store waits for the end of a read")
+	}
+	close(over)
+	if err := errors.Join(<-read, <-read); err != nil {
+		t.Error(err)
+	}
+}

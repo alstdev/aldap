@@ -67,9 +67,13 @@ const (
 	// personal data that does not match its chain or its seals (SPEC
 	// §42.4); it names nobody.
 	PrivacyLogMismatch = "privacy_log_mismatch"
-	// PrivacySealFailed reports that the seal of the day of that log is
-	// not written.
+	// PrivacySealFailed reports that the seal of the logs is not written.
 	PrivacySealFailed = "privacy_seal_failed"
+	// LogMismatch reports a record of any log that does not match its chain
+	// or its seals (SPEC §43.6); it names nobody.
+	LogMismatch = "log_mismatch"
+	// LogRecordsLost reports records of a log that were never written.
+	LogRecordsLost = "log_records_lost"
 	// EndedAccessRepeated reports a store older than the list of deleted
 	// and blocked people: how many were marked for deletion, disabled and
 	// blocked again before anybody signed in (SPEC §42.12). It names

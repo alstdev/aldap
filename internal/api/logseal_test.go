@@ -12,8 +12,8 @@ import (
 	"aldap/internal/events"
 )
 
-// TestLogSeals_Calls: the state of the seals and the check of the log of
-// actions with personal data are for the scope admin (TESTING.md 453).
+// TestLogSeals_Calls: the state of the seals and the check of the logs are for
+// the scope admin (TESTING.md 453, 484).
 func TestLogSeals_Calls(t *testing.T) {
 	e, v := newVaultEnv(t)
 	if got := decode[LogSeals](t, e.do("GET", "/v1/privacy/log/seals", tokAdmin, "")); got.State != SealNotSet || got.Check != nil {
@@ -33,9 +33,17 @@ func TestLogSeals_Calls(t *testing.T) {
 		}
 		v.userErr = nil
 	}
+	// proxy without a store has the file of events to check.
 	e.s.o.Vault = nil
-	if w := e.do("POST", "/v1/privacy/log/verify", tokAdmin, ""); w.Code == http.StatusOK {
+	if w := e.do("POST", "/v1/privacy/log/verify", tokAdmin, ""); w.Code != http.StatusOK {
 		t.Errorf("without a store: %d", w.Code)
+	}
+	v.userErr = ErrNoStore
+	for _, logs := range []LogVerifier{v, nil} {
+		e.s.o.Logs = logs
+		if w := e.do("POST", "/v1/privacy/log/verify", tokAdmin, ""); w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "no_store") {
+			t.Errorf("without any log: %d %s", w.Code, w.Body.String())
+		}
 	}
 }
 
