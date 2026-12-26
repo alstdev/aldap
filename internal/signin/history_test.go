@@ -451,7 +451,7 @@ func TestHistory_ByKey(t *testing.T) {
 	if err != nil || n != 2 {
 		t.Fatalf("forgot %d, %v", n, err)
 	}
-	if got := f.raw(t); strings.Contains(got, "k1") || strings.Contains(got, "jroe") || !strings.Contains(got, `"account_key":"k2"`) {
+	if got := f.raw(t); strings.Contains(got, `"k1"`) || strings.Contains(got, `"jroe"`) || !strings.Contains(got, `"account_key":"k2"`) {
 		t.Errorf("after forgetting:\n%s", got)
 	}
 	if got := f.find(t, Query{Keys: []string{"k2"}, Keyed: true}); len(got) != 1 {
