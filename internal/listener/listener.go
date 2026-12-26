@@ -3,6 +3,7 @@ package listener
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -46,6 +47,10 @@ type Config struct {
 	TLS *tls.Config
 	// Handler serves Bind and Search.
 	Handler Handler
+	// ClientLogin tells one technical login of the profile from another: a
+	// digest of its DN and password. A connection the technical login
+	// opened ends once it is another one.
+	ClientLogin [sha256.Size]byte
 
 	// MaxRequestBytes closes a connection that sends a longer message (0 = 1 MiB).
 	MaxRequestBytes int64
@@ -228,7 +233,9 @@ func (s *Server) acquire() *generation {
 // connection uses cfg. Connections accepted for another profile or
 // transport than cfg names are ended with a Notice of Disconnection once
 // their current request is answered — a plain connection is never kept on
-// a listener that became ldaps, and vice versa. The returned wait blocks
+// a listener that became ldaps, and vice versa — and so are the ones a
+// technical login opened that is no longer the one of cfg: a replaced
+// password reads nothing more. The returned wait blocks
 // until the requests of the replaced configuration have finished (or its
 // ctx ends), so their handler resources can be released afterwards.
 func (s *Server) Reconfigure(cfg Config) (wait func(context.Context) error, err error) {
@@ -242,19 +249,23 @@ func (s *Server) Reconfigure(cfg Config) (wait func(context.Context) error, err 
 		return nil, ErrServerClosed
 	}
 	old := s.gen.Swap(g)
-	var stale []*Conn
+	stale, ended := map[*Conn]string{}, map[string]int{}
 	for c := range s.conns {
-		if c.profile != cfg.Profile || c.transport != cfg.Transport {
-			stale = append(stale, c)
+		if reason := g.outdated(c); reason != "" {
+			stale[c] = reason
+			ended[reason]++
 		}
 	}
 	s.mu.Unlock()
 	old.retire()
-	for _, c := range stale {
-		c.kick(reasonReconfigured)
+	for c, reason := range stale {
+		c.kick(reason)
 	}
-	if len(stale) > 0 {
-		g.log.Info("listener reconfigured, connections of the previous profile or transport closed", "conns", len(stale))
+	if n := ended[reasonReconfigured]; n > 0 {
+		g.log.Info("listener reconfigured, connections of the previous profile or transport closed", "conns", n)
+	}
+	if n := ended[reasonLogin]; n > 0 {
+		g.log.Info("the technical login changed, connections opened with the previous one closed", "conns", n)
 	}
 	return old.wait, nil
 }
@@ -263,7 +274,21 @@ func (s *Server) Reconfigure(cfg Config) (wait func(context.Context) error, err 
 const (
 	reasonShutdown     = "server shutting down"
 	reasonReconfigured = "listener reconfigured"
+	reasonLogin        = "the technical login changed"
 )
+
+// outdated is the notice for a connection that g must not serve: one of
+// another profile or transport, or one opened with a technical login that
+// is no longer in force ("" = none).
+func (g *generation) outdated(c *Conn) string {
+	switch {
+	case c.profile != g.cfg.Profile || c.transport != g.cfg.Transport:
+		return reasonReconfigured
+	case c.otherLogin(g.cfg.ClientLogin):
+		return reasonLogin
+	}
+	return ""
+}
 
 // OffersStartTLS reports whether the listener advertises StartTLS.
 func (s *Server) OffersStartTLS() bool { return s.current().offersStartTLS }

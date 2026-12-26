@@ -126,6 +126,61 @@ func (s *Server) dir(w http.ResponseWriter, c *call) (Directory, bool) {
 	return s.o.Directory, true
 }
 
+// changedEntry is the answer to a change for a token without dir:read:
+// which entry it is, and the version for the next change. A definition of
+// a custom field has a name in place of an id.
+type changedEntry struct {
+	ID      string `json:"id,omitempty"`
+	DN      string `json:"dn,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Version int64  `json:"version"`
+}
+
+// answerChange answers a change of the own directory. The whole entry goes
+// to a caller that may read it as well, the card of a user once its view is
+// in the log of actions with personal data. The change is done by then: a
+// view that cannot be recorded leaves the short answer.
+func (s *Server) answerChange(w http.ResponseWriter, r *http.Request, c *call, status int, entry any) {
+	var short changedEntry
+	reads := c.readsDir
+	switch e := entry.(type) {
+	case directory.OU:
+		short = changedEntry{ID: e.ID, DN: e.DN, Version: e.Version}
+	case directory.Group:
+		short = changedEntry{ID: e.ID, DN: e.DN, Version: e.Version}
+	case directory.Field:
+		short = changedEntry{Name: e.Name, Version: e.Version}
+	case directory.User:
+		short = changedEntry{ID: e.ID, DN: e.DN, Version: e.Version}
+		if reads && s.o.Vault != nil {
+			if err := s.o.Vault.CardViewed(r.Context(), e.ID); err != nil {
+				s.log.Warn("the card of a changed user is not in the answer: its view cannot be recorded", "err", err)
+				reads = false
+			}
+		}
+	default:
+		reads = false
+	}
+	if reads {
+		writeJSON(w, status, entry)
+		return
+	}
+	writeJSON(w, status, short)
+}
+
+// decodeChange reads the body of a PATCH; one that names no field to
+// change is refused: it is no change, so it answers nothing.
+func decodeChange(w http.ResponseWriter, r *http.Request, in interface{ Empty() bool }) bool {
+	if !decodeJSON(w, r, in, false) {
+		return false
+	}
+	if in.Empty() {
+		writeError(w, http.StatusBadRequest, "bad_request", "the body names no field to change")
+		return false
+	}
+	return true
+}
+
 // maxIDLen bounds the {id} path value: an entryUUID has 36 characters.
 const maxIDLen = 64
 
@@ -243,7 +298,7 @@ func (s *Server) handleDirOUCreate(w http.ResponseWriter, r *http.Request, c *ca
 		dirError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, o)
+	s.answerChange(w, r, c, http.StatusCreated, o)
 }
 
 func (s *Server) handleDirOUUpdate(w http.ResponseWriter, r *http.Request, c *call) {
@@ -256,7 +311,7 @@ func (s *Server) handleDirOUUpdate(w http.ResponseWriter, r *http.Request, c *ca
 		return
 	}
 	var in directory.OUInput
-	if !decodeJSON(w, r, &in, false) {
+	if !decodeChange(w, r, &in) {
 		return
 	}
 	o, err := d.UpdateOU(id, in, c.token)
@@ -264,7 +319,7 @@ func (s *Server) handleDirOUUpdate(w http.ResponseWriter, r *http.Request, c *ca
 		dirError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, o)
+	s.answerChange(w, r, c, http.StatusOK, o)
 }
 
 func (s *Server) handleDirOUDelete(w http.ResponseWriter, r *http.Request, c *call) {
@@ -341,7 +396,7 @@ func (s *Server) handleDirUserCreate(w http.ResponseWriter, r *http.Request, c *
 		dirError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, u)
+	s.answerChange(w, r, c, http.StatusCreated, u)
 }
 
 func (s *Server) handleDirUserUpdate(w http.ResponseWriter, r *http.Request, c *call) {
@@ -354,7 +409,7 @@ func (s *Server) handleDirUserUpdate(w http.ResponseWriter, r *http.Request, c *
 		return
 	}
 	var in directory.UserInput
-	if !decodeJSON(w, r, &in, false) {
+	if !decodeChange(w, r, &in) {
 		return
 	}
 	u, err := d.UpdateUser(id, in, c.token)
@@ -362,7 +417,7 @@ func (s *Server) handleDirUserUpdate(w http.ResponseWriter, r *http.Request, c *
 		dirError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, u)
+	s.answerChange(w, r, c, http.StatusOK, u)
 }
 
 func (s *Server) handleDirGroups(w http.ResponseWriter, r *http.Request, c *call) {
@@ -413,7 +468,7 @@ func (s *Server) handleDirGroupCreate(w http.ResponseWriter, r *http.Request, c 
 		dirError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, g)
+	s.answerChange(w, r, c, http.StatusCreated, g)
 }
 
 func (s *Server) handleDirGroupUpdate(w http.ResponseWriter, r *http.Request, c *call) {
@@ -426,7 +481,7 @@ func (s *Server) handleDirGroupUpdate(w http.ResponseWriter, r *http.Request, c 
 		return
 	}
 	var in directory.GroupInput
-	if !decodeJSON(w, r, &in, false) {
+	if !decodeChange(w, r, &in) {
 		return
 	}
 	g, err := d.UpdateGroup(id, in, c.token)
@@ -434,7 +489,7 @@ func (s *Server) handleDirGroupUpdate(w http.ResponseWriter, r *http.Request, c 
 		dirError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, g)
+	s.answerChange(w, r, c, http.StatusOK, g)
 }
 
 // isDirScope reports the scopes of the own directory.

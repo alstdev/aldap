@@ -158,10 +158,13 @@ func (s *SyslogSink) connect() error {
 }
 
 // Write implements RecordSink.
-func (s *SyslogSink) Write(_ context.Context, batch []Record) error {
+func (s *SyslogSink) Write(ctx context.Context, batch []Record) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, r := range batch {
+	for i, r := range batch {
+		if err := ctx.Err(); err != nil {
+			return &PartialError{Written: i, Err: fmt.Errorf("events: syslog: %w", err)}
+		}
 		msg := s.Message(r)
 		if s.conn == nil {
 			if err := s.connect(); err != nil {

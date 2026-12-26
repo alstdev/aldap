@@ -67,24 +67,63 @@ func (b *Bus) rulesOf(cfg config.Events) (*rules, error) {
 	return ru, nil
 }
 
-// Configure applies cfg to the bus: the filters, the hashing of accounts,
-// the size of the buffer and the sinks, which replace the previous ones.
-// Nothing changes on an error.
-func (b *Bus) Configure(cfg config.Events, o ConfigureOptions) error {
+// Settings are [events] of a configuration read and checked, its sinks
+// made: Apply puts them in force, Discard gives them up.
+type Settings struct {
+	cfg   config.Events
+	rules *rules
+	sinks []SinkSpec
+	file  *FileSink
+	used  bool
+}
+
+// Prepare reads what cfg names and makes its sinks. The bus goes on as it
+// is; the settings need Apply or Discard.
+func (b *Bus) Prepare(cfg config.Events, o ConfigureOptions) (*Settings, error) {
 	ru, err := b.rulesOf(cfg)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	specs, file, err := buildSinks(cfg, o, b.File())
 	if err != nil {
+		return nil, err
+	}
+	return &Settings{cfg: cfg, rules: ru, sinks: specs, file: file}, nil
+}
+
+// Apply puts s in force: the filters, the hashing of accounts, the size
+// of the buffer and the sinks, which replace the previous ones (SetSinks).
+func (b *Bus) Apply(s *Settings) {
+	if s.used {
+		return
+	}
+	s.used = true
+	b.rules.Store(s.rules)
+	b.resize(s.cfg.BufferSize)
+	if s.file != nil {
+		s.file.follow(s.cfg.File.MaxSizeMB, s.cfg.File.MaxFiles, s.cfg.File.Compress)
+	}
+	b.SetSinks(s.sinks)
+}
+
+// Discard closes the sinks of settings that were not applied.
+func (s *Settings) Discard() {
+	if s == nil || s.used {
+		return
+	}
+	s.used = true
+	for _, sp := range s.sinks {
+		closeQuietly(sp.Sink)
+	}
+}
+
+// Configure is Prepare and Apply. Nothing changes on an error.
+func (b *Bus) Configure(cfg config.Events, o ConfigureOptions) error {
+	s, err := b.Prepare(cfg, o)
+	if err != nil {
 		return err
 	}
-	b.rules.Store(ru)
-	b.resize(cfg.BufferSize)
-	if file != nil {
-		file.follow(cfg.File.MaxSizeMB, cfg.File.MaxFiles, cfg.File.Compress)
-	}
-	b.SetSinks(specs)
+	b.Apply(s)
 	return nil
 }
 
@@ -162,7 +201,7 @@ func sinksOf(cfg config.Events, o ConfigureOptions, file *FileSink) ([]SinkSpec,
 		if err != nil {
 			return nil, err
 		}
-		specs = append(specs, SinkSpec{Sink: ss, Options: SinkOptions{Name: "syslog", QueueSize: 10000, BatchSize: 64}})
+		specs = append(specs, SinkSpec{Sink: ss, Options: SinkOptions{Name: "syslog", QueueSize: 10000, BatchSize: 64, Remote: true}})
 	}
 	for i, w := range cfg.Webhooks {
 		name := w.Name
@@ -200,7 +239,7 @@ func sinksOf(cfg config.Events, o ConfigureOptions, file *FileSink) ([]SinkSpec,
 			interval = 2 * time.Second
 		}
 		specs = append(specs, SinkSpec{Sink: ws, Options: SinkOptions{Name: name, Kinds: w.Events, QueueSize: w.QueueSize,
-			OnOverflow: w.OnOverflow, BatchSize: batch, BatchInterval: interval}})
+			OnOverflow: w.OnOverflow, BatchSize: batch, BatchInterval: interval, Remote: true}})
 	}
 	return specs, nil
 }

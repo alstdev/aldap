@@ -7,7 +7,9 @@ package main
 // the certificate, the key or the CA of the clients cannot be used, the API
 // does not open on TCP at all: without the values of the console it would
 // serve with less protection than was set. The IPC socket and LDAP go on
-// (SPEC §33.6).
+// (SPEC §33.6). A store that opens after the start, with the second key half
+// from a Keyholder, puts the start of the API off: its addresses open with
+// the first configuration that has the values of the console.
 
 import (
 	"context"
@@ -34,6 +36,9 @@ func apiStartKey(key string) bool {
 	return strings.HasPrefix(key, "api.tls.")
 }
 
+// keyMetricsListen is the key of the separate address of the metrics.
+const keyMetricsListen = "api.metrics.listen"
+
 // apiAddress is an address cfg opens for the API.
 type apiAddress struct {
 	// key names the address, on the key that switches it on.
@@ -52,7 +57,7 @@ func apiAddresses(cfg *config.Config) []apiAddress {
 		out = append(out, apiAddress{"api.listen", "api.enabled", a.Listen})
 	}
 	if a.Metrics.Enabled && a.Metrics.Listen != "" && (!a.Enabled || a.Metrics.Listen != a.Listen) {
-		out = append(out, apiAddress{"api.metrics.listen", "api.metrics.enabled", a.Metrics.Listen})
+		out = append(out, apiAddress{keyMetricsListen, "api.metrics.enabled", a.Metrics.Listen})
 	}
 	return out
 }
@@ -149,9 +154,16 @@ type apiStart struct {
 	closed string
 }
 
-// startConsole is applyConsole at the start of the process.
+// startConsole is applyConsole at the start of the API: at the start of the
+// process, or at the first reload with the store open when the values of the
+// console for the API waited for it.
 func startConsole(file *config.Config, state *runtimeState, o daemonOptions, log *slog.Logger) (cfg *config.Config, st consoleState) {
+	state.apiStart.Store(nil)
 	cfg, st = applyConsole(file, state.vault, o.Secrets, log, nil)
+	if st.waitsAPI {
+		log.Warn("the API is not open on TCP until the store opens: the console holds values for its addresses or its protection")
+		return withoutAPI(cfg), st
+	}
 	if st.invalid != "" || !slices.ContainsFunc(config.ConsoleKeys(), func(k config.ConsoleKey) bool {
 		return apiStartKey(k.Pattern) && cfg.Origin(k.Pattern) == config.OriginConsole
 	}) {
@@ -199,14 +211,22 @@ func (s *apiStart) apply(file *config.Config, state *runtimeState, o daemonOptio
 		return cfg, st
 	}
 	log.Error("the API is not open on TCP: its certificate, its key, the CA of its clients or its address cannot be used", "err", s.closed)
+	st.left = append(st.left, leftOut{kind: webapi.UnappliedAPIClosed, keys: apiStartKey, why: "the API is not open on TCP, because without the values of the console it would be less protected: " + s.closed})
+	return withoutAPI(cfg), st
+}
+
+// withoutAPI is cfg with no address of the API on TCP.
+func withoutAPI(cfg *config.Config) *config.Config {
 	off := *cfg
 	off.API.Enabled, off.API.Metrics.Listen = false, ""
-	st.left = append(st.left, leftOut{kind: webapi.UnappliedAPIClosed, keys: apiStartKey, why: "the API is not open on TCP, because without the values of the console it would be less protected: " + s.closed})
-	return &off, st
+	return &off
 }
 
 // reloadConsole is applyConsole at a reload.
 func reloadConsole(file *config.Config, state *runtimeState, o daemonOptions, log *slog.Logger) (cfg *config.Config, st consoleState) {
+	if state.apiWaits.Load() {
+		return startConsole(file, state, o, log)
+	}
 	if s := state.apiStart.Load(); s != nil && maps.Equal(s.values, apiStartValues(state.vault)) {
 		return s.apply(file, state, o, log)
 	}
@@ -216,7 +236,7 @@ func reloadConsole(file *config.Config, state *runtimeState, o daemonOptions, lo
 // apiStartValues are the values the console keeps for the keys of the API
 // the core reads at its start only.
 func apiStartValues(v *vaultState) map[string]string {
-	if v == nil || v.cfgs == nil || v.Locked() {
+	if v == nil || v.cfgs == nil {
 		return nil
 	}
 	values, err := storedValues(v)
@@ -257,5 +277,11 @@ func consoleFailed(state *runtimeState, st consoleState) {
 	for i, r := range reasons {
 		reasons[i] = "values of the console do not apply: " + r
 	}
-	state.Emit(events.Event{Event: events.ConfigReload, Level: events.LevelHigh, Data: map[string]any{"ok": false, "errors": reasons}})
+	level := events.LevelHigh
+	if st.waits {
+		// Every start with a Keyholder passes through this; a store that
+		// stays locked has the event store_locked of its own.
+		level = events.LevelMedium
+	}
+	state.Emit(events.Event{Event: events.ConfigReload, Level: level, Data: map[string]any{"ok": false, "errors": reasons}})
 }

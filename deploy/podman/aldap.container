@@ -69,7 +69,7 @@ Environment=ALDAP_CONFIG=/etc/aldap/aldap.toml
 # (default 30s) plus a margin before podman kills the process.
 # PodmanArgs, not StopTimeout=: Quadlet of Podman 4.x rejects that key
 # ("unsupported key"); --stop-timeout works on Podman 4 and 5.
-PodmanArgs=--stop-timeout=40
+PodmanArgs=--stop-timeout=60
 # Limits (PodmanArgs for the same reason): raise --memory and GOMEMLIMIT
 # together (GOMEMLIMIT below --memory). They need the cgroup controllers of the
 # user (docs/podman.md, "Resource limits"). No core dumps: a dump would hold
@@ -82,7 +82,7 @@ Environment=GOMEMLIMIT=768MiB
 # ExecReload sends SIGHUP to Insigno inside the container (hot reload, SPEC §3.6).
 ExecReload=/usr/bin/podman kill --signal HUP aldap
 Restart=on-failure
-TimeoutStopSec=45
+TimeoutStopSec=65
 
 [Install]
 WantedBy=default.target

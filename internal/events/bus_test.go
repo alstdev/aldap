@@ -266,8 +266,9 @@ func TestBus_Overflow(t *testing.T) {
 		t.Errorf("block policy: delivered %d dropped %v", ms2.count(), b2.Dropped())
 	}
 	// Records offered to a closed sink are counted as dropped, never panic.
-	r := newRunner(&memSink{}, SinkOptions{Name: "x"}, slog.New(slog.DiscardHandler), nil)
-	r.close()
+	r := newRunner(&memSink{}, SinkOptions{Name: "x"}, slog.New(slog.DiscardHandler), nil, nil)
+	r.close(time.Second)
+	r.wait()
 	r.offer(Record{Event: Search})
 	if r.dropped.Load() != 1 {
 		t.Error("offer after close")

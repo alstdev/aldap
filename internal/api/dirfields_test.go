@@ -17,7 +17,7 @@ import (
 func TestDir_Fields(t *testing.T) {
 	e, _ := newDirEnv(t)
 	people := e.ouID(t, "ou=people,dc=example,dc=org")
-	w := e.do("POST", "/v1/dir/fields", tokDirW, `{"name":"room","kind":"user","type":"string","labels":{"en":"Room","uk":"Кімната"}}`)
+	w := e.do("POST", "/v1/dir/fields", tokDirRW, `{"name":"room","kind":"user","type":"string","labels":{"en":"Room","uk":"Кімната"}}`)
 	f := decode[directory.Field](t, w)
 	if w.Code != http.StatusCreated || f.Name != "room" || !f.Personal || f.Version != 1 {
 		t.Fatalf("create field: %d %s", w.Code, w.Body.String())
@@ -29,53 +29,53 @@ func TestDir_Fields(t *testing.T) {
 		{`{"name":"mail","kind":"user","type":"string","labels":{"en":"M","uk":"П"}}`, "invalid", "name", http.StatusBadRequest},
 		{`{"name":"Room","kind":"group","type":"string","labels":{"en":"M","uk":"П"}}`, "exists", "name", http.StatusConflict},
 	} {
-		w := e.do("POST", "/v1/dir/fields", tokDirW, tc.body)
+		w := e.do("POST", "/v1/dir/fields", tokDirRW, tc.body)
 		fe := decode[fieldError](t, w)
 		if w.Code != tc.status || fe.Code != tc.code || fe.Field != tc.field {
 			t.Errorf("%s: %d %s", tc.body, w.Code, w.Body.String())
 		}
 	}
-	w = e.do("POST", "/v1/dir/users", tokDirW, `{"uid":"ann","sn":"A","parent":"`+people+`","uidNumber":12000,"fields":{"room":["12"]}}`)
+	w = e.do("POST", "/v1/dir/users", tokDirRW, `{"uid":"ann","sn":"A","parent":"`+people+`","uidNumber":12000,"fields":{"room":["12"]}}`)
 	u := decode[directory.User](t, w)
 	if w.Code != http.StatusCreated || u.UIDNumber != 12000 || !slices.Equal(u.Fields["room"], []string{"12"}) {
 		t.Fatalf("user with a field and a number: %d %s", w.Code, w.Body.String())
 	}
-	w = e.do("POST", "/v1/dir/fields", tokDirW, `{"name":"level","kind":"user","type":"integer","required":true,"labels":{"en":"L","uk":"Р"}}`)
+	w = e.do("POST", "/v1/dir/fields", tokDirRW, `{"name":"level","kind":"user","type":"integer","required":true,"labels":{"en":"L","uk":"Р"}}`)
 	if fe := decode[fieldError](t, w); w.Code != http.StatusConflict || fe.Code != "conflict" || fe.Field != "required" || !strings.Contains(fe.Error, "1 entries") {
 		t.Errorf("required with users: %d %s", w.Code, w.Body.String())
 	}
-	if w := e.do("POST", "/v1/dir/users", tokDirW, `{"uid":"bob","sn":"B","parent":"`+people+`","uidNumber":12000}`); w.Code != http.StatusConflict ||
+	if w := e.do("POST", "/v1/dir/users", tokDirRW, `{"uid":"bob","sn":"B","parent":"`+people+`","uidNumber":12000}`); w.Code != http.StatusConflict ||
 		decode[fieldError](t, w).Field != "uidNumber" {
 		t.Errorf("number in use: %d %s", w.Code, w.Body.String())
 	}
-	if w := e.do("PATCH", "/v1/dir/users/"+u.ID, tokDirW, `{"sshPublicKey":["ssh-dss AAAAB3NzaC1kc3M="]}`); w.Code != http.StatusBadRequest ||
+	if w := e.do("PATCH", "/v1/dir/users/"+u.ID, tokDirRW, `{"sshPublicKey":["ssh-dss AAAAB3NzaC1kc3M="]}`); w.Code != http.StatusBadRequest ||
 		decode[fieldError](t, w).Field != "sshPublicKey" {
 		t.Errorf("DSA key: %d %s", w.Code, w.Body.String())
 	}
 
 	// A new type asks for the count first.
-	w = e.do("PATCH", "/v1/dir/fields/room", tokDirW, `{"type":"integer"}`)
+	w = e.do("PATCH", "/v1/dir/fields/room", tokDirRW, `{"type":"integer"}`)
 	ce := decode[confirmError](t, w)
 	if w.Code != http.StatusConflict || ce.Code != "confirm" || ce.Count != 1 {
 		t.Fatalf("type without confirm: %d %s", w.Code, w.Body.String())
 	}
-	w = e.do("PATCH", "/v1/dir/fields/ROOM", tokDirW, `{"type":"integer","confirm":1}`)
+	w = e.do("PATCH", "/v1/dir/fields/ROOM", tokDirRW, `{"type":"integer","confirm":1}`)
 	if f = decode[directory.Field](t, w); w.Code != http.StatusOK || f.Type != directory.TypeInteger || f.Entries != 1 {
 		t.Fatalf("type with confirm: %d %s", w.Code, w.Body.String())
 	}
-	if w := e.do("PATCH", "/v1/dir/fields/room", tokDirW, `{"multi":true,"version":1}`); w.Code != http.StatusConflict || decode[apiError](t, w).Code != "changed" {
+	if w := e.do("PATCH", "/v1/dir/fields/room", tokDirRW, `{"multi":true,"version":1}`); w.Code != http.StatusConflict || decode[apiError](t, w).Code != "changed" {
 		t.Errorf("old version: %d %s", w.Code, w.Body.String())
 	}
 
 	// Delete: the count, then the mark; the values come back.
-	w = e.do("DELETE", "/v1/dir/fields/room", tokDirW, "")
+	w = e.do("DELETE", "/v1/dir/fields/room", tokDirRW, "")
 	if ce = decode[confirmError](t, w); w.Code != http.StatusConflict || ce.Count != 1 {
 		t.Fatalf("delete without confirm: %d %s", w.Code, w.Body.String())
 	}
-	if w := e.do("DELETE", "/v1/dir/fields/room?confirm=x", tokDirW, ""); w.Code != http.StatusBadRequest {
+	if w := e.do("DELETE", "/v1/dir/fields/room?confirm=x", tokDirRW, ""); w.Code != http.StatusBadRequest {
 		t.Errorf("bad confirm: %d", w.Code)
 	}
-	w = e.do("DELETE", "/v1/dir/fields/room?confirm=1", tokDirW, "")
+	w = e.do("DELETE", "/v1/dir/fields/room?confirm=1", tokDirRW, "")
 	if f = decode[directory.Field](t, w); w.Code != http.StatusOK || f.Deleted == nil {
 		t.Fatalf("delete with confirm: %d %s", w.Code, w.Body.String())
 	}
@@ -89,7 +89,7 @@ func TestDir_Fields(t *testing.T) {
 	if w := e.do("GET", "/v1/dir/fields?kind=ou", tokDirR, ""); w.Code != http.StatusBadRequest {
 		t.Errorf("bad kind: %d", w.Code)
 	}
-	w = e.do("POST", "/v1/dir/fields/room/restore", tokDirW, "")
+	w = e.do("POST", "/v1/dir/fields/room/restore", tokDirRW, "")
 	if f = decode[directory.Field](t, w); w.Code != http.StatusOK || f.Deleted != nil {
 		t.Fatalf("restore: %d %s", w.Code, w.Body.String())
 	}
@@ -98,8 +98,8 @@ func TestDir_Fields(t *testing.T) {
 	}
 
 	// A field without values goes at once; then it is unknown.
-	e.do("POST", "/v1/dir/fields", tokDirW, `{"name":"code","kind":"group","type":"string","labels":{"en":"Code","uk":"Код"}}`)
-	if w := e.do("DELETE", "/v1/dir/fields/code", tokDirW, ""); w.Code != http.StatusNoContent {
+	e.do("POST", "/v1/dir/fields", tokDirRW, `{"name":"code","kind":"group","type":"string","labels":{"en":"Code","uk":"Код"}}`)
+	if w := e.do("DELETE", "/v1/dir/fields/code", tokDirRW, ""); w.Code != http.StatusNoContent {
 		t.Errorf("delete without values: %d %s", w.Code, w.Body.String())
 	}
 	if w := e.do("GET", "/v1/dir/fields/code", tokDirR, ""); w.Code != http.StatusNotFound {

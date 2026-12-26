@@ -44,7 +44,7 @@ Secret=app_bind,type=mount,uid=65532,gid=65532,mode=0400
 Environment=ALDAP_CONFIG=/etc/aldap/aldap.toml
 # PodmanArgs, not StopTimeout=: Quadlet of Podman 4.x rejects that key
 # ("unsupported key"); --stop-timeout works on Podman 4 and 5.
-PodmanArgs=--stop-timeout=40
+PodmanArgs=--stop-timeout=60
 # Limits and no core dumps (same as aldap.container).
 PodmanArgs=--memory=1g --pids-limit=256 --ulimit=core=0
 Environment=GOMEMLIMIT=768MiB
@@ -54,7 +54,7 @@ Environment=GOMEMLIMIT=768MiB
 # A reload keeps the inherited socket (hot reload, SPEC §3.6).
 ExecReload=/usr/bin/podman kill --signal HUP aldap-app
 Restart=on-failure
-TimeoutStopSec=45
+TimeoutStopSec=65
 
 [Install]
 WantedBy=default.target

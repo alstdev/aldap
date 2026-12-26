@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -456,7 +457,7 @@ func New(o Options) *Server {
 	s := &Server{o: o, log: o.Logger, started: o.Now(), denials: NewDenials(o.Events, o.Logger, o.Now)}
 	s.maxStreams.Store(DefaultMaxStreams)
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	s.auth.Store(&authState{buckets: newBuckets(0)})
+	s.auth.Store(&authState{buckets: newBuckets(0), replaced: make(chan struct{})})
 	return s
 }
 
@@ -527,9 +528,13 @@ type call struct {
 	kind  kind
 	ip    string
 	token string
+	// sum is the hash of the token, for a call that stays open.
+	sum [sha256.Size]byte
 	// admin marks a call on the IPC socket or with a token of the scope
 	// admin.
 	admin bool
+	// readsDir: the caller may read the own directory (dir:read).
+	readsDir bool
 	// route is the call, denied tells that it was refused and counted for
 	// the event api_denied instead of api_call.
 	route  route
@@ -601,7 +606,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, scop
 			writeError(w, http.StatusNotFound, "not_found", "metrics are disabled")
 			return false
 		}
-		c.token, c.admin = "ipc", true
+		c.token, c.admin, c.readsDir = "ipc", true, true
 		if scope == ScopeApprovalsDecide {
 			return s.deny(w, r, c, http.StatusForbidden, DeniedSystemOnly, "only a trusted system passes answers of people on")
 		}
@@ -629,7 +634,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, scop
 		w.Header().Set("WWW-Authenticate", `Bearer realm="aldap"`)
 		return s.deny(w, r, c, http.StatusUnauthorized, DeniedUnauthorized, "a valid bearer token is required")
 	}
-	c.token, c.admin = t.name, t.scopes[ScopeAdmin]
+	c.token, c.admin, c.readsDir, c.sum = t.name, t.scopes[ScopeAdmin], t.has(ScopeDirRead), t.sum
 	if !t.allowedFrom(c.ip) {
 		return s.deny(w, r, c, http.StatusForbidden, DeniedSource, "the token is not allowed from this address")
 	}

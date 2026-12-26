@@ -37,7 +37,7 @@ read_by_code=(
   'docs/limitations.md     ./cmd/aldap         TestStage38d_AcceptedDeviations'
   'docs/openapi.yaml       ./internal/api      Test(OpenAPI.*|TrustedSystemDoc)'
   'docs/parity.md          ./cmd/aldapctl      TestParityMatrix(_Fixtures)?'
-  'docs/podman.md          ./cmd/aldap         Test(SocketDir_Mounts|Stage38b_UnitLimits)'
+  'docs/podman.md          ./cmd/aldap         Test(SocketDir_Mounts|Stage38b_UnitLimits|Stage38f_StopTimeFits)'
   'docs/portal-look.md     ./internal/web/ui   TestLook_(Glass)?FollowsDocument'
   'docs/standalone.md      ./cmd/aldap         Test(LinuxClient_DocsInSync|Stage38d_OldestDomainController)'
   'docs/trusted-system.md  ./internal/api      TestTrustedSystemDoc'

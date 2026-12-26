@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/ids"
@@ -57,6 +58,9 @@ type runtimeState struct {
 	// apiStart is what the start left out of the values of the console
 	// for the API; nil when nothing.
 	apiStart atomic.Pointer[apiStart]
+	// apiWaits: the API is not open on TCP yet, because the store was
+	// locked and the console holds values for its start (SPEC §33.6).
+	apiWaits atomic.Bool
 	// vault is the store of a configuration with [store] (nil without).
 	vault *vaultState
 	// web is the web API once it started (after the first generation):
@@ -143,15 +147,19 @@ func (r *runtimeState) close() {
 		r.vault.stop()
 	}
 	if r.seals != nil {
-		r.bus.Flush()
+		// The seal waits for the file only: a receiver that is down must
+		// not take the time the last seal needs.
+		r.bus.FlushLocal()
 		r.seals.finish()
 	}
 	if r.vault != nil {
 		r.vault.close()
 	}
 	r.recorders.closeAll()
-	r.bus.Close()
-	r.notify.Close()
+	var wg sync.WaitGroup
+	wg.Go(r.bus.Close)
+	wg.Go(r.notify.Close)
+	wg.Wait()
 }
 
 // Emit implements events.Sink: every event reaches the bus and the
@@ -231,6 +239,15 @@ type daemon struct {
 	// console is what the values of the console did at the build: cfg is
 	// the file with those that apply (SPEC §32.11).
 	console consoleState
+	// apiAuth and webAuth are the checked tokens and administrators of [api]
+	// and [web]: the build refuses what cannot be used, so taking over
+	// cannot fail with the former ones still in force.
+	apiAuth *api.AuthSettings
+	webAuth *webapi.AuthSettings
+	// sinks and channels are the receivers of events and of notifications
+	// of this configuration; adopt puts them in force.
+	sinks    *events.Settings
+	channels *notify.Settings
 
 	mu      sync.Mutex
 	cancel  context.CancelFunc
@@ -325,14 +342,15 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 	} else {
 		cfg, console = reloadConsole(cfg, state, o, log)
 	}
-	state.ids.Reconfigure(cfg.Intrusion)
-	state.lockdownAuto.Store(cfg.Ratelimit.Lockdown.Auto)
-	if err := state.bus.Configure(cfg.Events, events.ConfigureOptions{Stdout: o.EventsOut, Secrets: o.Secrets, UserAgent: "aldap/" + version, Logger: log}); err != nil {
+	d = &daemon{cfg: cfg, log: log, events: state, opts: o, upstreams: map[string]*upstream.Upstream{}, state: state, console: console}
+	if err := d.prepare(); err != nil {
 		return nil, err
 	}
-	if err := state.notify.Configure(cfg.Notify); err != nil {
-		return nil, err
-	}
+	defer func(built *daemon) { // d is nil by then
+		if err != nil {
+			built.discard()
+		}
+	}(d)
 	consoleFailed(state, console)
 	warnings := withPlain(rep.Warnings, cfg)
 	for _, w := range warnings {
@@ -340,7 +358,7 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 			log.Warn("configuration warning", "key", w.Path, "msg", w.Msg)
 		}
 	}
-	d = &daemon{cfg: cfg, log: log, events: state, opts: o, upstreams: map[string]*upstream.Upstream{}, state: state, warnings: warnings, console: console}
+	d.warnings = warnings
 	if err := d.buildUpstreams(); err != nil {
 		return nil, err
 	}
@@ -351,6 +369,59 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 		return nil, err
 	}
 	return d, nil
+}
+
+// prepare reads and checks the tokens, the receivers of events and the
+// channels of notifications of this configuration. A start puts them in
+// force at once: it has nothing else to go on with, and its events must
+// reach the logs. A reload does it later (adopt).
+func (d *daemon) prepare() (err error) {
+	if d.apiAuth, d.webAuth, err = prepareAuth(d.cfg, d.opts); err != nil {
+		return err
+	}
+	if d.sinks, err = d.state.bus.Prepare(d.cfg.Events, events.ConfigureOptions{Stdout: d.opts.EventsOut, Secrets: d.opts.Secrets, UserAgent: "aldap/" + version, Logger: d.log}); err != nil {
+		return err
+	}
+	if d.channels, err = d.state.notify.Prepare(d.cfg.Notify); err != nil {
+		d.sinks.Discard()
+		return err
+	}
+	if d.opts.State == nil {
+		return d.adopt()
+	}
+	return nil
+}
+
+// discard closes the receivers and channels that adopt did not put in
+// force; those in force stay.
+func (d *daemon) discard() {
+	d.sinks.Discard()
+	d.channels.Discard()
+}
+
+// adopt gives what the generations share the settings of this one: the
+// thresholds of the attack detectors, the receivers of events and the
+// channels of notifications. A reload does it once the new generation has
+// the listeners, so a refused configuration changes none of them.
+func (d *daemon) adopt() error {
+	d.state.ids.Reconfigure(d.cfg.Intrusion)
+	d.state.lockdownAuto.Store(d.cfg.Ratelimit.Lockdown.Auto)
+	d.state.bus.Apply(d.sinks)
+	return d.state.notify.Apply(d.channels)
+}
+
+// prepareAuth reads and checks the tokens of the API and of the web
+// containers and the values of the emergency administrator.
+func prepareAuth(cfg *config.Config, o daemonOptions) (*api.AuthSettings, *webapi.AuthSettings, error) {
+	a, err := api.Prepare(cfg.API, o.Secrets)
+	if err != nil {
+		return nil, nil, err
+	}
+	w, err := webapi.Prepare(cfg.Web, cfg.Ratelimit, cfg.TOTP, o.Secrets)
+	if err != nil {
+		return nil, nil, err
+	}
+	return a, w, nil
 }
 
 func (d *daemon) buildUpstreams() error {
@@ -502,6 +573,7 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 	if err != nil {
 		return nil, err
 	}
+	lcfg.ClientLogin = sp.tech.login()
 	if pcfg.Transport != listener.TransportLDAP {
 		sp.tls, err = d.buildTLS(name, pcfg)
 		if err != nil {
@@ -824,6 +896,7 @@ func (d *daemon) retire(waits []func(context.Context) error, timeout time.Durati
 // release closes what a generation owns besides its listeners.
 func (d *daemon) release() {
 	d.releaseOnce.Do(func() {
+		d.discard()
 		for _, sp := range d.profiles {
 			if sp.shadow != nil {
 				sp.shadow.Close()
@@ -923,7 +996,7 @@ func (d *daemon) stop() {
 			d.events.Emit(events.Event{Event: events.Shutdown, Level: events.LevelLow, Data: map[string]any{"version": version}})
 			d.log.Info("aldap stopped")
 		}
-		d.state.bus.Flush()
+		d.state.bus.FlushLocal()
 	})
 }
 

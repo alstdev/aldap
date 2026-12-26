@@ -92,6 +92,7 @@ func serve(ctx context.Context, path string, required bool, o daemonOptions, sig
 	}
 	stop := func() {
 		notifyManager(ctl.cur.Load().log, "STOPPING=1")
+		ctl.cur.Load().state.bus.Ending()
 		rt.stop()
 		web.stop()
 		ctl.cur.Load().stop()
@@ -103,8 +104,9 @@ func serve(ctx context.Context, path string, required bool, o daemonOptions, sig
 		// talks to the new tokens and administrators.
 		next, err := reload(ctx, ctl.cur.Load(), path, required, o, func(next *daemon) {
 			ctl.cur.Store(next)
-			rt.reconfigure(next)
+			rt.reconfigure(ctx, next)
 			web.reconfigure(next)
+			ctl.applyWaiting()
 		})
 		ctl.cur.Store(next)
 		notifyManager(next.log, "READY=1\nSTATUS=serving "+describeListen(next))
@@ -162,6 +164,9 @@ func reload(ctx context.Context, old *daemon, path string, required bool, o daem
 		next.release()
 		old.events.Emit(events.Event{Event: events.ConfigReload, Level: events.LevelHigh, Data: map[string]any{"ok": false, "errors": []string{err.Error()}}})
 		return old, fmt.Errorf("start: %w", err)
+	}
+	if err := next.adopt(); err != nil {
+		next.log.Error("the notifications did not take the new configuration", "err", err)
 	}
 	if apply != nil {
 		apply(next)

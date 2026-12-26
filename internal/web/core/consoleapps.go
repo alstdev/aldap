@@ -24,6 +24,7 @@ const (
 	UnappliedAppName    = "app_name"
 	UnappliedAppListen  = "app_listen"
 	UnappliedInvalid    = "invalid"
+	UnappliedLocked     = "locked"
 	UnappliedPlaintext  = "plaintext"
 	UnappliedAPIAddress = "api_address"
 	UnappliedAPIClosed  = "api_closed"

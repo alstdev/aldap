@@ -88,7 +88,8 @@ in the last rotated one; a last line without an end counts as lost.
 Each sink runs in its own goroutine behind a bounded queue
 (`queue_size`, default 10 000) and receives batches
 (`batch_size` / `batch_interval`). `on_overflow = drop_oldest` (default)
-discards the oldest queued record; `block` makes `Emit` wait.
+discards the oldest queued record; `block` makes `Emit` wait. When the process stops, `block` no
+longer waits either (`docs/service.md`, «Stop»).
 
 | sink | config | notes |
 |---|---|---|

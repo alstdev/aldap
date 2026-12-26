@@ -66,6 +66,9 @@ type Conn struct {
 
 	mu    sync.Mutex
 	bound Bound
+	// login is the technical login the last bind was checked against
+	// (Config.ClientLogin).
+	login [sha256.Size]byte
 	store map[string]any
 	tlsFP string
 	fp    string
@@ -251,6 +254,22 @@ func (c *Conn) SetBound(b Bound) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.bound = b
+}
+
+// checkedBy notes which technical login the bind that starts is checked
+// against.
+func (c *Conn) checkedBy(login [sha256.Size]byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.login = login
+}
+
+// otherLogin reports whether a technical login other than login opened the
+// connection.
+func (c *Conn) otherLogin(login [sha256.Size]byte) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.bound.Kind == BindClient && c.login != login
 }
 
 // Store keeps a per-connection value (paged results state); nil deletes.
@@ -519,10 +538,11 @@ func (s *Server) handle(ctx context.Context, c *Conn, raw []byte, first bool) bo
 			g.cfg.Fingerprints.Fingerprint(c.profile, c.ClientIP(), c.id, fp)
 		}
 	}
-	if c.profile != g.cfg.Profile || c.transport != g.cfg.Transport {
+	if reason := g.outdated(c); reason != "" {
 		// Read just before a reconfiguration that changed what this
-		// listener serves: never answer it under the new profile.
-		g.disconnect(c, reasonReconfigured)
+		// listener serves, or bound while it went on: never answer it
+		// under the new configuration.
+		g.disconnect(c, reason)
 		return false
 	}
 	// The raw message and the decoded BER tree may hold a password; both
@@ -681,6 +701,7 @@ func (g *generation) handleBind(ctx context.Context, c *Conn, m *message) bool {
 	default:
 		// A new bind resets the authorization state (RFC 4511 §4.2.1).
 		c.SetBound(Bound{Kind: BindAnonymous})
+		c.checkedBy(g.cfg.ClientLogin)
 		res = g.cfg.Handler.Bind(ctx, c, req.Name, req.Password)
 	}
 	if res.Code == ldap.LDAPResultSuccess {

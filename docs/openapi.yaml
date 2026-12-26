@@ -857,7 +857,7 @@ components:
       type: object
       required: [kind]
       properties:
-        kind: { type: string, enum: [group, transition, edit, app, app_name, app_listen, invalid, plaintext, api_address, api_closed] }
+        kind: { type: string, enum: [group, transition, edit, app, app_name, app_listen, invalid, locked, plaintext, api_address, api_closed] }
         group: { type: string, description: the group of settings (kind group) }
         profile: { type: string, description: the application (the other kinds but invalid) }
         key: { type: string, description: "the setting of the configuration file that lets the value apply; with read_only, the setting to remove" }
@@ -2848,6 +2848,17 @@ components:
         version: { type: integer, description: "grows with every change; send it back to refuse a change over another one (409 changed)" }
         entries: { type: integer, description: "entries directly under the unit" }
         history: { type: array, items: { $ref: "#/components/schemas/DirChange" }, description: "newest first, at most 100; in GET of one unit only" }
+    DirWritten:
+      type: object
+      description: |
+        What a change of the own directory answers to a token without dir:read: which entry it is
+        and the version for the next change. A token with dir:read as well gets the whole entry.
+      required: [version]
+      properties:
+        id: { type: string, description: entryUUID; absent for a custom field }
+        dn: { type: string }
+        name: { type: string, description: name of a custom field }
+        version: { type: integer }
     DirUser:
       type: object
       required: [id, dn, uid, sn, cn, disabled, uidNumber, parent, groups, created, modified, version]
@@ -4563,7 +4574,7 @@ paths:
         unit of this name. 404 not_standalone when server.mode is not standalone; 503 unavailable while the store is locked.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirOUInput" } } } }
       responses:
-        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/DirOU" } } } }
+        "201": { description: created, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/DirOU" }, { $ref: "#/components/schemas/DirWritten" }] } } } }
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
@@ -4589,7 +4600,7 @@ paths:
         409 in_use when the unit is the search base of a profile or holds one (the message names the profiles).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirOUInput" } } } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirOU" } } } }
+        "200": { description: OK, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/DirOU" }, { $ref: "#/components/schemas/DirWritten" }] } } } }
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
@@ -4632,7 +4643,7 @@ paths:
         Creates a user without a password. 400 invalid and 409 exists name the field (uid, mail).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirUserInput" } } } }
       responses:
-        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
+        "201": { description: created, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/DirUser" }, { $ref: "#/components/schemas/DirWritten" }] } } } }
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
@@ -4654,7 +4665,8 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
       description: |
         Changes, renames (uid), moves (parent), enables or disables a user; entryUUID stays.
-        A change that sets every field to its value writes nothing. 409 exists, 409 changed.
+        A change that sets every field to its value writes nothing; a body that names no field is
+        400 bad_request, here and for the units, groups and fields. 409 exists, 409 changed.
         403 role_protected: without the scope admin a token does not change an entry with a role in
         the console, a group of [web.admin] or a group nested in one (SPEC §21.1); the same holds
         for every call of dir:write.
@@ -4662,7 +4674,7 @@ paths:
         (SPEC §25.6).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirUserInput" } } } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
+        "200": { description: OK, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/DirUser" }, { $ref: "#/components/schemas/DirWritten" }] } } } }
         "400": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
@@ -4678,7 +4690,7 @@ paths:
         whole with its values, numbers, memberships and history and can be restored. 409 deleted
         when it is marked already.
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
+        "200": { description: OK, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/DirUser" }, { $ref: "#/components/schemas/DirWritten" }] } } } }
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
@@ -4709,7 +4721,7 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
       description: Brings back a user marked for deletion as it was. 409 not_deleted when it is not marked.
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirUser" } } } }
+        "200": { description: OK, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/DirUser" }, { $ref: "#/components/schemas/DirWritten" }] } } } }
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
@@ -4825,7 +4837,7 @@ paths:
         when a member is not a user or a group.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroupInput" } } } }
       responses:
-        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
+        "201": { description: created, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/DirGroup" }, { $ref: "#/components/schemas/DirWritten" }] } } } }
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
@@ -4850,7 +4862,7 @@ paths:
         add_members and remove_members change it. 409 cycle when a member holds the group itself.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroupInput" } } } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
+        "200": { description: OK, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/DirGroup" }, { $ref: "#/components/schemas/DirWritten" }] } } } }
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
@@ -4865,7 +4877,7 @@ paths:
         kept whole and can be restored. 409 conflict for the group of directory.posix.primary_group,
         409 deleted when it is marked already.
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
+        "200": { description: OK, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/DirGroup" }, { $ref: "#/components/schemas/DirWritten" }] } } } }
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
@@ -4877,7 +4889,7 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string }, description: entryUUID }
       description: Brings back a group marked for deletion as it was. 409 not_deleted when it is not marked.
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirGroup" } } } }
+        "200": { description: OK, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/DirGroup" }, { $ref: "#/components/schemas/DirWritten" }] } } } }
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
@@ -4906,7 +4918,7 @@ paths:
       description: Defines a custom field.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirFieldInput" } } } }
       responses:
-        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }
+        "201": { description: created, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/DirField" }, { $ref: "#/components/schemas/DirWritten" }] } } } }
         "400": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
@@ -4928,7 +4940,7 @@ paths:
       description: Changes a field definition; see DirFieldInput.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DirFieldInput" } } } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }
+        "200": { description: OK, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/DirField" }, { $ref: "#/components/schemas/DirWritten" }] } } } }
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { description: "conflict, changed, or confirm with count", content: { application/json: { schema: { oneOf: [{ $ref: "#/components/schemas/Error" }, { $ref: "#/components/schemas/ConfirmRequired" }] } } } }
@@ -4944,7 +4956,7 @@ paths:
         (200): applications and the API no longer see it, its values are kept, restore brings
         it back.
       responses:
-        "200": { description: marked deleted, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }
+        "200": { description: marked deleted, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/DirField" }, { $ref: "#/components/schemas/DirWritten" }] } } } }
         "204": { description: removed }
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
@@ -4957,7 +4969,7 @@ paths:
         - { name: name, in: path, required: true, schema: { type: string } }
       description: Brings back a field marked deleted with its values; 409 conflict while the values break required or unique.
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DirField" } } } }
+        "200": { description: OK, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/DirField" }, { $ref: "#/components/schemas/DirWritten" }] } } } }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }

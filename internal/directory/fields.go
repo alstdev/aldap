@@ -124,6 +124,12 @@ type FieldInput struct {
 	Version     *int64 `json:"version,omitempty"`
 }
 
+// Empty reports whether the input names nothing of the field.
+func (in FieldInput) Empty() bool {
+	in.Version, in.Confirm = nil, nil
+	return in == FieldInput{}
+}
+
 // metaFields is the record of the field definitions in BucketDirMeta.
 const metaFields = "fields"
 

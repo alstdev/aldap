@@ -82,12 +82,12 @@ func TestDir_Flow(t *testing.T) {
 	}
 	people := e.ouID(t, "ou=people,dc=example,dc=org")
 
-	w := e.do("POST", "/v1/dir/ous", tokDirW, `{"ou":"sales","parent":"`+people+`"}`)
+	w := e.do("POST", "/v1/dir/ous", tokDirRW, `{"ou":"sales","parent":"`+people+`"}`)
 	sales := decode[directory.OU](t, w)
 	if w.Code != http.StatusCreated || sales.DN != "ou=sales,ou=people,dc=example,dc=org" {
 		t.Fatalf("create unit: %d %s", w.Code, w.Body.String())
 	}
-	w = e.do("POST", "/v1/dir/users", tokDirW, `{"uid":"olena","givenName":"Olena","sn":"Kovalenko","mail":"olena@example.org","parent":"`+sales.ID+`"}`)
+	w = e.do("POST", "/v1/dir/users", tokDirRW, `{"uid":"olena","givenName":"Olena","sn":"Kovalenko","mail":"olena@example.org","parent":"`+sales.ID+`"}`)
 	u := decode[directory.User](t, w)
 	if w.Code != http.StatusCreated || u.CN != "Olena Kovalenko" || u.Version != 1 {
 		t.Fatalf("create user: %d %s", w.Code, w.Body.String())
@@ -103,7 +103,7 @@ func TestDir_Flow(t *testing.T) {
 		{`{"uid":"petro","sn":"K"}`, "invalid", "parent", http.StatusBadRequest},
 		{`{"uid":"petro","sn":"K","parent":"","uidNumber":1000}`, "low_number", "uidNumber", http.StatusBadRequest},
 	} {
-		w := e.do("POST", "/v1/dir/users", tokDirW, tc.body)
+		w := e.do("POST", "/v1/dir/users", tokDirRW, tc.body)
 		fe := decode[fieldError](t, w)
 		if w.Code != tc.status || fe.Code != tc.code || fe.Field != tc.field || fe.Error == "" {
 			t.Errorf("%s: %d %s", tc.body, w.Code, w.Body.String())
@@ -112,17 +112,17 @@ func TestDir_Flow(t *testing.T) {
 			t.Errorf("%s: the answer echoes the value: %s", tc.body, w.Body.String())
 		}
 	}
-	if w := e.do("POST", "/v1/dir/users", tokDirW, `{"uid":"petro","sn":"K","parent":"","password":"x"}`); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "bad_request") {
+	if w := e.do("POST", "/v1/dir/users", tokDirRW, `{"uid":"petro","sn":"K","parent":"","password":"x"}`); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "bad_request") {
 		t.Fatalf("unknown field: %d %s", w.Code, w.Body.String())
 	}
 
 	// Rename and move: entryUUID stays, the version guards the change.
-	w = e.do("PATCH", "/v1/dir/users/"+u.ID, tokDirW, `{"uid":"okovalenko","parent":"`+people+`","version":1}`)
+	w = e.do("PATCH", "/v1/dir/users/"+u.ID, tokDirRW, `{"uid":"okovalenko","parent":"`+people+`","version":1}`)
 	u2 := decode[directory.User](t, w)
 	if w.Code != http.StatusOK || u2.ID != u.ID || u2.DN != "uid=okovalenko,ou=people,dc=example,dc=org" || u2.Version != 2 {
 		t.Fatalf("rename and move: %d %s", w.Code, w.Body.String())
 	}
-	if w := e.do("PATCH", "/v1/dir/users/"+u.ID, tokDirW, `{"title":"x","version":1}`); w.Code != http.StatusConflict || decode[apiError](t, w).Code != "changed" {
+	if w := e.do("PATCH", "/v1/dir/users/"+u.ID, tokDirRW, `{"title":"x","version":1}`); w.Code != http.StatusConflict || decode[apiError](t, w).Code != "changed" {
 		t.Fatalf("stale version: %d %s", w.Code, w.Body.String())
 	}
 	if w := e.do("GET", "/v1/dir/users/"+u.ID, tokDirR, ""); w.Code != http.StatusOK || len(decode[directory.User](t, w).History) != 3 {
@@ -130,17 +130,17 @@ func TestDir_Flow(t *testing.T) {
 	}
 
 	// Groups: nesting, a cycle refused.
-	w = e.do("POST", "/v1/dir/groups", tokDirW, `{"cn":"inner","parent":"","members":["`+u.ID+`"]}`)
+	w = e.do("POST", "/v1/dir/groups", tokDirRW, `{"cn":"inner","parent":"","members":["`+u.ID+`"]}`)
 	inner := decode[directory.Group](t, w)
 	if w.Code != http.StatusCreated || len(inner.Members) != 1 {
 		t.Fatalf("create group: %d %s", w.Code, w.Body.String())
 	}
-	w = e.do("POST", "/v1/dir/groups", tokDirW, `{"cn":"outer","parent":"","members":["`+inner.ID+`"]}`)
+	w = e.do("POST", "/v1/dir/groups", tokDirRW, `{"cn":"outer","parent":"","members":["`+inner.ID+`"]}`)
 	outer := decode[directory.Group](t, w)
-	if w := e.do("PATCH", "/v1/dir/groups/"+inner.ID, tokDirW, `{"add_members":["`+outer.ID+`"]}`); w.Code != http.StatusConflict || decode[fieldError](t, w).Code != "cycle" {
+	if w := e.do("PATCH", "/v1/dir/groups/"+inner.ID, tokDirRW, `{"add_members":["`+outer.ID+`"]}`); w.Code != http.StatusConflict || decode[fieldError](t, w).Code != "cycle" {
 		t.Fatalf("cycle: %d %s", w.Code, w.Body.String())
 	}
-	if w := e.do("PATCH", "/v1/dir/groups/"+outer.ID, tokDirW, `{"description":"All"}`); w.Code != http.StatusOK {
+	if w := e.do("PATCH", "/v1/dir/groups/"+outer.ID, tokDirRW, `{"description":"All"}`); w.Code != http.StatusOK {
 		t.Fatalf("change group: %d %s", w.Code, w.Body.String())
 	}
 	if g := decode[directory.Group](t, e.do("GET", "/v1/dir/groups/"+inner.ID, tokDirR, "")); len(g.Groups) != 1 || g.Groups[0].ID != outer.ID {
@@ -152,22 +152,22 @@ func TestDir_Flow(t *testing.T) {
 	}
 
 	// Units: not empty, then deleted.
-	if w := e.do("DELETE", "/v1/dir/ous/"+people, tokDirW, ""); w.Code != http.StatusConflict || decode[apiError](t, w).Code != "not_empty" {
+	if w := e.do("DELETE", "/v1/dir/ous/"+people, tokDirRW, ""); w.Code != http.StatusConflict || decode[apiError](t, w).Code != "not_empty" {
 		t.Fatalf("delete a unit with a user: %d %s", w.Code, w.Body.String())
 	}
-	if w := e.do("PATCH", "/v1/dir/ous/"+sales.ID, tokDirW, `{"parent":"`+sales.ID+`"}`); w.Code != http.StatusConflict || decode[fieldError](t, w).Field != "parent" {
+	if w := e.do("PATCH", "/v1/dir/ous/"+sales.ID, tokDirRW, `{"parent":"`+sales.ID+`"}`); w.Code != http.StatusConflict || decode[fieldError](t, w).Field != "parent" {
 		t.Fatalf("unit into itself: %d %s", w.Code, w.Body.String())
 	}
-	if w := e.do("PATCH", "/v1/dir/ous/"+sales.ID, tokDirW, `{"ou":"Sales"}`); w.Code != http.StatusOK || decode[directory.OU](t, w).Version != 2 {
+	if w := e.do("PATCH", "/v1/dir/ous/"+sales.ID, tokDirRW, `{"ou":"Sales"}`); w.Code != http.StatusOK || decode[directory.OU](t, w).Version != 2 {
 		t.Fatalf("rename unit: %d %s", w.Code, w.Body.String())
 	}
 	if w := e.do("GET", "/v1/dir/ous/"+sales.ID, tokDirR, ""); w.Code != http.StatusOK || len(decode[directory.OU](t, w).History) != 2 {
 		t.Fatalf("show unit: %d %s", w.Code, w.Body.String())
 	}
-	if w := e.do("DELETE", "/v1/dir/ous/"+sales.ID+"?version=1", tokDirW, ""); w.Code != http.StatusConflict {
+	if w := e.do("DELETE", "/v1/dir/ous/"+sales.ID+"?version=1", tokDirRW, ""); w.Code != http.StatusConflict {
 		t.Fatalf("delete with a stale version: %d %s", w.Code, w.Body.String())
 	}
-	if w := e.do("DELETE", "/v1/dir/ous/"+sales.ID+"?version=2", tokDirW, ""); w.Code != http.StatusNoContent {
+	if w := e.do("DELETE", "/v1/dir/ous/"+sales.ID+"?version=2", tokDirRW, ""); w.Code != http.StatusNoContent {
 		t.Fatalf("delete an empty unit: %d %s", w.Code, w.Body.String())
 	}
 	if w := e.do("GET", "/v1/dir/ous/"+sales.ID, tokDirR, ""); w.Code != http.StatusNotFound {
@@ -177,7 +177,7 @@ func TestDir_Flow(t *testing.T) {
 	// dir_changed names the token and the fields, never a value.
 	changed := e.records(events.DirChanged)
 	for _, r := range changed {
-		if r.Data["by"] != "t-"+ScopeDirWrite && r.Data["by"] != directory.By {
+		if r.Data["by"] != "t-dir:both" && r.Data["by"] != directory.By {
 			t.Errorf("by = %v", r.Data["by"])
 		}
 		for _, v := range []string{"Olena", "Kovalenko", "olena@example.org", "All"} {
@@ -282,7 +282,7 @@ func TestDir_Params(t *testing.T) {
 		}
 	}
 	for _, p := range []string{"/v1/dir/users/nope", "/v1/dir/groups/nope", "/v1/dir/ous/nope"} {
-		if w := e.do("PATCH", p, tokDirW, "{}"); w.Code != http.StatusNotFound {
+		if w := e.do("PATCH", p, tokDirW, `{"parent":""}`); w.Code != http.StatusNotFound {
 			t.Errorf("PATCH %s: %d", p, w.Code)
 		}
 		if w := e.do("PATCH", p, tokDirW, "{"); w.Code != http.StatusBadRequest {

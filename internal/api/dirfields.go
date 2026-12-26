@@ -106,7 +106,7 @@ func (s *Server) handleDirFieldCreate(w http.ResponseWriter, r *http.Request, c 
 		fieldErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, f)
+	s.answerChange(w, r, c, http.StatusCreated, f)
 }
 
 func (s *Server) handleDirFieldUpdate(w http.ResponseWriter, r *http.Request, c *call) {
@@ -119,7 +119,7 @@ func (s *Server) handleDirFieldUpdate(w http.ResponseWriter, r *http.Request, c 
 		return
 	}
 	var in directory.FieldInput
-	if !decodeJSON(w, r, &in, false) {
+	if !decodeChange(w, r, &in) {
 		return
 	}
 	f, err := d.UpdateField(name, in, c.token)
@@ -127,7 +127,7 @@ func (s *Server) handleDirFieldUpdate(w http.ResponseWriter, r *http.Request, c 
 		fieldErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, f)
+	s.answerChange(w, r, c, http.StatusOK, f)
 }
 
 func (s *Server) handleDirFieldDelete(w http.ResponseWriter, r *http.Request, c *call) {
@@ -152,7 +152,7 @@ func (s *Server) handleDirFieldDelete(w http.ResponseWriter, r *http.Request, c 
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	writeJSON(w, http.StatusOK, f)
+	s.answerChange(w, r, c, http.StatusOK, f)
 }
 
 func (s *Server) handleDirFieldRestore(w http.ResponseWriter, r *http.Request, c *call) {
@@ -169,5 +169,5 @@ func (s *Server) handleDirFieldRestore(w http.ResponseWriter, r *http.Request, c
 		fieldErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, f)
+	s.answerChange(w, r, c, http.StatusOK, f)
 }

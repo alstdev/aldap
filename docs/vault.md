@@ -120,6 +120,20 @@ At start the store stays locked until the second half arrives:
 - any other answer (refused, wrong certificate, an answer that does not open): no retry; the store
   stays locked until `aldapctl store unlock` (one more request).
 
+While the store is locked, the values the admin console set over the configuration file cannot be
+read, only their names. The file then applies without them, with one exception: the API gives nobody
+more than the console may have left.
+
+- When the console holds a value of `api.token`, the API accepts no token over the network.
+- When it holds a value for the addresses or the protection of the API (`api.enabled`,
+  `api.listen`, `api.metrics.listen`, `api.tls.*`, `api.client_auth`, `api.client_ca`), the API is not
+  open on the network at all.
+
+`aldapctl` on the server works in both cases, `aldapctl store unlock` included. The event
+`config_reload` with `ok = false` and a notice in the console name what waits. Once the store opens,
+Insigno reads the configuration again by itself, and the API opens with the values of the console; no
+restart is needed.
+
 A Keyholder slot has a daily release limit: every start, every `store unlock` and every reload that
 moves the second half to the Keyholder uses one release.
 

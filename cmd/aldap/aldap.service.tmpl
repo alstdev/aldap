@@ -10,7 +10,7 @@ ExecStart={{Path | cmdEscape}}{{range Arguments}} {{. | cmd}}{{end}}
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=3s
-TimeoutStopSec=45s
+TimeoutStopSec=60s
 
 # Identity & credentials
 DynamicUser=yes

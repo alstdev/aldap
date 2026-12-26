@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/cache"
 	"aldap/internal/config"
+	"aldap/internal/events"
 	"aldap/internal/migrate"
 	"aldap/internal/tlsutil"
 	"aldap/internal/upstream"
@@ -172,20 +174,21 @@ func (c *controller) ConfigTOML() ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// Reload implements api.Backend through the serve loop.
+// Reload implements api.Backend through the serve loop. A caller that goes
+// away before the loop takes the request changes nothing. After that the
+// outcome is waited for whatever happens to the caller: what follows, an
+// undo or the record of the change, has to match what is in force.
 func (c *controller) Reload(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err // the loop may be ready to take the request as well
+	}
 	req := reloadRequest{done: make(chan error, 1)}
 	select {
 	case c.reqs <- req:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	select {
-	case err := <-req.done:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return <-req.done
 }
 
 // validate loads body as if it were the configuration file (includes and
@@ -203,6 +206,13 @@ func (c *controller) validate(body []byte) error {
 	}
 	if rep := (config.Validator{StrictFiles: true, Secrets: c.o.Secrets}).Validate(cfg); !rep.OK() {
 		return fmt.Errorf("%w:\n%s", api.ErrInvalidConfig, rep.Error())
+	}
+	merged := cfg
+	if state := c.daemon().state; state != nil {
+		merged, _ = applyConsole(cfg, state.vault, c.o.Secrets, slog.New(slog.DiscardHandler), nil)
+	}
+	if _, _, err := prepareAuth(merged, c.o); err != nil {
+		return fmt.Errorf("%w: %v", api.ErrInvalidConfig, err) //nolint:errorlint // one sentinel, the cause as text
 	}
 	return nil
 }
@@ -365,6 +375,8 @@ type apiRuntime struct {
 	wg     sync.WaitGroup
 	// listen is the [api] transport the listeners were opened with.
 	listen apiListen
+	// opened keeps the configuration the addresses were opened with.
+	opened func(*config.Config)
 }
 
 // apiListen are the [api] keys that need a restart to change.
@@ -418,11 +430,11 @@ func apiOptions(d *daemon, ctl *controller, emergency api.EmergencyAdmin) api.Op
 func startAPI(ctx context.Context, d *daemon, ctl *controller, web *webRuntime) (*apiRuntime, error) {
 	rt := &apiRuntime{listen: apiListenOf(d.cfg)}
 	rt.srv = api.New(apiOptions(d, ctl, web.srv))
-	if err := rt.srv.Configure(d.cfg.API, d.opts.Secrets); err != nil {
-		return nil, err
-	}
+	rt.srv.Apply(d.apiAuth)
 	ctl.apiSrv.Store(rt.srv)
-	ctl.apiOpen.Store(d.cfg)
+	rt.opened = ctl.apiOpen.Store
+	rt.opened(d.cfg)
+	d.state.apiWaits.Store(d.console.waitsAPI)
 	ctx, rt.cancel = context.WithCancel(ctx)
 	if err := rt.open(ctx, d); err != nil {
 		rt.stop()
@@ -431,6 +443,8 @@ func startAPI(ctx context.Context, d *daemon, ctl *controller, web *webRuntime) 
 	return rt, nil
 }
 
+// open opens the IPC socket and, unless they wait for the values of the
+// console, the addresses of the API on TCP.
 func (rt *apiRuntime) open(ctx context.Context, d *daemon) error {
 	ipc, err := api.ListenIPC(d.cfg.Server.IPCSocket)
 	switch {
@@ -443,8 +457,17 @@ func (rt *apiRuntime) open(ctx context.Context, d *daemon) error {
 			return fmt.Errorf("server.ipc_socket: %w", err)
 		}
 	}
-	a := d.cfg.API
-	if !a.Enabled && (!a.Metrics.Enabled || a.Metrics.Listen == "") {
+	if d.state.apiWaits.Load() {
+		return nil
+	}
+	return rt.openTCP(ctx, d)
+}
+
+// openTCP opens every address the configuration gives the API on TCP, or
+// none of them.
+func (rt *apiRuntime) openTCP(ctx context.Context, d *daemon) error {
+	addrs := apiAddresses(d.cfg)
+	if len(addrs) == 0 {
 		return nil
 	}
 	tlsCfg, err := rt.buildTLS(d)
@@ -452,32 +475,54 @@ func (rt *apiRuntime) open(ctx context.Context, d *daemon) error {
 		return err
 	}
 	lc := net.ListenConfig{}
-	if a.Enabled {
-		ln, err := lc.Listen(ctx, "tcp", a.Listen)
-		if err != nil {
-			return fmt.Errorf("api.listen: %w", err)
+	lns := make([]net.Listener, 0, len(addrs))
+	for _, a := range addrs {
+		ln, err := lc.Listen(ctx, "tcp", a.addr)
+		if err == nil {
+			lns = append(lns, ln)
+			err = api.CheckTransport(ln.Addr(), tlsCfg != nil)
 		}
-		if err := rt.srv.ServeAPI(ln, tlsCfg); err != nil {
-			return fmt.Errorf("api.listen: %w", err)
+		if err != nil {
+			for _, ln := range lns {
+				_ = ln.Close() //nolint:errcheck // nothing served on it
+			}
+			rt.tls = nil
+			return fmt.Errorf("%s: %w", a.key, err)
 		}
 	}
-	if a.Metrics.Enabled && a.Metrics.Listen != "" && (!a.Enabled || a.Metrics.Listen != a.Listen) {
-		ln, err := lc.Listen(ctx, "tcp", a.Metrics.Listen)
-		if err != nil {
-			return fmt.Errorf("api.metrics.listen: %w", err)
+	for i, a := range addrs {
+		serve := rt.srv.ServeAPI
+		if a.key == keyMetricsListen {
+			serve = rt.srv.ServeMetrics
 		}
-		if err := rt.srv.ServeMetrics(ln, tlsCfg); err != nil {
-			return fmt.Errorf("api.metrics.listen: %w", err)
+		if err := serve(lns[i], tlsCfg); err != nil {
+			return fmt.Errorf("%s: %w", a.key, err)
 		}
 	}
 	if rt.tls != nil {
 		rt.wg.Add(1)
-		go func() {
+		go func(l *liveTLS) {
 			defer rt.wg.Done()
-			d.certLoop(ctx, rt.tls)
-		}()
+			d.certLoop(ctx, l)
+		}(rt.tls)
 	}
 	return nil
+}
+
+// openWaiting opens the addresses of the API once a configuration has the
+// values of the console for them. When it cannot, the API stays off the
+// network and the next reload tries again.
+func (rt *apiRuntime) openWaiting(ctx context.Context, d *daemon) {
+	rt.listen = apiListenOf(d.cfg)
+	rt.cancel() // nothing runs on it: only an open address does
+	ctx, rt.cancel = context.WithCancel(ctx)
+	if err := rt.openTCP(ctx, d); err != nil {
+		d.log.Error("the API is not open on TCP; the next reload tries again", "err", err)
+		d.events.Emit(events.Event{Event: events.ConfigReload, Level: events.LevelHigh, Data: map[string]any{"ok": false, "errors": []string{"the API is not open on TCP: " + err.Error()}}})
+		return
+	}
+	d.state.apiWaits.Store(false)
+	rt.opened(d.cfg)
 }
 
 // buildTLS returns the API TLS configuration: the built-in CA (tls.builtin),
@@ -520,9 +565,16 @@ func (rt *apiRuntime) tlsOptions(d *daemon) (tlsutil.Options, bool) {
 // reconfigure applies the reloaded [api] tokens, scopes, limits and
 // metrics settings and reads the files of the certificate and of
 // client_ca again; other listener changes need a restart (Stage 12).
-func (rt *apiRuntime) reconfigure(d *daemon) {
-	if err := rt.srv.Configure(d.cfg.API, d.opts.Secrets); err != nil {
-		d.log.Error("api tokens not reloaded, keeping the previous ones", "err", err)
+//
+// ctx is the one the core runs with: the addresses that waited for the
+// values of the console open on it.
+func (rt *apiRuntime) reconfigure(ctx context.Context, d *daemon) {
+	rt.srv.Apply(d.apiAuth)
+	if d.state.apiWaits.Load() {
+		if !d.console.waitsAPI {
+			rt.openWaiting(ctx, d)
+		}
+		return
 	}
 	if rt.tls != nil {
 		o, _ := rt.tlsOptions(d)

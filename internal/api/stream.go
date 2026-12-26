@@ -12,8 +12,9 @@ import (
 
 // handleStream serves GET /v1/events/stream (SSE). The id of every event is
 // its seq; a client that reconnects with Last-Event-ID (or ?after=) gets
-// every record after it that the ring buffer still holds.
-func (s *Server) handleStream(w http.ResponseWriter, r *http.Request, _ *call) {
+// every record after it that the ring buffer still holds. The stream ends
+// when the configuration no longer admits its token, scope or address.
+func (s *Server) handleStream(w http.ResponseWriter, r *http.Request, c *call) {
 	if r.URL.Query().Has("since") {
 		writeError(w, http.StatusBadRequest, "bad_request", "the stream takes the sequence number of an event as after or Last-Event-ID")
 		return
@@ -43,8 +44,17 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request, _ *call) {
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	st := &streamer{w: w, rc: http.NewResponseController(w), bus: s.o.Bus, types: eventFilter(r), last: last}
+	var auth *authState // the one that admitted the stream last
+	st.admitted = func() bool {
+		now := s.auth.Load()
+		if now != auth && !now.admits(c) {
+			return false
+		}
+		auth = now
+		return true
+	}
 	_ = st.rc.SetWriteDeadline(time.Time{}) //nolint:errcheck // unsupported writers keep the server deadline
-	if !st.backfill(0) {
+	if !st.admitted() || !st.backfill(0) {
 		return
 	}
 	tick := time.NewTicker(s.o.Heartbeat)
@@ -54,6 +64,10 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request, _ *call) {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-auth.replaced:
+			if !st.admitted() {
+				return
+			}
 		case <-tick.C:
 			if !st.ping() {
 				return
@@ -81,6 +95,11 @@ type streamer struct {
 	bus   *events.Bus
 	types map[string]bool
 	last  uint64
+
+	// admitted tells whether the configuration in force admits the stream;
+	// it is asked before every record, so nothing goes to a token taken
+	// away. Nil: nobody asks.
+	admitted func() bool
 }
 
 // send writes rec unless it was sent already or is filtered out.
@@ -91,6 +110,9 @@ func (st *streamer) send(rec events.Record) bool {
 	st.last = rec.Seq
 	if !keep(st.types, rec) {
 		return true
+	}
+	if st.admitted != nil && !st.admitted() {
+		return false
 	}
 	// text/event-stream: seq, an event kind constant and the record JSON.
 	_, err := fmt.Fprintf(st.w, "id: %d\nevent: %s\ndata: %s\n\n", rec.Seq, rec.Event, rec.JSON())

@@ -105,10 +105,28 @@ func New(o Options) *Notifier {
 	return &Notifier{o: o, log: o.Logger, ctx: ctx, cancel: cancel, ready: make(chan struct{}), last: map[string]time.Time{}, attacks: map[string]time.Time{}}
 }
 
-// Configure builds the channels of cfg and replaces the current ones. On
-// an error nothing changes. Replaced channels deliver what they already
-// queued; a pending digest moves to the new channel of the same name.
-func (n *Notifier) Configure(cfg config.Notify) error {
+// Settings are [notify] of a configuration read and checked, its channels
+// made: Apply puts them in force, Discard gives them up.
+type Settings struct {
+	cfg      config.Notify
+	channels []*channel
+	used     bool
+}
+
+// Discard closes the channels of settings that were not applied.
+func (s *Settings) Discard() {
+	if s == nil || s.used {
+		return
+	}
+	s.used = true
+	for _, ch := range s.channels {
+		ch.snd.close()
+	}
+}
+
+// Prepare builds the channels of cfg; the notifier goes on as it is. The
+// settings need Apply or Discard.
+func (n *Notifier) Prepare(cfg config.Notify) (*Settings, error) {
 	built := make([]*channel, 0, len(cfg.Channels))
 	for i := range cfg.Channels {
 		ch, err := n.build(cfg.Channels[i])
@@ -116,18 +134,37 @@ func (n *Notifier) Configure(cfg config.Notify) error {
 			for _, b := range built {
 				b.snd.close()
 			}
-			return fmt.Errorf("notify.channel[%d] %q: %w", i, cfg.Channels[i].Name, err)
+			return nil, fmt.Errorf("notify.channel[%d] %q: %w", i, cfg.Channels[i].Name, err)
 		}
 		built = append(built, ch)
 	}
+	return &Settings{cfg: cfg, channels: built}, nil
+}
+
+// Configure is Prepare and Apply. On an error nothing changes.
+func (n *Notifier) Configure(cfg config.Notify) error {
+	s, err := n.Prepare(cfg)
+	if err != nil {
+		return err
+	}
+	return n.Apply(s)
+}
+
+// Apply replaces the current channels with those of s; it fails only once
+// the notifier is closed. Replaced channels deliver what they already
+// queued; a pending digest moves to the new channel of the same name.
+func (n *Notifier) Apply(s *Settings) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if s.used {
+		return nil
+	}
 	if n.closeCalled {
-		for _, b := range built {
-			b.snd.close()
-		}
+		s.Discard()
 		return errors.New("notify: closed")
 	}
+	s.used = true
+	cfg, built := s.cfg, s.channels
 	old := map[string]*channel{}
 	for _, ch := range n.channels {
 		old[ch.name] = ch

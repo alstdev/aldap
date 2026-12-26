@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.112.0]
+- **API, incompatible: a token with `dir:write` alone gets `id`, `dn` and `version` in answer to a change of the own directory** (`/v1/dir`; `name` and `version` for a custom field). A token that has `dir:read` as well gets the whole entry as before; the card of a user is then written to the log of actions with personal data. A `PATCH` that names no field is `400`.
+- **A core whose second key half is in a Keyholder puts the values of the console in force by itself once the store opens.** Until then the API accepts no token over the network when the console has a value for the tokens, and does not open its addresses when the console has a value for them or for their protection; it needs no restart afterwards. The event `config_reload` and the console name what waits.
+- **A reload checks every token before it takes the configuration**: one that cannot be used refuses it and names the key, and the running configuration stays whole, receivers of events and notifications included.
+- **An open stream of events ends with its token**, and connections of an application end when the password of its technical login changes. The application signs in again.
+- A reload that was asked for is finished also when the client goes away meanwhile.
+- **A receiver of events that does not answer holds up neither a reload nor a stop.** At a stop the file of events and the seal of the logs come first; syslog, webhooks and notifications have 10 seconds after that. The units and the compose examples allow 60 seconds for a stop.
+- **What to check during the update:**
+  - a script that changes the own directory and reads the answer: give its token `dir:read` as well, or read only `id`, `dn` and `version`;
+  - a Keyholder and a value of the console for `[api]`: run `aldapctl store unlock` on the server, not with a token over the network;
+  - a unit or a compose file of your own: allow `server.shutdown_timeout` and 20 seconds more for a stop (`TimeoutStopSec`, `stop_grace_period`, `--stop-timeout`).
+
 ## [0.111.0]
 - **People of two generic directories never share a password, 2FA or a role in the panel.** When two of them have the same value of `id_attribute`, or the same DN, neither has records in Insigno, and the alert «Account records without an owner» names the directories. Once the values differ, each has records of the own.
 - **`aldap check` refuses two generic directories without `id_attribute`** whose `base_dn`, or a base of their profiles, is the same or inside the other one (`vault`), and warns about them in `proxy` with `[store]`. Two `[[upstream]]` entries that name a server in common are one directory and stay allowed.

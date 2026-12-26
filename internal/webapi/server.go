@@ -588,6 +588,21 @@ func sleep(ctx context.Context, d time.Duration) {
 // state stays on error. Sessions of the emergency administrator end when
 // its name, hash or secret changes.
 func (s *Server) Configure(w config.Web, rl config.Ratelimit, codes config.TOTP, res SecretResolver) error {
+	set, err := Prepare(w, rl, codes, res)
+	if err != nil {
+		return err
+	}
+	s.Apply(set)
+	return nil
+}
+
+// AuthSettings are the checked settings of [web], ready for Apply.
+type AuthSettings struct{ state *state }
+
+// Prepare reads and checks what Configure installs and puts nothing in
+// force: a configuration with a value that cannot be used is refused before
+// it serves (SPEC §3.6). The error names the key, never a value.
+func Prepare(w config.Web, rl config.Ratelimit, codes config.TOTP, res SecretResolver) (*AuthSettings, error) {
 	st := &state{
 		tolerance: codes.Tolerance,
 		idle:      w.Admin.SessionIdle.D(), full: w.Admin.SessionMax.D(), stepUp: w.Admin.StepUpAfter.D(), proof: w.Admin.SessionProof.D(), permitMax: w.Admin.PermitMax.D(),
@@ -601,23 +616,23 @@ func (s *Server) Configure(w config.Web, rl config.Ratelimit, codes config.TOTP,
 		cc := &w.Clients[i]
 		v, _, err := res.Resolve(cc.TokenSource())
 		if err != nil {
-			return fmt.Errorf("web.client[%d].token: %w", i, err)
+			return nil, fmt.Errorf("web.client[%d].token: %w", i, err)
 		}
 		tok := strings.TrimSpace(v.Reveal())
 		v.Wipe()
 		if len(tok) < MinTokenBytes {
-			return fmt.Errorf("web.client[%d].token: must be at least %d bytes", i, MinTokenBytes)
+			return nil, fmt.Errorf("web.client[%d].token: must be at least %d bytes", i, MinTokenBytes)
 		}
 		c := client{name: cc.Name, role: cc.Role, sum: sha256.Sum256([]byte(tok))}
 		for j := range st.clients {
 			if subtle.ConstantTimeCompare(st.clients[j].sum[:], c.sum[:]) == 1 {
-				return fmt.Errorf("web.client[%d].token: same value as web.client[%d] (%q); every token must be distinct", i, j, st.clients[j].name)
+				return nil, fmt.Errorf("web.client[%d].token: same value as web.client[%d] (%q); every token must be distinct", i, j, st.clients[j].name)
 			}
 		}
 		for _, cidr := range cc.AllowCIDRs {
 			p, err := netip.ParsePrefix(cidr)
 			if err != nil {
-				return fmt.Errorf("web.client[%d].allow_cidrs: %w", i, err)
+				return nil, fmt.Errorf("web.client[%d].allow_cidrs: %w", i, err)
 			}
 			c.nets = append(c.nets, p.Masked())
 		}
@@ -626,10 +641,17 @@ func (s *Server) Configure(w config.Web, rl config.Ratelimit, codes config.TOTP,
 	if w.Admin.EmergencySet() {
 		em, err := loadEmergency(&w.Admin, res)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		st.emergency = em
 	}
+	return &AuthSettings{state: st}, nil
+}
+
+// Apply puts the settings in force. Sessions of the emergency administrator
+// end when its name, hash or secret changed.
+func (s *Server) Apply(set *AuthSettings) {
+	st := set.state
 	old := s.state.Swap(st)
 	if old != nil && old.emergency != nil && (st.emergency == nil || st.emergency.print != old.emergency.print) {
 		s.emu.Lock()
@@ -649,7 +671,6 @@ func (s *Server) Configure(w config.Web, rl config.Ratelimit, codes config.TOTP,
 			}
 		}()
 	}
-	return nil
 }
 
 // loadEmergency resolves and checks the three values of the emergency

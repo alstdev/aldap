@@ -22,9 +22,11 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/appstore"
+	"aldap/internal/cfgstore"
 	"aldap/internal/changes"
 	"aldap/internal/config"
 	"aldap/internal/secret"
+	"aldap/internal/store"
 	"aldap/internal/webapi"
 )
 
@@ -40,6 +42,10 @@ type consoleState struct {
 	// left are the values left out alone, each group with its reason; the
 	// others apply.
 	left []leftOut
+	// waits: the store was locked, and the console holds values the file
+	// lets apply. None applies until the store opens, which invalid says.
+	// waitsAPI: one of them may be of a key of the API read at the start.
+	waits, waitsAPI bool
 }
 
 // leftOut is a group of values of the console that does not apply while
@@ -92,10 +98,10 @@ type consoleSet struct {
 	hash func(name string) (string, error)
 }
 
-// consoleValues reads the values of the console; ok is false without a
-// store, while it is locked and when it keeps none.
+// consoleValues reads the applications of the console and its changes of
+// applications; ok is false without a store and when it keeps none.
 func consoleValues(v *vaultState) (set consoleSet, ok bool, err error) {
-	if v == nil || v.apps == nil || v.Locked() {
+	if v == nil || v.apps == nil {
 		return consoleSet{}, false, nil
 	}
 	if set.apps, err = v.apps.Apps(); err != nil {
@@ -116,8 +122,12 @@ func consoleValues(v *vaultState) (set consoleSet, ok bool, err error) {
 // checks. The values of level 3 go on the file first (SPEC §33.6), the
 // applications and the values of §32.11 on top.
 //
-// The values of the groups of left stay out.
+// The values of the groups of left stay out. While the store is locked no
+// value can be read (heldBack).
 func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, log *slog.Logger, left []leftOut) (cfg *config.Config, st consoleState) {
+	if v != nil && v.Locked() {
+		return heldBack(file, v, log)
+	}
 	st.file, st.left = file, left
 	values, err := levelValues(file, v, log)
 	maps.DeleteFunc(values, func(key, _ string) bool { return isLeft(left, key) })
@@ -156,11 +166,92 @@ func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, l
 	return merged, st
 }
 
+// heldBack is applyConsole while the store is locked. The names of what the
+// console holds are readable, its values are not: the file applies without
+// them, but the API gives nobody more than the console may have left (SPEC
+// §33.6). With a value for its tokens no token of the file opens it; the
+// same holds for a value of a key read at the start, for which startConsole
+// keeps the API off the network.
+func heldBack(file *config.Config, v *vaultState, log *slog.Logger) (cfg *config.Config, st consoleState) {
+	st.file = file
+	keys, apps, err := heldNames(file, v)
+	switch {
+	case err != nil:
+		log.Error("the names of the values of the console cannot be read", "err", err)
+		st.invalid = "the store is locked, and the names of the values of the console cannot be read"
+		st.waitsAPI = true
+	case len(keys)+len(apps) == 0:
+		return file, st
+	default:
+		st.invalid = "the store is locked: until it opens, the configuration file applies without the values the console holds for " + shortList(slices.Concat(keys, apps))
+		st.waitsAPI = slices.ContainsFunc(keys, apiStartKey)
+	}
+	st.waits = true
+	if !st.waitsAPI && !slices.Contains(keys, keyTokens) {
+		return file, st
+	}
+	st.invalid += "; the API accepts no token over the network until then"
+	closed := *file
+	closed.API.Tokens = nil
+	return &closed, st
+}
+
+// keyTokens is the key of the tokens of the API.
+const keyTokens = "api.token"
+
+// maxShown bounds the names one message lists.
+const maxShown = 20
+
+// shortList joins the first names and counts the others.
+func shortList(names []string) string {
+	if len(names) <= maxShown {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:maxShown], ", "), len(names)-maxShown)
+}
+
+// heldNames names what the console holds in a locked store and the file
+// lets apply: the keys of the configuration, and the applications of the
+// console or changed there.
+func heldNames(file *config.Config, v *vaultState) (keys, apps []string, err error) {
+	if v.cfgs != nil && !file.Web.Admin.ConsoleReadOnly {
+		records, err := v.st.Keys(store.BucketConsoleConfig)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, r := range records {
+			key, ok := cfgstore.ValueKey(r)
+			if !ok {
+				continue
+			}
+			if _, err := file.ConsoleKey(key); err == nil {
+				keys = append(keys, key)
+			}
+		}
+	}
+	if v.apps != nil {
+		records, err := v.st.Keys(store.BucketConsoleApps)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, r := range records {
+			name, edit, ok := appstore.AppName(r)
+			if !ok || edit && (file.Profiles[name] == nil || !file.ConsoleMayEdit(name)) || !edit && !file.ConsoleMayCreate() {
+				continue
+			}
+			if name = "profile." + name; !slices.Contains(apps, name) {
+				apps = append(apps, name)
+			}
+		}
+	}
+	return keys, apps, nil
+}
+
 // levelValues reads the values of the console of level 3 that the file
 // lets apply: none with console_read_only, none of a key the file no
 // longer lets the console set; such a value is kept, not removed.
 func levelValues(file *config.Config, v *vaultState, log *slog.Logger) (map[string]string, error) {
-	if v == nil || v.cfgs == nil || v.Locked() || file.Web.Admin.ConsoleReadOnly {
+	if v == nil || v.cfgs == nil || file.Web.Admin.ConsoleReadOnly {
 		return nil, nil
 	}
 	stored, err := v.cfgs.Values()
@@ -350,6 +441,9 @@ func fingerprint(items []webapi.Unapplied) string {
 // unapplied lists the values kept in the store that do not apply.
 func (c *controller) unapplied(d *daemon) ([]webapi.Unapplied, error) {
 	v := d.state.vault
+	if d.console.waits {
+		return []webapi.Unapplied{{Kind: webapi.UnappliedLocked, Detail: d.console.invalid}}, nil
+	}
 	if v == nil || v.Locked() {
 		return nil, nil
 	}
@@ -1178,20 +1272,33 @@ func (d *daemon) appConsole(name string) webapi.AppConsole {
 // console once the store is unlocked.
 const consoleReloadTimeout = time.Minute
 
-// watchUnlock makes the controller reload once the store is unlocked
-// and keeps values of the console: before, the file applied alone.
+// watchUnlock makes the controller reload once the store opens and the
+// console holds values: before, the file applied without them.
 func (c *controller) watchUnlock(v *vaultState) {
-	f := func() {
-		if _, ok, err := consoleValues(v); err != nil || !ok {
-			return
-		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), consoleReloadTimeout)
-			defer cancel()
-			if err := c.Reload(ctx); err != nil {
-				c.daemon().log.Error("the values of the console are not applied after the unlock", "err", err)
-			}
-		}()
-	}
+	f := c.applyWaiting
 	v.onUnlock.Store(&f)
+	c.applyWaiting() // the store may have opened since the daemon was built
+}
+
+// applyWaiting reloads when the daemon in force was built while the store
+// was locked, the store is open now and the console holds values. It runs
+// after the unlock and after a reload, whichever comes last.
+func (c *controller) applyWaiting() {
+	waits := func() bool {
+		d := c.daemon()
+		return d.console.waits && !d.state.vault.Locked()
+	}
+	if !waits() {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), consoleReloadTimeout)
+		defer cancel()
+		if !waits() {
+			return // another reload applied them
+		}
+		if err := c.Reload(ctx); err != nil {
+			c.daemon().log.Error("the values of the console are not applied after the unlock", "err", err)
+		}
+	}()
 }

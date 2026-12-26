@@ -32,7 +32,8 @@ wiring in `cmd/aldap/control.go`.
 
 - Scopes: `events:read`, `locks:read`, `locks:write`, `status:read`, `dir:read`, `dir:write`, `admin`;
   **`admin` implies every scope**. `dir:write` does not include `dir:read`: a token that changes the own
-  directory and reads it back has both.
+  directory and reads it back has both. With `dir:write` alone every change answers only which entry it
+  is («Own directory» below).
 - A scope is not a role of the console: it opens everything it names, `events:read` every event, the ones
   about the server included. A token is for a system or for an administrator of the server; a person whose
   role in the console is lower than `admin` works in the console (SPEC §42.1).
@@ -174,8 +175,12 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
   `entryUUID` of a unit; present and empty = the root), `?limit=` (default and at most 1000) and
   `?offset=`, `?deleted=` (`false` by default: entries not marked for deletion; `true`: only
   marked ones; `any`: both). Every list answers `{"items": […], "total": N}`.
-- `POST` creates (`201`, the entry); `PATCH` sends only the fields it changes, an empty value
-  clears an optional field; `"version"` in the body, or `?version=` for `DELETE`, refuses the call
+- Every change answers `id`, `dn` and `version` of the entry (`name` and `version` of a custom field).
+  A token that also has `dir:read`, `admin` or the IPC socket gets the whole entry; the card of a user is
+  then an entry of the log of actions with personal data, as when it is read, and when that cannot be
+  written the answer is the short one.
+- `POST` creates (`201`); `PATCH` sends only the fields it changes, an empty value
+  clears an optional field, a body that names no field is `400 bad_request`; `"version"` in the body, or `?version=` for `DELETE`, refuses the call
   with `409 changed` when the entry was changed in between. A unit is deleted only when empty
   (`409 not_empty`); a move into its own subtree or a group cycle is `409 cycle`. A unit that is the
   search base of a profile, or holds one, is not renamed, moved or deleted (`409 in_use`, the
@@ -200,7 +205,7 @@ SPEC §25, §29.2; docs/standalone.md. `{id}` is the `entryUUID` of the entry.
   `"count"`; the same call with `"confirm": <count>` in the body (`?confirm=<count>` for `DELETE`)
   runs it. A count that no longer matches is asked again.
 - Deletion (SPEC §25.9): `DELETE /v1/dir/users/{id}` and `DELETE /v1/dir/groups/{id}` mark the
-  entry for deletion and answer it with `"deleted"` (the time); `?version=` works as for a change.
+  entry for deletion (`"deleted"` of the entry is the time); `?version=` works as for a change.
   A marked entry is read by its `{id}` and listed with `?deleted=true|any`; it is not changed and
   not added as a member (`409 deleted`). `POST …/{id}/restore` brings it back (`409 not_deleted`
   when it is not marked). The group `directory.posix.primary_group` is not marked
@@ -442,6 +447,10 @@ and a `: ping` comment every 15 s. A client that reconnects with `Last-Event-ID:
 `N+1…` from the ring buffer first, then live records, without gaps or duplicates. When the client lags and
 its queue overflows, the missing records are read back from the ring buffer by `seq`. Records older than
 the buffer are lost; compare the first `id` with `N+1` to detect that.
+
+The stream lasts as long as its token opens it: a reload that removes or replaces the token, takes
+`events:read` from it or closes it to the address of the client ends the stream at once, with no event
+after that. A client that connects again is refused like any other.
 
 ### Indicators
 

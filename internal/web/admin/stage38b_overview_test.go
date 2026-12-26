@@ -42,6 +42,19 @@ func TestStage38b_PlainPinned(t *testing.T) {
 	e.hasNot(r, "console.pinned.invalid")
 }
 
+// TestStage38f_LockedPinned: values of the console that wait for the store
+// have a text of their own.
+func TestStage38f_LockedPinned(t *testing.T) {
+	t.Parallel()
+	e := consoleEnv(t, core.RoleAdmin)
+	e.core.set(func(f *fakeCore) {
+		f.con.info.Notice = &core.ConsoleNotice{Fingerprint: "abc123", Items: []core.Unapplied{{Kind: core.UnappliedLocked, Detail: "x"}}}
+	})
+	r := e.get(pathHome)
+	e.has(r, "console.pinned.locked")
+	e.hasNot(r, "console.pinned.invalid")
+}
+
 // TestStage38b_WindowsOnOverview: an administrator of a core on Windows
 // always sees that it is experimental and cannot close the line; on the
 // other systems it is absent (SPEC §42.10).

@@ -20,12 +20,22 @@ const MinTokenBytes = 32
 // maxBuckets bounds the per-client rate-limit table.
 const maxBuckets = 10000
 
-// authState is the token and limit configuration; Configure swaps it.
+// authState is the token and limit configuration; Apply swaps it.
 type authState struct {
 	tokens         []token
 	metricsEnabled bool
 	metricsPublic  bool
 	buckets        *buckets
+	// replaced is closed once another state is in force: the open streams
+	// check their token again.
+	replaced chan struct{}
+}
+
+// AuthSettings are the checked tokens, limits and metrics settings of [api],
+// ready for Apply.
+type AuthSettings struct {
+	auth       *authState
+	maxStreams int64
 }
 
 type token struct {
@@ -40,29 +50,48 @@ type SecretResolver interface {
 	Resolve(secret.Source) (secret.Value, []secret.Warning, error)
 }
 
-// Configure installs the tokens, scopes, allow_cidrs, rate limit and
-// metrics settings of [api]; the previous state stays on error.
+// Configure is Prepare and Apply; the previous state stays on error.
 func (s *Server) Configure(a config.API, res SecretResolver) error {
+	set, err := Prepare(a, res)
+	if err != nil {
+		return err
+	}
+	s.Apply(set)
+	return nil
+}
+
+// Apply puts the tokens, scopes, allow_cidrs, rate limit and metrics
+// settings in force. A stream opened with a token that is refused now ends.
+func (s *Server) Apply(set *AuthSettings) {
+	st := *set.auth
+	st.replaced = make(chan struct{})
+	s.maxStreams.Store(set.maxStreams)
+	close(s.auth.Swap(&st).replaced)
+}
+
+// Prepare reads and checks the tokens of [api] and puts nothing in force:
+// a configuration with a token that cannot be used is refused before it
+// serves (SPEC §3.6). The error names the key, never a value.
+func Prepare(a config.API, res SecretResolver) (*AuthSettings, error) {
 	st := &authState{metricsEnabled: a.Metrics.Enabled, metricsPublic: a.Metrics.Public, buckets: newBuckets(a.RateLimitRPS)}
+	set := &AuthSettings{auth: st, maxStreams: DefaultMaxStreams}
 	if a.MaxStreams > 0 {
-		s.maxStreams.Store(int64(a.MaxStreams))
-	} else {
-		s.maxStreams.Store(DefaultMaxStreams)
+		set.maxStreams = int64(a.MaxStreams)
 	}
 	for i := range a.Tokens {
 		tc := &a.Tokens[i]
 		v, _, err := res.Resolve(tc.TokenSource())
 		if err != nil {
-			return fmt.Errorf("api.token[%d].token: %w", i, err)
+			return nil, fmt.Errorf("api.token[%d].token: %w", i, err)
 		}
 		if len(v.Reveal()) < MinTokenBytes {
-			return fmt.Errorf("api.token[%d].token: must be at least %d bytes", i, MinTokenBytes)
+			return nil, fmt.Errorf("api.token[%d].token: must be at least %d bytes", i, MinTokenBytes)
 		}
 		t := token{name: tc.Name, sum: sha256.Sum256(v.Bytes()), scopes: map[string]bool{}}
 		v.Wipe()
 		for j := range st.tokens {
 			if subtle.ConstantTimeCompare(st.tokens[j].sum[:], t.sum[:]) == 1 {
-				return fmt.Errorf("api.token[%d].token: same value as api.token[%d] (%q); every token must be distinct", i, j, st.tokens[j].name)
+				return nil, fmt.Errorf("api.token[%d].token: same value as api.token[%d] (%q); every token must be distinct", i, j, st.tokens[j].name)
 			}
 		}
 		for _, sc := range tc.Scopes {
@@ -71,14 +100,13 @@ func (s *Server) Configure(a config.API, res SecretResolver) error {
 		for _, c := range tc.AllowCIDRs {
 			p, err := netip.ParsePrefix(c)
 			if err != nil {
-				return fmt.Errorf("api.token[%d].allow_cidrs: %w", i, err)
+				return nil, fmt.Errorf("api.token[%d].allow_cidrs: %w", i, err)
 			}
 			t.nets = append(t.nets, p.Masked())
 		}
 		st.tokens = append(st.tokens, t)
 	}
-	s.auth.Store(st)
-	return nil
+	return set, nil
 }
 
 // bearer extracts the token of an Authorization: Bearer header.
@@ -97,7 +125,11 @@ func (st *authState) match(presented string) *token {
 	if presented == "" {
 		return nil
 	}
-	sum := sha256.Sum256([]byte(presented))
+	return st.matchSum(sha256.Sum256([]byte(presented)))
+}
+
+// matchSum is match for the hash of a token.
+func (st *authState) matchSum(sum [sha256.Size]byte) *token {
 	found := -1
 	for i := range st.tokens {
 		if subtle.ConstantTimeCompare(sum[:], st.tokens[i].sum[:]) == 1 {
@@ -108,6 +140,16 @@ func (st *authState) match(presented string) *token {
 		return nil
 	}
 	return &st.tokens[found]
+}
+
+// admits reports whether a call that was let in would be let in now, with
+// its token, scope and address. The IPC socket has no token.
+func (st *authState) admits(c *call) bool {
+	if c.kind == kindIPC {
+		return true
+	}
+	t := st.matchSum(c.sum)
+	return t != nil && t.allowedFrom(c.ip) && t.has(c.route.Scope)
 }
 
 // has reports whether the token opens a call of scope. The scope admin opens

@@ -4,9 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"log/slog"
+	"maps"
 	"os"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -31,7 +32,14 @@ type Options struct {
 	Logger       *slog.Logger
 	// Metrics counts emitted and dropped records (nil = none).
 	Metrics *metrics.Metrics
+	// Drain bounds how long a sink that is flushed or closed may take to
+	// deliver what is queued (default 10 seconds).
+	Drain time.Duration
 }
+
+// defaultDrain is the default of Options.Drain, the time notifications
+// have as well.
+const defaultDrain = 10 * time.Second
 
 // RecordSink receives wrapped records in batches from the bus. Write is
 // called from the sink's own goroutine; a returned error counts the batch
@@ -55,6 +63,9 @@ type SinkOptions struct {
 	// no wait); a partial batch is written after BatchInterval.
 	BatchSize     int
 	BatchInterval time.Duration
+	// Remote marks a sink that delivers over the network: nothing on the
+	// machine waits for it.
+	Remote bool
 }
 
 // Bus is the process-wide event hub: it wraps events into records, keeps
@@ -76,10 +87,16 @@ type Bus struct {
 	n     int
 	sinks []*runner
 	subs  map[*Subscription]struct{}
-	// dropped accumulates the counters of sinks that were replaced.
+	// leaving are the replaced sinks that still get what is queued for
+	// them; dropped accumulates the counters of the ones that ended.
+	leaving map[*runner]struct{}
 	dropped map[string]uint64
 	// connected: the bus had its first sinks (SetSinks).
 	connected bool
+
+	// ending is closed once the process stops.
+	ending  chan struct{}
+	endOnce sync.Once
 }
 
 // rules are what of [events] applies to every event.
@@ -113,7 +130,10 @@ func NewBus(o Options) *Bus {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
-	b := &Bus{o: o, log: o.Logger, limit: o.BufferSize, ring: make([]Record, 0, min(o.BufferSize, 1024)), subs: map[*Subscription]struct{}{}, dropped: map[string]uint64{}}
+	if o.Drain <= 0 {
+		o.Drain = defaultDrain
+	}
+	b := &Bus{o: o, log: o.Logger, limit: o.BufferSize, ring: make([]Record, 0, min(o.BufferSize, 1024)), subs: map[*Subscription]struct{}{}, leaving: map[*runner]struct{}{}, dropped: map[string]uint64{}, ending: make(chan struct{})}
 	b.rules.Store(&rules{include: set(o.Include), exclude: set(o.Exclude), hash: o.HashAccounts, salt: o.Salt})
 	return b
 }
@@ -332,23 +352,29 @@ func (s *Subscription) Close() {
 
 // AddSink attaches a sink with its own queue and goroutine.
 func (b *Bus) AddSink(sink RecordSink, o SinkOptions) {
-	r := newRunner(sink, o, b.log, b.o.Metrics)
+	r := newRunner(sink, o, b.log, b.o.Metrics, b.ending)
 	b.mu.Lock()
 	b.sinks = append(b.sinks, r)
 	b.mu.Unlock()
 }
 
-// SetSinks replaces the sinks; the previous ones are flushed and closed.
-// The first sinks get what the bus holds already: an event of the start,
-// sent before the sinks were connected, is not missing in the logs.
+// SetSinks replaces the sinks. The previous ones get what is queued for
+// them within Options.Drain, and what is left then counts as lost: a local
+// sink is waited for, so that the lines of a file stay in order, a remote
+// one gets the rest in the background. The first sinks get what the bus
+// holds already: an event of the start, sent before the sinks were
+// connected, is not missing in the logs.
 func (b *Bus) SetSinks(sinks []SinkSpec) {
 	rs := make([]*runner, 0, len(sinks))
 	for _, s := range sinks {
-		rs = append(rs, newRunner(s.Sink, s.Options, b.log, b.o.Metrics))
+		rs = append(rs, newRunner(s.Sink, s.Options, b.log, b.o.Metrics, b.ending))
 	}
 	b.mu.Lock()
 	old := b.sinks
 	b.sinks = rs
+	for _, r := range old {
+		b.leaving[r] = struct{}{}
+	}
 	var early []Record
 	if !b.connected && len(rs) > 0 {
 		b.connected = true
@@ -363,13 +389,24 @@ func (b *Bus) SetSinks(sinks []SinkSpec) {
 		}
 	}
 	for _, r := range old {
-		r.close()
+		go b.retire(r)
 	}
-	b.mu.Lock()
 	for _, r := range old {
-		b.dropped[r.o.Name] += r.dropped.Load()
+		if !r.o.Remote {
+			r.wait()
+		}
 	}
-	b.mu.Unlock()
+}
+
+// retire closes a runner the bus no longer feeds and keeps its count of
+// lost records.
+func (b *Bus) retire(r *runner) {
+	r.close(b.o.Drain)
+	<-r.done
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.leaving, r)
+	b.dropped[r.o.Name] += r.dropped.Load()
 }
 
 // SinkSpec pairs a sink with its delivery options.
@@ -387,6 +424,9 @@ func (b *Bus) Dropped() map[string]uint64 {
 	for k, v := range b.dropped {
 		out[k] = v
 	}
+	for r := range b.leaving {
+		out[r.o.Name] += r.dropped.Load()
+	}
 	for _, r := range b.sinks {
 		out[r.o.Name] += r.dropped.Load()
 	}
@@ -394,189 +434,47 @@ func (b *Bus) Dropped() map[string]uint64 {
 }
 
 // Flush blocks until every record emitted so far has been handed to the
-// sinks (written, or dropped by a failing sink).
+// sinks (written, or dropped by a failing sink), at most for Options.Drain.
 func (b *Bus) Flush() {
+	b.flush(func(*runner) bool { return true })
+}
+
+// FlushLocal is Flush for the sinks on the machine: the file and the
+// standard output. A receiver that is down does not hold it.
+func (b *Bus) FlushLocal() {
+	b.flush(func(r *runner) bool { return !r.o.Remote })
+}
+
+func (b *Bus) flush(which func(*runner) bool) {
 	b.mu.Lock()
 	sinks := b.sinks
 	b.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), b.o.Drain)
+	defer cancel()
+	var wg sync.WaitGroup
 	for _, r := range sinks {
-		r.flush()
+		if which(r) {
+			wg.Go(func() { r.flush(ctx) })
+		}
 	}
+	wg.Wait()
 }
 
-// Close flushes and closes every sink.
+// Ending says that the process stops: from now on nothing waits for room
+// in a full queue, whatever on_overflow says.
+func (b *Bus) Ending() {
+	b.endOnce.Do(func() { close(b.ending) })
+}
+
+// Close closes every sink, the ones replaced before too. What is queued
+// is delivered within Options.Drain, the rest counts as lost.
 func (b *Bus) Close() {
+	b.Ending()
+	b.mu.Lock()
+	all := append(slices.Collect(maps.Keys(b.leaving)), b.sinks...)
+	b.mu.Unlock()
 	b.SetSinks(nil)
-}
-
-// runner feeds one sink from a bounded queue.
-type runner struct {
-	o       SinkOptions
-	sink    RecordSink
-	kinds   map[string]bool
-	ch      chan Record
-	dropped atomic.Uint64
-	log     *slog.Logger
-	done    chan struct{}
-	once    sync.Once
-	// mu guards closed: offer holds it shared so close never races a send.
-	mu     sync.RWMutex
-	closed bool
-	m      *metrics.Metrics
-}
-
-func newRunner(sink RecordSink, o SinkOptions, log *slog.Logger, m *metrics.Metrics) *runner {
-	if o.QueueSize <= 0 {
-		o.QueueSize = 10000
+	for _, r := range all {
+		r.wait()
 	}
-	if o.BatchSize <= 0 {
-		o.BatchSize = 1
-	}
-	if o.OnOverflow == "" {
-		o.OnOverflow = "drop_oldest"
-	}
-	r := &runner{o: o, sink: sink, kinds: set(o.Kinds), ch: make(chan Record, o.QueueSize), log: log.With("sink", o.Name), done: make(chan struct{}), m: m}
-	go r.loop()
-	return r
-}
-
-func (r *runner) offer(rec Record) {
-	if r.kinds != nil && !r.kinds[rec.Event] {
-		return
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if r.closed {
-		r.drop(1)
-		return
-	}
-	if r.o.OnOverflow == "block" {
-		r.ch <- rec
-		return
-	}
-	for {
-		select {
-		case r.ch <- rec:
-			return
-		default:
-		}
-		// Full: drop the oldest pending record and retry.
-		select {
-		case <-r.ch:
-			r.drop(1)
-		default:
-		}
-	}
-}
-
-func (r *runner) loop() {
-	defer close(r.done)
-	var batch []Record
-	var timer *time.Timer
-	var timerC <-chan time.Time
-	flush := func() {
-		if timer != nil {
-			timer.Stop()
-			timer, timerC = nil, nil
-		}
-		if len(batch) == 0 {
-			return
-		}
-		if err := r.sink.Write(context.Background(), batch); err != nil {
-			lost := len(batch)
-			if p := (*PartialError)(nil); errors.As(err, &p) {
-				lost -= p.Written
-			}
-			r.drop(lost)
-			r.log.Warn("event sink write failed", "records", lost, "err", err)
-		}
-		batch = nil
-	}
-	for {
-		select {
-		case rec, ok := <-r.ch:
-			if !ok {
-				flush()
-				return
-			}
-			if rec.flush != nil {
-				flush()
-				close(rec.flush)
-				continue
-			}
-			batch = append(batch, rec)
-			if len(batch) >= r.o.BatchSize {
-				flush()
-				continue
-			}
-			if r.o.BatchInterval > 0 {
-				if timerC == nil {
-					timer = time.NewTimer(r.o.BatchInterval)
-					timerC = timer.C
-				}
-				continue
-			}
-			// No interval: take what is already queued, then write.
-			for len(batch) < r.o.BatchSize {
-				select {
-				case more, ok := <-r.ch:
-					if !ok {
-						flush()
-						return
-					}
-					if more.flush != nil {
-						flush()
-						close(more.flush)
-						continue
-					}
-					batch = append(batch, more)
-					continue
-				default:
-				}
-				break
-			}
-			flush()
-		case <-timerC:
-			flush()
-		}
-	}
-}
-
-// drop counts n dropped records.
-func (r *runner) drop(n int) {
-	if n <= 0 {
-		return
-	}
-	r.dropped.Add(uint64(n))
-	r.m.Dropped(r.o.Name, float64(n))
-	if l, ok := r.sink.(interface{ Lost(n int) }); ok {
-		l.Lost(n)
-	}
-}
-
-// flush waits until the records queued before the call are written.
-func (r *runner) flush() {
-	done := make(chan struct{})
-	r.mu.RLock()
-	if r.closed {
-		r.mu.RUnlock()
-		return
-	}
-	r.ch <- Record{flush: done}
-	r.mu.RUnlock()
-	<-done
-}
-
-// close stops the runner after delivering what is queued.
-func (r *runner) close() {
-	r.once.Do(func() {
-		r.mu.Lock()
-		r.closed = true
-		close(r.ch)
-		r.mu.Unlock()
-		<-r.done
-		if err := r.sink.Close(); err != nil {
-			r.log.Warn("event sink close failed", "err", err)
-		}
-	})
 }

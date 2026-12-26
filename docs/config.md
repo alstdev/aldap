@@ -167,7 +167,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `events.webhook[].tls_ca_file` | string |  | CA bundle used to verify the destination, at most 4MiB. |
 | `events.webhook[].allow_plaintext` | bool | `false` | Accept an http:// url of another host (warned, reported as insecure_config). |
 | `events.webhook[].queue_size` | int | `10000` | Pending events kept when the destination is slow. |
-| `events.webhook[].on_overflow` | string | `"drop_oldest"` | drop_oldest or block when the queue is full. |
+| `events.webhook[].on_overflow` | string | `"drop_oldest"` | drop_oldest or block when the queue is full; while the process stops nothing waits. |
 | `notify` | table |  | Human notifications. |
 | `notify.cooldown` | duration | `10m0s` | Minimum interval between notifications with the same (channel, event type, key). |
 | `notify.digest_interval` | duration | `15m0s` | During an attack send a digest at this interval instead of single messages. |

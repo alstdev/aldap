@@ -175,6 +175,18 @@ type Options struct {
 	Hash func(pw []byte) (string, error)
 }
 
+// AppName returns the name of the application a record of the bucket is of:
+// one of the console, or one of the file the console changed (edit). ok is
+// false for any other record. The keys of records are readable while the
+// store is locked.
+func AppName(record string) (name string, edit, ok bool) {
+	if name, ok = strings.CutPrefix(record, prefixEdit); ok {
+		return name, true, true
+	}
+	name, ok = strings.CutPrefix(record, prefixApp)
+	return name, false, ok
+}
+
 // New returns the service over st.
 func New(st Store, o Options) *Service {
 	s := &Service{st: st, now: o.Now, hash: o.Hash}

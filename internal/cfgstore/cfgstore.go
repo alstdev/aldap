@@ -75,6 +75,11 @@ type Draft struct {
 	Salt string `json:"salt,omitempty"`
 }
 
+// ValueKey returns the key of the configuration a record of the bucket
+// holds a value for; ok is false for any other record. The keys of records
+// are readable while the store is locked.
+func ValueKey(record string) (key string, ok bool) { return strings.CutPrefix(record, prefixValue) }
+
 // SplitKey cuts the record key of a draft, or of the explanations an
 // account closed, before the account; account is "" for a value.
 func SplitKey(key string) (before, account string) {

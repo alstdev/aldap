@@ -14,6 +14,7 @@ package directory
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -275,6 +276,12 @@ type OUInput struct {
 	source string
 }
 
+// Empty reports whether the input names no field of the unit.
+func (in OUInput) Empty() bool {
+	in.Version = nil
+	return in == OUInput{}
+}
+
 // UserInput creates or changes a user. On create UID, SN and Parent are
 // required; CN defaults to the given name and the surname. On change only
 // the fields set change; an empty string or list clears an optional
@@ -310,6 +317,15 @@ type UserInput struct {
 	source        string
 }
 
+// Empty reports whether the input names no field of the user.
+func (in UserInput) Empty() bool {
+	in.Version = nil
+	if len(in.Fields) == 0 {
+		in.Fields = nil
+	}
+	return reflect.ValueOf(in).IsZero()
+}
+
 // GroupInput creates or changes a group. On create CN and Parent are
 // required. Members replaces the members; AddMembers and RemoveMembers
 // change them (entryUUIDs of users and groups). GIDNumber and Fields are
@@ -325,4 +341,16 @@ type GroupInput struct {
 	RemoveMembers []string            `json:"remove_members,omitempty"`
 	Version       *int64              `json:"version,omitempty"`
 	source        string
+}
+
+// Empty reports whether the input names no field of the group.
+func (in GroupInput) Empty() bool {
+	in.Version = nil
+	if len(in.Fields) == 0 {
+		in.Fields = nil
+	}
+	if len(in.AddMembers)+len(in.RemoveMembers) == 0 {
+		in.AddMembers, in.RemoveMembers = nil, nil
+	}
+	return reflect.ValueOf(in).IsZero()
 }

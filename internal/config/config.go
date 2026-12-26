@@ -1172,7 +1172,7 @@ type Webhook struct {
 	TLSCAFile      string        `toml:"tls_ca_file" doc:"CA bundle used to verify the destination, at most 4MiB."`
 	AllowPlaintext bool          `toml:"allow_plaintext" doc:"Accept an http:// url of another host (warned, reported as insecure_config)."`
 	QueueSize      int           `toml:"queue_size" doc:"Pending events kept when the destination is slow."`
-	OnOverflow     string        `toml:"on_overflow" doc:"drop_oldest or block when the queue is full."`
+	OnOverflow     string        `toml:"on_overflow" doc:"drop_oldest or block when the queue is full; while the process stops nothing waits."`
 }
 
 // HMACSecretSource returns the webhook HMAC key source.

@@ -50,6 +50,9 @@ const (
 	// UnappliedInvalid: together with the configuration file the values
 	// of the console fail the checks of aldap check.
 	UnappliedInvalid = "invalid"
+	// UnappliedLocked: the store is locked, so no value of the console
+	// applies until it opens (SPEC §33.6).
+	UnappliedLocked = "locked"
 	// UnappliedPlaintext: the values for the sinks of events and for the
 	// notification channels are left out: one sends without encryption to
 	// another host and does not allow it (SPEC §42.9). The others apply.

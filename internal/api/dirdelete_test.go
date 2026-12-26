@@ -19,15 +19,15 @@ func TestDir_DeleteRestoreBulk(t *testing.T) {
 	people, groups := e.ouID(t, "ou=people,dc=example,dc=org"), e.ouID(t, "ou=groups,dc=example,dc=org")
 	ids := make([]string, 0, 3)
 	for _, uid := range []string{"ann", "bob", "cid"} {
-		w := e.do("POST", "/v1/dir/users", tokDirW, `{"uid":"`+uid+`","sn":"S","parent":"`+people+`"}`)
+		w := e.do("POST", "/v1/dir/users", tokDirRW, `{"uid":"`+uid+`","sn":"S","parent":"`+people+`"}`)
 		ids = append(ids, decode[directory.User](t, w).ID)
 	}
-	g := decode[directory.Group](t, e.do("POST", "/v1/dir/groups", tokDirW, `{"cn":"team","parent":"`+groups+`","members":["`+ids[0]+`"]}`))
+	g := decode[directory.Group](t, e.do("POST", "/v1/dir/groups", tokDirRW, `{"cn":"team","parent":"`+groups+`","members":["`+ids[0]+`"]}`))
 
-	if w := e.do("DELETE", "/v1/dir/users/"+ids[0]+"?version=9", tokDirW, ""); w.Code != http.StatusConflict || decode[apiError](t, w).Code != "changed" {
+	if w := e.do("DELETE", "/v1/dir/users/"+ids[0]+"?version=9", tokDirRW, ""); w.Code != http.StatusConflict || decode[apiError](t, w).Code != "changed" {
 		t.Errorf("stale version: %d %s", w.Code, w.Body.String())
 	}
-	w := e.do("DELETE", "/v1/dir/users/"+ids[0], tokDirW, "")
+	w := e.do("DELETE", "/v1/dir/users/"+ids[0], tokDirRW, "")
 	if u := decode[directory.User](t, w); w.Code != http.StatusOK || u.Deleted == nil {
 		t.Fatalf("mark: %d %s", w.Code, w.Body.String())
 	}
@@ -45,7 +45,7 @@ func TestDir_DeleteRestoreBulk(t *testing.T) {
 		if c.method == "PATCH" {
 			body = `{"title":"x"}`
 		}
-		tok := tokDirW
+		tok := tokDirRW
 		if c.method == "GET" {
 			tok = tokDirR
 		}
@@ -58,13 +58,13 @@ func TestDir_DeleteRestoreBulk(t *testing.T) {
 			t.Errorf("users%s: %d, want %d", q, l.Total, want)
 		}
 	}
-	if w := e.do("POST", "/v1/dir/users/"+ids[0]+"/restore", tokDirW, ""); w.Code != http.StatusOK || decode[directory.User](t, w).Deleted != nil {
+	if w := e.do("POST", "/v1/dir/users/"+ids[0]+"/restore", tokDirRW, ""); w.Code != http.StatusOK || decode[directory.User](t, w).Deleted != nil {
 		t.Errorf("restore: %d %s", w.Code, w.Body.String())
 	}
-	if w := e.do("DELETE", "/v1/dir/groups/"+g.ID, tokDirW, ""); w.Code != http.StatusOK || decode[directory.Group](t, w).Deleted == nil {
+	if w := e.do("DELETE", "/v1/dir/groups/"+g.ID, tokDirRW, ""); w.Code != http.StatusOK || decode[directory.Group](t, w).Deleted == nil {
 		t.Errorf("mark group: %d %s", w.Code, w.Body.String())
 	}
-	if w := e.do("POST", "/v1/dir/groups/"+g.ID+"/restore", tokDirW, ""); w.Code != http.StatusOK {
+	if w := e.do("POST", "/v1/dir/groups/"+g.ID+"/restore", tokDirRW, ""); w.Code != http.StatusOK {
 		t.Errorf("restore group: %d %s", w.Code, w.Body.String())
 	}
 
@@ -74,10 +74,10 @@ func TestDir_DeleteRestoreBulk(t *testing.T) {
 	if w := e.do("POST", "/v1/dir/users/bulk", tokDirR, `{"action":"delete",`+list+`}`); w.Code != http.StatusForbidden {
 		t.Errorf("bulk with dir:read: %d", w.Code)
 	}
-	if w := e.do("POST", "/v1/dir/users/bulk", tokDirW, `{"action":"purge",`+list+`}`); w.Code != http.StatusBadRequest || decode[fieldError](t, w).Field != "action" {
+	if w := e.do("POST", "/v1/dir/users/bulk", tokDirRW, `{"action":"purge",`+list+`}`); w.Code != http.StatusBadRequest || decode[fieldError](t, w).Field != "action" {
 		t.Errorf("unknown action: %d %s", w.Code, w.Body.String())
 	}
-	w = e.do("POST", "/v1/dir/users/bulk", tokDirW, `{"action":"delete",`+list+`}`)
+	w = e.do("POST", "/v1/dir/users/bulk", tokDirRW, `{"action":"delete",`+list+`}`)
 	bc := decode[bulkConfirm](t, w)
 	if w.Code != http.StatusConflict || bc.Code != "confirm" || bc.Count != 3 || len(bc.Items) != 3 || bc.Confirm == "" {
 		t.Fatalf("above the guard: %d %s", w.Code, w.Body.String())
@@ -86,16 +86,16 @@ func TestDir_DeleteRestoreBulk(t *testing.T) {
 		t.Fatalf("the refused call marked %d users", l.Total)
 	}
 	short := `"ids":["` + ids[0] + `","` + ids[1] + `"]`
-	if w := e.do("POST", "/v1/dir/users/bulk", tokDirW, fmt.Sprintf(`{"action":"delete",%s,"confirm":%q,"x":1}`, short, bc.Confirm)); w.Code != http.StatusBadRequest {
+	if w := e.do("POST", "/v1/dir/users/bulk", tokDirRW, fmt.Sprintf(`{"action":"delete",%s,"confirm":%q,"x":1}`, short, bc.Confirm)); w.Code != http.StatusBadRequest {
 		t.Errorf("unknown key: %d", w.Code)
 	}
-	w = e.do("POST", "/v1/dir/users/bulk", tokDirW, fmt.Sprintf(`{"action":"delete",%s,"confirm":%q}`, list, bc.Confirm))
+	w = e.do("POST", "/v1/dir/users/bulk", tokDirRW, fmt.Sprintf(`{"action":"delete",%s,"confirm":%q}`, list, bc.Confirm))
 	res := decode[directory.BulkResult](t, w)
 	if w.Code != http.StatusOK || len(res.Changed) != 3 || len(res.Unchanged) != 0 {
 		t.Fatalf("confirmed: %d %s", w.Code, w.Body.String())
 	}
 	// Two accounts at once without a confirmation; marked ones stay.
-	w = e.do("POST", "/v1/dir/users/bulk", tokDirW, `{"action":"disable",`+short+`}`)
+	w = e.do("POST", "/v1/dir/users/bulk", tokDirRW, `{"action":"disable",`+short+`}`)
 	if res := decode[directory.BulkResult](t, w); w.Code != http.StatusOK || len(res.Changed) != 0 || len(res.Unchanged) != 2 {
 		t.Errorf("disable marked: %d %s", w.Code, w.Body.String())
 	}

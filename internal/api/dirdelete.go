@@ -59,7 +59,7 @@ func (s *Server) dirDelete(w http.ResponseWriter, r *http.Request, c *call, with
 		dirError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	s.answerChange(w, r, c, http.StatusOK, out)
 }
 
 func (s *Server) handleDirBulk(w http.ResponseWriter, r *http.Request, c *call) {

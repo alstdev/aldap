@@ -264,6 +264,8 @@ several drafts share asks for the key. The value of a secret is never printed, `
 console broke the service. A value of the console does not keep the core from starting: values that
 fail the checks together with the file are left out, and so are the values of `[api]` whose address
 cannot be opened; the event `config_reload` with `ok = false` and a notice in the console say so.
+While the store is locked none applies (`docs/vault.md`, «Second half from a Keyholder»); `console values`
+says `no` for a value that is not in force.
 When the core does not run for another reason, set `[web.admin] console_read_only = true` in the
 file, start it and run `console reset`. `draft delete` is `admin_action` `draft_delete` and `console reset` is
 `config_changed` with the caller `ipc`.

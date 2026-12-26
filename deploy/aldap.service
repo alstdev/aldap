@@ -10,7 +10,7 @@ ExecStart=/usr/local/bin/aldap run --config /etc/aldap/aldap.toml
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=3s
-TimeoutStopSec=45s
+TimeoutStopSec=60s
 
 # Identity & credentials
 DynamicUser=yes

@@ -78,6 +78,15 @@ func newTechLogin(p *config.Profile, password string, r config.Ratelimit) *techL
 	return t
 }
 
+// login tells this login from another one (listener.Config.ClientLogin);
+// zero without one.
+func (t *techLogin) login() (digest [sha256.Size]byte) {
+	if t != nil {
+		digest = t.digest
+	}
+	return digest
+}
+
 // techAddrs keeps the known addresses of every application and the wrong
 // passwords that came from them.
 type techAddrs struct {

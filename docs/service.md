@@ -32,7 +32,18 @@ listeners over** (`cmd/aldap/sockets.go`, `daemon.takeOver`):
    and survive (`TestStage12_ReloadKeepsRateLimitState`). Connection limiters keep counting the
    open connections; a reload changes only their limits (`max_connections`, `max_conns_per_ip`) —
    a lower limit never cuts open connections, it refuses new ones.
-5. **Retirement.** Background loops (upstream health checks, certificate checks, replica sync,
+5. **Technical login.** When the password of `[profile.<name>.client_bind]` changes, in the file or
+   in the console, connections signed in with the former one are ended with a Notice of
+   Disconnection (`unavailable`, "the technical login changed") after their current request; the
+   application signs in again. Connections of people are not touched.
+6. **Receivers of events and notifications** take the new settings once the new configuration
+   serves; a refused one changes none of them. The former syslog and webhook receivers get their
+   queues in the background for up to 10 seconds: the reload does not wait for a receiver that does
+   not answer.
+7. **Tokens of the API.** Every token is read and checked before the configuration is taken: one
+   that cannot be used refuses the reload, and the message names its key. An open stream of events
+   ends when its token is removed, narrowed or no longer allowed from the address.
+8. **Retirement.** Background loops (upstream health checks, certificate checks, replica sync,
    sweeps) move to the new generation at once. The old upstream pools and shadow directories are
    closed once the requests still running under the old configuration have finished, at the
    latest after `shutdown_timeout`.
@@ -50,8 +61,16 @@ goes through the service manager or a signal. The management API stops first; th
    (`unavailable`, "server shutting down") and is closed; idle connections are ended at once;
 3. connections still busy at `server.shutdown_timeout` get the notice, are closed and their
    requests canceled (logged as "connections cut at shutdown timeout");
-4. then the background loops stop, the upstreams close, `shutdown` is emitted, the event sinks
-   and webhook queues are flushed and queued notifications are delivered within their timeouts.
+4. then the background loops stop, the upstreams close and `shutdown` is emitted. Stdout and the
+   file of events are written, the last seal of the logs is set and the store closes; the network
+   comes last: syslog, the webhooks and the notification channels get what is queued for up to 10
+   seconds, all at once. What a receiver did not take by then is lost to it, counted in the log
+   («event sink closed before it took every record») and stays in the file of events, when there is one.
+
+From `SIGTERM` on nothing waits for a receiver, one with `on_overflow = "block"` included. A stop
+therefore takes at most `shutdown_timeout` and about 15 seconds. The units and the compose
+examples allow 60 seconds: with a longer `shutdown_timeout`, raise `TimeoutStopSec` or
+`stop_grace_period` by the same amount.
 
 The same drain applies to the addresses a reload removes.
 
@@ -59,8 +78,8 @@ The same drain applies to the addresses a reload removes.
 
 `Type=notify`: `aldap run` reports `READY=1` once every listener and the API serve,
 `RELOADING=1` … `READY=1` around a reload and `STOPPING=1` when the drain starts (sd_notify(3) over
-`$NOTIFY_SOCKET`, no library). `ExecReload=/bin/kill -HUP $MAINPID`, `TimeoutStopSec=45s` covers the
-default `shutdown_timeout` of 30s. Hardening as SPEC §10.4 (`DynamicUser`, `LoadCredential`,
+`$NOTIFY_SOCKET`, no library). `ExecReload=/bin/kill -HUP $MAINPID`, `TimeoutStopSec=60s` covers the
+default `shutdown_timeout` of 30s and the delivery of the last events. Hardening as SPEC §10.4 (`DynamicUser`, `LoadCredential`,
 `ProtectSystem=strict`, `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`, `SystemCallFilter=@system-service`).
 `LoadCredential=` lines name files that must exist (`/etc/aldap/secrets/...`), otherwise systemd
 refuses to start the unit: remove the lines you do not use (`systemctl edit --full aldap`).
