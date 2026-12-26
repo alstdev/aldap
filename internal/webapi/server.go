@@ -463,6 +463,13 @@ type emergency struct {
 	print [sha256.Size]byte
 }
 
+// owns reports whether name, normalized, is the name of the emergency
+// administrator.
+func (e *emergency) owns(name string) bool {
+	sum := sha256.Sum256([]byte(name))
+	return e != nil && subtle.ConstantTimeCompare(sum[:], e.userSum[:]) == 1
+}
+
 // state is the configuration-dependent part; Configure swaps it.
 type state struct {
 	clients []client

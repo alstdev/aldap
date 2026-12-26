@@ -156,14 +156,22 @@ func buildOwnIndex(es []directory.Entry) *ownIndex {
 // named returns the one account a typed name denotes: uid or mail,
 // DOMAIN\name taken as name. Two accounts under one name denote none.
 func (x *ownIndex) named(name string) (dirstate.Account, bool) {
+	if at := x.allNamed(name); len(at) == 1 {
+		return x.accts[at[0]], true
+	}
+	return dirstate.Account{}, false
+}
+
+// allNamed are the accounts named takes name for.
+func (x *ownIndex) allNamed(name string) []int {
 	name = strings.TrimSpace(name)
 	if i := strings.LastIndex(name, `\`); i >= 0 {
 		name = name[i+1:]
 	}
-	if at := x.byName[strings.ToLower(name)]; name != "" && len(at) == 1 {
-		return x.accts[at[0]], true
+	if name == "" {
+		return nil
 	}
-	return dirstate.Account{}, false
+	return x.byName[strings.ToLower(name)]
 }
 
 // resolve finds the one account a block names: uid, mail or DN.
@@ -253,7 +261,9 @@ func (v *vaultState) refreshOwn() {
 		src[i] = vdir.OwnEntry{DN: e.DN, Attrs: e.Attrs, NoAccess: e.NoAccess}
 	}
 	o.src.Set(src)
-	o.idx.Store(buildOwnIndex(es))
+	idx := buildOwnIndex(es)
+	v.noteLogins(idx.accts)
+	o.idx.Store(idx)
 	o.repMu.Lock()
 	reps := o.reps
 	o.repMu.Unlock()

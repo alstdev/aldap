@@ -178,6 +178,8 @@ type vaultState struct {
 
 	// activity keeps the marks of activity of the accounts (SPEC §32.3).
 	activity *dirstate.Activity
+	// logins keeps the names the accounts had (SPEC §38.5).
+	logins *dirstate.Logins
 	// inactive keeps the lock for inactivity (SPEC §34; nil outside vault
 	// and standalone); inactiveCfg is the configuration it follows and
 	// inactiveKick asks for a pass over the accounts (inactive.go).
@@ -238,6 +240,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log, Changed: v.ended.wake})
 	v.plog = privacy.NewLog(st, vaultClock)
 	v.activity = dirstate.NewActivity(st, vaultClock)
+	v.logins = dirstate.NewLogins(st, vaultClock)
 	v.browsers = browsers.New(st, ev, vaultClock)
 	v.systems = pairing.New(st, pairing.Options{Events: ev, Now: vaultClock})
 	v.approvals = approve.New(approve.Options{Events: ev, Now: vaultClock})
@@ -292,6 +295,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 		return fail(err)
 	}
 	v.loadInactive()
+	v.loadLogins()
 	v.startLog()
 	if err := v.ended.open(); errors.Is(err, directory.ErrAdopt) {
 		return fail(err)
@@ -601,6 +605,7 @@ func (v *vaultState) unlocked() {
 	log := v.log
 	v.mu.Unlock()
 	v.loadInactive()
+	v.loadLogins()
 	v.startLog()
 	v.ev.Emit(events.Event{Event: events.StoreUnlocked, Level: events.LevelLow, Data: map[string]any{"reason": reasonUnlocked}})
 	log.Info("store unlocked")

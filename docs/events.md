@@ -41,12 +41,15 @@ With `hash_accounts = true` no event names the person it is about:
   becomes the same hash as `account_hash`, so the records of one person still belong together;
 - `upstream_dn` is dropped;
 - a DN keeps its place in the tree (`dc`, `ou`, `o`, `c`, `l`, `st`) and a filter its attributes; every
-  other value is `?` (`base`, `filter_norm`, `observed`, `added`, `removed`, `denied_terms`);
+  other value is `?` (`base`, `filter_norm`, `observed`, `added`, `removed`, `denied_terms`). The
+  field decides, not the look of the value: a DN with a parenthesis is still a DN, and a text that
+  is no filter in the field of a filter is `?` whole;
 - an address of the API that names an account (`path`) has the hash in its place.
 
 The names of the administrators and tokens who did something (`by`), of applications, units of the
 own directory and settings stay. A record in the memory of the process also has the key of the account
-(`Record.Key`), which no sink writes.
+(`Record.Key`), which no sink writes; the sign-ins of the emergency administrator have a mark there
+that they are of no account of the directory.
 
 ## Chain of the file
 

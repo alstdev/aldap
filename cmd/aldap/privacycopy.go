@@ -195,7 +195,7 @@ func (d *daemon) copySignins(v *vaultState, p *person, out *privacy.CopyData) er
 	if v.history == nil || !v.history.h.Kept() {
 		return nil
 	}
-	out.SigninDays = v.signinDays()
+	out.SigninDays, out.Logins = v.signinDays(), v.logins.Of(p.key)
 	// A name alone does not tell whose a record is: the login may have
 	// been another person's.
 	q := signin.Query{Keys: []string{p.key}, Keyed: true, Since: v.now().Add(-time.Duration(out.SigninDays) * 24 * time.Hour)}

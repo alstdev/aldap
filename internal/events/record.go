@@ -44,6 +44,13 @@ type Record struct {
 	flush chan struct{}
 }
 
+// OfEmergency reports a record of the emergency administrator of the
+// console: of no person of the directory, whoever has the same name there. A
+// former version gave a sign-in of theirs the key of that person.
+func (r *Record) OfEmergency() bool {
+	return r.Key == KeyEmergency || (r.Event == WebLoginOK && r.Data["kind"] == KeyEmergency)
+}
+
 // JSON renders the record as one JSON object without a trailing newline.
 func (r Record) JSON() []byte {
 	b, err := json.Marshal(r)

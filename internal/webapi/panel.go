@@ -178,11 +178,11 @@ type Panel interface {
 	RecordingPeople(ctx context.Context, profile string, dns []string, act string) error
 	// Diagnostics collects the diagnostic bundle with the last n events
 	// (SPEC §33.3, level 3); DiagnosticsPeople writes an export into the
-	// log of actions with personal data of every person one of names
-	// denotes.
+	// log of actions with personal data of every person the events recs
+	// are about or name.
 	Diagnostics(ctx context.Context, n int) (api.Bundle, error)
 	// With an error the bundle is not handed out.
-	DiagnosticsPeople(ctx context.Context, names []string) error
+	DiagnosticsPeople(ctx context.Context, recs []events.Record) error
 	// ConfigView is the configuration in force with the origin of every
 	// key and the result of its check (SPEC §33.3, level 3).
 	ConfigView() (ConfigView, error)

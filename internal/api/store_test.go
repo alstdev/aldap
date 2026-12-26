@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"aldap/internal/events"
 	"aldap/internal/privacy"
 )
 
@@ -414,9 +415,13 @@ func (f *fakeVault) CardViewed(_ context.Context, dirID string) error {
 	return f.userErr
 }
 
-func (f *fakeVault) DiagnosticsPeople(_ context.Context, names []string) error {
+func (f *fakeVault) DiagnosticsPeople(_ context.Context, recs []events.Record) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	names := make([]string, len(recs))
+	for i := range recs {
+		names[i] = recs[i].Account
+	}
 	f.viewed = append(f.viewed, "bundle "+strings.Join(names, " "))
 	return f.userErr
 }

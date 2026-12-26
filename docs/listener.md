@@ -130,7 +130,11 @@ operation except unbind and abandon with another control marked critical (or
 with critical paged results on another operation) is answered with
 `unavailableCriticalExtension` and not performed; a refused write, compare or
 extended operation is an `op_denied` event as well, a refused bind or search is
-a line of the log with the type of the control. A bind refused this way leaves
+a line of the log with the type of the control. The type, and the name of an
+extended operation, is cut to 128 bytes in the log and in events. A refused bind
+or search counts towards the rates of its address like any other
+(`ratelimit.ip`, `rate_limited`), and a locked address gets the answer of the
+lock; it is no failed sign-in. A bind refused this way leaves
 the connection anonymous. A control without the criticality is ignored: SSSD
 and OpenLDAP send the password policy request control with their binds.
 

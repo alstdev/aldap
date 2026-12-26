@@ -400,7 +400,7 @@ func TestStage38b_ReadsNeedTheLog(t *testing.T) {
 		},
 		"export of the sign-ins": func() error { _, err := c.SignIns(logCtx(), signin.Query{}, true); return err },
 		"request":                func() error { _, err := c.DataRequest(logCtx(), req.ID); return err },
-		"diagnostic file":        func() error { return c.DiagnosticsPeople(logCtx(), []string{"ann"}) },
+		"diagnostic file":        func() error { return c.DiagnosticsPeople(logCtx(), []events.Record{{Account: "ann"}}) },
 	} {
 		if err := read(); !errors.Is(err, api.ErrUnavailable) {
 			t.Errorf("%s without an entry in the log: %v", name, err)

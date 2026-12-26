@@ -68,6 +68,7 @@ func (d *daemon) signinOwners(v *vaultState, q *signin.Query) ([]string, error) 
 	unowned := false
 	note := func(r *events.Record) bool {
 		switch {
+		case r.OfEmergency(): // no person
 		case r.Key == "":
 			unowned = true
 		case !slices.Contains(keys, r.Key):
@@ -108,6 +109,9 @@ func (d *daemon) signinKeys(v *vaultState, recs []events.Record) ([]string, erro
 	var hashes map[string]string
 	for i := range recs {
 		r := &recs[i]
+		if r.OfEmergency() {
+			continue // no person
+		}
 		if r.Key != "" {
 			seen[r.Key] = true
 			continue

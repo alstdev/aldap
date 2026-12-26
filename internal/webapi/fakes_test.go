@@ -603,12 +603,16 @@ func (p *fakePanel) Diagnostics(_ context.Context, n int) (api.Bundle, error) {
 		return api.Bundle{}, err
 	}
 	return api.Bundle{Files: []diag.File{{Name: "status.json", Data: []byte("{}\n")}, {Name: "events.jsonl", Data: []byte(`{"account":"dan"}` + "\n")}},
-		Errors: map[string]string{"metrics.txt": "metrics are disabled"}, Names: []string{"dan", "admin0"}}, nil
+		Errors: map[string]string{"metrics.txt": "metrics are disabled"}, Records: []events.Record{{Account: "dan"}, {AccountHash: "f00d"}}}, nil
 }
 
-func (p *fakePanel) DiagnosticsPeople(_ context.Context, names []string) error {
+func (p *fakePanel) DiagnosticsPeople(_ context.Context, recs []events.Record) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	names := make([]string, len(recs))
+	for i := range recs {
+		names[i] = recs[i].Account + recs[i].AccountHash
+	}
 	p.people = append(p.people, "export diagnostics "+strings.Join(names, "|"))
 	return p.logErr
 }

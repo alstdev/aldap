@@ -213,6 +213,8 @@ func TestCopy_SignIns(t *testing.T) {
 	}{
 		{"not kept", LangEN, CopyData{SignIns: []CopySignin{one}}, []string{"Your sign-ins\nThe sign-in history is not kept."}, []string{"Lock scope", "Admin console"}},
 		{"none", LangUK, CopyData{SigninDays: 1}, []string{"строк зберігання — 1 день", "Входів немає."}, []string{"Де діє блокування"}},
+		{"names", LangEN, CopyData{SigninDays: 90, Logins: []string{"jdoe", "jroe"}}, []string{"by which these entries are found: jdoe; jroe."}, nil},
+		{"names", LangUK, CopyData{SigninDays: 90, Logins: []string{"jdoe"}}, []string{"теперішні й колишні, за якими знаходять ці записи: jdoe."}, nil},
 		{"cut", LangEN, CopyData{SigninDays: 365, SigninsCut: true, SignIns: []CopySignin{one}},
 			[]string{"kept for 1 year", "only the latest are listed", "10 Dec 2026, 10:00\nAdmin console\nSign-in refused\nThe account is locked\nAll applications"}, nil},
 		{"unknown reason", LangEN, CopyData{SigninDays: 90, SignIns: []CopySignin{{First: at, Last: at, Count: 1, App: "Mail", Result: "fail", Reason: "newer_reason"}}},

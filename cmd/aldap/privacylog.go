@@ -347,7 +347,9 @@ func (d *daemon) requestView(r *privacy.Request) api.DataRequest {
 }
 
 // DataRequests implements api.Privacy and webapi.Privacy: the open
-// requests by the term of consideration, the closed ones newest first.
+// requests by the term of consideration, the closed ones newest first. A
+// list is no entry of the log (SPEC §27.6), so it has none of the texts of a
+// request: they are read one request at a time, by DataRequest.
 func (c *controller) DataRequests(_ context.Context, state string) (api.DataRequests, error) {
 	p, err := c.privacyService()
 	if err != nil {
@@ -367,7 +369,9 @@ func (c *controller) DataRequests(_ context.Context, state string) (api.DataRequ
 			out.Closed++
 		}
 		if r.Open() == (state == api.RequestsOpen) {
-			out.Items = append(out.Items, d.requestView(r))
+			item := d.requestView(r)
+			item.Comment, item.Note, item.Answer = "", "", ""
+			out.Items = append(out.Items, item)
 		}
 	}
 	if state == api.RequestsOpen {

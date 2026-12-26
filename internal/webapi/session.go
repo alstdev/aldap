@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"aldap/internal/config"
+	"aldap/internal/events"
 	"aldap/internal/useragent"
 )
 
@@ -798,10 +799,11 @@ func (t *sessions) lenLocked() int {
 }
 
 // personKey is the record key of the account of the session (Event.Key);
-// the emergency administrator is no account of the directory.
+// the emergency administrator is no account of the directory, whoever has
+// the same name there.
 func (s *session) personKey() string {
 	if s.kind == KindEmergency {
-		return ""
+		return events.KeyEmergency
 	}
 	return s.key
 }

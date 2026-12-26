@@ -240,6 +240,7 @@ func registerTerms(c *catalog, in *registerInputs) []string {
 	item(c.t("register.terms_breach", "period", c.period(in.Breach)))
 	if in.SigninDays > 0 {
 		item(c.t("register.terms_signin_history", "period", c.period(in.SigninDays)))
+		item(c.t("register.terms_logins"))
 	}
 	if in.ValuesDays > 0 {
 		item(c.t("register.terms_change_values", "period", c.period(in.ValuesDays)))

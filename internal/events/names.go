@@ -66,19 +66,74 @@ func hideNames(r *Record, salt []byte) {
 			}
 		case "path":
 			r.Data[k] = hidePath(text(k), hash)
-		case "base", "filter", "filter_norm", "observed":
-			r.Data[k] = maskText(text(k))
-		case "added", "removed", "denied_terms":
-			if list, ok := v.([]string); ok {
-				out := make([]string, len(list))
-				for i, s := range list {
-					out[i] = maskText(s)
-				}
-				r.Data[k] = out
-			}
+		case "base":
+			r.Data[k] = maskDN(text(k))
+		case "filter", "filter_norm":
+			r.Data[k] = maskFilter(text(k))
+		case "observed":
+			r.Data[k] = hideObserved(text("reason"), text(k))
+		case "added", "removed":
+			r.Data[k] = maskList(v, maskDN)
+		case "denied_terms":
+			r.Data[k] = maskList(v, maskFilter)
 		}
 	}
 }
+
+// People returns the names in the data of a record that may denote only a
+// person, as hideNames finds them: a name, or its hash with
+// events.hash_accounts.
+func People(r *Record) []string {
+	text := func(k string) string {
+		s, _ := r.Data[k].(string) //nolint:errcheck // "" for another type
+		return s
+	}
+	names := []string{text("account")}
+	if text("target") == "account" {
+		names = append(names, text("key"))
+	}
+	if t := text("target"); namesPerson(r.Event, r.Data) && !strings.HasPrefix(t, "ip:") && !strings.HasPrefix(t, "version ") {
+		names = append(names, strings.TrimPrefix(t, "account:"))
+	}
+	if m := namedPath.FindStringSubmatch(text("path")); m != nil {
+		if s, err := url.PathUnescape(m[2]); err == nil {
+			names = append(names, s)
+		}
+	}
+	return slices.DeleteFunc(names, func(n string) bool { return strings.TrimSpace(n) == "" })
+}
+
+// maskList masks each text of a list; another value stays.
+func maskList(v any, mask func(string) string) any {
+	list, ok := v.([]string)
+	if !ok {
+		return v
+	}
+	out := make([]string, len(list))
+	for i, s := range list {
+		out[i] = mask(s)
+	}
+	return out
+}
+
+// hideObserved masks what an anomaly observed: by its reason, a DN or a
+// filter; the others name an address, a fingerprint, attributes or a rate.
+func hideObserved(reason, s string) string {
+	switch reason {
+	case anomalyBase:
+		return maskDN(s)
+	case anomalyFilter:
+		return maskFilter(s)
+	}
+	return s
+}
+
+// The reasons of an anomaly whose data.observed may name a person
+// (internal/ids).
+const (
+	anomalyBase   = "new_base"
+	anomalyFilter = "new_filter"
+)
 
 // namesPerson reports whether data.target of a record may name a person.
 func namesPerson(kind string, data map[string]any) bool {
@@ -105,7 +160,7 @@ func hideTarget(s string, hash func(string) string) string {
 	case strings.HasPrefix(s, account):
 		return account + hash(strings.TrimPrefix(s, account))
 	case strings.Contains(s, "="):
-		return maskText(s)
+		return maskDN(s)
 	}
 	return hash(s)
 }
@@ -129,21 +184,26 @@ func hidePath(p string, hash func(string) string) string {
 // filterTerm matches a comparison of a filter.
 var filterTerm = regexp.MustCompile(`\(([^()=~<>]+)(=|~=|>=|<=)([^()]*)\)`)
 
-// maskText masks the values of a filter or of a DN; another text stays.
-func maskText(s string) string {
-	switch {
-	case strings.Contains(s, "("):
-		return filterTerm.ReplaceAllStringFunc(s, func(term string) string {
-			m := filterTerm.FindStringSubmatch(term)
-			if m[3] == "*" || strings.EqualFold(m[1], "objectClass") {
-				return term
-			}
-			return "(" + m[1] + m[2] + masked + ")"
-		})
-	case strings.Contains(s, "="):
-		return maskDN(s)
+// filterWord is what stands in the place of a filter without naming
+// anybody: an attribute, or "(invalid)" for a filter that did not parse.
+var filterWord = regexp.MustCompile(`^(?:[A-Za-z0-9.;:_-]*|\(invalid\))$`)
+
+// maskFilter masks the values of a filter; a text that is no filter goes
+// whole.
+func maskFilter(s string) string {
+	if filterWord.MatchString(s) {
+		return s
 	}
-	return s
+	if strings.Trim(filterTerm.ReplaceAllLiteralString(s, ""), "(&|!)") != "" {
+		return masked
+	}
+	return filterTerm.ReplaceAllStringFunc(s, func(term string) string {
+		m := filterTerm.FindStringSubmatch(term)
+		if m[3] == "*" || strings.EqualFold(m[1], "objectClass") {
+			return term
+		}
+		return "(" + m[1] + m[2] + masked + ")"
+	})
 }
 
 // placeAttrs are the attributes of a DN that name a place in the tree.

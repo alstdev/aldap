@@ -88,7 +88,9 @@ func (p *replicaDisk) follow(data any) {
 	if p.v.keys.moving(p.upstream) {
 		return
 	}
-	p.v.collectCopy(vdir.ReplicaAccounts(data))
+	accts := vdir.ReplicaAccounts(data)
+	p.v.collectCopy(accts)
+	p.v.noteLogins(accts)
 	p.v.departures()
 }
 

@@ -22,11 +22,11 @@ var (
 // Bundle is the diagnostic bundle the core collects for the admin
 // console (SPEC §33.3): the parts aldapctl bundle reads through the API,
 // read in the process, with the same masking. Errors name the parts left
-// out; Names are the account names the events of the bundle hold.
+// out; Records are the events the bundle holds.
 type Bundle struct {
-	Files  []diag.File
-	Errors map[string]string
-	Names  []string
+	Files   []diag.File
+	Errors  map[string]string
+	Records []events.Record
 }
 
 // Bundle collects the diagnostic bundle with the last n events (1 to
@@ -67,11 +67,11 @@ func (s *Server) Bundle(ctx context.Context, n int) Bundle {
 	} else {
 		add("config.toml", red)
 	}
-	if ev, names, err := s.bundleEvents(n); err != nil {
+	if ev, recs, err := s.bundleEvents(n); err != nil {
 		out.Errors["events.jsonl"] = err.Error()
 	} else {
 		add("events.jsonl", ev)
-		out.Names = names
+		out.Records = recs
 	}
 	if m, err := s.metricsText(ctx); err != nil {
 		out.Errors["metrics.txt"] = err.Error()
@@ -82,8 +82,8 @@ func (s *Server) Bundle(ctx context.Context, n int) Bundle {
 }
 
 // bundleEvents returns the last n buffered events as JSON lines with
-// secret keys masked, and the account names they hold.
-func (s *Server) bundleEvents(n int) ([]byte, []string, error) {
+// secret keys masked, and the events.
+func (s *Server) bundleEvents(n int) ([]byte, []events.Record, error) {
 	if s.o.Bus == nil {
 		return nil, nil, errNoEvents
 	}
@@ -109,16 +109,7 @@ func (s *Server) bundleEvents(n int) ([]byte, []string, error) {
 		b.Write(red)
 		b.WriteByte('\n')
 	}
-	return b.Bytes(), eventNames(recs), nil
-}
-
-// eventNames are the names of accounts the events hold.
-func eventNames(recs []events.Record) []string {
-	data := make([]map[string]any, 0, 2*len(recs))
-	for i := range recs {
-		data = append(data, map[string]any{"account": recs[i].Account}, recs[i].Data)
-	}
-	return diag.Names(data)
+	return b.Bytes(), recs, nil
 }
 
 // metricsText is the answer of GET /metrics.

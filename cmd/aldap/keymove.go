@@ -150,6 +150,7 @@ var accountBuckets = []accountBucket{
 	{name: store.BucketNoticeAcks},
 	{name: store.BucketActivity},
 	{name: store.BucketAccessLost},
+	{name: store.BucketLogins, quiet: always},
 	{name: store.BucketPlannedDeletion, quiet: always},
 	{name: store.BucketPrivacyLog, split: splitLogKey, quiet: always},
 	{name: store.BucketDataRequests, owner: privacy.RecordAccount, edit: editPrivacy, quiet: always},
@@ -616,6 +617,7 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 		log.Error("Insigno blocks unreadable after the move: their accounts stay blocked", "err", err)
 	}
 	k.v.loadInactive()
+	k.v.loadLogins()
 	k.v.seenMoved(pairs)
 	k.mu.Lock()
 	if ku := k.ups[name]; ku != nil {

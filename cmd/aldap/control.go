@@ -78,7 +78,8 @@ func newController(path string, required bool, o daemonOptions, d *daemon) *cont
 		v.basis.Store(&f)
 		keyOf := func(profile, name string) string { return c.daemon().signinKey(profile, name) }
 		d.state.keyOf.Store(&keyOf)
-		v.planned.Store(&plannedHooks{lost: c.lostAccounts, account: func(key string) resolvedAccount { return c.daemon().accountOfKey(key) }, web: d.state.web.Load})
+		v.planned.Store(&plannedHooks{lost: c.lostAccounts, account: func(key string) resolvedAccount { return c.daemon().accountOfKey(key) }, web: d.state.web.Load,
+			named: func(name string) []string { return c.daemon().namedNow("", name) }})
 		c.watchUnlock(v)
 	}
 	return c

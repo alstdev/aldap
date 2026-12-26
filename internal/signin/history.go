@@ -501,6 +501,9 @@ func (q *Query) Match(r *events.Record) bool {
 }
 
 func (q *Query) matchPerson(r *events.Record) bool {
+	if len(q.Keys) > 0 && r.OfEmergency() {
+		return false
+	}
 	if r.Key != "" && len(q.Keys) > 0 {
 		return slices.Contains(q.Keys, r.Key)
 	}

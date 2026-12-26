@@ -283,7 +283,8 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
   (`copy`, `rectify`, `erase`, `object`), `source` (`page` or `letter`), `note`, `comment`,
   `lang`, `created`, `registered_by`, `consider` and `due` (dates), and once closed `closed`,
   `outcome` (`done` or `refused`), `answer`, `closed_by`, `seen`; `reminded` lists the terms
-  reminded of. The terms: a copy is considered within 10 working days (Monday–Friday), the other
+  reminded of. The list has none of the texts (`note`, `comment`, `answer`): it is no entry of the
+  log of actions with personal data, one request is. The terms: a copy is considered within 10 working days (Monday–Friday), the other
   types within 10 days; every request is fulfilled by the earlier of 30 days and the same day of
   the next month.
 - `POST /v1/privacy/requests` with `account`, `type`, `note` (required, at most 256 characters,
@@ -412,8 +413,9 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
 
 `GET /v1/events?after=<seq>&limit=1000&types=a,b` returns the records with `seq > after` from the ring
 buffer (`[events].buffer_size`). With `bundle=true` the records are for a diagnostic file: everybody
-they name gets an entry `export` of the log of actions with personal data first, and without those
-entries the answer is `503 unavailable`; not with a selection of sign-ins.
+they are about or name, by a hash with `hash_accounts` too, gets an entry `export` of the log of
+actions with personal data first, and without those entries the answer is `503 unavailable`; not with
+a selection of sign-ins.
 
 A selection of sign-ins (SPEC §38.5) takes any of `account`, `address` (an IP address or a network,
 `192.0.2.0/24`), `app` (the profile), `result` (`ok`, `fail`, `blocked`, `lock`, `unlock`), `since`

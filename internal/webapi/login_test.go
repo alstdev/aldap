@@ -71,6 +71,14 @@ func TestEmergencyLogin(t *testing.T) {
 		if e.ev.count(events.WebLoginFail, tc.reason) != before+1 {
 			t.Errorf("%s: no web_login_fail with reason %s", tc.name, tc.reason)
 		}
+		// Of no person of the directory, unless the name is not theirs.
+		of := ""
+		if tc.l.Kind == KindEmergency && tc.l.Username == rescueUser {
+			of = events.KeyEmergency
+		}
+		if last := e.ev.all()[len(e.ev.all())-1]; last.Key != of {
+			t.Errorf("%s: a sign-in of %q, want %q", tc.name, last.Key, of)
+		}
 	}
 	if n := e.s.sessions.len(); n != 0 {
 		t.Fatalf("%d sessions after refusals", n)
@@ -81,7 +89,7 @@ func TestEmergencyLogin(t *testing.T) {
 		t.Fatalf("sign-in: %d %s", r.status, r.body)
 	}
 	ok := e.ev.all()[len(e.ev.all())-1]
-	if ok.Event != events.WebLoginOK || ok.Key != "" || ok.Account != rescueUser || ok.ClientIP != browserIP || ok.Data["kind"] != KindEmergency || ok.Data["app"] != AppAdmin {
+	if ok.Event != events.WebLoginOK || ok.Key != events.KeyEmergency || ok.Account != rescueUser || ok.ClientIP != browserIP || ok.Data["kind"] != KindEmergency || ok.Data["app"] != AppAdmin {
 		t.Errorf("web_login_ok = %+v", ok)
 	}
 	// A code works once, for a second sign-in too.
@@ -137,7 +145,7 @@ func TestLoginLimits(t *testing.T) {
 		t.Fatalf("%d web_blocked after %d failures", n, acct.MaxFailures)
 	}
 	b := e.ev.all()[len(e.ev.all())-2]
-	if b.Event != events.WebBlocked || b.Data["target"] != TargetAccount || b.Data["key"] != rescueUser || b.Data["app"] != AppAdmin {
+	if b.Event != events.WebBlocked || b.Data["target"] != TargetAccount || b.Data["key"] != rescueUser || b.Data["app"] != AppAdmin || b.Key != events.KeyEmergency {
 		t.Fatalf("web_blocked = %+v", b)
 	}
 	// Locked: the right password from another address is refused the same way.

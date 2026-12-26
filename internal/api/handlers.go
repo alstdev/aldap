@@ -346,7 +346,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, _ *call) {
 	if q.bundle && s.o.Vault != nil {
 		// As in the bundle of the console: whom the events name is recorded
 		// before they are handed out (SPEC §27.6).
-		if err := s.o.Vault.DiagnosticsPeople(r.Context(), eventNames(out)); err != nil {
+		if err := s.o.Vault.DiagnosticsPeople(r.Context(), out); err != nil {
 			vaultError(w, err)
 			return
 		}

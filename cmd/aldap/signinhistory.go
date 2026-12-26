@@ -82,7 +82,9 @@ func (v *vaultState) noteLogDays() {
 		return
 	}
 	t := v.privacyTerms(cfg)
-	v.history.days.Store(int64(t.SigninHistoryDays))
+	if v.history.days.Swap(int64(t.SigninHistoryDays)) == 0 {
+		v.noteOwnLogins()
+	}
 	if v.values != nil {
 		v.values.days.Store(int64(t.ChangeValuesDays))
 	}
@@ -100,13 +102,39 @@ func (v *vaultState) signinDays() int {
 }
 
 // pruneSignins deletes the records of the history past the term; with 0
-// days every record (a task of the pass of deletion).
+// days every record, and the former logins with them (a task of the pass
+// of deletion).
 func (v *vaultState) pruneSignins(now time.Time) (int, error) {
 	days := v.signinDays()
 	if days < 0 {
 		return 0, nil
 	}
+	if days == 0 {
+		if err := v.logins.Clear(); err != nil {
+			return 0, err
+		}
+	}
 	return v.history.h.Prune(now, days)
+}
+
+// loadLogins reads the names the accounts had, for the sign-ins under a
+// former one; with the store locked the unlock does it.
+func (v *vaultState) loadLogins() {
+	if err := v.logins.Load(); err != nil && !errors.Is(err, store.ErrLocked) {
+		v.logger().Error("former logins not read: a sign-in under one is of no account", "err", err)
+	}
+}
+
+// noteLogins remembers the names of the accounts of a copy of the
+// directory (SPEC §38.5): where Insigno erases people and keeps the
+// sign-in history.
+func (v *vaultState) noteLogins(accts []dirstate.Account) {
+	if v.section() == nil || v.signinDays() == 0 {
+		return
+	}
+	if err := v.logins.Note(accts); err != nil && !errors.Is(err, store.ErrLocked) {
+		v.logger().Warn("names of the accounts not remembered: a sign-in under a former login is of no account", "err", err)
+	}
 }
 
 // signinPass is the pass of deletion without the section of personal data
@@ -164,19 +192,59 @@ func (v *vaultState) forgetSignins(key string, names []string) error {
 	return err
 }
 
-// signinKey is the record key of the one account the name of a sign-in
-// denotes in the copies of the directory: in the copy of the profile, when
-// it has one, else in all of them; "" when no account or several have it.
-// It reads the indexes of the copies.
-func (d *daemon) signinKey(profile, name string) string {
-	if x := d.state.vault.ownIndex(); x != nil {
-		a, ok := x.named(name)
-		if !ok {
-			return ""
-		}
-		return a.Key()
+// noteOwnLogins is noteLogins for the own directory once the names of its
+// people begin to matter: a later change of it may be a rename. The copies
+// of another directory come with every sync.
+func (v *vaultState) noteOwnLogins() {
+	if x := v.ownIndex(); x != nil {
+		v.noteLogins(x.accts)
 	}
-	key := ""
+}
+
+// signinKey is the record key of the account the name of a sign-in
+// denotes: the one that has it now, else the last one that had it. "" when
+// there is none, or several accounts have it now.
+func (d *daemon) signinKey(profile, name string) string {
+	upstream := ""
+	for _, sp := range d.profiles {
+		if profile != "" && sp.name == profile {
+			// A DN of the profile names the user of its RDN.
+			name, upstream = sp.dir.BindAccount(name), sp.cfg.Upstream
+		}
+	}
+	keys := d.namedNow(profile, name)
+	switch {
+	case len(keys) == 1:
+		return keys[0]
+	case len(keys) > 1 || d.state.vault == nil:
+		return ""
+	}
+	names := []string{name}
+	switch own := d.state.vault.ownIndex() != nil; {
+	case !own:
+		names = append(names, ratelimit.AccountKey(name))
+	case !strings.Contains(name, "="):
+		// The own directory has no realms: only a domain is left out.
+		names[0] = name[strings.LastIndex(name, `\`)+1:]
+	}
+	key := d.state.vault.logins.Owner(names...)
+	if key == "" || !d.formerOf(key, profile, upstream) {
+		return ""
+	}
+	return key
+}
+
+// namedNow are the record keys of the accounts that have the name of a
+// sign-in now: in the copy of the profile, when it has one, else in all the
+// copies. It reads the indexes of the copies.
+func (d *daemon) namedNow(profile, name string) []string {
+	var keys []string
+	if x := d.state.vault.ownIndex(); x != nil {
+		for _, i := range x.allNamed(name) {
+			keys = append(keys, x.accts[i].Key())
+		}
+		return keys
+	}
 	for _, sp := range d.profiles {
 		if sp.cache == nil || sp.cache.replica == nil || (profile != "" && sp.name != profile) {
 			continue
@@ -186,19 +254,43 @@ func (d *daemon) signinKey(profile, name string) string {
 			continue
 		}
 		for _, a := range vdir.ReplicaAccountsNamed(data, ratelimit.AccountKey(name), strings.TrimSpace(name)) {
-			k := a.Key()
-			if k == "" || (key != "" && key != k) {
-				return ""
+			if k := a.Key(); !slices.Contains(keys, k) {
+				keys = append(keys, k)
 			}
-			key = k
 		}
 	}
-	return key
+	return keys
+}
+
+// formerOf reports whether a sign-in of the profile may be of the account
+// key by a former name: an account of another directory server is somebody
+// else, one in no copy any more is not.
+func (d *daemon) formerOf(key, profile, upstream string) bool {
+	if profile == "" || d.state.vault.ownIndex() != nil {
+		return true
+	}
+	elsewhere := false
+	for _, sp := range d.profiles {
+		if sp.cache == nil || sp.cache.replica == nil {
+			continue
+		}
+		data, _, ok := sp.cache.replica.Current()
+		if !ok {
+			continue
+		}
+		if _, ok := vdir.ReplicaAccount(data, key); ok {
+			if sp.cfg.Upstream == upstream {
+				return true
+			}
+			elsewhere = true
+		}
+	}
+	return !elsewhere
 }
 
 // signinNames are the names an account to anonymise signed in with: the
 // login of the plan, the names of its record of lost access and of its
-// entry of the own directory.
+// entry of the own directory, and its former ones that nobody else has now.
 func (v *vaultState) signinNames(p privacy.Planned) []string {
 	names := addNames(nil, p.Account)
 	if l, ok, err := dirstate.LoadLost(v.st, p.ID); err == nil && ok {
@@ -207,6 +299,12 @@ func (v *vaultState) signinNames(p privacy.Planned) []string {
 	if v.dir != nil && p.DirID != "" {
 		if u, err := v.dir.User(p.DirID); err == nil {
 			names = addNames(names, u.UID, u.Mail, u.DN)
+		}
+	}
+	hooks := v.planned.Load()
+	for _, n := range v.logins.Of(p.ID) {
+		if hooks == nil || hooks.named == nil || !slices.ContainsFunc(hooks.named(n), func(k string) bool { return k != p.ID }) {
+			names = addNames(names, n)
 		}
 	}
 	return names

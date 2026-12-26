@@ -367,6 +367,10 @@ func (v *vaultState) forgetGone(gone []string) {
 			}
 		}
 	}
+	if err := v.logins.Forget(gone...); err != nil {
+		log.Warn("records of accounts that left the copies not deleted", "err", err)
+		return
+	}
 	// The accounts left the copy with the same sync: no names.
 	if p := v.section(); p != nil {
 		p.ReportDeleted(privacy.DeletedAccounts, len(gone), privacy.RuleLeftSelection)
@@ -613,8 +617,8 @@ func (v *vaultState) graceDays() int {
 	return config.DefaultPrivacy().GraceDays
 }
 
-// forgetLost deletes the record of lost access and the mark of activity
-// of an anonymised account.
+// forgetLost deletes the record of lost access, the mark of activity and
+// the former logins of an anonymised account.
 func (v *vaultState) forgetLost(key string) error {
 	v.lostMu.Lock()
 	err := dirstate.DeleteLost(v.st, key)
@@ -631,6 +635,9 @@ func (v *vaultState) forgetLost(key string) error {
 		if err := v.inactive.Forget(key); err != nil {
 			return err
 		}
+	}
+	if err := v.logins.Forget(key); err != nil {
+		return err
 	}
 	v.rebuildLost()
 	return nil

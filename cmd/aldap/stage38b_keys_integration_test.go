@@ -112,6 +112,9 @@ func TestStage38b_RecordsFollowTheAccount(t *testing.T) {
 	if n := recordsOf(ctl, to); n < 1 || recordsOf(ctl, from) != 0 {
 		t.Errorf("sign-ins under the new key: %d, under the former one: %d", n, recordsOf(ctl, from))
 	}
+	if was, now := v.logins.Of(from), v.logins.Of(to); len(was) != 0 || len(now) == 0 {
+		t.Errorf("names under the former key: %q, under the new one: %q", was, now)
+	}
 	if got, err := v.priv.AccountRequests(to); err != nil || len(got) != 1 {
 		t.Errorf("requests under the new key: %+v, %v", got, err)
 	}

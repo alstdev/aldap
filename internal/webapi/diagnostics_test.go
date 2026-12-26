@@ -103,7 +103,7 @@ func TestDiagnostics_Download(t *testing.T) {
 	if got := p.noted(); len(got) != 1 || got[0] != "diagnostics 10000" {
 		t.Fatalf("calls: %q", got)
 	}
-	if len(p.people) != 1 || p.people[0] != "export diagnostics dan|admin0" {
+	if len(p.people) != 1 || p.people[0] != "export diagnostics dan|f00d" {
 		t.Fatalf("the log of personal data: %q", p.people)
 	}
 	if got := e.actionsOf(ActionDiagnosticsDownload); len(got) != 1 || got[0].Data["by"] != "admin0" {

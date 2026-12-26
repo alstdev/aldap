@@ -113,9 +113,9 @@ type Vault interface {
 	// directory in the log; with an error the card is not shown.
 	CardViewed(ctx context.Context, dirID string) error
 	// DiagnosticsPeople records an export of a diagnostic file in the log
-	// of every person one of names denotes; with an error the events are
-	// not handed out.
-	DiagnosticsPeople(ctx context.Context, names []string) error
+	// of every person the events recs are about or name; with an error the
+	// events are not handed out.
+	DiagnosticsPeople(ctx context.Context, recs []events.Record) error
 }
 
 // StoreStatus is GET /v1/store: the state of the store, never a key.

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.105.0]
+- **A refused sign-in under a former login belongs to the person who had it**: Insigno remembers the names each account had. Such a record is in the copy of data of the person and loses the name when the person is anonymised. The register of processing and the copy of data name the logins kept.
+- **The sign-ins of the emergency administrator of the console are of no person of the directory**, whoever has the same login: they are no longer in the copy of data of that person.
+- **A diagnostic file is written into the log of actions with personal data for everybody its events are about**, also with `events.hash_accounts` and for names of no account.
+- The list of data requests, in the console and in the API, no longer holds the note, the comment and the answer: open the request, which is a logged view.
+- A request refused for a critical control counts towards the limits of its address, and its text in the log is cut to 128 bytes.
+- With `events.hash_accounts` a DN with a parenthesis no longer shows its names.
+- **What to check during the update:**
+  - the store gets a new version of its schema: take a backup first, an older version does not open it;
+  - a program that reads `note`, `comment` or `answer` from `GET /v1/privacy/requests` reads them from `GET /v1/privacy/requests/{id}`;
+  - logins changed before the update are not known: refused sign-ins under them leave the history with its term (`privacy.signin_history_days`).
+
 ## [0.104.0]
 - **Every log is now protected against a change behind the server**: besides the log of actions with personal data, the sign-in history, the values of the settings and of the cards of people, and the file of `[events.file]`, through its rotations and restarts. The check names the first record of each log that was changed, taken out or added.
 - **The seals are written once an hour and when the core stops**, one line with the ends of all logs. Lines of the former daily seals stay valid.

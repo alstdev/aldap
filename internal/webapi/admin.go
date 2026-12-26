@@ -2,8 +2,6 @@ package webapi
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"errors"
 	"net/http"
 	"strings"
@@ -224,6 +222,15 @@ func (s *Server) directoryLogin(r *http.Request, c *call, req *LoginRequest) (se
 	return sess, "", false
 }
 
+// ownerOf returns the mark of the emergency administrator for a sign-in
+// with that name, refused or not: it is of no person of the directory.
+func ownerOf(req *LoginRequest, st *state) string {
+	if req.Kind == KindEmergency && st.emergency.owns(normalizeName(req.Username)) {
+		return events.KeyEmergency
+	}
+	return ""
+}
+
 func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *call) {
 	var req LoginRequest
 	if !decode(w, r, &req) {
@@ -233,11 +240,12 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 		writeError(w, http.StatusBadRequest, "bad_request", "kind must be emergency or directory")
 		return
 	}
+	owner := ownerOf(&req, c.st)
 	pub, keyID, err := parseSessionKey(req.Key)
 	if err != nil {
 		// Decided before the password is looked at, so the answer tells
 		// nothing about the account; not counted as a failure.
-		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: cleanName(req.Username), Reason: ReasonNoSessionKey,
+		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: cleanName(req.Username), Key: owner, Reason: ReasonNoSessionKey,
 			Data: map[string]any{"app": c.app, "kind": req.Kind}})
 		writeError(w, http.StatusBadRequest, ReasonNoSessionKey, "the browser did not create the key of the session")
 		return
@@ -258,10 +266,10 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 	defer end()
 	fail := func(reason string, counted bool) {
 		if counted {
-			s.countFailure(c, name, now)
+			s.countFailureOf(c, name, owner, now)
 		}
 		end() // counted: the padding below no longer holds the attempt
-		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: cleanName(req.Username), Reason: reason,
+		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: cleanName(req.Username), Key: owner, Reason: reason,
 			Data: map[string]any{"app": c.app, "kind": req.Kind}})
 		s.pad(r.Context(), started, floor)
 		if reason == ReasonServiceRefused {
@@ -347,6 +355,12 @@ func (s *Server) emergencySession(ctx context.Context, c *call, name string, req
 
 // countFailure counts a failed sign-in and reports the locks it caused.
 func (s *Server) countFailure(c *call, name string, now time.Time) []Block {
+	return s.countFailureOf(c, name, "", now)
+}
+
+// countFailureOf is countFailure for the owner of the name, when it is
+// known (Event.Key).
+func (s *Server) countFailureOf(c *call, name, owner string, now time.Time) []Block {
 	blocks := s.counters.fail(c.app, c.ip, name, c.st.lim, now)
 	for _, b := range blocks {
 		ev := events.Event{Event: events.WebBlocked, Level: events.LevelMedium, ClientIP: c.ip,
@@ -354,7 +368,7 @@ func (s *Server) countFailure(c *call, name string, now time.Time) []Block {
 		if b.Target == TargetAccount {
 			// The counter of an account has more than its name (accountCounter).
 			account, _, _ := strings.Cut(b.Key, "/")
-			ev.Account = cleanName(account)
+			ev.Account, ev.Key = cleanName(account), owner
 		}
 		s.o.Events.Emit(ev)
 	}
@@ -375,8 +389,7 @@ func (s *Server) checkEmergency(ctx context.Context, st *state, name, password, 
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(name))
-	nameOK := subtle.ConstantTimeCompare(sum[:], em.userSum[:]) == 1
+	nameOK := em.owns(name)
 	if !nameOK || !passOK || password == "" {
 		return ReasonInvalid, nil
 	}

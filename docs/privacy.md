@@ -82,7 +82,9 @@ is downloaded by the administrator.
 
 The section «Your sign-ins» of the copy lists the sign-in history of this person within
 `privacy.signin_history_days`: the time, the application, the address, the result, the reason of a
-refusal and where a lock applied. Equal records of one day are one line with their count. With `0`
+refusal and where a lock applied. Equal records of one day are one line with their count. The section
+also names the logins of the account, former ones included, by which its records are found; Insigno
+keeps them until the account is anonymised, and the register of processing says so. With `0`
 the section says that the history is not kept. A copy holds at most 5000 lines, the newest ones;
 the others are found with `aldapctl events --account <name>`.
 
@@ -100,7 +102,8 @@ The core records:
 
 - collecting, changes, blocks and other restrictions, deletion and anonymisation;
 - views of the card of a user, of its data before and after changes (`change_values`), of the
-  sign-in history of a person (`signin_history`), of this log (`log`) and of a request (`request`);
+  sign-in history of a person (`signin_history`), of this log (`log`) and of a request (`request`;
+  the list of requests holds none of their texts and is no entry);
 - exports: the sign-in history (an entry of every person in the file), the lists of password age
   and of inactivity, a recording of requests, a diagnostic file (`aldapctl bundle` included);
 - forming and downloading a copy of data;

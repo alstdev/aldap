@@ -22,6 +22,7 @@ import (
 	"aldap/internal/listener"
 	"aldap/internal/metrics"
 	"aldap/internal/profile"
+	"aldap/internal/ratelimit"
 	"aldap/internal/upstream"
 )
 
@@ -410,8 +411,29 @@ func (d *Directory) Search(ctx context.Context, c *listener.Conn, req *listener.
 // is answered with the guard's code and reported as rate_limited; a
 // tarpitted one waits first.
 func (d *Directory) searchGate(ctx context.Context, sc *searchCtx) (listener.Result, bool) {
-	c := sc.conn
-	v := d.o.Guard.PreSearch(c.ClientIP(), c.Bound().Name)
+	return d.gate(ctx, sc.conn, "search", d.o.Guard.PreSearch(sc.conn.ClientIP(), sc.conn.Bound().Name))
+}
+
+// BindAccount is the account a bind name of the profile names (SPEC §4.3):
+// a DN under the virtual base names the user with its RDN.
+func (d *Directory) BindAccount(name string) string { return d.rules.NormalizeBindName(name).Account }
+
+// Refused implements listener.Refuser: a bind or a search the listener
+// refuses for a critical control counts towards the limits of the address.
+func (d *Directory) Refused(ctx context.Context, c *listener.Conn, op string) (listener.Result, bool) {
+	ip := c.ClientIP()
+	if op != "bind" {
+		return d.gate(ctx, c, op, d.o.Guard.PreSearch(ip, c.Bound().Name))
+	}
+	v := d.o.Guard.PreBind(ip, "", "")
+	if v.Allowed {
+		d.o.Guard.Release(ip, "", "") // no password is checked
+	}
+	return d.gate(ctx, c, op, v)
+}
+
+// gate applies the verdict of the rate limiter to op of the connection.
+func (d *Directory) gate(ctx context.Context, c *listener.Conn, op string, v ratelimit.Verdict) (listener.Result, bool) {
 	if v.Done != nil {
 		defer v.Done()
 	}
@@ -423,9 +445,9 @@ func (d *Directory) searchGate(ctx context.Context, sc *searchCtx) (listener.Res
 	}
 	ev := c.Event(events.RateLimited, events.LevelLow)
 	ev.Reason = v.Reason
-	ev.Data = map[string]any{"target": "ip", "key": c.ClientIP(), "op": "search", "reason": v.Reason}
+	ev.Data = map[string]any{"target": "ip", "key": c.ClientIP(), "op": op, "reason": v.Reason}
 	d.ev.Emit(ev)
-	d.log.Info("search refused", "conn_id", c.ID(), "client_ip", c.ClientIP(), "reason", v.Reason)
+	d.log.Info(op+" refused", "conn_id", c.ID(), "client_ip", c.ClientIP(), "reason", v.Reason)
 	return listener.Result{Code: v.Code}, false
 }
 

@@ -38,8 +38,8 @@ func TestBundle_Parts(t *testing.T) {
 	if lines := strings.Split(strings.TrimSpace(parts["events.jsonl"]), "\n"); len(lines) != 2 || !strings.Contains(lines[0], "alice.adams") {
 		t.Fatalf("the last two events: %q", parts["events.jsonl"])
 	}
-	if !slices.Equal(b.Names, []string{"alice.adams", "bob", "admin.one"}) {
-		t.Errorf("names %v", b.Names)
+	if len(b.Records) != 2 || b.Records[0].Account != "alice.adams" || b.Records[1].Data["target"] != "bob" {
+		t.Errorf("records %+v", b.Records)
 	}
 	var v map[string]string
 	if err := json.Unmarshal([]byte(parts["version.json"]), &v); err != nil || v["aldap"] != "v1.2.3" || v["aldap_go"] == "" {
@@ -54,7 +54,7 @@ func TestBundle_Parts(t *testing.T) {
 	e.be.cfgTOML = "[api"
 	none := New(Options{Backend: e.be, Logger: e.s.o.Logger, Version: "v"})
 	b = none.Bundle(context.Background(), 0)
-	if b.Errors["config.toml"] == "" || b.Errors["metrics.txt"] == "" || b.Errors["events.jsonl"] == "" || len(b.Names) != 0 {
+	if b.Errors["config.toml"] == "" || b.Errors["metrics.txt"] == "" || b.Errors["events.jsonl"] == "" || len(b.Records) != 0 {
 		t.Errorf("errors %v", b.Errors)
 	}
 }

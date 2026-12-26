@@ -152,6 +152,14 @@ Podman with Quadlet: `docs/podman.md`.
      covers every log;
    - after the update run `aldapctl log verify` once: it shows every log with its number of records.
 
+   **An update from a version before 0.105.0:**
+   - a program that reads the texts of data requests (`note`, `comment`, `answer`) from the list
+     `GET /v1/privacy/requests` reads them from `GET /v1/privacy/requests/{id}`: each reading is an entry
+     of the log of actions with personal data;
+   - Insigno remembers the logins of people from this version on. Refused sign-ins under a login changed
+     before the update belong to nobody and leave the history with its term
+     (`privacy.signin_history_days`).
+
 4. Check the configuration with the new image, then restart:
 
    ```sh

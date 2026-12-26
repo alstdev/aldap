@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	ber "github.com/go-asn1-ber/asn1-ber"
 	"github.com/go-ldap/ldap/v3"
@@ -431,6 +432,14 @@ type Handler interface {
 	Search(ctx context.Context, c *Conn, req *SearchRequest, w EntryWriter) Result
 }
 
+// Refuser is a Handler that counts the binds and searches the listener
+// refuses itself towards the limits of the address, as it counts the others.
+type Refuser interface {
+	// Refused is asked before op ("bind", "search") is refused; a false
+	// answer refuses it with the result of the limit instead.
+	Refused(ctx context.Context, c *Conn, op string) (Result, bool)
+}
+
 // serve runs the request loop of one connection until it ends. Every
 // request runs under the configuration current when it was read.
 func (s *Server) serve(ctx context.Context, c *Conn) {
@@ -610,6 +619,7 @@ func (g *generation) dispatch(ctx context.Context, c *Conn, m *message) bool {
 func (g *generation) deny(c *Conn, m *message, oid string) bool {
 	app, _ := responseTag(m.Op)
 	op := deniedOp(m.Op)
+	oid = clipOID(oid)
 	code := ldap.LDAPResultUnwillingToPerform
 	if m.Op == ldap.ApplicationCompareRequest {
 		code = ldap.LDAPResultCompareFalse
@@ -647,7 +657,7 @@ func (g *generation) handleBind(ctx context.Context, c *Conn, m *message) bool {
 		res = Result{Code: ldap.LDAPResultProtocolError, Diagnostic: "only LDAPv3 is supported"}
 	case m.unsupportedCritical() != "":
 		c.SetBound(Bound{Kind: BindAnonymous}) // as after every bind that fails
-		res = g.refuseControl(c, m)
+		res = g.refuseControl(ctx, c, m, "bind")
 	case req.SASL:
 		res = Result{Code: ldap.LDAPResultAuthMethodNotSupported, Diagnostic: "only simple bind is supported"}
 	case g.requireTLS && !c.TLS():
@@ -667,10 +677,28 @@ func (g *generation) handleBind(ctx context.Context, c *Conn, m *message) bool {
 
 // refuseControl is the answer to a bind or a search with a critical control
 // the server does not support (RFC 4511 §4.1.11): the operation is not
-// performed, so no event of it is written.
-func (g *generation) refuseControl(c *Conn, m *message) Result {
-	g.log.Info("unsupported critical control", "conn_id", c.id, "client_ip", c.ClientIP(), "control", m.unsupportedCritical())
+// performed, so no event of it is written. It counts towards the limits of
+// the address: a flood of such requests ends like any other.
+func (g *generation) refuseControl(ctx context.Context, c *Conn, m *message, op string) Result {
+	if r, ok := g.cfg.Handler.(Refuser); ok {
+		if res, ok := r.Refused(ctx, c, op); !ok {
+			return res
+		}
+	}
+	g.log.Info("unsupported critical control", "conn_id", c.id, "client_ip", c.ClientIP(), "control", clipOID(m.unsupportedCritical()))
 	return Result{Code: ldap.LDAPResultUnavailableCriticalExtension, Diagnostic: "unsupported critical control"}
+}
+
+// maxOID bounds an object identifier in a log or an event: it is any text
+// the client sends, up to the size of a request.
+const maxOID = 128
+
+// clipOID cuts s to maxOID bytes of valid text.
+func clipOID(s string) string {
+	if len(s) <= maxOID && utf8.ValidString(s) {
+		return s
+	}
+	return strings.ToValidUTF8(s[:min(len(s), maxOID)], "")
 }
 
 // wipe zeroes a password buffer (SPEC §9).
@@ -691,7 +719,7 @@ func (g *generation) handleSearch(ctx context.Context, c *Conn, m *message) bool
 	rootDSE := req.Base == "" && req.Scope == ScopeBase
 	switch {
 	case m.unsupportedCritical() != "":
-		res = g.refuseControl(c, m)
+		res = g.refuseControl(ctx, c, m, "search")
 	case g.requireTLS && !c.TLS() && !rootDSE:
 		// The root DSE stays readable so clients can discover StartTLS.
 		res = Result{Code: ldap.LDAPResultConfidentialityRequired, Diagnostic: "StartTLS required"}

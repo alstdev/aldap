@@ -404,6 +404,9 @@ func (c *catalog) signinsTable(d *CopyData) copyTable {
 	if d.SigninsCut {
 		t.Note += " " + c.t("copy.signins_cut")
 	}
+	if len(d.Logins) > 0 {
+		t.Note += " " + c.t("copy.signins_names", "names", strings.Join(d.Logins, "; "))
+	}
 	for _, k := range []string{"when", "app", "address", "result", "details", "scope"} {
 		t.Cols = append(t.Cols, c.t("copy.col."+k))
 	}

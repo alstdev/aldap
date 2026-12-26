@@ -159,7 +159,7 @@ usage error.
 | `config changes [key] [--limit N] [--before ID] [--json]` | `GET /v1/config/changes`, IPC socket only: the values of settings before and after the changes made in the console, the newest first, with when, who and from which address; `key` is one key or a section; a secret shows `(secret)`; kept for `privacy.change_values_days` days |
 | `console values [--json]` | `GET /v1/console/values`, IPC socket only: the values the admin console set over keys of the configuration file, when, by whom and whether each applies; a secret shows `(secret)` |
 | `console reset <key>...\|--all` * | `POST /v1/console/values/reset`, IPC socket only: returns the keys, or with `--all` every key the console set, to the value of the configuration file and applies the configuration again |
-| `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below; everybody its events name gets an `export` entry of the log of actions with personal data |
+| `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below; everybody its events are about gets an `export` entry of the log of actions with personal data |
 | `version` | — |
 | `licenses [--text]` | — (offline): the licence of Insigno, the third-party parts of `aldapctl` and of the admin console with their licences; `--text` prints every text and `NOTICE` in full |
 

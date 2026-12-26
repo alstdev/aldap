@@ -51,7 +51,7 @@ func TestRegister_FromSettings(t *testing.T) {
 		{LangEN, []string{
 			"# Register of personal data processing", "Made on 14 Dec 2026", "- Name: Example \\*Org\\*",
 			"**Transfer abroad.**\n\nTo Example Cloud\n\nin the EU.", "everything is kept for 14 days", "2 years after the breach is closed",
-			"serves support and the investigation of security incidents", "- The sign-in history: 90 days.", "- The values of settings before and after a change: 90 days.",
+			"serves support and the investigation of security incidents", "- The sign-in history: 90 days.", "- The login names of a person, former ones included,", "- The values of settings before and after a change: 90 days.",
 			"- anna\\_admin: Administrator", "- rescue: Emergency administrator with the rights of an Administrator", "## Log of actions with personal data", "## Security measures",
 		}},
 	} {

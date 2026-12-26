@@ -106,6 +106,7 @@ func TestHideNames(t *testing.T) {
 	h := func(name string) string { return HashAccount([]byte("salt"), name) }
 	const jane, dn, up = "jane.roe", "uid=jane.roe,ou=people,dc=example,dc=org", "CN=Jane Roe,OU=Staff,DC=example,DC=org"
 	const masked = "uid=?,ou=people,dc=example,dc=org"
+	const named, hidden = "CN=Jane Roe (Sales),OU=Staff (EU),DC=example,DC=org", "cn=?,ou=Staff (EU),dc=example,dc=org"
 	for _, tc := range []struct {
 		name string
 		e    Event
@@ -136,6 +137,22 @@ func TestHideNames(t *testing.T) {
 			map[string]any{"base": masked, "filter_norm": "(&(objectClass=person)(uid=?)(mail=*)(cn=?))", "denied_terms": []string{"(telephonenumber=?)", "mobile"}}},
 		{"shadow", Event{Event: ShadowDiff, Data: map[string]any{"base": "dc=example,dc=org", "added": []string{dn}, "removed": []string{"not = a DN,"}}},
 			map[string]any{"base": "dc=example,dc=org", "added": []string{masked}, "removed": []string{"?"}}},
+		{"search with a cut filter", Event{Event: Search, Data: map[string]any{"base": "jane.roe", "filter_norm": "(&(objectClass=person)(cn=jane r\u2026"}},
+			map[string]any{"base": "?", "filter_norm": "?"}},
+		{"search with a filter that does not parse", Event{Event: Search, Data: map[string]any{"base": "", "filter_norm": "(invalid)"}}, map[string]any{"base": "", "filter_norm": "(invalid)"}},
+		{"escaped filter", Event{Event: Search, Data: map[string]any{"base": "dc=example", "filter_norm": `(!(|(cn=jane \28roe\29)(cn:dn:2.5.13.5:=jane)(uid~=roe)(userPassword=***)))`}},
+			map[string]any{"base": "dc=example", "filter_norm": "(!(|(cn=?)(cn:dn:2.5.13.5:=?)(uid~=?)(userPassword=?)))"}},
+		{"parentheses in a base", Event{Event: Search, Data: map[string]any{"base": named}}, map[string]any{"base": hidden}},
+		{"parentheses in entries", Event{Event: ShadowDiff, Data: map[string]any{"added": []string{named}, "removed": []string{"(jane=x)", named}}},
+			map[string]any{"added": []string{hidden}, "removed": []string{"?", hidden}}},
+		{"parentheses in a user", Event{Event: DirChanged, Data: map[string]any{"kind": "user", "action": "update", "target": named, "by": "a.admin"}},
+			map[string]any{"action": "update", "by": "a.admin", "kind": "user", "target": hidden}},
+		{"parentheses in the target of an administrator", Event{Event: AdminAction, Data: map[string]any{"action": "dir_update", "target": named}}, map[string]any{"action": "dir_update", "target": hidden}},
+		{"a unit with parentheses", Event{Event: AdminAction, Data: map[string]any{"action": "dir_update", "target": "uid=jane.roe,ou=Sales (EU),dc=example"}},
+			map[string]any{"action": "dir_update", "target": "uid=?,ou=Sales (EU),dc=example"}},
+		{"anomaly of a base", Event{Event: Anomaly, Data: map[string]any{"reason": "new_base", "observed": strings.ToLower(named)}}, map[string]any{"reason": "new_base", "observed": "cn=?,ou=staff (eu),dc=example,dc=org"}},
+		{"anomaly of a filter", Event{Event: Anomaly, Data: map[string]any{"reason": "new_filter", "observed": "(uid=?)"}}, map[string]any{"reason": "new_filter", "observed": "(uid=?)"}},
+		{"anomaly of attributes", Event{Event: Anomaly, Data: map[string]any{"reason": "new_attrs", "observed": "cn,mail"}}, map[string]any{"reason": "new_attrs", "observed": "cn,mail"}},
 	} {
 		r := b.Wrap(tc.e)
 		got, want := r.JSON(), ""

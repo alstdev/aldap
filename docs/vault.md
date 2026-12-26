@@ -45,7 +45,8 @@ checks:
   `browsers`, schema 18 the systems people connected to their accounts in the bucket `systems`, schema 19 the
   log of values in the bucket `change_values`, schema 20 the chain of the log of actions with personal
   data in the bucket `privacy_chain`, schema 21 the chains of the sign-in history and of the log of
-  values in the buckets `signin_chain` and `values_chain`); a migration only adds.
+  values in the buckets `signin_chain` and `values_chain`, schema 22 the names accounts signed in with
+  in the bucket `logins`); a migration only adds.
 
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.
@@ -523,7 +524,13 @@ SPEC §38.5.
   found by the person, the address, the result or `types`.
 - **Whose a record is.** A sign-in of an account of the copies of the directory carries the key of
   the account, so its records stay with the person when the login changes or is given to somebody
-  else. A name no copy knows has no key; neither have the records made before version 0.89.0.
+  else. In `vault` and `standalone` the store also remembers the names each account had (the login,
+  UPN, DN and the value of its first RDN; at most 50): a refused sign-in under a former name is of the
+  account that had it last, and of the one that has it now when it was given away. Names changed before
+  version 0.105.0 are not known. The names are encrypted, go with the account when it is anonymised or
+  leaves the copies without traces, and are deleted when the history is not kept. The sign-ins of the
+  emergency administrator are of no account, whoever has the same login. A name nobody has or had
+  has no key; neither have the records made before version 0.89.0.
   Such a record is found by its name. Of the data of an event the history keeps a fixed list of
   fields, none of which names a person.
 - **Personal data.** A selection by a person takes the key of the account, every name of it found in

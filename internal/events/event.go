@@ -281,6 +281,11 @@ const (
 	LevelHigh   = "high"
 )
 
+// KeyEmergency is the Key of the sign-ins of the emergency administrator of
+// the console: of no person of the directory, whoever has the same name
+// there. No record key equals it.
+const KeyEmergency = "emergency"
+
 // Event is one audit event before it is wrapped into the aldap.event.v1
 // envelope. Zero-valued optional fields are omitted from the output.
 type Event struct {
@@ -302,6 +307,7 @@ type Event struct {
 	// Key is the record key of the account (dirstate.Account.Key) when the
 	// sender knows it. It ties the records of one person together in this
 	// process and in the sign-in history: no sink and no API answer has it.
+	// KeyEmergency: of no account.
 	Key string
 	// Reason is the event-specific reason (bind_fail, bind_blocked, rate_limited).
 	Reason string

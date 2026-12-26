@@ -73,7 +73,7 @@ func TestCapture(t *testing.T) {
 	}
 	evs := f.ev.take()
 	schematest.CheckEvents(t, evs...)
-	if len(evs) != 1 || evs[0].Event != events.PasswordCaptured || evs[0].Account != "alice.adams" || evs[0].Data["via"] != CaptureViaWeb {
+	if len(evs) != 1 || evs[0].Event != events.PasswordCaptured || evs[0].Level != events.LevelMedium || evs[0].Account != "alice.adams" || evs[0].Data["via"] != CaptureViaWeb {
 		t.Fatalf("events: %+v", evs)
 	}
 	if calls := dc.Calls(); calls.Others != 0 || calls.UserBinds() != 2 {

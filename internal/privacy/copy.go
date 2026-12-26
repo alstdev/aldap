@@ -80,6 +80,9 @@ type CopyData struct {
 	SigninDays int
 	SignIns    []CopySignin
 	SigninsCut bool
+	// Logins are the names the person signs in with and signed in with
+	// before, by which the history finds the entries of the person.
+	Logins []string
 	// Browsers are the trusted browsers of the person (SPEC §39.10);
 	// BrowserDays is how long one without sign-ins is kept.
 	Browsers    []CopyBrowser

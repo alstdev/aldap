@@ -114,7 +114,7 @@ func TestAccountBuckets_Move(t *testing.T) {
 	type sample struct{ bucket, from, to, value, want string }
 	var samples []sample
 	for _, b := range []string{store.BucketPasswords, store.BucketTOTP, store.BucketConsolePasswords, store.BucketAppPasswords,
-		store.BucketInactivity, store.BucketBrowsers, store.BucketSystems, store.BucketNoticeAcks, store.BucketActivity, store.BucketAccessLost, store.BucketPlannedDeletion} {
+		store.BucketInactivity, store.BucketBrowsers, store.BucketSystems, store.BucketNoticeAcks, store.BucketActivity, store.BucketAccessLost, store.BucketLogins, store.BucketPlannedDeletion} {
 		if b != store.BucketInactivity {
 			samples = append(samples, sample{b, from, to, `{}`, `{}`})
 		}

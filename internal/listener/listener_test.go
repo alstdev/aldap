@@ -158,7 +158,9 @@ func start(t *testing.T, cfg Config) *testServer {
 		ts.h = h
 	}
 	cfg.Events = ts.ev
-	cfg.Logger = slog.New(slog.DiscardHandler)
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
 	if cfg.Transport == "" {
 		cfg.Transport = TransportLDAP
 	}

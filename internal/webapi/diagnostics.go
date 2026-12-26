@@ -38,7 +38,7 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request, c *ca
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "the diagnostic bundle could not be packed")
 		return
 	}
-	if err := p.DiagnosticsPeople(r.Context(), b.Names); err != nil {
+	if err := p.DiagnosticsPeople(r.Context(), b.Records); err != nil {
 		s.panelError(w, err)
 		return
 	}

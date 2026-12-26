@@ -4296,7 +4296,9 @@ paths:
         - { name: state, in: query, schema: { type: string, enum: [open, closed] }, description: open by default }
       description: |
         The data requests of people of one state: the open ones by the term of consideration,
-        the closed ones newest first, with the count of both.
+        the closed ones newest first, with the count of both. The items have no comment, note
+        or answer: one request has them, and reading it is an entry of the log of actions with
+        personal data.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DataRequests" } } } }
         "400": { $ref: "#/components/responses/Err" }
@@ -6212,7 +6214,9 @@ paths:
       x-scope: web:admin
       parameters:
         - { name: state, in: query, schema: { type: string, enum: [open, closed] }, description: open by default }
-      description: The data requests of one state with the count of both. Role admin.
+      description: |
+        The data requests of one state with the count of both, without the comment, the note and
+        the answer: one request has them. Role admin.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DataRequests" } } } }
         "400": { $ref: "#/components/responses/Err" }

@@ -42,6 +42,8 @@ type plannedHooks struct {
 	// account finds the account of a key in the own directory or in the
 	// copies; the zero value when neither has it.
 	account func(key string) resolvedAccount
+	// named are the keys of the accounts that have a name now.
+	named func(name string) []string
 	// web is the web API of the core, nil without [web].
 	web func() *webapi.Server
 }
@@ -251,7 +253,11 @@ func (e eraser) Anonymise(ctx context.Context, p privacy.Planned) error {
 		return err
 	}
 	if e.v.dir != nil && p.DirID != "" {
-		return e.v.dir.Anonymise(p.DirID, p.Since)
+		if err := e.v.dir.Anonymise(p.DirID, p.Since); err != nil {
+			return err
+		}
+		// A change of the directory meanwhile noted its names again.
+		return e.v.logins.Forget(p.ID)
 	}
 	return nil
 }

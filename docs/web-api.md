@@ -697,10 +697,12 @@ and `bundle` do; every call is `admin_action` (docs/events.md).
 - `GET diagnostics` gives the diagnostic bundle of `aldapctl bundle` (`application/gzip`,
   `aldap-bundle.tgz`): the configuration without secrets, the last 10000 events with the secret
   fields masked, the versions, the health, the upstream servers, the profiles and the metrics,
-  with `manifest.json` (`transport` `console`) naming the parts left out. Each account the events
-  name (`account`, `target`, `user`, `by`, `other_account`, `unknown_account`, `accounts`) gets an
-  `export` entry of the log of actions with personal data before the bundle is sent; a name that
-  denotes several accounts logs each of them.
+  with `manifest.json` (`transport` `console`) naming the parts left out. Everybody the events are
+  about gets an `export` entry of the log of actions with personal data before the bundle is sent:
+  the account a record belongs to, the accounts it names (`account`, `target`, `user`, `by`,
+  `other_account`, `unknown_account`, `accounts`), also by a hash (`events.hash_accounts`). A name
+  that denotes several accounts logs each of them; a name of no account is logged under its keyed
+  hash, except in `by`.
 
 ### Draft of the console
 
@@ -809,8 +811,9 @@ with any `[store]`, `proxy` included, where it holds the views of the card only.
   store is locked). The card of a user (`GET users/{account}`) and of a user of the own directory
   write a view of the administrator; a second view by the same administrator within ten minutes
   is not written again.
-- `GET privacy/requests?state=open|closed` answers the requests of the state and the count of
-  both; `GET privacy/requests/{id}` one request.
+- `GET privacy/requests?state=open|closed` answers the requests of the state, without their texts
+  (`note`, `comment`, `answer`), and the count of both; `GET privacy/requests/{id}` one request with
+  them, which is a `view` entry of the log.
 - `POST privacy/requests` with `account`, `type`, `note`, `received` and `comment` registers a
   written request (`201`); `404 not_found` for a name no copy or directory holds,
   `409 request_open` while a request of the type of the person waits for an answer.
