@@ -109,11 +109,14 @@ in_net() {
 out() { in_net "$1" curl -sf --noproxy '*' --max-time 4 "http://${2:-$there}:8080/" 2>/dev/null | grep -q reached; }
 
 # opens tells whether the page of a web container opens from the other host.
+# The page is read whole first: grep -q leaves at the first form, and curl,
+# still writing, would then fail the pipe.
 opens() {
-  local port=8443
+  local port=8443 page
   [ "$1" = admin ] || port=8444
-  "${as_root[@]}" ip netns exec "$ns" curl -sf --noproxy '*' --max-time 10 --cacert "$work/$example-$1.pem" \
-    --connect-to "localhost:$port:$here:$port" -L "https://localhost:$port/" 2>/dev/null | grep -qi '<form'
+  page="$("${as_root[@]}" ip netns exec "$ns" curl -sf --noproxy '*' --max-time 10 --cacert "$work/$example-$1.pem" \
+    --connect-to "localhost:$port:$here:$port" -L "https://localhost:$port/" 2>/dev/null)" || return 1
+  grep -qi '<form' <<<"$page"
 }
 
 # ask prints the answer code of the DNS of a container for a name: 0 found,
