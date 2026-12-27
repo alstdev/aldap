@@ -113,7 +113,7 @@ func TestAppCommands(t *testing.T) {
 				return res
 			}
 			add := []string{"app", "add", "helpdesk", "--title", "Help desk", "--listen", "127.0.0.1:3890", "--base", "OU=Office,DC=example,DC=org",
-				"--attrs", "cn, mail,,displayName", "--bind-dn", "cn=helpdesk,ou=apps,dc=example,dc=org", "--second-factor", "on"}
+				"--attrs", "cn, mail,,displayName", "--bind-dn", "cn=helpdesk,ou=apps,dc=example,dc=org", "--second-factor", "on", "--data-location", "JP", "--transfer-basis", "contract 7"}
 			if res := run(exitAborted, add...); strings.Contains(res.stdout+res.stderr, ctlAppSecret) {
 				t.Fatalf("not confirmed: %+v", res)
 			}
@@ -124,7 +124,7 @@ func TestAppCommands(t *testing.T) {
 			f.mu.Lock()
 			got := f.created[len(f.created)-1]
 			f.mu.Unlock()
-			if got.Name != "helpdesk" || got.Title != "Help desk" || strings.Join(got.Attrs, ",") != "cn,mail,displayName" || !got.SecondFactor || got.Group != "" {
+			if got.Name != "helpdesk" || got.Title != "Help desk" || strings.Join(got.Attrs, ",") != "cn,mail,displayName" || !got.SecondFactor || got.Group != "" || got.DataLocation != "JP" || got.TransferBasis != "contract 7" {
 				t.Errorf("create request %+v", got)
 			}
 			if res := run(exitUsage, "app", "add", "x", "--title", "X", "--yes"); !strings.Contains(res.stderr, "--listen, --base, --attrs, --bind-dn required") {

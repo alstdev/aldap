@@ -31,6 +31,7 @@ var privacySections = []struct{ href, key string }{
 	{pathPlanned, "privacy.section.planned"},
 	{pathBreaches, "privacy.section.breaches"},
 	{pathNotice, "privacy.section.notice"},
+	{pathRecipients, "privacy.section.recipients"},
 	{pathCompliance, "privacy.section.compliance"},
 	{pathLogCheck, "privacy.section.log"},
 }

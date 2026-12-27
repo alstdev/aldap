@@ -91,6 +91,7 @@ bind = "2s"
 search = "5s"
 
 [profile.app]
+data_location = "own"
 listen = ["127.0.0.1:%d"]
 transport = "ldaps"
 upstream = "ad"
@@ -111,6 +112,7 @@ cn = "displayName"
 max_conns_per_ip = 16
 
 [profile.plain]
+data_location = "own"
 listen = ["127.0.0.1:%d"]
 transport = "ldap+starttls"
 starttls_required = true

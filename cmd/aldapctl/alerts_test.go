@@ -26,12 +26,14 @@ func TestAlertText(t *testing.T) {
 		api.AlertRecords:     "these people had the same value of id_attribute or the same DN, at one time or one after another: \"other.one, vera.hill\"; their records belong to nobody now: set the Insigno passwords of those who have access and connect their 2FA again",
 		api.AlertNames:       "the own directory has no group cn=admins,ou=groups, a role group of [web.admin]: nobody has its role; create the group or correct the DN",
 		api.AlertTerms:       "requests about personal data without an answer, near or past the term to consider them: 2; the earliest term: 2026-12-17",
+		api.AlertRecipients:  "2 recipients of data get none, their settings do not say where they keep it (wiki, \"si\\x1bem\"): aldapctl privacy recipients",
 		api.AlertBreached:    "no list of breached passwords yet, so new passwords are accepted without this check: aldapctl breached status",
 	}
 	in := map[string]alertView{
 		api.AlertDirectory:   {Object: "corp"},
 		api.AlertStoreLocked: {Reason: "keyholder_connect"},
 		api.AlertBackup:      {Reason: "write"},
+		api.AlertRecipients:  {Accounts: 2, Names: []string{"wiki", "si\x1bem"}},
 		api.AlertAttack:      {Object: "spray", Accounts: 14, Addresses: 3},
 		api.AlertHeld:        {Object: "app"},
 		api.AlertDisk:        {Object: "store", FreePercent: &free},

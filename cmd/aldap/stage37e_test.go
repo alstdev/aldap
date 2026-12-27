@@ -41,7 +41,7 @@ func trustedToken(t *testing.T, name, scopes, more string) string {
 	if err := os.WriteFile(file, []byte(name+tokenTail+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return fmt.Sprintf("[[api.token]]\nname = %q\ntoken_file = %q\nscopes = [%s]\nallow_cidrs = [\"127.0.0.1/32\"]\n%s", name, file, scopes, more)
+	return fmt.Sprintf("[[api.token]]\nname = %q\ndata_location = \"own\"\ntoken_file = %q\nscopes = [%s]\nallow_cidrs = [\"127.0.0.1/32\"]\n%s", name, file, scopes, more)
 }
 
 // Scopes of the tokens of the tests.
@@ -592,6 +592,7 @@ func TestStage37e_Names(t *testing.T) {
 func TestStage37e_Standalone(t *testing.T) {
 	port, appPort := freePort(t), freePort(t)
 	r := startOwnAppWith(t, []string{"uid", "cn", "mail", "objectClass"}, fmt.Sprintf(`[profile.sys]
+data_location = "own"
 listen = ["127.0.0.1:%d"]
 transport = "ldaps"
 virtual_base = "ou=sys,dc=aldap"

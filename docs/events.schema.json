@@ -27,7 +27,7 @@
         "password_link_created", "password_link_used", "password_link_revoked",
         "totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
         "app_password_set", "app_password_revoked", "password_breached", "password_must_change", "breached_passwords_found",
-        "web_login_ok", "web_login_fail", "web_blocked", "web_session_ended", "browser_learned", "browser_removed", "server_request", "config_changed",
+        "web_login_ok", "web_login_fail", "web_blocked", "web_session_ended", "browser_learned", "browser_removed", "server_request", "config_changed", "recipient_blocked", "recipient_changed",
         "approval_requested", "approval_decided", "approval_paused",
         "approval_window_opened", "approval_window_used", "approval_window_closed",
         "approval_refused", "system_connected", "system_disconnected",
@@ -554,7 +554,7 @@
             "required": ["reason", "method", "path", "count", "since"],
             "additionalProperties": false,
             "properties": {
-              "reason": { "enum": ["unauthorized", "forbidden_source", "insufficient_scope", "ipc_only", "system_only", "rate_limited", "wrong_role"] },
+              "reason": { "enum": ["unauthorized", "forbidden_source", "insufficient_scope", "ipc_only", "system_only", "rate_limited", "recipient_closed", "wrong_role"] },
               "method": { "type": "string", "maxLength": 16 },
               "path": { "type": "string" },
               "token_name": { "type": "string" },
@@ -1228,6 +1228,45 @@
       }
     },
     {
+      "if": { "properties": { "event": { "const": "recipient_blocked" } } },
+      "then": {
+        "properties": {
+          "level": { "const": "high" },
+          "data": {
+            "type": "object",
+            "required": ["kind", "name", "reason", "key", "refused"],
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "enum": ["app", "events", "token"] },
+              "name": { "type": "string" },
+              "reason": { "enum": ["no_place", "unknown_place", "refused_country", "no_basis"] },
+              "key": { "type": "string" },
+              "refused": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "required": ["data"]
+      }
+    },
+    {
+      "if": { "properties": { "event": { "const": "recipient_changed" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["kind", "name"],
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "enum": ["app", "events", "token", "hosting"] },
+              "name": { "type": "string" },
+              "by": { "type": "string" }
+            }
+          }
+        },
+        "required": ["data"]
+      }
+    },
+    {
       "if": { "properties": { "event": { "const": "web_blocked" } } },
       "then": {
         "properties": {
@@ -1303,7 +1342,7 @@
       "if": { "properties": { "event": { "const": "bind_blocked" } } },
       "then": {
         "properties": {
-          "reason": { "enum": ["ip_locked", "account_locked", "negative_cache", "lockdown", "rate_limited", "account_inactive", "app_inactive"] },
+          "reason": { "enum": ["ip_locked", "account_locked", "negative_cache", "lockdown", "rate_limited", "account_inactive", "app_inactive", "recipient_closed"] },
           "data": {
             "type": "object",
             "properties": {

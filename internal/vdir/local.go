@@ -167,14 +167,12 @@ func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindNa
 		return unavailable()
 	}
 	u := rd.find(strings.TrimSpace(b.name), bn, d.rules.Kind == "ad")
+	if d.o.Closed {
+		d.nameClosed(b, u)
+		return d.localRefuse(ctx, b, password, b.reason)
+	}
 	if u == nil {
-		if r := d.lostReason("", strings.TrimSpace(b.name)); r != "" {
-			// Out of the copy with traces of activity: the event keeps
-			// the reason the directory told (SPEC §32.3).
-			b.guardReason = upstream.ReasonUnknownAccount
-			return d.localRefuse(ctx, b, password, r)
-		}
-		return d.localRefuse(ctx, b, password, upstream.ReasonUnknownAccount)
+		return d.localUnknown(ctx, b, password)
 	}
 	state, err := d.localState(b, u, password)
 	if err != nil {
@@ -210,6 +208,17 @@ func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindNa
 		b.passwordSet = d.o.Local.Change.SetAt(u.acct.Key())
 	}
 	return d.localPassword(ctx, b, u, password)
+}
+
+// localUnknown refuses a name that is not in the copy of the directory.
+func (d *Directory) localUnknown(ctx context.Context, b *bindCtx, password []byte) listener.Result {
+	if r := d.lostReason("", strings.TrimSpace(b.name)); r != "" {
+		// Out of the copy with traces of activity: the event keeps the
+		// reason the directory told (SPEC §32.3).
+		b.guardReason = upstream.ReasonUnknownAccount
+		return d.localRefuse(ctx, b, password, r)
+	}
+	return d.localRefuse(ctx, b, password, upstream.ReasonUnknownAccount)
 }
 
 // localLock is the state of an account that ALDAP locked: an ALDAP block

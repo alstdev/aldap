@@ -76,7 +76,7 @@ func newStoreKeys(t *testing.T) *storeKeys {
 
 // stdoutTOML writes the events to the standard output, which is off by
 // default with [store]: many tests read them there.
-const stdoutTOML = "\n[events.stdout]\nenabled = true\n"
+const stdoutTOML = "\n[events.stdout]\nenabled = true\ndata_location = \"own\"\n"
 
 // fileTOML is [store] with both halves in files.
 func (k *storeKeys) fileTOML() string {

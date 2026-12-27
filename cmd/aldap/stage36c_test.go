@@ -326,6 +326,7 @@ func TestStage36c_NoCodes(t *testing.T) {
 func ownProfile(t *testing.T) string {
 	t.Helper()
 	return fmt.Sprintf(`[profile.own]
+data_location = "own"
 listen = ["127.0.0.1:%d"]
 transport = "ldaps"
 upstream = "ad"

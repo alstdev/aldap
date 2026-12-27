@@ -266,6 +266,8 @@ func alertText(a alertView) string {
 		return sealText(a.Reason, a.Object)
 	case alertEnded:
 		return endedText(a.Reason)
+	case alertRecipients:
+		return recipientsText(&a)
 	case alertBreached:
 		return "no list of breached passwords yet, so new passwords are accepted without this check: aldapctl breached status"
 	case alertTechnical:
@@ -908,6 +910,9 @@ func cmdTest(s *session, args []string) error {
 	}
 	if len(res.DeniedAttrs) > 0 {
 		putf(w, "denied attributes: %s\n", strings.Join(res.DeniedAttrs, ", "))
+	}
+	if res.Closed {
+		putf(w, "closed: the application gets no data of people, its settings do not say where it keeps them: aldapctl privacy recipients\n")
 	}
 	if res.Honeytoken != "" {
 		putf(w, "honeytoken: %s\n", res.Honeytoken)

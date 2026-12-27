@@ -1,4 +1,6 @@
 [profile.linux]
+# The servers are those of the organization; the code of the country otherwise.
+data_location = "own"
 listen       = [":637"]
 transport    = "ldaps"
 virtual_base = "ou=linux,dc=aldap"

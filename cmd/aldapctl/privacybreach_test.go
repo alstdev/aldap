@@ -40,6 +40,8 @@ func (p *cliPrivacy) Register(ctx context.Context, lang, by string) ([]byte, err
 	return p.s.ExportRegister(ctx, lang, cliAdmins, by)
 }
 
+func (p *cliPrivacy) Recipients(context.Context) (api.Recipients, error) { return cliRecipients, nil }
+
 func (p *cliPrivacy) Compliance(ctx context.Context) (api.Compliance, error) {
 	items, err := p.s.Compliance(ctx, privacy.ComplianceBasis{RegisterBasis: cliAdmins, BreachedCheck: true})
 	return api.Compliance{Items: items}, err

@@ -614,6 +614,7 @@ func TestWebBinary_NoCorePackages(t *testing.T) {
 		"aldap/internal/web/admin": true, "aldap/internal/web/core": true, "aldap/internal/web/portal": true,
 		"aldap/internal/web/ui": true, "aldap/internal/licenses": true, "aldap/internal/useragent": true,
 		"aldap/internal/ciphers": true, "aldap/internal/egress": true, "aldap/internal/applog": true,
+		"aldap/internal/country": true,
 	}
 	n := 0
 	for _, pkg := range strings.Fields(string(out)) {

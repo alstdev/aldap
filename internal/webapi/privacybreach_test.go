@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/config"
 	"aldap/internal/privacy"
 	"aldap/internal/totp"
 	"aldap/internal/web/core"
@@ -87,6 +88,11 @@ func (f *fakePrivacy) Register(_ context.Context, lang, by string) ([]byte, erro
 	defer f.mu.Unlock()
 	f.exports = append(f.exports, "register "+lang+" "+by)
 	return []byte("# Register (" + lang + ")\n"), nil
+}
+
+func (f *fakePrivacy) Recipients(context.Context) (api.Recipients, error) {
+	return api.Recipients{Items: []api.Recipient{{Recipient: config.Recipient{Kind: config.RecipientApp, Name: "wiki", Path: "profile.wiki", Problem: config.PlaceMissing},
+		Title: "Wiki", Key: "profile.wiki.data_location", Form: true, Refused: 3}}}, nil
 }
 
 func (f *fakePrivacy) Compliance(context.Context) (api.Compliance, error) {

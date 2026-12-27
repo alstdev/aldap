@@ -92,6 +92,7 @@ var subjects = map[string]subject{
 	// What an administrator changes. A change held back would hide itself
 	// behind the one before it.
 	events.ConfigChanged: each, events.SettingsChanged: each, events.ServerRequest: each,
+	events.RecipientBlocked: only("kind", "name", "reason"), events.RecipientChanged: each,
 	events.AdminAction: by("action", "target", "by"), events.AdminDenied: by("action", "by"),
 	events.DirChanged: by("kind", "action", "target"), events.DirImport: each,
 	events.NoticePublished: each, events.NoticeAcknowledged: plain,

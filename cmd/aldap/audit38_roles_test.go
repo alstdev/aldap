@@ -51,6 +51,7 @@ admin_group = %q
 operator_group = "cn=operators,ou=groups,dc=example,dc=org"
 viewer_group = "cn=viewers,ou=groups,dc=example,dc=org"
 [profile.app]
+data_location = "own"
 listen = ["127.0.0.1:%d"]
 transport = "ldaps"
 virtual_base = "ou=app,dc=aldap"

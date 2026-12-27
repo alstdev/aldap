@@ -50,6 +50,7 @@ var alertCauses = map[string]alertCause{
 	core.AlertRecords:     {"overview.alert.records", pathUsers, "overview.alert.records_open"},
 	core.AlertNames:       {"overview.alert.names", pathGroupList, "overview.alert.names_open"},
 	core.AlertTerms:       {title: "overview.alert.term"},
+	core.AlertRecipients:  {"overview.alert.recipients", pathRecipients, "overview.alert.recipients_open"},
 }
 
 // backupAhead is the reason of the alert about copies named with a time
@@ -205,6 +206,8 @@ func (h *Handler) alertDetail(r *http.Request, p *overviewPage, ov core.Overview
 		}
 	case core.AlertTerms:
 		p.termDetail(a, v)
+	case core.AlertRecipients:
+		v.Text = p.T("overview.alert.recipients_text", "count", strconv.Itoa(a.Accounts), "names", strings.Join(a.Names, ", "))
 	case core.AlertBreached:
 		v.Text = p.T("overview.alert.breached_text")
 	case core.AlertTechnical:

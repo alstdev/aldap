@@ -9,6 +9,18 @@
 <span class="muted"><span class="mono">{{.Name}}</span> · {{.T "apps.port" "port" .Port}}</span>
 </div>
 {{if .Notice}}{{template "notice" .Notice}}{{end}}
+{{with .Closed}}<section class="banner banner-bad" aria-labelledby="cl-h">
+<div class="banner-body">
+{{template "icon-warning"}}
+<div class="banner-text">
+<h2 id="cl-h">{{$.T "recipients.closed.title"}}</h2>
+<span>{{.Text}}</span>
+{{if .FileKey}}<span>{{$.T "recipients.in_file"}} <code>{{.FileKey}}</code></span>{{end}}
+</div>
+</div>
+{{if .Set}}<a class="btn" href="{{.Set}}">{{$.T "recipients.set"}}</a>{{end}}
+</section>
+{{end}}
 {{with .Console}}<div class="cards"><section class="card card-gap" aria-labelledby="cc-h">
 <h2 id="cc-h">{{$.T "capp.card.title"}}</h2>
 {{if .Unapplied}}<span>{{template "parts" .Unapplied}}</span>
@@ -153,6 +165,7 @@
 <h3 id="tr-r">{{$.T "apps.test.result"}}</h3>
 <span class="strong">{{.Summary}}</span>
 {{if .Refused}}<span>{{.Refused}}</span>
+{{end}}{{if .Closed}}<span>{{$.T "apps.test.closed"}}</span>
 {{end}}{{if .Decoy}}<span>{{$.T "apps.test.decoy"}}</span>
 {{end}}{{range .Entries}}<dl class="values values-one">
 <div><dt>{{$.T "apps.logins.dn"}}</dt><dd><span class="mono small">{{.DN}}</span></dd></div>

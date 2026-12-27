@@ -66,6 +66,10 @@ func (r *runner) offer(rec Record) {
 	if r.kinds != nil && !r.kinds[rec.Event] {
 		return
 	}
+	if r.o.Refused != nil {
+		r.o.Refused()
+		return
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if r.closed {

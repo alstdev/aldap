@@ -41,6 +41,8 @@ type fakePrivacy struct {
 	confirmed int
 	// stale refuses a confirmation: the copies are not current.
 	stale bool
+	// recipients are the recipients of data of people.
+	recipients core.Recipients
 	// breaches are kept by fake_breach_test.go.
 	breaches fakeBreaches
 }

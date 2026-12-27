@@ -50,6 +50,8 @@ func pdEvent(kind string) events.Event {
 		reason = "write"
 	case events.BreachedListFailed:
 		reason = "timeout"
+	case events.RecipientBlocked:
+		reason = "no_place"
 	}
 	return events.Event{Event: kind, Level: events.LevelHigh, Profile: "app", ConnID: pdConn, ClientIP: pdIP, ClientPort: 40123,
 		Account: pdAccount, Reason: pdText, Upstream: "ad",

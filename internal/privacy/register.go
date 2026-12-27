@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"aldap/internal/country"
 	"aldap/internal/store"
 )
 
@@ -66,6 +67,9 @@ type registerInputs struct {
 	SigninDays int `json:"signin_history_days,omitempty"`
 	// ValuesDays is the term of the log of values in days; 0: none kept.
 	ValuesDays int `json:"change_values_days,omitempty"`
+	// Grounds are the grounds of the transfers, in the order of the places
+	// of the notice: only the register names them.
+	Grounds []string `json:"grounds,omitempty"`
 }
 
 func (r *registerInputs) sum() string {
@@ -102,7 +106,11 @@ func (s *Service) registerInputsOf(ctx context.Context, rb RegisterBasis) (regis
 	if admins == nil {
 		admins = []RegisterAdmin{}
 	}
-	return registerInputs{Notice: in, Abroad: draft.Abroad, People: b.People, Copy: t.CopyAvailableDays,
+	var grounds []string
+	for i := range in.Places {
+		grounds = append(grounds, in.Places[i].Basis)
+	}
+	return registerInputs{Notice: in, Grounds: grounds, Abroad: draft.Abroad, People: b.People, Copy: t.CopyAvailableDays,
 		Breach: t.BreachLogDays, Admins: admins, Inactivity: b.InactivityLock, SigninDays: t.SigninHistoryDays,
 		ValuesDays: t.ChangeValuesDays}, nil
 }
@@ -199,7 +207,41 @@ func registerRecipients(c *catalog, n *Inputs) []string {
 	for i := range n.Systems {
 		out = append(out, c.system("register.recipient_system", &n.Systems[i], md))
 	}
+	for i := range n.Receivers {
+		out = append(out, c.t("register.recipient_"+n.Receivers[i].Kind, "name", md(n.Receivers[i].Name)))
+	}
 	return out
+}
+
+// registerAbroad is the transfer abroad: the recipients outside the servers
+// of the organization, then the text of the administrator.
+func (c *catalog) registerAbroad(in *registerInputs) string {
+	places, abroad := in.Notice.Places, mdBlock(in.Abroad.In(c.lang))
+	head := "\n" + c.t("register.abroad")
+	if len(places) == 0 && abroad == "" {
+		return head + " " + c.t("notice.abroad_default") + "\n"
+	}
+	head += "\n\n"
+	for i := range places {
+		head += "- " + c.registerPlace(&places[i]) + "\n"
+	}
+	if len(places) > 0 && abroad != "" {
+		head += "\n"
+	}
+	if abroad != "" {
+		head += abroad + "\n"
+	}
+	return head
+}
+
+// registerPlace is the line of a recipient outside the servers of the
+// organization, with the ground of the transfer.
+func (c *catalog) registerPlace(p *Place) string {
+	key := "register.place"
+	if p.Basis != "" {
+		key = "register.place_ground"
+	}
+	return c.t(key, "who", c.placeName(p, md), "country", md(country.Name(c.lang, p.Country)), "ground", md(p.Basis))
 }
 
 // registerPurposes are the texts of the purposes only some deployments
@@ -332,11 +374,7 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 	for _, s := range registerRecipients(c, n) {
 		item(s)
 	}
-	if abroad := mdBlock(in.Abroad.In(c.lang)); abroad != "" {
-		b.WriteString("\n" + c.t("register.abroad") + "\n\n" + abroad + "\n")
-	} else {
-		b.WriteString("\n" + c.t("register.abroad") + " " + c.t("notice.abroad_default") + "\n")
-	}
+	b.WriteString(c.registerAbroad(in))
 
 	sec("terms")
 	for _, s := range registerTerms(c, in) {

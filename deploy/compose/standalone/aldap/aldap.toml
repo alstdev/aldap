@@ -65,6 +65,10 @@ breached_check = "off"
 # One application: it sees the users of ou=people under the virtual tree
 # ou=users,ou=app,dc=aldap and signs them in with their own passwords.
 [profile.app]
+# EDIT: where this application keeps the data of people: "own" for servers of
+# the organization, otherwise the code of the country, for example "DE". Without
+# it the application gets no data.
+data_location = "own"
 listen       = [":636"]
 transport    = "ldaps"
 virtual_base = "ou=app,dc=aldap"

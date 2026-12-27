@@ -43,6 +43,9 @@ type token struct {
 	sum    [sha256.Size]byte
 	scopes map[string]bool
 	nets   []netip.Prefix
+	// refused marks a token that opens no call (SPEC §47.5): it is called
+	// for every refusal.
+	refused func()
 }
 
 // SecretResolver resolves a token source (secret.Resolver implements it).
@@ -52,7 +55,7 @@ type SecretResolver interface {
 
 // Configure is Prepare and Apply; the previous state stays on error.
 func (s *Server) Configure(a config.API, res SecretResolver) error {
-	set, err := Prepare(a, res)
+	set, err := Prepare(a, res, nil)
 	if err != nil {
 		return err
 	}
@@ -72,7 +75,12 @@ func (s *Server) Apply(set *AuthSettings) {
 // Prepare reads and checks the tokens of [api] and puts nothing in force:
 // a configuration with a token that cannot be used is refused before it
 // serves (SPEC §3.6). The error names the key, never a value.
-func Prepare(a config.API, res SecretResolver) (*AuthSettings, error) {
+//
+// refused gives, by the table of a token ("api.token[0]"), what to call for
+// every call the token is refused because its settings do not say where its
+// holder keeps the data of people (SPEC §47.5); nil, or nil for a token: it
+// opens its calls.
+func Prepare(a config.API, res SecretResolver, refused func(path string) func()) (*AuthSettings, error) {
 	st := &authState{metricsEnabled: a.Metrics.Enabled, metricsPublic: a.Metrics.Public, buckets: newBuckets(a.RateLimitRPS)}
 	set := &AuthSettings{auth: st, maxStreams: DefaultMaxStreams}
 	if a.MaxStreams > 0 {
@@ -96,6 +104,9 @@ func Prepare(a config.API, res SecretResolver) (*AuthSettings, error) {
 		}
 		for _, sc := range tc.Scopes {
 			t.scopes[sc] = true
+		}
+		if refused != nil {
+			t.refused = refused(fmt.Sprintf("api.token[%d]", i))
 		}
 		for _, c := range tc.AllowCIDRs {
 			p, err := netip.ParsePrefix(c)
@@ -149,7 +160,7 @@ func (st *authState) admits(c *call) bool {
 		return true
 	}
 	t := st.matchSum(c.sum)
-	return t != nil && t.allowedFrom(c.ip) && t.has(c.route.Scope)
+	return t != nil && t.refused == nil && t.allowedFrom(c.ip) && t.has(c.route.Scope)
 }
 
 // has reports whether the token opens a call of scope. The scope admin opens

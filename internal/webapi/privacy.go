@@ -112,6 +112,9 @@ type Privacy interface {
 	// MarkBackup records that the administrator made sure the store is
 	// backed up.
 	MarkBackup(ctx context.Context, by string) (privacy.Mark, error)
+	// Recipients returns who the settings in force give data of people to and
+	// where (SPEC §47.5).
+	Recipients(ctx context.Context) (api.Recipients, error)
 }
 
 // Notice is a version of the notice in one language.

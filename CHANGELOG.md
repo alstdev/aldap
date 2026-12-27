@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.117.0]
+- **Before the update, run `aldap check` of the new version on the settings in force: it names every application, receiver of events and token that gets no data after the update.**
+- **Whoever gets data of people needs a place** where the personal data section works (`vault`, `standalone`, and `proxy` with 2FA of people): `data_location = "own"` for the servers of the organization, or the code of a country such as `"DE"`. A country outside the European Economic Area that is not a party to Convention No. 108 needs `transfer_basis`, the ground of the transfer. Data never goes to the Russian Federation or the Republic of Belarus.
+- **A recipient without a place gets nothing**: nobody signs in to the application, no event is sent to the receiver, every call of the token answers `403`. The core starts and serves the others.
+- The administrator sees it in an alert, on «Overview», at the application, on the new tab «Data recipients» of «Personal data», in `aldap check`, in `aldapctl privacy recipients`, in the log of the server and as the event `recipient_blocked`. When the place is set, the recipient works without a restart.
+- The console, the CLI and the API do not save a new recipient without a place.
+- The notice and the register of processing name the receivers of events, the tokens and the countries. `[privacy.hosting]` names the country of a company that hosts the server or its backup copies abroad.
+- **What to check during the update:**
+  - add `data_location` to every `[profile.<name>]` with `mode = "proxy"`, to `[events.stdout]`, `[events.syslog]` and `[[events.webhook]]` that are on, and to every `[[api.token]]` with a scope besides `status:read`, before the new version starts. The former version refuses these keys, so put the new file and the new version in place together;
+  - applications, receivers and tokens set in the console are closed until their place is set: in the form of the application or the settings, or with `aldapctl app set <name> --data-location own`;
+  - «Compliance» may show that the notice is out of date: read it and publish the next version;
+  - receivers of events: `recipient_blocked`, `recipient_changed` and the reason `recipient_closed` are new.
+- `proxy` where the personal data section does not work does not change; `aldap check` warns.
+
 ## [0.116.0]
 - **Before the update, run `aldap check` of the new version on the settings in force.**
 - **With `[store]` every event of the page «Events» is kept in the store and stays after a restart**: sign-ins, refusals, locks, changes of passwords and 2FA, attacks, actions of administrators, changes of settings, events of the server. `aldapctl events` and `GET /v1/events` without `after` read the same records. The copy of data of a person holds the events about the person; an anonymisation takes the names out of them.

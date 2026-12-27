@@ -76,7 +76,12 @@ var notifyData = map[string][]string{
 	events.SystemDisconnected: {"system"},
 	// Where the values now come from and the names of the keys (SPEC
 	// §33.4); never a value or who changed them.
-	events.ConfigChanged:     {"origin"},
+	events.ConfigChanged: {"origin"},
+	// The application, the receiver of events or the token, and the code of
+	// the cause; never the place, the ground or who changed them (SPEC
+	// §47.5).
+	events.RecipientBlocked:  {"kind", "name", "reason", "refused"},
+	events.RecipientChanged:  {"kind", "name"},
 	events.StoreBackupFailed: {"reason"},
 	events.DiskLow:           {"volume", "free_percent"},
 	// Which log and record; neither names anybody.

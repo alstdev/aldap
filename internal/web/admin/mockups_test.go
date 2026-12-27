@@ -26,6 +26,8 @@ func mockupText(t *testing.T, lang, name string) []string {
 var (
 	reMenuPanel = regexp.MustCompile(`(?s)<form class="menu-panel".*?</form>`)
 	reTitle     = regexp.MustCompile(`(?s)<title>.*?</title>`)
+	// reCountries are the countries of the list of places.
+	reCountries = regexp.MustCompile(`(?s)<optgroup.*?</optgroup>`)
 )
 
 // pageText is the visible text of a page as a mockup draws it: without

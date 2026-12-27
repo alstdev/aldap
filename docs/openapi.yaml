@@ -264,12 +264,12 @@ components:
       required: [cause, since]
       description: a state in which the server cannot work as it should or is under attack; it ends with its cause
       properties:
-        cause: { type: string, enum: [directory_down, store_locked, backup_failed, lockdown, attack, sync_held, disk_low, log_seal, ended_access, breached_list, technical_login, proxy_address, account_records, directory_names, privacy_term], description: "a later version may add causes; log_seal, ended_access, breached_list, technical_login, proxy_address, account_records, directory_names and privacy_term are for the scope and the role admin only" }
+        cause: { type: string, enum: [directory_down, store_locked, backup_failed, lockdown, attack, sync_held, disk_low, log_seal, ended_access, breached_list, technical_login, proxy_address, account_records, directory_names, privacy_term, recipients_closed], description: "a later version may add causes; log_seal, ended_access, breached_list, technical_login, proxy_address, account_records, directory_names, privacy_term and recipients_closed are for the scope and the role admin only" }
         since: { type: string, format: date-time }
         object: { type: string, description: "what the alert is about: the upstream of directory_down, the profile of sync_held, the kind of the attack, the volume of disk_low (store, backup, seals, events), the log of log_seal with the reason lost or unchecked (as in LogMismatch), the application of technical_login, the web application of proxy_address (portal, admin), the accounts of account_records, with the reason locks_left the upstream, with two_directories both upstreams, of directory_names the DN of the group, with the reason look_alike the first of the names, of privacy_term the earliest term: a date with the reason requests, a time with the reason breaches" }
-        names: { type: array, items: { type: string }, maxItems: 20, description: "account_records with the reason two_directories: the names of the accounts, the first 20" }
+        names: { type: array, items: { type: string }, maxItems: 20, description: "account_records with the reason two_directories: the names of the accounts, the first 20; recipients_closed: the names of the recipients, the first 5" }
         reason: { type: string, description: "directory_down: refused when the directory refuses the service account; store_locked: why the store is locked; backup_failed: dir, write or rotate, stale when the copies are late, ahead when a copy is named with a time after the clock of the server; log_seal: not_set or unavailable when the logs get no seals, mismatch when the last check of the logs found one, lost for a day after records of a log were never written, unchecked when the last check could not read a log; ended_access: unavailable when the list of deleted and blocked people cannot be written, damaged when it has lines this server did not write, missing for 7 days after the list was found gone, other for 7 days after another list than the store knew was found and repeated; account_records: shared for 7 days after records that several accounts had in common were taken away from all of them, locks_left for 7 days after locks for inactivity stayed under the keys of a former id_attribute without an account, block_gone while the directory has no entry with the DN of a block that only the DN ties to its account, two_directories while people of two directories have the same record key; directory_names: no_role_group while the own directory has no group with the DN of a role group of [web.admin], look_alike while units, groups or mail addresses hold letters LDAP reads as others; privacy_term: requests while data requests without an answer are near or past the term to consider them, breaches while the 72 hours of an open data breach end within 24 hours or are over" }
-        accounts: { type: integer, description: "attack: how many accounts it tried; account_records: how many accounts it is about, with the reason two_directories how many keys; directory_names with the reason look_alike: how many names; privacy_term: how many requests or breaches" }
+        accounts: { type: integer, description: "attack: how many accounts it tried; account_records: how many accounts it is about, with the reason two_directories how many keys; directory_names with the reason look_alike: how many names; privacy_term: how many requests or breaches; recipients_closed: how many recipients get no data (SPEC §47.5)" }
         addresses: { type: integer, description: "attack: from how many addresses" }
         address: { type: string, description: "technical_login: the address the wrong passwords come from; proxy_address: the address of the proxy that arrives instead of those of people" }
         failures: { type: integer, description: "technical_login: how many wrong passwords" }
@@ -480,6 +480,7 @@ components:
               filter: { type: string }
         post_filter: { type: string, description: part evaluated locally }
         honeytoken: { type: string }
+        closed: { type: boolean, description: "the application gets no data of people, because its settings do not say where it keeps them (SPEC §47.5): nobody is found and no directory is asked" }
         duration_ms: { type: number }
     ProfileInfo:
       type: object
@@ -1080,6 +1081,7 @@ components:
             origin: { type: string, enum: [file, console], description: where the application comes from }
             editable: { type: boolean, description: "the configuration file lets the console change it now (profile.<name>.console = \"edit\", or console_apps for an application of the console)" }
             not_applied: { type: boolean, description: an application of the console that does not apply; the notice of the console says why }
+            closed: { type: string, enum: [no_place, unknown_place, refused_country, no_basis], description: "why the application gets no data of people (SPEC §47.5); absent when it does" }
     ProfileSetting:
       type: object
       required: [key, value, origin]
@@ -1306,6 +1308,7 @@ components:
         second_factor: { type: string, enum: [none, totp, approve, totp_or_approve], description: "second_factor of the configuration file; the console switches the second factor on and off, the kind is that of the file" }
         passwords: { type: boolean, description: "the application checks the passwords itself (auth = \"local\"): the console sets password, app_password and app_password_max_age_s" }
         inactivity: { type: boolean, description: "an application of the file with mode = \"proxy\" in server.mode vault or standalone: the console sets inactive_after, inactive_warning and inactive_restore (SPEC §34)" }
+        recipient: { type: boolean, description: "the console sets data_location and transfer_basis (SPEC §47.5)" }
     WebConsoleApp:
       type: object
       required: [name, title, listen, base, attrs, bind_dn, created, created_by, changed, changed_by]
@@ -1320,6 +1323,8 @@ components:
         attrs: { type: array, items: { type: string } }
         second_factor: { type: boolean }
         bind_dn: { type: string }
+        data_location: { type: string, description: "where the application keeps the data of people: own or the code of a country" }
+        transfer_basis: { type: string }
         created: { type: string, format: date-time }
         created_by: { type: string }
         changed: { type: string, format: date-time }
@@ -1337,6 +1342,8 @@ components:
         inactive_after: { type: string, description: "lock the access of a person who has not signed in to the application for this time: a duration from 24h to 87600h, \"off\", or empty for vault.policy.app_inactive_after (SPEC §34); mode = \"proxy\" only (400 field inactive_after otherwise)" }
         inactive_warning: { type: string, description: "warn the person this long before the lock: a duration from 24h to 2160h, \"off\", or empty for vault.policy.inactive_warning" }
         inactive_restore: { type: string, enum: [self, admin], description: "who gives the access back: the person on the user page with a 2FA code, or an administrator" }
+        data_location: { type: string, description: "where the application keeps the data of people: own for the servers of the organization, or the code of a country (ISO 3166-1 alpha-2) (SPEC §47.5)" }
+        transfer_basis: { type: string, maxLength: 256, description: "the ground of the transfer to a country that needs one" }
     WebAppRequest:
       type: object
       required: [title, listen, base, attrs, bind_dn]
@@ -1351,6 +1358,8 @@ components:
         attrs: { type: array, items: { type: string }, description: "1 to 64 attributes; * is refused" }
         second_factor: { type: boolean }
         bind_dn: { type: string, description: the technical login of the application }
+        data_location: { type: string, description: "where the application keeps the data of people: own for the servers of the organization, or the code of a country (ISO 3166-1 alpha-2); required where the personal data section works (SPEC §47.5, 400 field data_location otherwise)" }
+        transfer_basis: { type: string, maxLength: 256, description: "the ground of the transfer; required for a country that needs one (400 field transfer_basis otherwise)" }
     AppPatch:
       type: object
       additionalProperties: false
@@ -1370,6 +1379,8 @@ components:
         inactive_after: { type: string, description: "an application of the file with mode = \"proxy\": a duration from 24h to 87600h, \"off\", or empty for vault.policy.app_inactive_after (SPEC §34)" }
         inactive_warning: { type: string, description: "an application of the file with mode = \"proxy\": a duration from 24h to 2160h, \"off\", or empty for vault.policy.inactive_warning" }
         inactive_restore: { type: string, enum: [self, admin], description: "an application of the file with mode = \"proxy\": who gives the access back" }
+        data_location: { type: string, description: "where the application keeps the data of people: own or the code of a country (SPEC §47.5)" }
+        transfer_basis: { type: string, maxLength: 256, description: "the ground of the transfer to a country that needs one" }
         reset: { type: boolean, description: "an application of the file: return every value the console set over it to the file first" }
     WebAppPassword:
       type: object
@@ -2357,6 +2368,28 @@ components:
       required: [items]
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/ComplianceItem" } }
+    Recipient:
+      type: object
+      required: [kind, name, path, data_location, key]
+      properties:
+        kind: { type: string, enum: [app, events, token, hosting] }
+        name: { type: string, description: "the profile, the receiver of events or the token; empty for the hosting provider" }
+        title: { type: string, description: the title of an application }
+        path: { type: string, description: the table of the configuration the recipient is in }
+        data_location: { type: string, description: "own, the code of a country, or empty when it is not set" }
+        transfer_basis: { type: string }
+        problem: { type: string, enum: [no_place, unknown_place, refused_country, no_basis], description: "why the recipient gets no data; absent when it does" }
+        key: { type: string, description: the key of the configuration to set }
+        console: { type: boolean, description: "the recipient, or its place, is set in the console" }
+        form: { type: boolean, description: the form of the application in the console sets the place }
+        edit: { type: string, description: "the key the settings of the console set for it; absent when only the configuration file does" }
+        refused: { type: integer, description: "what a closed recipient was refused since it is closed or since the start" }
+    Recipients:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Recipient" } }
+        unread: { type: boolean, description: "the store is locked: the recipients set in the console are not among the items" }
     WebSigninList:
       type: object
       required: [source, records]
@@ -4552,11 +4585,23 @@ paths:
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/recipients:
+    get:
+      x-scope: admin
+      description: |
+        Everybody the settings in force give data of people to: the applications, the receivers of
+        events, the tokens of the API and the hosting provider in another country, each with its
+        place and, when it gets no data, why (SPEC §47.5). 404 not_vault where the personal data
+        section does not work.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Recipients" } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/privacy/compliance:
     get:
       x-scope: admin
       description: |
-        The compliance page: eight items in their order, each done, needing an action or (the
+        The compliance page: nine items in their order, each done, needing an action or (the
         backup) not marked yet, with what is missing.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Compliance" } } } }
@@ -5816,6 +5861,7 @@ paths:
                 properties:
                   listen: { type: array, items: { type: string }, description: "the free addresses of [web.admin] console_listen" }
                   totp: { type: boolean }
+                  place: { type: boolean, description: "an application needs data_location (SPEC §47.5)" }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
   /v1/web/admin/app-names:
@@ -6456,6 +6502,16 @@ paths:
       responses:
         "200": { description: OK, content: { text/markdown: { schema: { type: string } } } }
         "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/recipients:
+    get:
+      x-scope: web:admin
+      description: The recipients of data of people, as GET /v1/privacy/recipients. Role admin.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Recipients" } } } }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }

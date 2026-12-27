@@ -141,6 +141,7 @@ listen = "127.0.0.1:%[3]d"
 rate_limit_rps = 0
 [[api.token]]
 name = "ops"
+data_location = "own"
 token_env = "ALDAP_TEST_SAMBA_API"
 scopes = ["admin"]
 
@@ -178,6 +179,7 @@ max = "2ms"
 
 [[events.webhook]]
 name = "siem"
+data_location = "own"
 url = %[7]q
 batch_interval = "200ms"
 hmac_secret_env = "ALDAP_TEST_SAMBA_HMAC"
@@ -185,6 +187,7 @@ hmac_secret_env = "ALDAP_TEST_SAMBA_HMAC"
 backoff = "100ms"
 
 [profile.app]
+data_location = "own"
 listen = ["127.0.0.1:%[8]d"]
 transport = "ldaps"
 upstream = "ad"
@@ -220,6 +223,7 @@ mode = "none"
 max_conns_per_ip = 64
 
 [profile.proxied]
+data_location = "own"
 listen = ["127.0.0.1:%[9]d"]
 transport = "ldaps"
 upstream = "ad"
@@ -232,6 +236,7 @@ proxy_protocol = { enabled = true, trusted_cidrs = ["127.0.0.2/32"] }
 allow = ["sAMAccountName", "mail", "objectClass"]
 
 [profile.sourced]
+data_location = "own"
 listen = ["127.0.0.1:%[13]d"]
 transport = "ldaps"
 upstream = "ad"

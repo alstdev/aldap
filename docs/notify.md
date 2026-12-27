@@ -86,6 +86,8 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `system_connected`, `system_disconnected` | `system` (the name of the API token) |
 | `server_request` | `action`, `kind`; never `by` or the code |
 | `config_changed` | `origin`, `keys` (the names, at most 32); never `by` or a value |
+| `recipient_blocked` | `kind`, `name`, `reason`, `key`, `refused` |
+| `recipient_changed` | `kind`, `name`; never the place, the ground or `by` |
 
 A channel gets `web_session_ended` only at level `high`, whatever its `min_level`, for the console and for
 the user page (`app`): a console session that
@@ -145,7 +147,8 @@ A message with the same (channel, event type, key) as one delivered less than `c
 | `honeytoken` | `data.account` + client IP |
 | `lockdown` | `data.state` |
 | `disk_low` / `disk_ok` | `data.volume` |
-| `data_request_created`, `data_request_reminder`, `data_request_closed`, `breach_created`, `breach_reminder`, `breach_closed`, `config_changed`, `settings_changed`, `server_request`, `notice_published`, `dir_import`, `ended_access_repeated`, `breached_passwords_found` | none: each one is sent |
+| `recipient_blocked` | `data.kind` + `data.name` + `data.reason` |
+| `data_request_created`, `data_request_reminder`, `data_request_closed`, `breach_created`, `breach_reminder`, `breach_closed`, `config_changed`, `recipient_changed`, `settings_changed`, `server_request`, `notice_published`, `dir_import`, `ended_access_repeated`, `breached_passwords_found` | none: each one is sent |
 | other | profile, client IP, account (or hash), reason, upstream, and the values of `data` that say what the event is about: `log` and `reason` of `log_mismatch`, `ok` of `config_reload`, `profile` of `sync_held` and so on |
 
 Every type of event has its key in `internal/notify/cooldown.go`; a test refuses a type without one. An

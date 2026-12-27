@@ -243,6 +243,10 @@ type ProfileEdit struct {
 	InactiveAfter   *string
 	InactiveWarning *string
 	InactiveRestore *string
+	// DataLocation and TransferBasis are where the application keeps the
+	// data of people (SPEC §47.5).
+	DataLocation  *string
+	TransferBasis *string
 }
 
 // WithConsoleEdit puts in place of the profile name a copy with the
@@ -286,7 +290,8 @@ func (c *Config) WithConsoleEdit(name string, e ProfileEdit) error {
 		key string
 		v   *string
 		to  *string
-	}{{"inactive_after", e.InactiveAfter, &q.InactiveAfter}, {"inactive_warning", e.InactiveWarning, &q.InactiveWarning}, {"inactive_restore", e.InactiveRestore, &q.InactiveRestore}} {
+	}{{"inactive_after", e.InactiveAfter, &q.InactiveAfter}, {"inactive_warning", e.InactiveWarning, &q.InactiveWarning}, {"inactive_restore", e.InactiveRestore, &q.InactiveRestore},
+		{"data_location", e.DataLocation, &q.DataLocation}, {"transfer_basis", e.TransferBasis, &q.TransferBasis}} {
 		if k.v != nil {
 			*k.to = *k.v
 			q.origin[k.key] = OriginConsole

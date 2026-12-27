@@ -62,6 +62,12 @@ func Table(a App, env Env) (string, error) {
 		kv(&b, "second_factor", quote("totp"))
 	}
 	kv(&b, "attrs.allow", list(a.Attrs))
+	if a.DataLocation != "" {
+		kv(&b, "data_location", quote(a.DataLocation))
+	}
+	if a.TransferBasis != "" {
+		kv(&b, "transfer_basis", quote(a.TransferBasis))
+	}
 	kv(&b, "client_bind.dn", quote(a.BindDN))
 	kv(&b, "user_bind.require_membership", "true")
 	return b.String(), nil

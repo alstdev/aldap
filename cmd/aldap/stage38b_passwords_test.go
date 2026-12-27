@@ -32,6 +32,7 @@ func TestStage38b_AppPasswordOverLDAP(t *testing.T) {
 	port := freePort(t)
 	p := startOwnPanelLocal(t, "ldap_password_change = true", fmt.Sprintf(`
 [profile.app]
+data_location = "own"
 listen = ["127.0.0.1:%d"]
 transport = "ldaps"
 virtual_base = "ou=app,dc=aldap"

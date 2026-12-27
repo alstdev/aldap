@@ -353,6 +353,7 @@ func profileEdit(p *config.Profile, e appstore.Edit) (config.ProfileEdit, error)
 		pe.AppPasswordMaxAge = &d
 	}
 	pe.InactiveAfter, pe.InactiveWarning, pe.InactiveRestore = e.InactiveAfter, e.InactiveWarning, e.InactiveRestore
+	pe.DataLocation, pe.TransferBasis = e.DataLocation, e.TransferBasis
 	return pe, nil
 }
 
@@ -617,7 +618,7 @@ func (c *controller) AppForm() (webapi.AppForm, error) {
 	if err != nil {
 		return webapi.AppForm{}, err
 	}
-	return webapi.AppForm{Listen: freeListen(file, apps, ""), TOTP: mayAskCode(file, nil)}, nil
+	return webapi.AppForm{Listen: freeListen(file, apps, ""), TOTP: mayAskCode(file, nil), Place: d.cfg.ClosesRecipients()}, nil
 }
 
 // freeListen lists the addresses of console_listen no application of
@@ -643,13 +644,13 @@ func appFromRequest(name string, req webapi.AppRequest) appstore.App {
 	}
 	return appstore.App{Name: name, Title: strings.TrimSpace(req.Title), Listen: strings.TrimSpace(req.Listen), Base: strings.TrimSpace(req.Base),
 		Group: strings.TrimSpace(req.Group), Filter: strings.TrimSpace(req.Filter), Attrs: attrs, SecondFactor: req.SecondFactor,
-		BindDN: strings.TrimSpace(req.BindDN)}
+		BindDN: strings.TrimSpace(req.BindDN), DataLocation: strings.TrimSpace(req.DataLocation), TransferBasis: strings.TrimSpace(req.TransferBasis)}
 }
 
 // checkApp checks an application of the console against the file and
-// the other applications: the address, the name and the merged
-// configuration.
-func checkApp(file *config.Config, set consoleSet, a appstore.App, secrets secret.Resolver) error {
+// the other applications: the address, the name, the merged configuration
+// and the place of the data next to the one in force.
+func checkApp(file, inForce *config.Config, set consoleSet, a appstore.App, secrets secret.Resolver) error {
 	if err := a.Validate(); err != nil {
 		return badValue(err)
 	}
@@ -669,7 +670,7 @@ func checkApp(file *config.Config, set consoleSet, a appstore.App, secrets secre
 	if err != nil {
 		return withFile(err)
 	}
-	return nil
+	return needPlaces(inForce, merged)
 }
 
 // mayAskCode reports whether the console may turn on the 2FA code of an
@@ -743,7 +744,7 @@ func (c *controller) consoleChange(ctx context.Context, name, by, ip string, wri
 	if err := write(v); err != nil {
 		return err
 	}
-	if err := c.Reload(ctx); err != nil {
+	if err := c.reloadAs(ctx, by, ip); err != nil {
 		if rerr := v.apps.Restore(snap); rerr != nil {
 			c.daemon().log.Error("a change of the console could not be undone", "profile", name, "err", rerr)
 		}
@@ -779,7 +780,7 @@ func (c *controller) CreateApp(ctx context.Context, req webapi.AppRequest, by, i
 		return webapi.AppPassword{}, fmt.Errorf("%w: %q is an application of the console", api.ErrExists, req.Name)
 	}
 	a := appFromRequest(req.Name, req)
-	if err := checkApp(file, withApp(set, a), a, c.o.Secrets); err != nil {
+	if err := checkApp(file, d.cfg, withApp(set, a), a, c.o.Secrets); err != nil {
 		return webapi.AppPassword{}, err
 	}
 	var pw string
@@ -822,7 +823,7 @@ func (c *controller) updateApp(ctx context.Context, name string, build func(cur 
 		return webapi.App{}, err
 	}
 	a := appFromRequest(name, req)
-	if err := checkApp(file, withApp(set, a), a, c.o.Secrets); err != nil {
+	if err := checkApp(file, d.cfg, withApp(set, a), a, c.o.Secrets); err != nil {
 		return webapi.App{}, err
 	}
 	err = c.consoleChange(ctx, name, by, ip, func(v *vaultState) error {
@@ -953,6 +954,9 @@ func (c *controller) editApp(ctx context.Context, name string, build func(stored
 	if err != nil {
 		return webapi.App{}, withFile(err)
 	}
+	if err := needPlaces(d.cfg, merged); err != nil {
+		return webapi.App{}, err
+	}
 	err = c.consoleChange(ctx, name, by, ip, func(v *vaultState) error {
 		return appstoreError(v.apps.SetEdit(name, e, by))
 	})
@@ -986,6 +990,8 @@ func (c *controller) PatchApp(ctx context.Context, name string, req api.AppPatch
 			out.InactiveAfter = override(out.InactiveAfter, req.InactiveAfter)
 			out.InactiveWarning = override(out.InactiveWarning, req.InactiveWarning)
 			out.InactiveRestore = override(out.InactiveRestore, req.InactiveRestore)
+			out.DataLocation = override(out.DataLocation, req.DataLocation)
+			out.TransferBasis = override(out.TransferBasis, req.TransferBasis)
 			return out
 		}, by, ip)
 		return err
@@ -998,7 +1004,7 @@ func (c *controller) PatchApp(ctx context.Context, name string, req api.AppPatch
 			return webapi.AppRequest{}, fmt.Errorf("%w: %q is an application of the console: it follows [vault.policy] app_inactive_after and inactive_warning; an own rule of the lock for inactivity applies to an application of the configuration file", api.ErrBadRequest, name)
 		}
 		out := webapi.AppRequest{Title: cur.Title, Listen: cur.Listen, Base: cur.Base, Group: cur.Group, Filter: cur.Filter,
-			Attrs: cur.Attrs, SecondFactor: cur.SecondFactor, BindDN: cur.BindDN}
+			Attrs: cur.Attrs, SecondFactor: cur.SecondFactor, BindDN: cur.BindDN, DataLocation: cur.DataLocation, TransferBasis: cur.TransferBasis}
 		out.Title = *override(&out.Title, req.Title)
 		out.Listen = *override(&out.Listen, req.Listen)
 		out.Base = *override(&out.Base, req.Base)
@@ -1007,6 +1013,8 @@ func (c *controller) PatchApp(ctx context.Context, name string, req api.AppPatch
 		out.Attrs = *override(&out.Attrs, req.Attrs)
 		out.SecondFactor = *override(&out.SecondFactor, req.SecondFactor)
 		out.BindDN = *override(&out.BindDN, req.BindDN)
+		out.DataLocation = *override(&out.DataLocation, req.DataLocation)
+		out.TransferBasis = *override(&out.TransferBasis, req.TransferBasis)
 		return out, nil
 	}, by, ip)
 	return err
@@ -1058,10 +1066,21 @@ func editOf(p *config.Profile, req webapi.EditRequest) (appstore.Edit, error) {
 		v := *req.AppPasswordMaxAgeS
 		e.AppPasswordMaxAgeS = &v
 	}
+	e.DataLocation, e.TransferBasis = otherText(req.DataLocation, p.DataLocation), otherText(req.TransferBasis, p.TransferBasis)
 	if err := inactiveEdit(p, req, &e); err != nil {
 		return e, err
 	}
 	return e, nil
+}
+
+// otherText is the text of a request without the spaces around it when it is
+// not that of the file, else nil.
+func otherText(req *string, file string) *string {
+	if req == nil || strings.TrimSpace(*req) == file {
+		return nil
+	}
+	v := strings.TrimSpace(*req)
+	return &v
 }
 
 // inactiveEdit keeps the keys of the lock for inactivity of the request
@@ -1119,7 +1138,8 @@ func restoreOf(s string) string {
 func editValues(e appstore.Edit) webapi.AppValues {
 	return webapi.AppValues{Title: e.Title, Group: e.Group, SecondFactor: e.SecondFactor,
 		Password: e.Password, AppPassword: e.AppPassword, AppPasswordMaxAgeS: e.AppPasswordMaxAgeS,
-		InactiveAfter: e.InactiveAfter, InactiveWarning: e.InactiveWarning, InactiveRestore: e.InactiveRestore}
+		InactiveAfter: e.InactiveAfter, InactiveWarning: e.InactiveWarning, InactiveRestore: e.InactiveRestore,
+		DataLocation: e.DataLocation, TransferBasis: e.TransferBasis}
 }
 
 // passwordOf and appPasswordOf are password and app_password of p with
@@ -1249,13 +1269,16 @@ func (d *daemon) appConsole(name string) webapi.AppConsole {
 			out.File.InactiveAfter, out.File.InactiveWarning, out.File.InactiveRestore = &after, &warning, &restore
 			out.Inactivity = true
 		}
+		if out.Recipient = d.cfg.ClosesRecipients() && p.IsRecipient(); out.Recipient {
+			out.File.DataLocation, out.File.TransferBasis = &p.DataLocation, &p.TransferBasis
+		}
 		if e, ok := edits[name]; ok {
 			sv := editValues(e)
 			out.Stored = &sv
 		}
 		return out
 	}
-	out.Origin = webapi.OriginConsole
+	out.Origin, out.Recipient = webapi.OriginConsole, d.cfg.ClosesRecipients()
 	out.Editable = file.ConsoleMayCreate()
 	if !out.Editable {
 		out.Key, out.ReadOnly = permKey(file, keyConsoleApps)

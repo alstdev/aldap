@@ -68,7 +68,7 @@ func parseCheckFlags(args []string, stderr io.Writer) (*checkFlags, error) {
 	f := &checkFlags{}
 	fs.StringVar(&f.cfgPath, "config", "", "configuration file (default $"+config.EnvConfigPath+" or "+config.DefaultConfigPath+")")
 	fs.BoolVar(&f.asJSON, "json", false, "print the report as JSON")
-	fs.BoolVar(&f.quick, "quick", false, "offline checks only (the default)")
+	fs.BoolVar(&f.quick, "quick", false, "the health check of a container: offline checks only; a recipient of data without data_location is a warning")
 	fs.BoolVar(&f.online, "online", false, "also connect to every upstream: bind, root DSE, profile bases, service account audit")
 	fs.BoolVar(&f.asClient, "as-client", false, "run one search through the virtual directory of --profile and print what a client sees (connects to its upstream)")
 	fs.StringVar(&f.ct.Profile, "profile", "", "profile name for --as-client")
@@ -106,7 +106,8 @@ func parseCheckFlags(args []string, stderr io.Writer) (*checkFlags, error) {
 // runCheck validates the configuration offline and, with --online, probes
 // every upstream and asks the running server for the names of its own
 // directory (SPEC §3.5); --as-client runs one search through a
-// profile. Exit codes: 0 valid, 1 errors found, 2 usage error.
+// profile. Without --quick it also asks the running server for the
+// recipients of data the console set (SPEC §47.5). Exit codes: 0 valid, 1 errors found, 2 usage error.
 func runCheck(args []string, stdout, stderr io.Writer) int {
 	f, err := parseCheckFlags(args, stderr)
 	if err != nil {
@@ -144,6 +145,9 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			res.Errors = append(res.Errors, config.Issue{Path: "profile." + ct.Profile, Msg: err.Error()})
 		}
+	}
+	if err == nil {
+		checkPlaces(cfg, f.quick, &res)
 	}
 	res.OK = len(res.Errors) == 0
 	if *asJSON {

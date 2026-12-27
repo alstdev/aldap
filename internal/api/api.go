@@ -353,6 +353,7 @@ var routeTable = []route{
 	{Route{"PATCH", "/v1/privacy/breaches/{id}", ScopeAdmin}, (*Server).handleBreachPatch},
 	{Route{"GET", "/v1/privacy/register", ScopeAdmin}, (*Server).handleRegister},
 	{Route{"GET", "/v1/privacy/compliance", ScopeAdmin}, (*Server).handleCompliance},
+	{Route{"GET", "/v1/privacy/recipients", ScopeAdmin}, (*Server).handleRecipients},
 	{Route{"POST", "/v1/privacy/compliance/backup", ScopeAdmin}, (*Server).handleBackupMark},
 	{Route{"GET", "/v1/dir/ous", ScopeDirRead}, (*Server).handleDirOUs},
 	{Route{"POST", "/v1/dir/ous", ScopeDirWrite}, (*Server).handleDirOUCreate},
@@ -637,6 +638,10 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, scop
 	c.token, c.admin, c.readsDir, c.sum = t.name, t.scopes[ScopeAdmin], t.has(ScopeDirRead), t.sum
 	if !t.allowedFrom(c.ip) {
 		return s.deny(w, r, c, http.StatusForbidden, DeniedSource, "the token is not allowed from this address")
+	}
+	if t.refused != nil {
+		t.refused()
+		return s.deny(w, r, c, http.StatusForbidden, DeniedClosed, "the settings of the token do not say where its holder keeps the data of people: set data_location")
 	}
 	if scope == ScopeIPC {
 		// No scope opens the call over TCP, admin included.

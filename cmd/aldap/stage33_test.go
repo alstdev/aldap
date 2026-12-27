@@ -96,7 +96,7 @@ func TestStage33_ConsoleAppsCore(t *testing.T) {
 	}
 	bad := "not a DN"
 	status, body = ipcCall(t, core, http.MethodPatch, "/v1/profiles/helpdesk", api.AppPatch{Group: &bad}, nil)
-	cs, cb := p.do(t, http.MethodPut, "apps/helpdesk", em, webapi.AppRequest{Title: title, Listen: addr, Base: req.Base, Group: bad, Attrs: req.Attrs, BindDN: req.BindDN}, nil)
+	cs, cb := p.do(t, http.MethodPut, "apps/helpdesk", em, webapi.AppRequest{Title: title, DataLocation: "own", Listen: addr, Base: req.Base, Group: bad, Attrs: req.Attrs, BindDN: req.BindDN}, nil)
 	if status != cs || errorCode(status, body) != "bad_request" || errorCode(cs, cb) != "bad_request" {
 		t.Errorf("an invalid group: core %d %s, console %d %s", status, body, cs, cb)
 	}

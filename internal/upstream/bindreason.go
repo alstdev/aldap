@@ -84,6 +84,9 @@ const (
 	// ReasonAppInactive: access of the account to the application was
 	// taken away for inactivity (SPEC §34); the password was not checked.
 	ReasonAppInactive Reason = "app_inactive"
+	// ReasonRecipientClosed: the application gets no data of people, for
+	// its settings do not say where it keeps them (SPEC §47.5).
+	ReasonRecipientClosed Reason = "recipient_closed"
 )
 
 // adDataRe extracts the data code of an AcceptSecurityContext diagnostic.

@@ -358,6 +358,7 @@ const (
 	alertRecords     = "account_records"
 	alertNames       = "directory_names"
 	alertTerms       = "privacy_term"
+	alertRecipients  = "recipients_closed"
 
 	backupStale = "stale"
 	backupAhead = "ahead"
@@ -520,6 +521,7 @@ type testResult struct {
 	EffectiveFilter string      `json:"effective_filter"`
 	PostFilter      string      `json:"post_filter,omitempty"`
 	Honeytoken      string      `json:"honeytoken,omitempty"`
+	Closed          bool        `json:"closed,omitempty"`
 	DurationMS      float64     `json:"duration_ms"`
 }
 

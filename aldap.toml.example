@@ -154,6 +154,13 @@ starttls_required = false
 upstream          = "ad-main"
 mode              = "proxy"        # proxy | honeypot | mock
 virtual_base      = "ou=app,dc=aldap"
+# Where the application keeps the data of people: "own" for servers of the
+# organization, otherwise the code of the country, for example "DE". A country
+# outside the European Economic Area and Convention No. 108 also needs
+# transfer_basis, the ground of the transfer. In server.mode vault and
+# standalone the application gets no data without it (SPEC §47.5).
+data_location     = "own"
+# transfer_basis  = "standard contractual clauses, contract 12/2027"
 bases             = ["OU=Office,DC=corp,DC=local", "CN=Users,DC=corp,DC=local"]
 filter            = "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))"
 exclude_filter    = "(sAMAccountName=svc-*)"
@@ -262,6 +269,7 @@ exclude       = []
 [events.stdout]                    # names of people and addresses of clients; with [store] the default is false
 enabled = true
 format  = "json"
+data_location = "own"              # where the logs of the container are kept
 
 [events.file]
 enabled     = false
@@ -275,11 +283,13 @@ enabled  = false
 network  = "tls"                    # tls | udp | tcp | unix; udp and tcp to another host need allow_plaintext = true
 address  = "siem.corp.local:6514"
 facility = "auth"
+data_location = "own"               # required when enabled in server.mode vault and standalone
 tls_ca_file = "/etc/aldap/tls/corp-ca.pem"
 
 [[events.webhook]]
 name             = "ips"
 url              = "https://ips.corp.local/aldap/events"
+data_location    = "own"           # required in server.mode vault and standalone
 events           = []              # empty = all
 batch_size       = 100
 batch_interval   = "2s"
@@ -368,10 +378,12 @@ public  = false
 [[api.token]]
 name        = "ips"
 token_file  = "/run/secrets/api_ips"
+data_location = "own"              # where the system with this token keeps the data
 scopes      = ["events:read", "locks:read", "locks:write", "status:read"]
 allow_cidrs = ["10.0.9.0/24"]
 
 [[api.token]]
 name       = "admin"
 token_file = "/run/secrets/api_admin"
+data_location = "own"
 scopes     = ["admin"]

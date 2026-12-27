@@ -4,3 +4,28 @@
 {{/* The refused sign-ins of a technical login: how many in the last day
      and the addresses they came from. */}}
 {{define "login-failures"}}{{if .Warn}}<span class="event-warn">{{.Failures}}</span>{{else}}{{.Failures}}{{end}}{{range .From}}<span class="cell-sub"><span class="mono">{{.Address}}</span> — <time datetime="{{.ISO}}">{{.Text}}</time></span>{{end}}{{if .More}}<span class="cell-sub">{{.More}}</span>{{end}}{{end}}
+{{/* The fields of the place where an application keeps the data of people:
+     the servers of the organization or a country. */}}
+{{define "place-part"}}<section class="form-part" aria-labelledby="pl-h">
+<h2 id="pl-h">{{.T "capp.form.place_part"}}</h2>
+<div class="form-grid">
+<div class="field grid-full">
+<label for="data_location">{{.T "capp.field.data_location"}}</label>
+<span class="hint" id="data_location-hint">{{if .Location.Hint}}{{.Location.Hint}} {{end}}{{.T "capp.field.data_location_hint"}}</span>
+<select class="input" id="data_location" name="data_location" aria-describedby="data_location-hint{{if .LocationError}} data_location-error{{end}}"{{if .LocationError}} aria-invalid="true"{{end}}{{if eq .Focus "data_location"}} autofocus{{end}}>{{if .Unset}}<option value="" selected>{{.T "capp.field.data_location_none"}}</option>{{end}}<option value="{{.Own.Value}}"{{if .Own.Checked}} selected{{end}}>{{.Own.Label}}</option>
+<optgroup label="{{.T "capp.field.data_location_free"}}">{{range .Free}}<option value="{{.Value}}"{{if .Checked}} selected{{end}}>{{.Label}}</option>{{end}}</optgroup>
+<optgroup label="{{.T "capp.field.data_location_basis"}}">{{range .Others}}<option value="{{.Value}}"{{if .Checked}} selected{{end}}>{{.Label}}</option>{{end}}</optgroup>
+</select>
+{{if .LocationError}}<span class="field-error" id="data_location-error">{{.LocationError}}</span>{{end}}
+{{if .Location.Set}}<div><button class="btn-plain btn-small" type="submit" name="reset" value="data_location">{{.T "capp.reset"}}</button></div>
+{{end}}</div>
+<div class="field grid-full">
+<label for="transfer_basis">{{.T "capp.field.transfer_basis"}}</label>
+<span class="hint" id="transfer_basis-hint">{{if .Basis.Hint}}{{.Basis.Hint}} {{end}}{{.T "capp.field.transfer_basis_hint"}}</span>
+<input class="input" id="transfer_basis" name="transfer_basis" type="text" value="{{.Basis.Value}}" autocomplete="off" maxlength="{{.Max}}" aria-describedby="transfer_basis-hint{{if .BasisError}} transfer_basis-error{{end}}"{{if .BasisError}} aria-invalid="true"{{end}}{{if eq .Focus "transfer_basis"}} autofocus{{end}}>
+{{if .BasisError}}<span class="field-error" id="transfer_basis-error">{{.BasisError}}</span>{{end}}
+{{if .Basis.Set}}<div><button class="btn-plain btn-small" type="submit" name="reset" value="transfer_basis">{{.T "capp.reset"}}</button></div>
+{{end}}</div>
+</div>
+</section>
+{{end}}

@@ -138,6 +138,7 @@ func (h *Handler) breachRoutes() {
 	h.mux.HandleFunc("GET "+pathBreach, h.breachOne)
 	h.mux.HandleFunc("POST "+pathBreachSave, h.breachSave)
 	h.mux.HandleFunc("POST "+pathBreachClose, h.breachClose)
+	h.mux.HandleFunc("GET "+pathRecipients, h.recipientsView)
 	h.mux.HandleFunc("GET "+pathCompliance, h.complianceView)
 	h.mux.HandleFunc("POST "+pathBackupMark, h.backupMark)
 	h.mux.HandleFunc("POST "+pathRegisterFile, h.registerFile)

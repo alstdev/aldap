@@ -23,6 +23,7 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/migrate"
+	"aldap/internal/privacy"
 	"aldap/internal/tlsutil"
 	"aldap/internal/upstream"
 	"aldap/internal/vdir"
@@ -34,6 +35,9 @@ const backupLayout = "20060102T150405Z"
 // reloadRequest asks the serve loop for a reload and waits for the outcome.
 type reloadRequest struct {
 	done chan error
+	// by and ip are who made the change that is to apply and from where; ""
+	// for a change of the file.
+	by, ip string
 }
 
 // controller is the api.Backend of the process: it follows the current
@@ -178,11 +182,15 @@ func (c *controller) ConfigTOML() ([]byte, error) {
 // away before the loop takes the request changes nothing. After that the
 // outcome is waited for whatever happens to the caller: what follows, an
 // undo or the record of the change, has to match what is in force.
-func (c *controller) Reload(ctx context.Context) error {
+func (c *controller) Reload(ctx context.Context) error { return c.reloadAs(ctx, "", "") }
+
+// reloadAs is Reload for a change by made from ip: the events of the change
+// name them.
+func (c *controller) reloadAs(ctx context.Context, by, ip string) error {
 	if err := ctx.Err(); err != nil {
 		return err // the loop may be ready to take the request as well
 	}
-	req := reloadRequest{done: make(chan error, 1)}
+	req := reloadRequest{done: make(chan error, 1), by: by, ip: ip}
 	select {
 	case c.reqs <- req:
 	case <-ctx.Done():
@@ -211,7 +219,10 @@ func (c *controller) validate(body []byte) error {
 	if state := c.daemon().state; state != nil {
 		merged, _ = applyConsole(cfg, state.vault, c.o.Secrets, slog.New(slog.DiscardHandler), nil)
 	}
-	if _, _, err := prepareAuth(merged, c.o); err != nil {
+	if in := newlyUnplaced(c.daemon().cfg, merged); len(in) > 0 {
+		return fmt.Errorf("%w: %s: %s", api.ErrInvalidConfig, in[0].Path, in[0].Msg)
+	}
+	if _, _, err := prepareAuth(merged, c.o, nil); err != nil {
 		return fmt.Errorf("%w: %v", api.ErrInvalidConfig, err) //nolint:errorlint // one sentinel, the cause as text
 	}
 	return nil
@@ -286,7 +297,8 @@ func (c *controller) ApplyConfig(ctx context.Context, body []byte) (api.ApplyRes
 	if err := writeFileAtomic(c.path, body, mode); err != nil {
 		return api.ApplyResult{}, readOnly(err)
 	}
-	if err := c.Reload(ctx); err != nil {
+	actor := privacy.ActorOf(ctx)
+	if err := c.reloadAs(ctx, actor.By, actor.IP); err != nil {
 		if rerr := c.rollback(prev, mode); rerr != nil {
 			return api.ApplyResult{}, fmt.Errorf("reload failed: %w; restoring the previous file failed too: %v", err, rerr) //nolint:errorlint // the reload error decides the status
 		}

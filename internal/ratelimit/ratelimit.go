@@ -1596,7 +1596,10 @@ var serviceReasons = map[string]bool{"upstream_error": true, "service_refused": 
 	"approve_timeout": true, "approve_denied": true, "approve_busy": true, "approve_paused": true, "approve_canceled": true,
 	reasonWindowClosed: true,
 	// The right 2FA code of the 30 seconds before or after (SPEC §43.2).
-	reasonNeighbor: true}
+	reasonNeighbor: true,
+	// The application gets no data of people and answers everybody the same
+	// (SPEC §47.5): no password was looked at.
+	reasonRecipientClosed: true}
 
 // reasonWindowClosed is the reason of a right password in an application
 // whose sign-in the person had not opened (SPEC §36.5). It locks nobody,
@@ -1609,9 +1612,15 @@ const reasonWindowClosed = "approve_window_closed"
 // answered as late as a wrong code, for the same cause.
 const reasonNeighbor = "totp_neighbor"
 
+// reasonRecipientClosed is the reason of every bind in an application that
+// gets no data of people, for its settings do not say where it keeps them
+// (SPEC §47.5). It locks nobody, but it is answered as late as a wrong
+// password: the answer must be the one of a person without access.
+const reasonRecipientClosed = "recipient_closed"
+
 // slowReasons are the reasons of serviceReasons that are answered as late as
 // a wrong password.
-var slowReasons = map[string]bool{reasonWindowClosed: true, reasonNeighbor: true}
+var slowReasons = map[string]bool{reasonWindowClosed: true, reasonNeighbor: true, reasonRecipientClosed: true}
 
 // ReasonNotMe is the reason a sign-in is recorded with when its person
 // said «This is not me»: a failure of the address (SPEC §36.2). The

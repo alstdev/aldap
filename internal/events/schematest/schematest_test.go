@@ -70,6 +70,8 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.SystemConnected:              {"system": "messenger"},
 		events.SystemDisconnected:           {"system": "messenger", "reason": "person"},
 		events.ServerRequest:                {"action": "approved", "kind": "session", "by": "ipc"},
+		events.RecipientBlocked:             {"kind": "app", "name": "mail", "reason": "no_place", "key": "profile.mail.data_location", "refused": 12},
+		events.RecipientChanged:             {"kind": "events", "name": "siem", "by": "a.admin"},
 		events.ConfigChanged:                {"origin": "console", "keys": []string{"ratelimit.ip.window", "upstream.ad.bind_password"}, "by": "a.admin"},
 		events.WebBlocked:                   {"app": "admin", "target": "account", "key": "alice", "until": "2026-10-19T10:15:00Z"},
 		events.AdminAction:                  {"action": "block", "target": "dan", "by": "alice", "role": "operator"},
@@ -151,7 +153,7 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 			events.SystemConnected, events.SystemDisconnected}, kind) {
 			e.Level = events.LevelLow
 		}
-		if kind == events.ApprovalPaused {
+		if kind == events.ApprovalPaused || kind == events.RecipientBlocked {
 			e.Level = events.LevelHigh
 		}
 		if kind == events.BreachedPasswordsFound {

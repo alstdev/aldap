@@ -54,11 +54,14 @@ const (
 	fAttrs  = "attrs"
 	fBindDN = "bind_dn"
 	fSecond = "second_factor"
+	// fPlace and fBasis are where the application keeps the data of people.
+	fPlace = "data_location"
+	fBasis = "transfer_basis"
 )
 
 // appFields are the fields of the form in the order of the page: the
 // first refused one takes the focus.
-var appFields = []string{fName, fTitle, fListen, fBase, fGroup, fFilter, fAttrs, fBindDN, fSecond}
+var appFields = []string{fName, fTitle, fListen, fBase, fGroup, fFilter, fAttrs, fPlace, fBasis, fBindDN, fSecond}
 
 // appNameRe is the name of an application of the console.
 var appNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
@@ -233,8 +236,11 @@ type appFormView struct {
 	// TOTP offers the 2FA code: vault and standalone.
 	TOTP         bool
 	SecondFactor bool
-	Errors       map[string]string
-	FirstError   string
+	// Place are the fields of the place of the data of people; nil where the
+	// place does not matter: proxy without the personal data section.
+	Place      *placeView
+	Errors     map[string]string
+	FirstError string
 	// Alert is a refusal of the values together with the file.
 	Alert string
 }
@@ -276,14 +282,19 @@ func (h *Handler) appNew(w http.ResponseWriter, r *http.Request) {
 	if len(form.Listen) > 0 {
 		v[fListen] = form.Listen[0]
 	}
-	h.appForm(w, p, nil, form.Listen, form.TOTP, v, false, nil, http.StatusOK)
+	h.appForm(w, p, nil, form, v, false, nil, http.StatusOK)
+}
+
+// appFormOf is what the form of an application of the console offers.
+func appFormOf(c *core.AppConsole) core.AppForm {
+	return core.AppForm{Listen: c.Listen, TOTP: c.TOTP, Place: c.Recipient}
 }
 
 // appForm writes the form of an application. app is nil for a new one.
-func (h *Handler) appForm(w http.ResponseWriter, base *panelPage, app *core.ConsoleApp, listen []string, totp bool, values map[string]string,
+func (h *Handler) appForm(w http.ResponseWriter, base *panelPage, app *core.ConsoleApp, form core.AppForm, values map[string]string,
 	second bool, errs map[string]string, status int,
 ) {
-	p := appFormView{panelPage: base, New: app == nil, Values: values, TOTP: totp, SecondFactor: second, Errors: errs,
+	p := appFormView{panelPage: base, New: app == nil, Values: values, TOTP: form.TOTP, SecondFactor: second, Errors: errs,
 		Action: pathAppNew, Back: pathApps}
 	p.Crumbs = []crumb{{Href: pathApps, Text: p.T("apps.title")}}
 	if app == nil {
@@ -295,7 +306,7 @@ func (h *Handler) appForm(w http.ResponseWriter, base *panelPage, app *core.Cons
 		p.Crumbs = append(p.Crumbs, crumb{Href: appHref(app.Name), Text: orName(app.Title, app.Name)}, crumb{Text: p.T("capp.edit.crumb")})
 	}
 	p.Title = p.Heading + " · " + p.T("brand.name")
-	p.Listen = optionsOf(base, listen, values[fListen])
+	p.Listen = optionsOf(base, form.Listen, values[fListen])
 	if errs[fieldConfig] != "" {
 		p.Alert = errs[fieldConfig]
 	}
@@ -304,6 +315,9 @@ func (h *Handler) appForm(w http.ResponseWriter, base *panelPage, app *core.Cons
 			p.FirstError = f
 			break
 		}
+	}
+	if form.Place {
+		p.Place = base.placeFields(valueView{Value: values[fPlace]}, valueView{Value: values[fBasis]}, errs, p.FirstError)
 	}
 	h.render.Render(w, status, "app_form", p)
 }
@@ -342,7 +356,7 @@ func oneLine(s string, limit int) bool {
 
 // checkApp checks the values of the form as the core does, so that the
 // form names the field; the core checks them again.
-func (p *panelPage) checkApp(v map[string]string, isNew bool, listen []string) map[string]string {
+func (p *panelPage) checkApp(v map[string]string, isNew bool, form core.AppForm) map[string]string {
 	errs := map[string]string{}
 	if isNew {
 		n := v[fName]
@@ -353,7 +367,7 @@ func (p *panelPage) checkApp(v map[string]string, isNew bool, listen []string) m
 	if v[fTitle] == "" || !oneLine(v[fTitle], maxAppTitle) {
 		errs[fTitle] = p.T("capp.error.title")
 	}
-	if !slices.Contains(listen, v[fListen]) {
+	if !slices.Contains(form.Listen, v[fListen]) {
 		errs[fListen] = p.T("capp.error.listen")
 	}
 	if v[fBase] == "" || !oneLine(v[fBase], maxAppDN) {
@@ -371,6 +385,12 @@ func (p *panelPage) checkApp(v map[string]string, isNew bool, listen []string) m
 	}
 	if v[fBindDN] == "" || !oneLine(v[fBindDN], maxAppDN) {
 		errs[fBindDN] = p.T("capp.error.bind_dn")
+	}
+	if form.Place {
+		p.checkPlace(v[fPlace], v[fBasis], errs)
+		if isNew && v[fPlace] == "" {
+			errs[fPlace] = p.T("capp.error.data_location")
+		}
 	}
 	return errs
 }
@@ -405,7 +425,7 @@ func (p *panelPage) refusedField(err error, second bool, errs map[string]string)
 // requestOf builds the request of the core from the form.
 func requestOf(v map[string]string, second bool) core.AppRequest {
 	return core.AppRequest{Name: v[fName], Title: v[fTitle], Listen: v[fListen], Base: v[fBase], Group: v[fGroup], Filter: v[fFilter],
-		Attrs: splitAttrs(v[fAttrs]), SecondFactor: second, BindDN: v[fBindDN]}
+		Attrs: splitAttrs(v[fAttrs]), SecondFactor: second, BindDN: v[fBindDN], DataLocation: v[fPlace], TransferBasis: v[fBasis]}
 }
 
 func (h *Handler) appCreate(w http.ResponseWriter, r *http.Request) {
@@ -420,8 +440,8 @@ func (h *Handler) appCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	v, second := appValues(r)
 	second = second && form.TOTP
-	if errs := p.checkApp(v, true, form.Listen); len(errs) > 0 {
-		h.appForm(w, p, nil, form.Listen, form.TOTP, v, second, errs, http.StatusUnprocessableEntity)
+	if errs := p.checkApp(v, true, form); len(errs) > 0 {
+		h.appForm(w, p, nil, form, v, second, errs, http.StatusUnprocessableEntity)
 		return
 	}
 	var pw core.AppPassword
@@ -437,7 +457,7 @@ func (h *Handler) appCreate(w http.ResponseWriter, r *http.Request) {
 	case done:
 		h.passwordPage(w, p, pw, true)
 	case invalid:
-		h.appForm(w, p, nil, form.Listen, form.TOTP, v, second, errs, http.StatusUnprocessableEntity)
+		h.appForm(w, p, nil, form, v, second, errs, http.StatusUnprocessableEntity)
 	case answered:
 	}
 }
@@ -487,7 +507,10 @@ type appEditView struct {
 	Passwords *passwordsView
 	// Inactive is the lock for inactivity of the application; nil where
 	// the console does not set it.
-	Inactive   *appInactiveView
+	Inactive *appInactiveView
+	// Place are the fields of the place of the data of people; nil for an
+	// application that gets none.
+	Place      *placeView
 	Errors     map[string]string
 	FirstError string
 	Alert      string
@@ -530,7 +553,7 @@ func (h *Handler) appEdit(w http.ResponseWriter, r *http.Request) {
 			h.Fail(w, r, http.StatusNotFound)
 			return
 		}
-		h.appForm(w, p, c.App, c.Listen, c.TOTP, consoleValues(c.App), c.App.SecondFactor, nil, http.StatusOK)
+		h.appForm(w, p, c.App, appFormOf(&c), consoleValues(c.App), c.App.SecondFactor, nil, http.StatusOK)
 		return
 	}
 	h.editPage(w, p, &a, nil, nil, http.StatusOK)
@@ -544,7 +567,7 @@ var secondLabels = map[string]string{"approve": "capp.field.second_approve", "to
 // form.
 func consoleValues(a *core.ConsoleApp) map[string]string {
 	return map[string]string{fName: a.Name, fTitle: a.Title, fListen: a.Listen, fBase: a.Base, fGroup: a.Group, fFilter: a.Filter,
-		fAttrs: strings.Join(a.Attrs, ", "), fBindDN: a.BindDN}
+		fAttrs: strings.Join(a.Attrs, ", "), fBindDN: a.BindDN, fPlace: a.DataLocation, fBasis: a.TransferBasis}
 }
 
 // editPage writes the form of the values over an application of the
@@ -602,11 +625,14 @@ func (h *Handler) editPageTyped(w http.ResponseWriter, base *panelPage, a *core.
 	if errs[fieldConfig] != "" {
 		p.Alert = errs[fieldConfig]
 	}
-	for _, f := range []string{fTitle, fGroup, fSecond, fPassword, fAppPassword, fAppAge, fInactiveAfter, fInactiveWarning, fInactiveRestore} {
+	for _, f := range []string{fTitle, fGroup, fSecond, fPassword, fAppPassword, fAppAge, fInactiveAfter, fInactiveWarning, fInactiveRestore, fPlace, fBasis} {
 		if errs[f] != "" {
 			p.FirstError = f
 			break
 		}
+	}
+	if c.Recipient {
+		p.Place = p.filePlace(file, stored, *sent, errs, p.FirstError)
 	}
 	h.render.Render(w, status, "app_edit", p)
 }
@@ -686,8 +712,8 @@ func (h *Handler) consoleSave(w http.ResponseWriter, r *http.Request, p *panelPa
 	v, second := appValues(r)
 	v[fName] = c.App.Name
 	second = second && c.TOTP
-	if errs := p.checkApp(v, false, c.Listen); len(errs) > 0 {
-		h.appForm(w, p, c.App, c.Listen, c.TOTP, v, second, errs, http.StatusUnprocessableEntity)
+	if errs := p.checkApp(v, false, appFormOf(&c)); len(errs) > 0 {
+		h.appForm(w, p, c.App, appFormOf(&c), v, second, errs, http.StatusUnprocessableEntity)
 		return
 	}
 	errs := map[string]string{}
@@ -701,7 +727,7 @@ func (h *Handler) consoleSave(w http.ResponseWriter, r *http.Request, p *panelPa
 	case done:
 		web.Redirect(w, withNotice(appHref(c.App.Name), "app-saved"))
 	case invalid:
-		h.appForm(w, p, c.App, c.Listen, c.TOTP, v, second, errs, http.StatusUnprocessableEntity)
+		h.appForm(w, p, c.App, appFormOf(&c), v, second, errs, http.StatusUnprocessableEntity)
 	case answered:
 	}
 }
@@ -717,7 +743,7 @@ func (h *Handler) fileSave(w http.ResponseWriter, r *http.Request, p *panelPage,
 		return
 	}
 	reset := r.PostForm.Get("reset")
-	if !resetValue(reset, &req, file, c.Passwords, c.Inactivity) {
+	if !resetValue(reset, &req, file, &c) {
 		h.Fail(w, r, http.StatusBadRequest)
 		return
 	}
@@ -783,12 +809,17 @@ func (p *panelPage) fileValues(r *http.Request, c *core.AppConsole, file core.Ap
 		}
 		maps.Copy(typed, in)
 	}
+	if c.Recipient {
+		place, basis := strings.TrimSpace(r.PostForm.Get(fPlace)), strings.TrimSpace(r.PostForm.Get(fBasis))
+		req.DataLocation, req.TransferBasis = &place, &basis
+		p.checkPlace(place, basis, errs)
+	}
 	return req, typed, errs, true
 }
 
 // resetValue returns one value of req to that of the file; false for a
 // field the form has no such button for.
-func resetValue(field string, req *core.AppValues, file core.AppValues, passwords, inactivity bool) bool {
+func resetValue(field string, req *core.AppValues, file core.AppValues, c *core.AppConsole) bool {
 	switch field {
 	case "":
 	case fTitle:
@@ -802,15 +833,20 @@ func resetValue(field string, req *core.AppValues, file core.AppValues, password
 			req.SecondFactor = file.SecondFactor
 		}
 	case fPassword, fAppPassword, fAppAge:
-		if !passwords {
+		if !c.Passwords {
 			return false
 		}
 		resetPasswords(field, req, file)
 	case fInactiveAfter, fInactiveWarning, fInactiveRestore:
-		if !inactivity {
+		if !c.Inactivity {
 			return false
 		}
 		resetInactive(field, req, file)
+	case fPlace, fBasis:
+		if !c.Recipient {
+			return false
+		}
+		resetPlace(field, req, file)
 	default:
 		return false
 	}

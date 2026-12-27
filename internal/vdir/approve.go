@@ -174,12 +174,13 @@ func (d *Directory) hold(ctx context.Context, b *bindCtx, w *approve.Waiting) ap
 }
 
 // personRefused reports a refusal that says nothing about a guess of a
-// password: the password was right and nobody confirmed the sign-in. The
-// detectors do not see it, except «This is not me».
+// password: the password was right and nobody confirmed the sign-in, or the
+// application gets no data and no password was looked at. The detectors do
+// not see it, except «This is not me».
 func (b *bindCtx) personRefused() bool {
 	if b.reason == upstream.ReasonApproveDenied {
 		return b.guardReason != ratelimit.ReasonNotMe
 	}
 	return slices.Contains([]upstream.Reason{upstream.ReasonApproveTimeout, upstream.ReasonApproveBusy, upstream.ReasonApprovePaused, upstream.ReasonApproveCanceled,
-		upstream.ReasonApproveWindowClosed}, b.reason)
+		upstream.ReasonApproveWindowClosed, upstream.ReasonRecipientClosed}, b.reason)
 }

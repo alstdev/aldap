@@ -152,7 +152,9 @@ type AppTestResult struct {
 	UpstreamRequests []Search    `json:"upstream_requests,omitempty"`
 	PostFilter       string      `json:"post_filter,omitempty"`
 	Honeytoken       string      `json:"honeytoken,omitempty"`
-	DurationMS       float64     `json:"duration_ms"`
+	// Closed: the application gets no data of people.
+	Closed     bool    `json:"closed,omitempty"`
+	DurationMS float64 `json:"duration_ms"`
 }
 
 // TestEntry is one entry the client would get.

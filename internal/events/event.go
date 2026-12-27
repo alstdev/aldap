@@ -211,6 +211,11 @@ const (
 	// ConfigChanged reports keys of the configuration the console changed
 	// at level 3 or returned to the file (SPEC §33.6, §33.8).
 	ConfigChanged = "config_changed"
+	// RecipientBlocked reports a recipient of data of people that gets none,
+	// because its settings do not say where it keeps them; RecipientChanged
+	// another place or ground of a recipient (SPEC §47.5).
+	RecipientBlocked = "recipient_blocked"
+	RecipientChanged = "recipient_changed"
 
 	AdminAction = "admin_action"
 	// AdminDenied reports an action refused because of the role of who

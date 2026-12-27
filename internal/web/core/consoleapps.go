@@ -80,19 +80,23 @@ type Unapplied struct {
 
 // ConsoleApp is an application created in the console.
 type ConsoleApp struct {
-	Name         string    `json:"name"`
-	Title        string    `json:"title"`
-	Listen       string    `json:"listen"`
-	Base         string    `json:"base"`
-	Group        string    `json:"group,omitempty"`
-	Filter       string    `json:"filter,omitempty"`
-	Attrs        []string  `json:"attrs"`
-	SecondFactor bool      `json:"second_factor,omitempty"`
-	BindDN       string    `json:"bind_dn"`
-	Created      time.Time `json:"created"`
-	CreatedBy    string    `json:"created_by"`
-	Changed      time.Time `json:"changed"`
-	ChangedBy    string    `json:"changed_by"`
+	Name         string   `json:"name"`
+	Title        string   `json:"title"`
+	Listen       string   `json:"listen"`
+	Base         string   `json:"base"`
+	Group        string   `json:"group,omitempty"`
+	Filter       string   `json:"filter,omitempty"`
+	Attrs        []string `json:"attrs"`
+	SecondFactor bool     `json:"second_factor,omitempty"`
+	BindDN       string   `json:"bind_dn"`
+	// DataLocation and TransferBasis are where the application keeps the
+	// data of people.
+	DataLocation  string    `json:"data_location,omitempty"`
+	TransferBasis string    `json:"transfer_basis,omitempty"`
+	Created       time.Time `json:"created"`
+	CreatedBy     string    `json:"created_by"`
+	Changed       time.Time `json:"changed"`
+	ChangedBy     string    `json:"changed_by"`
 }
 
 // AppRequest creates or changes an application of the console.
@@ -106,6 +110,10 @@ type AppRequest struct {
 	Attrs        []string `json:"attrs"`
 	SecondFactor bool     `json:"second_factor"`
 	BindDN       string   `json:"bind_dn"`
+	// DataLocation and TransferBasis are where the application keeps the
+	// data of people.
+	DataLocation  string `json:"data_location,omitempty"`
+	TransferBasis string `json:"transfer_basis,omitempty"`
 }
 
 // AppPassword is a technical password, given once.
@@ -136,6 +144,10 @@ type AppValues struct {
 	InactiveAfter   *string `json:"inactive_after,omitempty"`
 	InactiveWarning *string `json:"inactive_warning,omitempty"`
 	InactiveRestore *string `json:"inactive_restore,omitempty"`
+	// DataLocation and TransferBasis are where the application keeps the
+	// data of people (AppConsole.Recipient).
+	DataLocation  *string `json:"data_location,omitempty"`
+	TransferBasis *string `json:"transfer_basis,omitempty"`
 }
 
 // AppConsole is what the console may do with an application.
@@ -159,12 +171,16 @@ type AppConsole struct {
 	// Inactivity: the console may set the lock for inactivity of the
 	// application.
 	Inactivity bool `json:"inactivity,omitempty"`
+	// Recipient: the application gets data of people, so it has a place.
+	Recipient bool `json:"recipient,omitempty"`
 }
 
 // AppForm is what the form of a new application offers.
 type AppForm struct {
 	Listen []string `json:"listen"`
 	TOTP   bool     `json:"totp"`
+	// Place: the application needs a place of the data of people.
+	Place bool `json:"place,omitempty"`
 }
 
 // AppExport is an application of the console as a table of the

@@ -51,7 +51,10 @@ type TestResult struct {
 	UpstreamQueries int
 	// Honeytoken names the trap the search targeted ("" when none).
 	Honeytoken string
-	Duration   time.Duration
+	// Closed: the application gets no data of people (Options.Closed), so
+	// the search finds nobody.
+	Closed   bool
+	Duration time.Duration
 }
 
 // Test runs the search pipeline without a client connection and without
@@ -64,7 +67,7 @@ func (d *Directory) Test(ctx context.Context, req TestRequest) TestResult {
 	res, entries := d.search(ctx, sc)
 	d.emitSearch(sc, res, len(entries))
 	out := TestResult{Result: res, Entries: entries, DeniedAttrs: sc.denied, DeniedTerms: sc.terms, UpstreamQueries: sc.queries,
-		Honeytoken: sc.trap, Duration: d.now().Sub(sc.start)}
+		Honeytoken: sc.trap, Closed: d.o.Closed, Duration: d.now().Sub(sc.start)}
 	if sc.upstream != nil && !sc.upstream.IsFalse() {
 		for _, rq := range sc.reqs {
 			out.UpstreamRequests = append(out.UpstreamRequests, UpstreamRequest{Base: rq.base, Filter: rq.filter.String()})
@@ -121,6 +124,9 @@ func (r TestResult) String() string {
 	}
 	if len(r.DeniedTerms) > 0 {
 		s += "# denied_terms: " + term.Quoted(fmt.Sprint(r.DeniedTerms)) + "\n"
+	}
+	if r.Closed {
+		s += "# closed: the application gets no data of people: its settings do not say where it keeps them (data_location, transfer_basis)\n"
 	}
 	if r.Honeytoken != "" {
 		s += "# honeytoken: " + term.Quoted(r.Honeytoken) + "\n"

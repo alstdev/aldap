@@ -158,6 +158,19 @@ func (s *Server) handleCompliance(w http.ResponseWriter, r *http.Request, _ *cal
 	writeJSON(w, out)
 }
 
+func (s *Server) handleRecipients(w http.ResponseWriter, r *http.Request, _ *call) {
+	p, ok := s.privacyOn(w)
+	if !ok {
+		return
+	}
+	out, err := p.Recipients(r.Context())
+	if err != nil {
+		s.privacyError(w, err)
+		return
+	}
+	writeJSON(w, out)
+}
+
 func (s *Server) handleBackupMark(w http.ResponseWriter, r *http.Request, c *call) {
 	p, ok := s.privacyOn(w)
 	if !ok {

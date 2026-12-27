@@ -26,6 +26,9 @@ const (
 	DeniedSystemOnly = "system_only"
 	// DeniedRate: too many requests from the address.
 	DeniedRate = "rate_limited"
+	// DeniedClosed: the settings of the token do not say where its holder
+	// keeps the data of people, so it gets none (SPEC §47.5).
+	DeniedClosed = "recipient_closed"
 	// DeniedWebRole: the token of a web container of the other role.
 	DeniedWebRole = "wrong_role"
 )

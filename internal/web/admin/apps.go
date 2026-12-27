@@ -68,6 +68,8 @@ type appRow struct {
 	// From says where the application comes from; Changes what the
 	// console may change in it.
 	From, Changes string
+	// Closed marks an application that gets no data of people.
+	Closed *closedView
 }
 
 // appsPage is the data of the list of applications (SPEC §21.3, §32.9).
@@ -113,6 +115,7 @@ func (h *Handler) apps(w http.ResponseWriter, r *http.Request) {
 		row := appRow{Name: a.Name, Title: a.Title, Href: appHref(a.Name), Port: ports(a.Listen), People: "—",
 			Copy: copyText(cat, a.Cache), Transition: transitionEnd(cat, a, p.Now)}
 		row.From, row.Changes = consoleColumns(p.panelPage, a)
+		row.Closed = p.closedOf(a.Name, a.Closed, a.Editable || a.Origin == core.AppFromConsole)
 		if a.NotApplied {
 			row.Copy = "—"
 		}
@@ -308,6 +311,8 @@ type testResultView struct {
 	Filter   string
 	Requests string
 	Decoy    bool
+	// Closed: the application gets no data of people, so it finds nobody.
+	Closed bool
 }
 
 // appKeyView is one attribute of an entry of the answer of a test.
@@ -362,6 +367,9 @@ type appPage struct {
 	// not apply: the page shows little more than the card.
 	Console    *consoleCard
 	NotApplied bool
+	// Closed marks an application that gets no data of people; nil when it
+	// does (SPEC §47.5).
+	Closed *closedView
 	// Guide explains the ways people confirm sign-ins: until the
 	// administrator closes it, and by the link next to approve_mode.
 	// GuideNew: not closed yet.
@@ -423,6 +431,7 @@ func (h *Handler) appPage(w http.ResponseWriter, r *http.Request, base *panelPag
 	p.Title = p.Heading + " · " + p.T("brand.name")
 	p.Crumbs = []crumb{{Href: pathApps, Text: p.T("apps.title")}, {Text: p.Heading}}
 	p.Console = cardOf(p.panelPage, &a)
+	p.Closed = p.closedOf(a.Name, a.Closed, a.Console.Editable)
 	if a.NotApplied {
 		p.NotApplied = true
 		h.render.Render(w, status, "app", p)
@@ -733,7 +742,7 @@ func testRequest(p *panelPage, tv *testView) (core.AppTest, bool) {
 // testResultOf renders the answer of a check.
 func testResultOf(p *panelPage, res *core.AppTestResult) *testResultView {
 	v := &testResultView{Summary: p.N("apps.test.found", len(res.Entries)), Filter: res.EffectiveFilter,
-		Requests: p.N("apps.test.requests", res.UpstreamQueries), Decoy: res.Honeytoken != ""}
+		Requests: p.N("apps.test.requests", res.UpstreamQueries), Decoy: res.Honeytoken != "", Closed: res.Closed}
 	if res.ResultCode != 0 {
 		v.Refused = p.T("apps.test.refused", "code", res.ResultCode)
 	}

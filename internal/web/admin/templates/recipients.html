@@ -1,0 +1,42 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "pinned" .}}
+{{template "privacy-head" .}}
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+<span class="muted">{{.T "recipients.lead"}}</span>
+{{if .Closed}}<section class="banner banner-bad" aria-labelledby="cl-h">
+<div class="banner-body">
+{{template "icon-warning"}}
+<div class="banner-text">
+<h2 id="cl-h">{{.Closed}}</h2>
+<span>{{.T "recipients.closed.text"}}</span>
+</div>
+</div>
+</section>
+{{end}}{{if .Unread}}<section class="banner" aria-labelledby="ur-h">
+<div class="banner-body">
+{{template "icon-warning"}}
+<div class="banner-text">
+<span id="ur-h">{{.T "recipients.unread"}}</span>
+</div>
+</div>
+</section>
+{{end}}<div class="table-box">
+{{if .Rows}}<table class="table-wide">
+<thead><tr><th scope="col">{{.T "recipients.col.who"}}</th><th scope="col">{{.T "recipients.col.place"}}</th><th scope="col">{{.T "recipients.col.state"}}</th><th scope="col">{{.T "dir.col.actions"}}</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><td>{{if .Name}}<span class="cell-line">{{.Name}}</span>{{end}}<span class="cell-sub">{{.Kind}} · <span class="mono">{{.Mono}}</span></span></td><td>{{.Place}}{{if .Basis}}<span class="cell-sub">{{$.T "recipients.basis" "basis" .Basis}}</span>{{end}}</td><td>{{template "chip" .State}}{{if .Problem}}<span class="cell-sub">{{.Problem}}</span>{{end}}{{if .Refused}}<span class="cell-sub">{{.Refused}}</span>{{end}}</td><td>{{if .Set}}<a class="link" href="{{.Set}}" aria-label="{{.SetLabel}}">{{if .Problem}}{{$.T "recipients.set"}}{{else}}{{$.T "recipients.change"}}{{end}}</a>{{else}}<span class="small muted">{{$.T "recipients.in_file"}} <code>{{.FileKey}}</code></span>{{end}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "recipients.none"}}</div>{{end}}
+</div>
+<section class="box box-mid" aria-labelledby="hs-h">
+<h2 id="hs-h">{{.T "recipients.hosting.title"}}</h2>
+<span>{{.Hosting}}</span>
+<span class="small muted">{{.T "recipients.hosting.text"}}</span>
+<div class="actions"><a class="btn-plain" href="{{.HostingSet}}">{{.T "recipients.change"}}</a></div>
+</section>
+</main>
+</div>
+{{template "foot" .}}{{end}}

@@ -42,10 +42,12 @@ rate_limit_rps = 0
 %s
 [[api.token]]
 name = "ops"
+data_location = "own"
 token = %q
 scopes = ["admin"]
 [[api.token]]
 name = "siem"
+data_location = "own"
 token_env = "ALDAP_TEST_API_EVENTS"
 scopes = ["events:read"]
 `, port, extra, tAdminToken)

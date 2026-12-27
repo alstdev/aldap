@@ -233,7 +233,7 @@ func TestPrivacy_RouteRules(t *testing.T) {
 			}
 		}
 	}
-	if n != 27 {
+	if n != 28 {
 		t.Errorf("%d calls of the section", n)
 	}
 }

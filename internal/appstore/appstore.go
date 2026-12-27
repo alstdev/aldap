@@ -23,6 +23,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"aldap/internal/country"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/profile"
 	"aldap/internal/store"
@@ -102,6 +103,10 @@ type App struct {
 	Attrs []string `json:"attrs"`
 	// SecondFactor asks for a 2FA code after the password.
 	SecondFactor bool `json:"second_factor,omitempty"`
+	// DataLocation and TransferBasis are data_location and transfer_basis
+	// of the application (SPEC §47.5).
+	DataLocation  string `json:"data_location,omitempty"`
+	TransferBasis string `json:"transfer_basis,omitempty"`
 	// BindDN is the DN of the technical login of the application.
 	BindDN    string    `json:"bind_dn"`
 	Created   time.Time `json:"created"`
@@ -127,17 +132,21 @@ type Edit struct {
 	// the lock for inactivity of the application (SPEC §34.5) as the
 	// file writes them: empty (the value of [vault.policy]), off or a
 	// duration; self or admin.
-	InactiveAfter   *string   `json:"inactive_after,omitempty"`
-	InactiveWarning *string   `json:"inactive_warning,omitempty"`
-	InactiveRestore *string   `json:"inactive_restore,omitempty"`
-	Changed         time.Time `json:"changed"`
-	ChangedBy       string    `json:"changed_by"`
+	InactiveAfter   *string `json:"inactive_after,omitempty"`
+	InactiveWarning *string `json:"inactive_warning,omitempty"`
+	InactiveRestore *string `json:"inactive_restore,omitempty"`
+	// DataLocation and TransferBasis are where the application keeps the
+	// data of people (SPEC §47.5).
+	DataLocation  *string   `json:"data_location,omitempty"`
+	TransferBasis *string   `json:"transfer_basis,omitempty"`
+	Changed       time.Time `json:"changed"`
+	ChangedBy     string    `json:"changed_by"`
 }
 
 // Empty reports an edit that sets nothing.
 func (e Edit) Empty() bool {
 	return e.Title == nil && e.Group == nil && e.SecondFactor == nil && e.Password == nil && e.AppPassword == nil && e.AppPasswordMaxAgeS == nil &&
-		e.InactiveAfter == nil && e.InactiveWarning == nil && e.InactiveRestore == nil
+		e.InactiveAfter == nil && e.InactiveWarning == nil && e.InactiveRestore == nil && e.DataLocation == nil && e.TransferBasis == nil
 }
 
 // password is the record of the technical password of an application.
@@ -588,7 +597,25 @@ func (a App) Validate() error {
 			return invalid("filter", "%v", err)
 		}
 	}
+	if err := validPlace(a.DataLocation, a.TransferBasis); err != nil {
+		return err
+	}
 	return validAttrs(a.Attrs)
+}
+
+// MaxBasis bounds transfer_basis in characters, as aldap check does.
+const MaxBasis = 256
+
+// validPlace checks the text of the place of an application; whether the
+// place will do is up to the caller, who knows the configuration.
+func validPlace(location, basis string) error {
+	if location != "" && location != "own" && !country.Known(location) {
+		return invalid("data_location", `"own" or the code of a country, two capital letters such as "DE"`)
+	}
+	if utf8.RuneCountInString(basis) > MaxBasis || !utf8.ValidString(basis) || strings.IndexFunc(basis, unicode.IsControl) >= 0 {
+		return invalid("transfer_basis", "at most %d characters on one line", MaxBasis)
+	}
+	return nil
 }
 
 // Validate checks the values of an edit.
@@ -612,7 +639,18 @@ func (e Edit) Validate() error {
 	if s := e.AppPasswordMaxAgeS; s != nil && *s != 0 && (*s < MinAppPasswordMaxAgeS || *s > MaxAppPasswordMaxAgeS) {
 		return invalid("app_password_max_age", "0 (no limit) or %d to %d seconds", MinAppPasswordMaxAgeS, MaxAppPasswordMaxAgeS)
 	}
+	if err := validPlace(textOf(e.DataLocation), textOf(e.TransferBasis)); err != nil {
+		return err
+	}
 	return e.validInactivity()
+}
+
+// textOf is the text of a value; "" for none.
+func textOf(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
 }
 
 // validInactivity checks the keys of the lock for inactivity of an edit.

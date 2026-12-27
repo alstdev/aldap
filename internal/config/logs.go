@@ -1,6 +1,9 @@
 package config
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // Keys of the weaker settings of the logs (SPEC §47.6).
 const (
@@ -9,8 +12,12 @@ const (
 )
 
 // ForwardsEvents reports whether the events go to another system: a syslog
-// server or a webhook.
-func (e *Events) ForwardsEvents() bool { return e.Syslog.Enabled || len(e.Webhooks) > 0 }
+// server or a webhook that is not closed (SPEC §47.5).
+func (c *Config) ForwardsEvents() bool {
+	return slices.ContainsFunc(c.Recipients(), func(r Recipient) bool {
+		return r.Kind == RecipientEvents && r.Path != "events.stdout" && (r.Problem == "" || !c.ClosesRecipients())
+	})
+}
 
 // OfLogs reports an issue of LogIssues.
 func (i Issue) OfLogs() bool { return i.Path == KeySigninHistoryDays || i.Path == KeyEventsSyslog }
@@ -29,8 +36,8 @@ func (c *Config) LogIssues(days int) []Issue {
 	case days < DefaultSigninHistoryDays:
 		out = append(out, Issue{Path: KeySigninHistoryDays, Msg: fmt.Sprintf("%d: the events and the sign-ins are kept for less than %d days", days, DefaultSigninHistoryDays)})
 	}
-	if !c.Events.ForwardsEvents() {
-		out = append(out, Issue{Path: KeyEventsSyslog, Msg: "neither [events.syslog] nor [[events.webhook]] is set: no copy of the logs is kept on another system"})
+	if !c.ForwardsEvents() {
+		out = append(out, Issue{Path: KeyEventsSyslog, Msg: "neither [events.syslog] nor [[events.webhook]] gets the events: no copy of the logs is kept on another system"})
 	}
 	return out
 }

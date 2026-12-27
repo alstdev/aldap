@@ -23,6 +23,11 @@ type AppRequest struct {
 	Attrs        []string `json:"attrs"`
 	SecondFactor bool     `json:"second_factor"`
 	BindDN       string   `json:"bind_dn"`
+	// DataLocation and TransferBasis are where the application keeps the
+	// data of people (SPEC §47.5): "own" or the code of a country, and the
+	// ground of the transfer.
+	DataLocation  string `json:"data_location,omitempty"`
+	TransferBasis string `json:"transfer_basis,omitempty"`
 }
 
 // AppPassword is a technical password, given once: at creation and at a
@@ -67,7 +72,11 @@ type AppPatch struct {
 	InactiveAfter   *string `json:"inactive_after,omitempty"`
 	InactiveWarning *string `json:"inactive_warning,omitempty"`
 	InactiveRestore *string `json:"inactive_restore,omitempty"`
-	Reset           bool    `json:"reset,omitempty"`
+	// DataLocation and TransferBasis are where the application keeps the
+	// data of people (SPEC §47.5).
+	DataLocation  *string `json:"data_location,omitempty"`
+	TransferBasis *string `json:"transfer_basis,omitempty"`
+	Reset         bool    `json:"reset,omitempty"`
 }
 
 // ConsoleApps serves the applications of the console: the controller of

@@ -574,7 +574,8 @@ var reasonClasses = map[string]reasonClass{
 	"expired": reasonOrdinary, "anonymous": reasonOrdinary, "upstream_error": reasonOrdinary, "blocked_local": reasonOrdinary,
 	"store_locked": reasonOrdinary, "keys_moving": reasonOrdinary, "busy": reasonOrdinary, "store_error": reasonOrdinary,
 	"service_refused": reasonOrdinary, "not_member": reasonOrdinary, "account_inactive": reasonOrdinary, "app_inactive": reasonOrdinary,
-	"ip_locked": reasonOrdinary, "account_locked": reasonOrdinary, "negative_cache": reasonOrdinary, "lockdown": reasonOrdinary, "rate_limited": reasonOrdinary,
+	"recipient_closed": reasonOrdinary,
+	"ip_locked":        reasonOrdinary, "account_locked": reasonOrdinary, "negative_cache": reasonOrdinary, "lockdown": reasonOrdinary, "rate_limited": reasonOrdinary,
 	ReasonInvalid: reasonOrdinary, ReasonBlocked: reasonOrdinary, ReasonUnavailable: reasonOrdinary, ReasonNoAccess: reasonOrdinary,
 	ReasonLinkInvalid: reasonOrdinary, ReasonConsoleRole: reasonOrdinary, "no_session_key": reasonOrdinary,
 

@@ -109,6 +109,17 @@ type Options struct {
 	// ClientBinds records the binds of the technical login of the profile
 	// (client_bind, SPEC §32.9); nil: not recorded.
 	ClientBinds ClientBindLog
+	// Closed: the application gets no data of people, for its settings do
+	// not say where it keeps them (SPEC §47.5). Binds and searches answer
+	// as for a person without access to it, and the directory is not asked.
+	Closed bool
+	// Refusals counts the binds and searches refused for Closed; nil: not
+	// counted.
+	Refusals func()
+	// LookupTime is how long the upstream takes to answer a search, as
+	// measured of late: a closed application with auth = "upstream" waits
+	// as long in place of the search it does not make. Nil: does not wait.
+	LookupTime func() time.Duration
 	// Inactive is the lock for inactivity (SPEC §34); nil outside vault
 	// and standalone.
 	Inactive Inactivity
@@ -282,6 +293,11 @@ func New(rules *profile.Rules, up Searcher, o Options) *Directory {
 	if rules.Mode == "honeypot" {
 		d.up = nil
 	}
+	if d.o.Closed {
+		// Neither a copy of the requests nor a recording asks the directory
+		// for an application that gets no data.
+		d.o.Taps = nil
+	}
 	switch {
 	case d.up == nil:
 		d.o.Cache, d.o.Replica = nil, nil
@@ -388,7 +404,7 @@ func (d *Directory) Search(ctx context.Context, c *listener.Conn, req *listener.
 	var entries []listener.Entry
 	var tap *TapSearch
 	switch {
-	case paging != nil && len(paging.Cookie) > 0:
+	case paging != nil && len(paging.Cookie) > 0 && !d.o.Closed:
 		if f, err := ldapfilter.Parse(req.Filter); err == nil {
 			sc.filter = f // for the event only; the stored result is served as is
 		}
@@ -529,6 +545,9 @@ func (d *Directory) search(ctx context.Context, sc *searchCtx) (listener.Result,
 	d.detectTrap(sc, kind, leaf.Name)
 	if res, ok := d.requireBind(sc, kind); !ok {
 		return res, nil
+	}
+	if d.o.Closed && kind != profile.BaseRootDSE && kind != profile.BaseSubschema {
+		return d.closedSearch(sc, kind), nil
 	}
 	if kind != profile.BaseRootDSE && kind != profile.BaseSubschema && d.serviceRefused() {
 		// The directory refuses the service account: nobody reads the

@@ -109,6 +109,41 @@ type Recipient struct {
 	Disabled bool `json:"disabled,omitempty"`
 }
 
+// Kinds of a Receiver.
+const (
+	ReceiverStdout  = "stdout"
+	ReceiverSyslog  = "syslog"
+	ReceiverWebhook = "webhook"
+	ReceiverToken   = "token"
+)
+
+// Receiver is a system outside, not an application, that gets events about
+// people or, with a token of the API, reads their data (SPEC §47.5).
+type Receiver struct {
+	Kind string `json:"kind"`
+	// Name is what the administrator calls it; "" for the output of the
+	// server and the log server.
+	Name string `json:"name,omitempty"`
+}
+
+// Kinds of a Place besides those of a Receiver.
+const (
+	PlaceApp     = "app"
+	PlaceHosting = "hosting"
+)
+
+// Place is a recipient that keeps data of people outside the servers of the
+// organization (SPEC §47.5).
+type Place struct {
+	Kind    string `json:"kind"`
+	Name    string `json:"name,omitempty"`
+	Country string `json:"country"`
+	// Ground: the country needs a ground of the transfer. Its text is in
+	// the register only: it may name a contract.
+	Ground bool   `json:"ground,omitempty"`
+	Basis  string `json:"-"`
+}
+
 // What a System is told about a person.
 const (
 	SystemID    = "id"
@@ -159,6 +194,10 @@ type Inputs struct {
 	Approvals bool `json:"approvals,omitempty"`
 	// Systems get the requests to confirm a sign-in (SPEC §36.7).
 	Systems []System `json:"systems,omitempty"`
+	// Receivers are the other systems that get data; Places are the
+	// recipients outside the servers of the organization (SPEC §47.5).
+	Receivers []Receiver `json:"receivers,omitempty"`
+	Places    []Place    `json:"places,omitempty"`
 }
 
 // Reasons a notice is out of date (NoticeState.Reasons), in this order.
@@ -195,7 +234,9 @@ func changed(a, b Inputs) []string {
 	}) || !slices.Equal(a.Notifiers, b.Notifiers) || !slices.Equal(a.InactivityNotifiers, b.InactivityNotifiers) ||
 		!slices.EqualFunc(a.Systems, b.Systems, func(x, y System) bool {
 			return x.Name == y.Name && x.Paired == y.Paired && slices.Equal(x.Fields, y.Fields)
-		}), ReasonRecipients)
+		}) || !slices.Equal(a.Receivers, b.Receivers) || !slices.EqualFunc(a.Places, b.Places, func(x, y Place) bool {
+		return x.Kind == y.Kind && x.Name == y.Name && x.Country == y.Country && x.Ground == y.Ground
+	}), ReasonRecipients)
 	add(a.GraceDays != b.GraceDays, ReasonGrace)
 	add(a.AnonymiseAfterDays != b.AnonymiseAfterDays, ReasonAnonymise)
 	add(a.ChangeNoticeDays != b.ChangeNoticeDays, ReasonChanges)
@@ -429,6 +470,7 @@ func (s *Service) inputs(ctx context.Context) (Inputs, Basis, error) {
 		InactivityNotifiers: b.InactivityNotifiers,
 		GraceDays:           t.GraceDays, AnonymiseAfterDays: t.AnonymiseAfterDays, ChangeNoticeDays: t.ChangeNoticeDays,
 		BackupDays: b.BackupDays, BrowserDays: b.BrowserDays, Approvals: b.Approvals, Systems: b.Systems,
+		Receivers: b.Receivers, Places: b.Places,
 	}
 	if in.Mode == ModeStandalone { // elsewhere the log has no data of people
 		in.ValueDays = t.ChangeValuesDays

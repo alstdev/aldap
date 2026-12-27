@@ -392,7 +392,7 @@ var complianceTitles = map[string]string{
 // logGaps are the reasons of the item security_logs in words.
 var logGaps = map[string]string{
 	"short_term":  "privacy.signin_history_days is less than 365: the events of an earlier incident may be gone",
-	"no_receiver": "neither [events.syslog] nor [[events.webhook]] is set: who takes over the server can change its logs",
+	"no_receiver": "neither [events.syslog] nor [[events.webhook]] gets the events: who takes over the server can change its logs",
 }
 
 // complianceStates are the states in words.

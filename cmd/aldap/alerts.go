@@ -30,6 +30,7 @@ var alertCauses = map[string]func(*daemon) []api.Alert{
 	api.AlertRecords:     (*daemon).recordAlerts,
 	api.AlertNames:       (*daemon).nameAlerts,
 	api.AlertTerms:       (*daemon).termAlerts,
+	api.AlertRecipients:  (*daemon).recipientAlerts,
 }
 
 // alerts lists the alerts that hold now, in the order of their causes.

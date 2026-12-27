@@ -120,6 +120,7 @@ const (
 	AlertRecords     = "account_records"
 	AlertNames       = "directory_names"
 	AlertTerms       = "privacy_term"
+	AlertRecipients  = "recipients_closed"
 )
 
 // Alert is one of them: what it is about (a directory, an application, a
@@ -473,6 +474,9 @@ type App struct {
 	// NotApplied marks an application of the console that does not
 	// apply; it has no page.
 	NotApplied bool `json:"not_applied,omitempty"`
+	// Closed is why the application gets no data of people (the Problem of
+	// a Recipient); "" when it does.
+	Closed string `json:"closed,omitempty"`
 }
 
 // Transition is the transition period of an application.

@@ -113,6 +113,21 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 </div>
 </div>
 </section>
+<section aria-labelledby="pl-h" style="padding: 16px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px">
+<h2 id="pl-h" style="margin: 0; font-size: 16px">Де застосунок зберігає дані людей</h2>
+<div style="align-self: stretch; max-width: 560px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-direction: column; align-items: stretch; gap: 6px">
+<label for="pl" style="font-weight: 600">Місце</label>
+<span id="pl-hint" style="font-size: 14px; color: var(--muted)">Країна, де розміщено сервер застосунку. Без місця застосунок не отримає даних людей, і ніхто до нього не ввійде.</span>
+<select id="pl" name="pl" style="box-sizing: border-box; min-height: 44px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px"><option selected>Не вказано</option><option>На серверах організації</option></select>
+</div>
+<div style="display: flex; flex-direction: column; align-items: stretch; gap: 6px">
+<label for="tb" style="font-weight: 600">Підстава передачі</label>
+<span id="tb-hint" style="font-size: 14px; color: var(--muted)">Потрібна лише для країн із другої частини списку, наприклад номер договору.</span>
+<input id="tb" name="tb" type="text" value="" autocomplete="off" style="box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
+</div>
+</div>
+</section>
 <section aria-labelledby="tl-h" style="padding: 16px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px">
 <h2 id="tl-h" style="margin: 0; font-size: 16px">Технічний логін</h2>
 <div style="align-self: stretch; max-width: 560px; display: flex; flex-direction: column; gap: 16px">

@@ -160,6 +160,9 @@ func systemsOf(cfg *config.Config) []privacy.System {
 	tokens := cfg.ApprovalTokens()
 	out := make([]privacy.System, 0, len(tokens))
 	for _, t := range tokens {
+		if cfg.Closed(config.RecipientToken, t.Name) != "" {
+			continue
+		}
 		out = append(out, privacy.System{Name: t.Name, Fields: toldFields(t), Paired: t.Identify() == config.IdentifyPairing})
 	}
 	slices.SortFunc(out, func(a, b privacy.System) int { return strings.Compare(a.Name, b.Name) })

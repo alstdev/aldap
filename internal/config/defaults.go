@@ -64,7 +64,7 @@ var EventKinds = []string{
 	"password_set", "password_changed", "password_captured", "password_removed", "password_link_created", "password_link_used", "password_link_revoked",
 	"totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
 	"app_password_set", "app_password_revoked", "password_breached", "password_must_change", "breached_passwords_found",
-	"web_login_ok", "web_login_fail", "web_blocked", "web_session_ended", "browser_learned", "browser_removed", "approval_requested", "approval_decided", "approval_paused", "approval_window_opened", "approval_window_used", "approval_window_closed", "approval_refused", "system_connected", "system_disconnected", "server_request", "config_changed", "admin_action", "admin_denied", "settings_changed",
+	"web_login_ok", "web_login_fail", "web_blocked", "web_session_ended", "browser_learned", "browser_removed", "approval_requested", "approval_decided", "approval_paused", "approval_window_opened", "approval_window_used", "approval_window_closed", "approval_refused", "system_connected", "system_disconnected", "server_request", "config_changed", "recipient_blocked", "recipient_changed", "admin_action", "admin_denied", "settings_changed",
 	"dir_changed", "dir_import", "notice_published", "notice_acknowledged",
 	"data_request_created", "data_request_reminder", "data_request_closed", "data_copy_prepared", "data_copy_downloaded", "data_deleted",
 	"data_anonymised", "deletion_postponed", "deletion_held", "deletion_planned",
@@ -100,7 +100,7 @@ var DefaultChannelEvents = []string{
 	"store_locked", "local_block_set", "sync_held", "sync_expiry_warning", "store_backup_failed", "ended_access_repeated", "ended_access_failed", "breached_list_failed",
 	"breached_passwords_found", "data_request_created", "data_request_reminder", "deletion_held", "deletion_planned",
 	"breach_created", "breach_reminder", "web_session_ended", "approval_decided", "approval_paused", "config_changed",
-	"totp_self_enrolled",
+	"totp_self_enrolled", "recipient_blocked",
 }
 
 func d(v time.Duration) Duration { return Duration(v) }

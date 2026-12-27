@@ -33,7 +33,8 @@ func TestStage38f_ClientPasswordOfTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, rest, _ := strings.Cut(string(src), "[profile.app]\nlisten = [\"")
+	_, rest, _ := strings.Cut(string(src), "[profile.app]\n")
+	_, rest, _ = strings.Cut(rest, "listen = [\"")
 	addr, _, _ := strings.Cut(rest, `"`)
 	r := &running{ldapsAddr: addr, caDir: s.ca}
 	const base = "ou=app,dc=aldap"

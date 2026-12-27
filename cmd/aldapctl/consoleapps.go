@@ -26,6 +26,9 @@ type appRequest struct {
 	Attrs        []string `json:"attrs"`
 	SecondFactor bool     `json:"second_factor"`
 	BindDN       string   `json:"bind_dn"`
+	// Where the application keeps the data of people (SPEC §47.5).
+	DataLocation  string `json:"data_location,omitempty"`
+	TransferBasis string `json:"transfer_basis,omitempty"`
 }
 
 // appPatch mirrors api.AppPatch: nil keeps a value.
@@ -44,6 +47,8 @@ type appPatch struct {
 	InactiveAfter      *string   `json:"inactive_after,omitempty"`
 	InactiveWarning    *string   `json:"inactive_warning,omitempty"`
 	InactiveRestore    *string   `json:"inactive_restore,omitempty"`
+	DataLocation       *string   `json:"data_location,omitempty"`
+	TransferBasis      *string   `json:"transfer_basis,omitempty"`
 	Reset              bool      `json:"reset,omitempty"`
 }
 
@@ -136,7 +141,7 @@ func cmdAppAdd(s *session, args []string) error {
 		return usagef("app add: %s required", strings.Join(missing, ", "))
 	}
 	req := appRequest{Name: args[0], Title: s.o.title, Listen: s.o.listen, Base: s.o.base, Group: s.o.group, Filter: s.o.filter,
-		Attrs: attrsList(s.o.attrs), BindDN: s.o.bindDN}
+		Attrs: attrsList(s.o.attrs), BindDN: s.o.bindDN, DataLocation: s.o.dataLocation, TransferBasis: s.o.transferBasis}
 	if s.isSet("second-factor") {
 		on, err := onOff(s.o.secondFactor)
 		if err != nil {
@@ -160,7 +165,7 @@ func cmdAppAdd(s *session, args []string) error {
 }
 
 // appValueFlags are the flags of app set, in the order of the help.
-var appValueFlags = []string{"title", "listen", "base", "group", "filter", "attrs", "second-factor", "bind-dn", "password-mode", "app-password-mode", "app-password-max-age", "inactive-after", "inactive-warning", "inactive-restore"}
+var appValueFlags = []string{"title", "listen", "base", "group", "filter", "attrs", "second-factor", "bind-dn", "password-mode", "app-password-mode", "app-password-max-age", "inactive-after", "inactive-warning", "inactive-restore", "data-location", "transfer-basis"}
 
 func cmdAppSet(s *session, args []string) error {
 	var req appPatch
@@ -175,6 +180,7 @@ func cmdAppSet(s *session, args []string) error {
 	req.Password, req.AppPassword = str("password-mode", s.o.passwordMode), str("app-password-mode", s.o.appPasswordMode)
 	req.InactiveAfter, req.InactiveWarning = str("inactive-after", s.o.inactiveAfter), str("inactive-warning", s.o.inactiveWarning)
 	req.InactiveRestore = str("inactive-restore", s.o.inactiveRestore)
+	req.DataLocation, req.TransferBasis = str("data-location", s.o.dataLocation), str("transfer-basis", s.o.transferBasis)
 	if r := req.InactiveRestore; r != nil && *r != "self" && *r != "admin" {
 		return usagef("--inactive-restore: self or admin")
 	}

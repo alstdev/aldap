@@ -341,7 +341,7 @@ func passwordsEnv(t *testing.T) *env {
 // wikiForm is the change form of wiki with its passwords.
 func wikiForm(takes, setBy, age string) url.Values {
 	return url.Values{"name": {"wiki"}, "title": {"Wiki"}, "group": {"CN=wiki-users,OU=Groups,DC=example,DC=org"}, "second_factor": {"1"},
-		fPassword: {takes}, fAppPassword: {setBy}, fAppAge: {age}}
+		fPlace: {"own"}, fPassword: {takes}, fAppPassword: {setBy}, fAppAge: {age}}
 }
 
 // TestAppEdit_Passwords: the change form of an application that checks
@@ -398,7 +398,7 @@ func TestAppEdit_Passwords(t *testing.T) {
 				!strings.Contains(r.body, `value="`+template.HTMLEscapeString(tc.form.Get(fAppAge))+`"`) {
 				t.Errorf("%s: the field is not marked with what was typed", tc.name)
 			}
-			if !strings.Contains(r.body, `<option value="own" selected>`) {
+			if _, choice, _ := strings.Cut(r.body, `name="app_password"`); !strings.Contains(strings.SplitN(choice, "</select>", 2)[0], `<option value="own" selected>`) {
 				t.Errorf("%s: the choice sent is lost", tc.name)
 			}
 		}

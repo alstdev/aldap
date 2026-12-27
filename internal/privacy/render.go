@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"aldap/internal/country"
 )
 
 // Run is a piece of text; Code marks a contact address or a name shown as
@@ -197,7 +199,12 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 		last.Blocks = append(last.Blocks, para(plain(c.system("notice.recipients_system", &in.Systems[i], func(s string) string { return s }))...))
 	}
 
-	if abroad := adminText(t.Abroad.In(c.lang)); len(abroad) > 0 {
+	for i := range in.Receivers {
+		last := &d.Sections[len(d.Sections)-1]
+		last.Blocks = append(last.Blocks, para(plain(c.t("notice.recipients_"+in.Receivers[i].Kind, "name", in.Receivers[i].Name))...))
+	}
+
+	if abroad := append(c.abroad(in.Places), adminText(t.Abroad.In(c.lang))...); len(abroad) > 0 {
 		sec("abroad", abroad...)
 	} else {
 		sec("abroad", para(plain(c.t("notice.abroad_default"))...))
@@ -233,6 +240,34 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 
 	sec("changes", para(plain(c.t("notice.changes_text", "period", c.period(in.ChangeNoticeDays)))...))
 	return d, nil
+}
+
+// abroad says which recipients keep data outside the servers of the
+// organization, and in which country each.
+func (c *catalog) abroad(places []Place) []Block {
+	if len(places) == 0 {
+		return nil
+	}
+	var items [][]Run
+	var grounds []string
+	for i := range places {
+		p := &places[i]
+		items = append(items, plain(c.t("notice.abroad_item", "who", c.placeName(p, func(s string) string { return s }), "country", country.Name(c.lang, p.Country))))
+		if p.Ground {
+			grounds = append(grounds, country.Name(c.lang, p.Country))
+		}
+	}
+	out := []Block{para(plain(c.t("notice.abroad_text"))...), {List: items}}
+	if len(grounds) > 0 {
+		out = append(out, para(plain(c.t("notice.abroad_ground", "countries", strings.Join(dedupe(grounds), ", ")))...))
+	}
+	return out
+}
+
+// placeName names the recipient of a place; write quotes a name for the
+// document.
+func (c *catalog) placeName(p *Place, write func(string) string) string {
+	return c.t("notice.place_"+p.Kind, "name", write(p.Name))
 }
 
 // dedupe keeps the first of equal texts.

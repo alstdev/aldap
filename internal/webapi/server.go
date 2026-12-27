@@ -354,6 +354,7 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/breaches/{id}/close", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleBreachClose},
 	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/register", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleRegister},
 	{Route: Route{Method: "GET", Path: adminPrefix + "privacy/compliance", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleCompliance},
+	{Route: Route{Method: "GET", Path: adminPrefix + "privacy/recipients", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleRecipients},
 	{Route: Route{Method: "POST", Path: adminPrefix + "privacy/compliance/backup", App: AppAdmin, Privacy: true, Session: true, MinRole: admin}, h: (*Server).handleBackupMark},
 	{Route: Route{Method: "GET", Path: adminPrefix + "approvals", App: AppAdmin, Session: true, MinRole: viewer}, h: (*Server).handleApprovals},
 	{Route: Route{Method: "POST", Path: adminPrefix + "approvals/{id}/cancel", App: AppAdmin, Session: true, MinRole: operator}, h: (*Server).handleApprovalCancel},

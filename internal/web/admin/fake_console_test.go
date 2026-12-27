@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"aldap/internal/config"
 	"aldap/internal/web/core"
 )
 
@@ -30,6 +31,9 @@ type fakeConsole struct {
 	// inactive holds the lock for inactivity of the file of the
 	// applications with mode = "proxy" in vault and standalone.
 	inactive map[string]core.AppValues
+	// places holds the place of the data the file gives an application;
+	// "own" for the others.
+	places map[string]core.AppValues
 }
 
 // consoleApps lets the console create applications on two addresses.
@@ -44,7 +48,8 @@ func withHelpdesk(f *fakeCore) {
 	consoleApps(f)
 	a := core.ConsoleApp{Name: "helpdesk", Title: "Help desk", Listen: ":6640", Base: "OU=Staff,DC=example,DC=org",
 		Group: "CN=helpdesk-users,OU=Groups,DC=example,DC=org", Attrs: []string{"uid", "mail", "displayName"},
-		BindDN: "cn=helpdesk-reader,ou=services,dc=example,dc=org", Created: testNow, CreatedBy: testUser, Changed: testNow, ChangedBy: testUser}
+		BindDN: "cn=helpdesk-reader,ou=services,dc=example,dc=org", Created: testNow, CreatedBy: testUser, Changed: testNow, ChangedBy: testUser,
+		DataLocation: core.PlaceOwn}
 	f.con.apps[a.Name] = a
 	f.apps = append(f.apps, core.App{Name: a.Name, Title: a.Title, Listen: []string{a.Listen}, Auth: "upstream", SecondFactor: "none", Cache: "none",
 		People: ptr(31), Origin: core.AppFromConsole, Editable: true})
@@ -70,7 +75,7 @@ func (f *fakeCore) freeListen(own string) []string {
 func (f *fakeCore) consoleOf(a core.App) core.AppConsole {
 	totp := f.mode != core.ModeProxy
 	if a.Origin == core.AppFromConsole {
-		c := core.AppConsole{Origin: core.AppFromConsole, Editable: f.con.info != nil && f.con.info.Apps, TOTP: totp}
+		c := core.AppConsole{Origin: core.AppFromConsole, Editable: f.con.info != nil && f.con.info.Apps, TOTP: totp, Recipient: totp}
 		if app, ok := f.con.apps[a.Name]; ok {
 			c.App, c.Listen = &app, f.freeListen(a.Name)
 		}
@@ -89,6 +94,13 @@ func (f *fakeCore) consoleOf(a core.App) core.AppConsole {
 		c.Passwords = true
 		c.File.Password, c.File.AppPassword, c.File.AppPasswordMaxAgeS = pw.Password, pw.AppPassword, pw.AppPasswordMaxAgeS
 	}
+	if c.Recipient = totp; totp {
+		place, ok := f.con.places[a.Name]
+		if !ok {
+			place = core.AppValues{DataLocation: ptr(core.PlaceOwn), TransferBasis: ptr("")}
+		}
+		c.File.DataLocation, c.File.TransferBasis = place.DataLocation, place.TransferBasis
+	}
 	if in, ok := f.con.inactive[a.Name]; ok {
 		c.Inactivity = true
 		c.File.InactiveAfter, c.File.InactiveWarning, c.File.InactiveRestore = in.InactiveAfter, in.InactiveWarning, in.InactiveRestore
@@ -105,7 +117,7 @@ func (f *fakeCore) AdminAppForm(_ context.Context, who core.Caller) (core.AppFor
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return core.AppForm{Listen: f.freeListen(""), TOTP: f.mode != core.ModeProxy}, nil
+	return core.AppForm{Listen: f.freeListen(""), TOTP: f.mode != core.ModeProxy, Place: f.mode != core.ModeProxy}, nil
 }
 
 // fieldError is a refusal of the core that names the field.
@@ -126,7 +138,21 @@ func (f *fakeCore) checkConsoleApp(req core.AppRequest, own string) error {
 	case strings.HasPrefix(req.Base, "OU=NoCodes"):
 		return appFieldRefusal("second_factor")
 	}
-	return nil
+	if f.mode == core.ModeProxy {
+		return nil
+	}
+	return refusedPlace(req.DataLocation, req.TransferBasis)
+}
+
+// refusedPlace refuses a place the core does not save.
+func refusedPlace(location, basis string) error {
+	switch config.PlaceProblem(location, basis) {
+	case "":
+		return nil
+	case config.PlaceNoBasis:
+		return appFieldRefusal("transfer_basis")
+	}
+	return appFieldRefusal("data_location")
 }
 
 func (f *fakeCore) AdminAppCreate(_ context.Context, who core.Caller, req core.AppRequest) (core.AppPassword, error) {
@@ -145,7 +171,8 @@ func (f *fakeCore) AdminAppCreate(_ context.Context, who core.Caller, req core.A
 		return core.AppPassword{}, err
 	}
 	f.con.apps[req.Name] = core.ConsoleApp{Name: req.Name, Title: req.Title, Listen: req.Listen, Base: req.Base, Group: req.Group,
-		Filter: req.Filter, Attrs: req.Attrs, SecondFactor: req.SecondFactor, BindDN: req.BindDN, Created: testNow, CreatedBy: testUser}
+		Filter: req.Filter, Attrs: req.Attrs, SecondFactor: req.SecondFactor, BindDN: req.BindDN, Created: testNow, CreatedBy: testUser,
+		DataLocation: req.DataLocation, TransferBasis: req.TransferBasis}
 	f.apps = append(f.apps, core.App{Name: req.Name, Title: req.Title, Listen: []string{req.Listen}, Auth: "upstream", SecondFactor: "none",
 		Cache: "none", Origin: core.AppFromConsole, Editable: true})
 	f.con.issued++
@@ -167,6 +194,7 @@ func (f *fakeCore) AdminAppUpdate(_ context.Context, who core.Caller, name strin
 	}
 	old.Title, old.Listen, old.Base, old.Group, old.Filter, old.Attrs, old.SecondFactor, old.BindDN =
 		req.Title, req.Listen, req.Base, req.Group, req.Filter, req.Attrs, req.SecondFactor, req.BindDN
+	old.DataLocation, old.TransferBasis = req.DataLocation, req.TransferBasis
 	f.con.apps[name] = old
 	for i := range f.apps {
 		if f.apps[i].Name == name {
@@ -203,6 +231,17 @@ func (f *fakeCore) AdminAppEdit(_ context.Context, who core.Caller, name string,
 	}
 	if req.SecondFactor != nil && *req.SecondFactor != *file.SecondFactor {
 		kept.SecondFactor = req.SecondFactor
+	}
+	if req.DataLocation != nil && *req.DataLocation != *file.DataLocation {
+		kept.DataLocation = req.DataLocation
+	}
+	if req.TransferBasis != nil && *req.TransferBasis != *file.TransferBasis {
+		kept.TransferBasis = req.TransferBasis
+	}
+	if file.DataLocation != nil {
+		if err := refusedPlace(strOr(req.DataLocation), strOr(req.TransferBasis)); err != nil {
+			return core.App{}, err
+		}
 	}
 	if req.Password != nil || req.AppPassword != nil || req.AppPasswordMaxAgeS != nil {
 		if file.Password == nil {

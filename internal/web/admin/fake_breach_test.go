@@ -163,6 +163,15 @@ func (f *fakeCore) AdminCompliance(_ context.Context, who core.Caller) (core.Com
 	return f.privacy.breaches.compliance, nil
 }
 
+func (f *fakeCore) AdminRecipients(_ context.Context, who core.Caller) (core.Recipients, error) {
+	if err := f.privacyRead(who, "recipients"); err != nil {
+		return core.Recipients{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.privacy.recipients, nil
+}
+
 func (f *fakeCore) AdminMarkBackup(_ context.Context, who core.Caller) (core.Mark, error) {
 	if err := f.privacyAllowed(); err != nil {
 		_ = f.note(who, "refused backup")

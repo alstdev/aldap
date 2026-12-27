@@ -90,6 +90,8 @@ type runtimeState struct {
 	disks *diskWatch
 	// seals writes the seals of the logs and checks them (SPEC §43.6).
 	seals *sealState
+	// closed are the recipients of data that get none (SPEC §47.5).
+	closed closedRecipients
 }
 
 // ipLimiter returns the per-IP connection limiter of a profile.
@@ -398,10 +400,11 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 // force at once: it has nothing else to go on with, and its events must
 // reach the logs. A reload does it later (adopt).
 func (d *daemon) prepare() (err error) {
-	if d.apiAuth, d.webAuth, err = prepareAuth(d.cfg, d.opts); err != nil {
+	refused := d.refuser()
+	if d.apiAuth, d.webAuth, err = prepareAuth(d.cfg, d.opts, refused); err != nil {
 		return err
 	}
-	o := events.ConfigureOptions{Stdout: d.opts.EventsOut, Secrets: d.opts.Secrets, UserAgent: "aldap/" + version, Logger: d.log}
+	o := events.ConfigureOptions{Stdout: d.opts.EventsOut, Secrets: d.opts.Secrets, UserAgent: "aldap/" + version, Logger: d.log, Refused: refused}
 	if v := d.state.vault; v != nil {
 		o.FileDays = v.signinDays
 	}
@@ -439,9 +442,10 @@ func (d *daemon) adopt() error {
 }
 
 // prepareAuth reads and checks the tokens of the API and of the web
-// containers and the values of the emergency administrator.
-func prepareAuth(cfg *config.Config, o daemonOptions) (*api.AuthSettings, *webapi.AuthSettings, error) {
-	a, err := api.Prepare(cfg.API, o.Secrets)
+// containers and the values of the emergency administrator. refused gives
+// what counts the refusals of a token that opens nothing (daemon.refuser).
+func prepareAuth(cfg *config.Config, o daemonOptions, refused func(path string) func()) (*api.AuthSettings, *webapi.AuthSettings, error) {
+	a, err := api.Prepare(cfg.API, o.Secrets, refused)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -576,6 +580,7 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 		// A refusal of the service account by the directory (SPEC §32.4).
 		dopts.Service, dopts.UseCopy = u, d.cfg.UseCopyOnRefusal(pcfg)
 	}
+	d.closeApp(name, up, &dopts)
 	if sp.cache = d.state.caches.get(name, pcfg, ucfg, d.state.vault, d.events, d.log); sp.cache != nil {
 		switch {
 		case sp.cache.ttl != nil:
@@ -887,6 +892,7 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 	if old == nil {
 		d.events.Emit(events.Event{Event: events.Startup, Level: events.LevelLow, Data: map[string]any{"version": version, "profiles": names}})
 		d.log.Info("aldap started", "version", version, "profiles", names)
+		d.tellRecipients(time.Now())
 		return nil
 	}
 	timeout := d.cfg.Server.ShutdownTimeout.D()
@@ -971,6 +977,7 @@ func (d *daemon) sweepLoop(ctx context.Context) {
 			d.state.limiter.Sweep(now, window)
 			d.state.ids.Tick()
 			d.state.tech.sweep(now)
+			d.repeatRecipients(now)
 			if v := d.state.vault; v != nil {
 				v.sweep(now)
 			}

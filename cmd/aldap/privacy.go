@@ -15,6 +15,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/config"
+	"aldap/internal/country"
 	"aldap/internal/directory"
 	"aldap/internal/privacy"
 	"aldap/internal/store"
@@ -334,6 +335,7 @@ func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
 	if b.Approvals = d.asksApproval(); b.Approvals {
 		b.Systems = systemsOf(d.cfg)
 	}
+	b.Receivers, b.Places = receiversOf(d.cfg), placesOf(d.cfg)
 	for _, ca := range d.copyAccounts() {
 		if (ca.local || ca.codes) && d.portalAllowed(v, &ca.acct) {
 			b.People++
@@ -342,12 +344,88 @@ func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
 	return b, nil
 }
 
+// openTokens are the tokens of the API that get what their scopes open:
+// not those without a place (SPEC §47.5).
+func openTokens(cfg *config.Config) []config.APIToken {
+	return slices.DeleteFunc(slices.Clone(cfg.API.Tokens), func(t config.APIToken) bool {
+		return cfg.Closed(config.RecipientToken, t.Name) != ""
+	})
+}
+
+// namedScopes are the scopes a line of its own in the notice tells about:
+// the notification systems and the systems that show sign-in requests.
+var namedScopes = []string{"status:read", config.ScopePasswordsRead, config.ScopeInactivityRead, config.ScopeApprovalsRead, config.ScopeApprovalsDecide}
+
+// receiversOf lists the receivers of events and the tokens that open more
+// data of people than the other lines of the notice tell about.
+func receiversOf(cfg *config.Config) []privacy.Receiver {
+	var out []privacy.Receiver
+	for _, r := range cfg.Recipients() {
+		if kind := receiverKind(&r); kind != "" && r.Problem == "" {
+			out = append(out, privacy.Receiver{Kind: kind, Name: receiverName(&r)})
+		}
+	}
+	return slices.DeleteFunc(out, func(r privacy.Receiver) bool {
+		return r.Kind == privacy.ReceiverToken && !slices.ContainsFunc(cfg.API.Tokens, func(t config.APIToken) bool {
+			return t.Name == r.Name && slices.ContainsFunc(t.Scopes, func(s string) bool { return !slices.Contains(namedScopes, s) })
+		})
+	})
+}
+
+// receiverKind is the kind the notice gives a recipient that is neither an
+// application nor the hosting provider, else "".
+func receiverKind(r *config.Recipient) string {
+	switch r.Table() {
+	case "events.stdout":
+		return privacy.ReceiverStdout
+	case "events.syslog":
+		return privacy.ReceiverSyslog
+	case "events.webhook":
+		return privacy.ReceiverWebhook
+	case "api.token":
+		return privacy.ReceiverToken
+	}
+	return ""
+}
+
+// receiverName is the name the administrator gave: the output of the server
+// and the log server have none.
+func receiverName(r *config.Recipient) string {
+	if t := r.Table(); t == "events.stdout" || t == "events.syslog" {
+		return ""
+	}
+	return r.Name
+}
+
+// placesOf lists the recipients that get data and keep it outside the
+// servers of the organization.
+func placesOf(cfg *config.Config) []privacy.Place {
+	var out []privacy.Place
+	for _, r := range cfg.Recipients() {
+		if r.Country() == "" || r.Problem != "" {
+			continue
+		}
+		kind := receiverKind(&r)
+		switch r.Kind {
+		case config.RecipientApp:
+			kind = privacy.PlaceApp
+		case config.RecipientHosting:
+			kind = privacy.PlaceHosting
+		}
+		p := privacy.Place{Kind: kind, Name: receiverName(&r), Country: r.Location, Ground: !country.Adequate(r.Location)}
+		if p.Ground {
+			p.Basis = r.Basis
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
 // notifiersOf lists the API tokens of an external notification system:
-// those granted passwords:read (SPEC §31.9). An admin token is an
-// administrator's tool, not a recipient.
+// those granted passwords:read (SPEC §31.9).
 func notifiersOf(cfg *config.Config) []string {
 	var out []string
-	for _, t := range cfg.API.Tokens {
+	for _, t := range openTokens(cfg) {
 		if slices.Contains(t.Scopes, config.ScopePasswordsRead) {
 			out = append(out, t.Name)
 		}
@@ -361,7 +439,7 @@ func notifiersOf(cfg *config.Config) []string {
 // §34.3).
 func inactivityNotifiersOf(cfg *config.Config) []string {
 	var out []string
-	for _, t := range cfg.API.Tokens {
+	for _, t := range openTokens(cfg) {
 		if slices.Contains(t.Scopes, config.ScopeInactivityRead) {
 			out = append(out, t.Name)
 		}
@@ -370,8 +448,6 @@ func inactivityNotifiersOf(cfg *config.Config) []string {
 	return out
 }
 
-// recipientsOf lists the profiles that give data to applications, by
-// name, with the attributes each gives; given holds all of them in order.
 // appPasswordsUsed tells that a profile takes passwords of applications
 // (SPEC §31.7): they are personal data of the notice and the register.
 func appPasswordsUsed(cfg *config.Config) bool {
@@ -383,6 +459,10 @@ func appPasswordsUsed(cfg *config.Config) bool {
 	return false
 }
 
+// recipientsOf lists the profiles that give data to applications, by name,
+// with the attributes each gives; given holds those of all profiles in
+// order, also of a closed one: it gets nothing, but its fields are read from
+// the directory all the same (SPEC §47.5).
 func recipientsOf(cfg *config.Config) (out []privacy.Recipient, given []string) {
 	names := make([]string, 0, len(cfg.Profiles))
 	for name, p := range cfg.Profiles {
@@ -396,6 +476,9 @@ func recipientsOf(cfg *config.Config) (out []privacy.Recipient, given []string) 
 		for _, a := range cfg.Profiles[name].Attrs.Allow {
 			r.Fields = append(r.Fields, privacy.Field{Attr: a})
 			given = append(given, a)
+		}
+		if cfg.Closed(config.RecipientApp, name) != "" {
+			continue
 		}
 		out = append(out, r)
 	}

@@ -8,11 +8,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net"
-	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -95,7 +91,7 @@ func checkOwnNames(ctx context.Context, cfg *config.Config, res *checkResult) {
 	const path = "directory.local"
 	alerts, err := runningAlerts(ctx, cfg.Server.IPCSocket)
 	if err != nil {
-		res.Warnings = append(res.Warnings, config.Issue{Path: path, Msg: "the names of the own directory were not checked, aldap does not answer: " + err.Error()})
+		res.Warnings = append(res.Warnings, config.Issue{Path: path, Msg: "the names of the own directory were not checked, " + err.Error()})
 		return
 	}
 	found := false
@@ -115,26 +111,8 @@ func checkOwnNames(ctx context.Context, cfg *config.Config, res *checkResult) {
 
 // runningAlerts reads the alerts of the server that runs behind the socket.
 func runningAlerts(ctx context.Context, socket string) ([]api.Alert, error) {
-	c := http.Client{Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return new(net.Dialer).DialContext(ctx, "unix", socket)
-	}}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://aldap/v1/status", http.NoBody)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // the answer is read
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("status %d", resp.StatusCode)
-	}
 	var st struct {
 		Alerts []api.Alert `json:"alerts"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&st); err != nil {
-		return nil, err
-	}
-	return st.Alerts, nil
+	return st.Alerts, ipcGet(ctx, socket, "/v1/status", &st)
 }

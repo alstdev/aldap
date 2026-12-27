@@ -395,7 +395,7 @@ func inactiveAppEnv(t *testing.T) *env {
 // wikiInactive is the change form of wiki with the lock for inactivity.
 func wikiInactive(after, warning, restore string) url.Values {
 	return url.Values{"name": {"wiki"}, "title": {"Wiki"}, "group": {"CN=wiki-users,OU=Groups,DC=example,DC=org"}, "second_factor": {"1"},
-		fInactiveAfter: {after}, fInactiveWarning: {warning}, fInactiveRestore: {restore}}
+		fPlace: {"own"}, fInactiveAfter: {after}, fInactiveWarning: {warning}, fInactiveRestore: {restore}}
 }
 
 // TestAppEdit_Inactivity: the change form of an application under the

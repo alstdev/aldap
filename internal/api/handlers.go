@@ -509,7 +509,10 @@ type TestResponse struct {
 	UpstreamRequests []TestUpstreamRequest `json:"upstream_requests,omitempty"`
 	PostFilter       string                `json:"post_filter,omitempty"`
 	Honeytoken       string                `json:"honeytoken,omitempty"`
-	DurationMS       float64               `json:"duration_ms"`
+	// Closed: the application gets no data of people, so the search finds
+	// nobody (SPEC §47.5).
+	Closed     bool    `json:"closed,omitempty"`
+	DurationMS float64 `json:"duration_ms"`
 }
 
 // TestUpstreamRequest is one search sent to the directory.
@@ -543,7 +546,7 @@ func ParseTest(req *TestRequest) (vdir.TestRequest, bool) {
 // TestResponseOf renders the result of a test.
 func TestResponseOf(res *vdir.TestResult) TestResponse {
 	out := TestResponse{ResultCode: res.Result.Code, Entries: []TestEntry{}, DeniedAttrs: nonNil(res.DeniedAttrs), DeniedTerms: nonNil(res.DeniedTerms),
-		UpstreamQueries: res.UpstreamQueries, EffectiveFilter: res.UpstreamFilter, PostFilter: res.PostFilter, Honeytoken: res.Honeytoken, DurationMS: ms(res.Duration)}
+		UpstreamQueries: res.UpstreamQueries, EffectiveFilter: res.UpstreamFilter, PostFilter: res.PostFilter, Honeytoken: res.Honeytoken, Closed: res.Closed, DurationMS: ms(res.Duration)}
 	for _, rq := range res.UpstreamRequests {
 		out.UpstreamRequests = append(out.UpstreamRequests, TestUpstreamRequest{Base: rq.Base, Filter: rq.Filter})
 	}

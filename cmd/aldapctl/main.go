@@ -176,6 +176,8 @@ type opts struct {
 	group             string
 	secondFactor      string
 	bindDN            string
+	dataLocation      string
+	transferBasis     string
 	passwordMode      string
 	appPasswordMode   string
 	appPasswordMaxAge time.Duration
@@ -287,6 +289,8 @@ var optFlagDocs = map[string]flagDoc{
 	"group":                {"group", "DN", "app: the directory group the people must be members of; empty: none"},
 	"second-factor":        {"second-factor", "on|off", "app: ask for a 2FA code after the password (for passwords of the directory the file must have the user page and cache.mode = \"replica\")"},
 	"bind-dn":              {"bind-dn", "DN", "app: the DN of the technical login of an application of the console"},
+	"data-location":        {"data-location", "PLACE", "app: where the application keeps the data of people: own (servers of the organization) or the code of a country, e.g. DE; without it the application gets no data"},
+	"transfer-basis":       {"transfer-basis", "TEXT", "app: the ground of the transfer to a country that needs one, e.g. the number of the contract"},
 	"password-mode":        {"password-mode", "MODE", "app set, auth = \"local\": the passwords the application takes: main, per_profile or main_or_per_profile"},
 	"app-password-mode":    {"app-password-mode", "MODE", "app set, auth = \"local\": how the password of the application is set: generated or own"},
 	"app-password-max-age": {"app-password-max-age", "DURATION", "app set, auth = \"local\": the age of the passwords of the application, 0 = no limit, otherwise 24h or more"},
@@ -317,8 +321,8 @@ var commands = []command{
 	{name: "profile show", args: "<name>", summary: "one application: who it includes, the fields it gets, its technical login and every key with where it comes from", flags: []string{"json"}, min: 1, max: 1, run: cmdProfileShow},
 	{name: "profile users", args: "<name>", summary: "the people of the directory copy of an application and how each is included", flags: []string{"search", "page", "json"}, min: 1, max: 1, run: cmdProfileUsers},
 	{name: "app logins", summary: "technical logins of the applications: last sign-in and refused sign-ins of the last day; never a password", flags: []string{"json"}, run: cmdAppLogins},
-	{name: "app add", args: "<name>", summary: "create an application of the console (needs [web.admin] console_apps = true); its technical password is shown once", mutating: true, flags: []string{"title", "listen", "base", "group", "filter", "attrs", "second-factor", "bind-dn"}, min: 1, max: 1, run: cmdAppAdd},
-	{name: "app set", args: "<name>", summary: "change the values given of an application of the console, or the title, group, 2FA and passwords of an application of the file with profile.<name>.console = \"edit\"", mutating: true, flags: []string{"title", "listen", "base", "group", "filter", "attrs", "second-factor", "bind-dn", "password-mode", "app-password-mode", "app-password-max-age", "inactive-after", "inactive-warning", "inactive-restore", "reset"}, min: 1, max: 1, run: cmdAppSet},
+	{name: "app add", args: "<name>", summary: "create an application of the console (needs [web.admin] console_apps = true); its technical password is shown once", mutating: true, flags: []string{"title", "listen", "base", "group", "filter", "attrs", "second-factor", "bind-dn", "data-location", "transfer-basis"}, min: 1, max: 1, run: cmdAppAdd},
+	{name: "app set", args: "<name>", summary: "change the values given of an application of the console, or the title, group, 2FA and passwords of an application of the file with profile.<name>.console = \"edit\"", mutating: true, flags: []string{"title", "listen", "base", "group", "filter", "attrs", "second-factor", "bind-dn", "password-mode", "app-password-mode", "app-password-max-age", "inactive-after", "inactive-warning", "inactive-restore", "data-location", "transfer-basis", "reset"}, min: 1, max: 1, run: cmdAppSet},
 	{name: "app password", args: "<name>", summary: "reissue the technical password of an application of the console; the old one stops at once, the new one is shown once", mutating: true, min: 1, max: 1, run: cmdAppPassword},
 	{name: "app delete", args: "<name>", summary: "delete an application of the console with its technical password", mutating: true, min: 1, max: 1, run: cmdAppDelete},
 	{name: "app export", args: "<name>", summary: "an application of the console as a table of the configuration file, to move it there; no password", flags: []string{"out", "force"}, min: 1, max: 1, run: cmdAppExport},
@@ -424,6 +428,7 @@ var commands = []command{
 	{name: "privacy breach close", args: "<id>", summary: "close a data breach with a --summary", mutating: true, flags: []string{"summary", "json"}, min: 1, max: 1, run: cmdPrivacyBreachClose},
 	{name: "privacy register", summary: "the register of processing in --lang as Markdown; the export is recorded", flags: []string{"lang", "out", "force"}, run: cmdPrivacyRegister},
 	{name: "privacy compliance", summary: "what the administrator fills in or confirms, with gaps; nothing is blocked by them", flags: []string{"json"}, run: cmdPrivacyCompliance},
+	{name: "privacy recipients", summary: "who gets data of people and in which country; those that get none come first, with the setting that is missing", flags: []string{"json"}, run: cmdPrivacyRecipients},
 	{name: "privacy compliance mark-backup", summary: "mark that the store is backed up: the application cannot see it", mutating: true, run: cmdPrivacyBackupMark},
 	{name: "privacy settings", summary: "settings of [privacy] in force and where each comes from", flags: []string{"json"}, run: cmdPrivacySettings},
 	{name: "privacy settings set", summary: "change settings of [privacy] kept in the store (--set KEY=VALUE)", mutating: true, flags: []string{"set"}, run: cmdPrivacySettingsSet},
@@ -647,6 +652,8 @@ func flagSet(o *opts, events bool) *flag.FlagSet {
 	fs.StringVar(&o.group, "group", "", "")
 	fs.StringVar(&o.secondFactor, "second-factor", "", "")
 	fs.StringVar(&o.bindDN, "bind-dn", "", "")
+	fs.StringVar(&o.dataLocation, "data-location", "", "")
+	fs.StringVar(&o.transferBasis, "transfer-basis", "", "")
 	fs.StringVar(&o.passwordMode, "password-mode", "", "")
 	fs.StringVar(&o.appPasswordMode, "app-password-mode", "", "")
 	fs.DurationVar(&o.appPasswordMaxAge, "app-password-max-age", 0, "")

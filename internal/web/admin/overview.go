@@ -117,9 +117,12 @@ type overviewPage struct {
 	Marks *marksView
 	// Inactive is the tile of the lock for inactivity.
 	Inactive *inactiveTileView
-	Apps     []appView
-	Events   []eventView
-	Weaker   []weakerView
+	// Closed says how many recipients get no data of people; empty while
+	// all do (SPEC §47.5).
+	Closed string
+	Apps   []appView
+	Events []eventView
+	Weaker []weakerView
 }
 
 func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +153,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 		h.render.Render(w, http.StatusOK, "overview", p)
 		return
 	}
-	p.Experimental = ov.Experimental
+	p.Experimental, p.Closed = ov.Experimental, recipientsTile(base)
 	if base.otherVersion {
 		unknown := p.T("overview.versions.unknown")
 		p.Versions = p.T("overview.versions.text", "core", orText(base.Version, unknown), "web", orText(h.version, unknown))
@@ -359,6 +362,7 @@ var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the e
 	"approval_refused": "event.approval_refused", "system_connected": "event.system_connected", "system_disconnected": "event.system_disconnected",
 	"approval_window_opened": "event.approval_window_opened", "approval_window_used": "event.approval_window_used", "approval_window_closed": "event.approval_window_closed",
 	"server_request": "event.server_request", "config_changed": "event.config_changed",
+	"recipient_blocked": "event.recipient_blocked", "recipient_changed": "event.recipient_changed",
 	"admin_action": "event.admin_action", "settings_changed": "event.settings_changed",
 	"dir_changed": "event.dir_changed", "dir_import": "event.dir_import",
 	"notice_published": "event.notice_published", "notice_acknowledged": "event.notice_acknowledged",
@@ -618,13 +622,15 @@ func refusedLoginText(cat *ui.Catalog, e core.Event) string {
 	return ""
 }
 
-// blockedKeys are the texts of a sign-in refused for inactivity; other
-// refusals have the text of the type.
+// blockedKeys are the texts of a sign-in refused for inactivity or by an
+// application that gets no data of people; other refusals have the text of
+// the type.
 var blockedKeys = map[string]string{
 	"account_inactive": "event.bind_blocked_account_inactive", "app_inactive": "event.bind_blocked_app_inactive",
+	"recipient_closed": "event.bind_blocked_recipient_closed",
 }
 
-// blockedLoginText describes a sign-in refused for inactivity.
+// blockedLoginText describes a sign-in refused for a cause of blockedKeys.
 func blockedLoginText(cat *ui.Catalog, e core.Event) string {
 	if key, ok := blockedKeys[e.Reason]; ok {
 		return cat.T(key)

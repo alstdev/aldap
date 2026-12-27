@@ -104,6 +104,13 @@ type Basis struct {
 	// Systems are the trusted systems that get the requests to confirm a
 	// sign-in (SPEC §36.7), by name.
 	Systems []System
+	// Receivers are the receivers of events and the tokens that read data
+	// of people besides Notifiers, InactivityNotifiers and Systems.
+	Receivers []Receiver
+	// Places are the recipients outside the servers of the organization.
+	// Neither they nor the lists above name a recipient that gets nothing
+	// (SPEC §47.5).
+	Places []Place
 }
 
 // Options are the dependencies of the service.

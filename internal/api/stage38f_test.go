@@ -114,13 +114,13 @@ func TestStage38f_PreparePutsNothingInForce(t *testing.T) {
 	bad := apiConfig()
 	bad.MaxStreams = 1
 	bad.Tokens[1].Token = secret.Inline("short")
-	if set, err := Prepare(bad, secret.Default); err == nil || set != nil || !strings.HasPrefix(err.Error(), "api.token[1].token: ") {
+	if set, err := Prepare(bad, secret.Default, nil); err == nil || set != nil || !strings.HasPrefix(err.Error(), "api.token[1].token: ") {
 		t.Fatalf("prepared: %v, %v", set, err)
 	}
 	good := apiConfig()
 	good.MaxStreams = 1
 	good.Tokens = good.Tokens[:1]
-	set, err := Prepare(good, secret.Default)
+	set, err := Prepare(good, secret.Default, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

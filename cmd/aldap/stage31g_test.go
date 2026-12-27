@@ -210,7 +210,11 @@ func (p *panelRun) serveReloads(t *testing.T) {
 			case <-ctx.Done():
 				return
 			case req := <-p.ctl.reqs:
-				next, err := reload(ctx, p.ctl.cur.Load(), p.r.path, true, o, func(next *daemon) { p.ctl.cur.Store(next) })
+				old := p.ctl.cur.Load()
+				next, err := reload(ctx, old, p.r.path, true, o, func(next *daemon) {
+					p.ctl.cur.Store(next)
+					next.recipientsChanged(old, req.by, req.ip)
+				})
 				if err == nil {
 					mu.Lock()
 					gens = append(gens, next)
@@ -252,7 +256,7 @@ func (p *panelRun) consoleBind(t *testing.T, addr, dn, pw string) error {
 
 // helpdesk is the request of a new application of the console.
 func helpdeskRequest(addr string) webapi.AppRequest {
-	return webapi.AppRequest{Name: "helpdesk", Title: "Help desk", Listen: addr, Base: "OU=Office,DC=test,DC=aldap",
+	return webapi.AppRequest{Name: "helpdesk", Title: "Help desk", DataLocation: "own", Listen: addr, Base: "OU=Office,DC=test,DC=aldap",
 		Attrs: []string{"sAMAccountName", "mail", "displayName"}, BindDN: "cn=helpdesk-reader,ou=helpdesk,dc=aldap"}
 }
 

@@ -71,6 +71,7 @@ base_dn = "dc=example,dc=org"
 admin_group = %q
 
 [profile.app]
+data_location = "own"
 listen = ["127.0.0.1:%d"]
 transport = "ldaps"
 virtual_base = "ou=app,dc=aldap"

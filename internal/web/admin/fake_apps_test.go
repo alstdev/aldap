@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,6 +56,12 @@ func (f *fakeCore) AdminAppTest(_ context.Context, who core.Caller, name string,
 	}
 	if !strings.HasPrefix(req.Filter, "(") || !strings.HasSuffix(req.Filter, ")") {
 		return core.AppTestResult{}, coreError(http.StatusBadRequest, "bad_request")
+	}
+	f.mu.Lock()
+	closed := slices.ContainsFunc(f.apps, func(a core.App) bool { return a.Name == name && a.Closed != "" })
+	f.mu.Unlock()
+	if closed {
+		return core.AppTestResult{Closed: true, Entries: []core.TestEntry{}}, nil
 	}
 	return core.AppTestResult{ResultCode: 0, DeniedAttrs: []string{"userPassword"}, DeniedTerms: []string{},
 		UpstreamQueries: 0, EffectiveFilter: "(&" + req.Filter + "(memberOf=CN=wiki-users,OU=Groups,DC=example,DC=org))",

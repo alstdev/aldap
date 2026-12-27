@@ -181,7 +181,7 @@ func (c *controller) checkWithValues(d *daemon, v *vaultState, values map[string
 			return []config.Issue{{Msg: err.Error()}}
 		}
 	}
-	issues := config.Validator{StrictFiles: true, Secrets: c.o.Secrets}.Validate(merged).Errors
+	issues := slices.Concat(config.Validator{StrictFiles: true, Secrets: c.o.Secrets}.Validate(merged).Errors, newlyUnplaced(d.cfg, merged))
 	if len(issues) == 0 {
 		issues = slices.Concat(foreignFiles(merged, values), unreadableFiles(merged, changed), c.checkAddresses(d, merged, values))
 	}
@@ -542,7 +542,7 @@ func (c *controller) applyDraft(ctx context.Context, account, by, ip string, che
 	if err := v.cfgs.Apply(account, set, drop); err != nil {
 		return webapi.DraftApplied{}, err
 	}
-	if err := c.Reload(ctx); err != nil {
+	if err := c.reloadAs(ctx, by, ip); err != nil {
 		c.restoreValues(v, old, dr)
 		return webapi.DraftApplied{}, fmt.Errorf("%w: the draft could not be applied: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
 	}
@@ -784,7 +784,7 @@ func (c *controller) resetValues(ctx context.Context, keys []string, all bool, b
 			secret[k] = ck.Secret
 		}
 	}
-	err = c.Reload(ctx)
+	err = c.reloadAs(ctx, by, ip)
 	c.configChanged(v, changedToFile, had, before, secret, err == nil, by, ip)
 	if err != nil {
 		return had, fmt.Errorf("%w: the values were removed, the configuration did not reload: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text

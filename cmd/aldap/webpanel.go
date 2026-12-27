@@ -819,7 +819,7 @@ func loginsToday(bus *events.Bus, now time.Time) map[string]int {
 func (d *daemon) appView(v *vaultState, info api.ProfileInfo, passwords *passwordKeys) webapi.App {
 	p := d.cfg.Profiles[info.Name]
 	app := webapi.App{ProfileInfo: info, Auth: p.Auth, SecondFactor: p.SecondFactor, Origin: webapi.OriginFile,
-		Editable: v != nil && d.fileConfig().ConsoleMayEdit(info.Name)}
+		Editable: v != nil && d.fileConfig().ConsoleMayEdit(info.Name), Closed: d.cfg.Closed(config.RecipientApp, info.Name)}
 	if p.FromConsole() {
 		app.Origin = webapi.OriginConsole
 	}

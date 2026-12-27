@@ -184,6 +184,11 @@ locked whole) and `app_inactive` (its access to this application was taken away)
 not checked and does not go to the directory; the attempt counts against the client address, not
 against the account, like `blocked_local`.
 
+`recipient_closed` (`bind_blocked` and `search_denied`) refuses everybody in an application whose settings
+do not say where it keeps the data of people (SPEC §47.5, docs/privacy.md «Recipients and countries»).
+The password is not checked and does not go to the directory; the attempt does not count against the
+account or the address.
+
 `keys_moving` refuses a bind of an `auth = "local"` profile whose upstream moves its records to the
 keys of a new `id_attribute`; it is answered `unavailable`, is not counted against the account or
 the address, and ends with `store_keys_migrated`.
@@ -350,7 +355,13 @@ browser did not make. Both mean that somebody else may have had the cookie.
 | `event` | level | `data` |
 |---|---|---|
 | `config_changed` | medium | `origin` (`console`: the console applied values; `file`: values of the console were removed and the value of the file applies again), `keys` (the keys; the values before and after are in the log of values only: «Changes of settings» of the console, `aldapctl config changes`), `by` (the administrator, `ipc` on the IPC socket) |
+| `recipient_blocked` | high | `kind` (`app`, `events`, `token`), `name` (the profile, the receiver of events, the token), `reason` (`no_place`: `data_location` is not set; `unknown_place`: it is neither `own` nor the code of a country; `refused_country`: data goes to the country on no ground; `no_basis`: the country needs `transfer_basis`), `key` (the key to set), `refused` (what was refused since the event before). The recipient gets no data of people until the key is set (SPEC §47.5) |
+| `recipient_changed` | medium | `kind` (also `hosting`: the provider of the servers), `name`, `by` (the administrator or the token; absent for a change of the configuration file). The place or the ground of the recipient changed; the values are in the log of values only |
 | `server_request` | high for `approved`; low for `expired`; medium otherwise | `action` (`created`, `approved`, `rejected`, `revoked`, `expired`, `invalidated`), `kind` (`session`, `change`), `by` (the administrator who asked for `created`, `ipc` for an answer on the IPC socket; absent for `expired` and for a request of the kind `change` that a change of its draft made invalid). `invalidated`: the draft of a request of the kind `change` changed, or applying it was refused |
+
+`recipient_blocked` comes at a start and after a reload for every recipient that was not closed for this
+cause before, then once an hour for those that were refused something in that hour. The log of the
+server repeats every hour all closed recipients with the number of refusals.
 
 `config_changed` follows a draft of the admin console that was applied (`origin` `console`) and
 «Return to the value of the file» or `aldapctl console reset` (`origin` `file`) (SPEC §33.6). The
@@ -372,7 +383,8 @@ SPEC §43.9 (docs/api.md, docs/web-api.md).
 |---|---|---|
 | `api_denied` | medium | `reason`, `method`, `path`, `token_name`, `count`, `since`: calls of the API, or of the API for the web containers, refused for the token, its rights or its address, reads included |
 
-- `reason`: `unauthorized` (no token or an unknown one), `forbidden_source` (the token is not for this
+- `reason`: `unauthorized` (no token or an unknown one), `recipient_closed` (the token reads data of people
+  and has no place, docs/privacy.md «Recipients and countries»), `forbidden_source` (the token is not for this
   address), `insufficient_scope`, `ipc_only`, `system_only` (only a trusted system makes the call),
   `rate_limited` or `wrong_role` (the token of the other web container).
 - `path` is the path of the endpoint, or the prefix of the application for a web container: it names

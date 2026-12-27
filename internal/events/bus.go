@@ -66,6 +66,10 @@ type SinkOptions struct {
 	// Remote marks a sink that delivers over the network: nothing on the
 	// machine waits for it.
 	Remote bool
+	// Refused marks a receiver that gets nothing (SPEC §47.5): it is called
+	// for every event the receiver would have got, and the event is not
+	// queued.
+	Refused func()
 }
 
 // Bus is the process-wide event hub: it wraps events into records, keeps

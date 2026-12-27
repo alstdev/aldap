@@ -203,6 +203,7 @@ type Core interface {
 	AdminBreachClose(ctx context.Context, who core.Caller, id, summary string) (core.Breach, error)
 	AdminRegister(ctx context.Context, who core.Caller, lang, code string) ([]byte, error)
 	AdminCompliance(ctx context.Context, who core.Caller) (core.Compliance, error)
+	AdminRecipients(ctx context.Context, who core.Caller) (core.Recipients, error)
 	AdminMarkBackup(ctx context.Context, who core.Caller) (core.Mark, error)
 	// AdminUserLog reads the log of actions with personal data; it exists
 	// with any storage.

@@ -16,12 +16,13 @@ func TestClient_ConsoleAppCalls(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	req := AppRequest{Title: "Helpdesk", Listen: ":6640", Base: "ou=people,dc=example,dc=org", Group: "helpdesk",
-		Attrs: []string{"uid", "mail"}, SecondFactor: true, BindDN: "cn=helpdesk-reader"}
+		Attrs: []string{"uid", "mail"}, SecondFactor: true, BindDN: "cn=helpdesk-reader",
+		DataLocation: "JP", TransferBasis: "DPA 7"}
 	reqBody := `{"title":"Helpdesk","listen":":6640","base":"ou=people,dc=example,dc=org","group":"helpdesk","filter":"",` +
-		`"attrs":["uid","mail"],"second_factor":true,"bind_dn":"cn=helpdesk-reader"}`
+		`"attrs":["uid","mail"],"second_factor":true,"bind_dn":"cn=helpdesk-reader","data_location":"JP","transfer_basis":"DPA 7"}`
 	newReq := req
 	newReq.Name = "help desk"
-	title, group, off := "Wiki", "wiki-editors", false
+	title, group, off, place := "Wiki", "wiki-editors", false, "DE"
 	app := `{"name":"help desk","mode":"vault","transport":"ldap","listen":[":6640"],"virtual_base":"dc=example,dc=org",` +
 		`"bases":["ou=people,dc=example,dc=org"],"cache":"off","auth":"upstream","second_factor":"required",` +
 		`"logins_today":0,"origin":"console","editable":true}`
@@ -37,16 +38,16 @@ func TestClient_ConsoleAppCalls(t *testing.T) {
 		call         func(c *Client) (any, error)
 		out          any
 	}{
-		{"form", http.MethodGet, "/v1/web/admin/console/app-form", "", `{"listen":[":6640",":6641"],"totp":true}`,
+		{"form", http.MethodGet, "/v1/web/admin/console/app-form", "", `{"listen":[":6640",":6641"],"totp":true,"place":true}`,
 			func(c *Client) (any, error) { return c.AdminAppForm(ctx, browser) },
-			AppForm{Listen: []string{":6640", ":6641"}, TOTP: true}},
+			AppForm{Listen: []string{":6640", ":6641"}, TOTP: true, Place: true}},
 		{"create", http.MethodPost, "/v1/web/admin/apps", `{"name":"help desk",` + reqBody[1:], password,
 			func(c *Client) (any, error) { return c.AdminAppCreate(ctx, browser, newReq) }, wantPassword},
 		{"update", http.MethodPut, "/v1/web/admin/apps/help%20desk", reqBody, app,
 			func(c *Client) (any, error) { return c.AdminAppUpdate(ctx, browser, "help desk", req) }, wantApp},
-		{"edit", http.MethodPut, "/v1/web/admin/apps/wiki/console", `{"title":"Wiki","group":"wiki-editors","second_factor":false}`, app,
+		{"edit", http.MethodPut, "/v1/web/admin/apps/wiki/console", `{"title":"Wiki","group":"wiki-editors","second_factor":false,"data_location":"DE"}`, app,
 			func(c *Client) (any, error) {
-				return c.AdminAppEdit(ctx, browser, "wiki", AppValues{Title: &title, Group: &group, SecondFactor: &off})
+				return c.AdminAppEdit(ctx, browser, "wiki", AppValues{Title: &title, Group: &group, SecondFactor: &off, DataLocation: &place})
 			}, wantApp},
 		{"edit back to the file", http.MethodPut, "/v1/web/admin/apps/wiki/console", `{}`, app,
 			func(c *Client) (any, error) { return c.AdminAppEdit(ctx, browser, "wiki", AppValues{}) }, wantApp},

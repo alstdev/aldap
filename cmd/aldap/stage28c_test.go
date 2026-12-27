@@ -47,6 +47,7 @@ func changeCore(t *testing.T) *ownPanel {
 	prof := func(name string, port int, keys string) string {
 		return fmt.Sprintf(`
 [profile.%[1]s]
+data_location = "own"
 listen = ["127.0.0.1:%[2]d"]
 virtual_base = "ou=%[1]s,dc=aldap"
 bases = ["ou=people,dc=example,dc=org"]

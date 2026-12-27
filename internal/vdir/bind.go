@@ -74,7 +74,7 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 		return d.blocked(b, *b.blocked)
 	}
 	ok := res.Code == ldap.LDAPResultSuccess
-	if b.kind == listener.BindClient && d.o.ClientBinds != nil {
+	if b.kind == listener.BindClient && d.o.ClientBinds != nil && b.reason != upstream.ReasonRecipientClosed {
 		chars := 0
 		if ok {
 			chars = utf8.RuneCount(password)
@@ -110,11 +110,11 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 	return res
 }
 
-// bindFail sends bind_fail and logs the failed bind; a bind refused for
-// inactivity before the password is counted like an ALDAP block and told
-// as a refusal before the check: bind_blocked (SPEC §34).
+// bindFail sends bind_fail and logs the failed bind; a bind refused before
+// the password is looked at, for inactivity (SPEC §34) or for an application
+// that gets no data (SPEC §47.5), is told as bind_blocked.
 func (d *Directory) bindFail(b *bindCtx, res listener.Result, start time.Time) {
-	if inactiveReason(b.reason) {
+	if inactiveReason(b.reason) || b.reason == upstream.ReasonRecipientClosed {
 		d.blockedEvent(b, ratelimit.Verdict{Reason: string(b.reason)})
 		return
 	}
@@ -467,6 +467,9 @@ func (d *Directory) bind(ctx context.Context, b *bindCtx, password []byte) liste
 	}
 	if dn, err := ldapfilter.ParseDN(name); err == nil && d.rules.IsClientBindDN(dn) {
 		b.kind = listener.BindClient
+		if d.o.Closed {
+			return d.closedClient(b)
+		}
 		if d.rules.VerifyClientPassword(password) {
 			return listener.Success
 		}
@@ -508,6 +511,9 @@ func (d *Directory) directoryBind(ctx context.Context, b *bindCtx, bn profile.Bi
 	if d.locksUnread() {
 		b.reason = upstream.ReasonStoreLocked
 		return unavailable()
+	}
+	if d.o.Closed {
+		return d.closedUpstream(ctx, b, bn)
 	}
 	realDN, res := d.bindTarget(ctx, b, &bn)
 	if res != nil {

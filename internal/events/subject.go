@@ -53,6 +53,7 @@ var subjects = map[string]Subject{
 	BreachedListUpdated: AboutServer, BreachedListFailed: AboutServer, BreachedListMissing: AboutServer, BreachedPasswordsFound: AboutServer,
 	TechnicalLoginFailed: AboutServer,
 	ConsolePasswordSet:   AboutServer, ConsolePasswordRemoved: AboutServer, ServerRequest: AboutServer, ConfigChanged: AboutServer,
+	RecipientBlocked: AboutServer, RecipientChanged: AboutServer,
 	AdminAction: AboutServer, AdminDenied: AboutServer, SettingsChanged: AboutServer, DirImport: AboutServer,
 	NoticePublished: AboutServer, NoticeAcknowledged: AboutServer,
 	DataRequestCreated: AboutServer, DataRequestReminder: AboutServer, DataRequestClosed: AboutServer, DataCopyPrepared: AboutServer,

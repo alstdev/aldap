@@ -139,6 +139,10 @@ type AppValues struct {
 	InactiveAfter   *string `json:"inactive_after,omitempty"`
 	InactiveWarning *string `json:"inactive_warning,omitempty"`
 	InactiveRestore *string `json:"inactive_restore,omitempty"`
+	// DataLocation and TransferBasis are where the application keeps the
+	// data of people (SPEC §47.5).
+	DataLocation  *string `json:"data_location,omitempty"`
+	TransferBasis *string `json:"transfer_basis,omitempty"`
 }
 
 // EditRequest sets the values of the console over an application of the
@@ -182,6 +186,9 @@ type AppConsole struct {
 	// Inactivity: the application takes the keys of the lock for
 	// inactivity (SPEC §34.5): mode = proxy in vault or standalone.
 	Inactivity bool `json:"inactivity,omitempty"`
+	// Recipient: the application gets data of people (mode = proxy), so it
+	// has a place (SPEC §47.5).
+	Recipient bool `json:"recipient,omitempty"`
 }
 
 // AppForm is what the form of a new application offers.
@@ -190,6 +197,9 @@ type AppForm struct {
 	Listen []string `json:"listen"`
 	// TOTP: a 2FA code may be asked for.
 	TOTP bool `json:"totp"`
+	// Place: the application needs a place of the data of people (SPEC
+	// §47.5).
+	Place bool `json:"place,omitempty"`
 }
 
 // AppExport is an application of the console as a table of the

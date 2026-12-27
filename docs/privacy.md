@@ -14,8 +14,8 @@ company are in [legal.md](legal.md). This file describes how the section works.
 | `vault`, `standalone` | everything below |
 
 Every page and call of the section is for the role `admin` only. In the console it is the menu
-item «Personal data» with six tabs: «Requests», «Planned deletion», «Data breaches», «Notice»,
-«Compliance» and «Check of the logs». Every action of the console is also a command of `aldapctl privacy`
+item «Personal data» with seven tabs: «Requests», «Planned deletion», «Data breaches», «Notice»,
+«Data recipients», «Compliance» and «Check of the logs». Every action of the console is also a command of `aldapctl privacy`
 ([aldapctl.md](aldapctl.md)) and a call of the API ([api.md](api.md) «Privacy»). Every download
 from the console asks for a 2FA code each time.
 
@@ -57,12 +57,68 @@ purpose and the ground, the recipients (the applications with their fields; each
 the scope `passwords:read` as an external notification system that receives the login name, the
 identifier of the account and the age of its passwords, and each token with `inactivity:read` that
 receives when access ends for inactivity, `docs/vault.md`; the notification channels
-receive no personal data, see `docs/notify.md`), the terms (with scheduled copies of the store, also how long data stays in them:
+receive no personal data, see `docs/notify.md`), the countries of the recipients outside the servers of the
+organization, the terms (with scheduled copies of the store, also how long data stays in them:
 `keep` × `every` of `[store.backup]`). The administrator writes the introduction, «Where the data are kept» and
 «Transfer abroad» in Ukrainian and English. Each publication is a new version. A person reads
 the version in force once, after the sign-in to the user page or in the flow of a link (for a password or for connecting 2FA);
 the record of acknowledgement is kept until the account is anonymised. `/notice` shows the
 version in force without a sign-in.
+
+## Recipients and countries
+
+A recipient is whoever Insigno gives data of people to (SPEC §47.5):
+
+| Recipient | Where its place is set |
+|---|---|
+| an application: a profile with `mode = "proxy"` | `[profile.<name>]`, or the form of the application in the console |
+| a receiver of events: `[events.stdout]`, `[events.syslog]`, `[[events.webhook]]` | the table of the receiver |
+| a token of the API, unless `status:read` is its only scope | `[[api.token]]` |
+| the company that hosts the server or its backup copies in another country | `[privacy.hosting]` |
+
+The channels of `[notify]` get no personal data and `[events.file]` is a file on the same server: they are
+not recipients.
+
+- `data_location` is `"own"` (the servers of the organization, in its own country) or the code of a country
+  of ISO 3166-1, two capital letters, such as `"DE"`.
+- A State of the European Economic Area and a party to Convention No. 108 of the Council of Europe need
+  nothing else. Every other country needs `transfer_basis`, the ground of the transfer, such as the
+  number of the contract. The list is in the code (`internal/country`).
+- Data never goes to the Russian Federation or the Republic of Belarus, whatever the ground.
+
+**A recipient without a place, or without the ground its country needs, gets nothing**, and no setting
+changes that:
+
+| Recipient | What happens |
+|---|---|
+| an application | a sign-in and a search get the answer of a person without access, after the same time, and the directory is not asked. It does not count as a wrong password; the sign-in history and the event name the reason `recipient_closed` |
+| a receiver of events | no event is sent and no connection is opened |
+| a token | every call answers `403` |
+
+The core starts with such a recipient; only that recipient is closed. After an update this applies to an
+installation in use too, so run `aldap check` of the new version on the settings in force first. The
+administrator sees a closed recipient:
+
+- in the console: an alert, a card of «Overview» with the number, a mark at the application, and the tab «Data
+  recipients» with the cause, the number of refusals and the action «Set»;
+- in `aldap check`: an error with the key, exit code 1. The check asks the running core about the
+  recipients set in the console; when the store is locked or the core does not answer, it says that they were
+  not checked. `aldap check --quick`, the health check of the containers, only warns: a closed
+  recipient is no reason to restart the core;
+- in `aldapctl privacy recipients` and in `alerts` of `GET /v1/status`;
+- in the log of the server: an error at the start and after a reload, then once an hour with the number of
+  refusals;
+- as the event `recipient_blocked`.
+
+A new recipient without a place is not saved by the console, the CLI or the API, and the place of an
+application of the console cannot be taken away. When the place is set, the recipient works after
+the reload, without a restart. A change of a place is the event `recipient_changed` and a record of the
+log of values, and it marks the notice out of date.
+
+The notice names the recipients and the countries. It says that a transfer has a ground, not which one:
+the ground may name a contract, so a person gets it on request. The register has it.
+
+In `proxy` where the section does not work a recipient without a place works as before; `aldap check` warns.
 
 ## Requests of people
 
@@ -398,7 +454,7 @@ notifying the supervisory authority and the people, and why.
 
 The register of processing activities is a Markdown document built from the settings: the
 controller and the contact, the purposes and the ground, the categories of people and data, the
-recipients, the transfer abroad, the terms (the scheduled copies of the store, the sign-in history while it is kept and the trusted browsers included), the log of actions with personal data and how it is
+recipients, the transfer abroad with the countries and the grounds, the terms (the scheduled copies of the store, the sign-in history while it is kept and the trusted browsers included), the log of actions with personal data and how it is
 kept, the administrators of the console with their roles (the emergency administrator
 included), the security measures. It is exported in the console (in the language of the page,
 with a 2FA code) or with `aldapctl privacy register --lang en|uk`. Every export is recorded;

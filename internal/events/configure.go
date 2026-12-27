@@ -1,6 +1,7 @@
 package events
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -27,6 +28,31 @@ type ConfigureOptions struct {
 	// FileDays is the term of [events.file] (FileSink.KeepDays); nil: the
 	// files go by their size alone.
 	FileDays func() int
+	// Refused gives, by the table of a receiver ("events.syslog",
+	// "events.webhook[0]"), what to call for every event it does not get, for
+	// its settings do not say where it keeps the data of people (SPEC §47.5).
+	// Nil, or nil for a receiver: it gets its events.
+	Refused func(path string) func()
+}
+
+// nowhere is the sink of a receiver that gets nothing: it is never written
+// to and opens no connection.
+type nowhere struct{}
+
+func (nowhere) Write(context.Context, []Record) error { return nil }
+func (nowhere) Close() error                          { return nil }
+
+// refused is the spec of a receiver that gets nothing; false for one that
+// gets its events.
+func (o *ConfigureOptions) refused(path, name string, kinds []string) (SinkSpec, bool) {
+	if o.Refused == nil {
+		return SinkSpec{}, false
+	}
+	f := o.Refused(path)
+	if f == nil {
+		return SinkSpec{}, false
+	}
+	return SinkSpec{Sink: nowhere{}, Options: SinkOptions{Name: name, Kinds: kinds, QueueSize: 1, Refused: f}}, true
 }
 
 // maxSaltFile bounds the file of the salt.
@@ -194,13 +220,17 @@ func sinksOf(cfg config.Events, o ConfigureOptions, file *FileSink) ([]SinkSpec,
 		o.Stdout = os.Stdout
 	}
 	var specs []SinkSpec
-	if cfg.Stdout.Enabled {
+	if s, no := o.refused("events.stdout", "stdout", nil); cfg.Stdout.Enabled && no {
+		specs = append(specs, s)
+	} else if cfg.Stdout.Enabled {
 		specs = append(specs, SinkSpec{Sink: &WriterSink{W: o.Stdout}, Options: SinkOptions{Name: "stdout", QueueSize: 10000, BatchSize: 256}})
 	}
 	if file != nil {
 		specs = append(specs, SinkSpec{Sink: file, Options: SinkOptions{Name: "file", QueueSize: 10000, BatchSize: 256}})
 	}
-	if cfg.Syslog.Enabled {
+	if s, no := o.refused("events.syslog", "syslog", nil); cfg.Syslog.Enabled && no {
+		specs = append(specs, s)
+	} else if cfg.Syslog.Enabled {
 		ss, err := newSyslog(cfg.Syslog)
 		if err != nil {
 			return nil, err
@@ -212,38 +242,51 @@ func sinksOf(cfg config.Events, o ConfigureOptions, file *FileSink) ([]SinkSpec,
 		if name == "" {
 			name = fmt.Sprintf("webhook[%d]", i)
 		}
-		var key []byte
-		if src := w.HMACSecretSource(); src.IsSet() {
-			v, _, err := o.Secrets.Resolve(src)
-			if err != nil {
-				return nil, fmt.Errorf("events.webhook %s: hmac_secret: %w", name, err)
-			}
-			key = v.Bytes()
+		if s, no := o.refused(fmt.Sprintf("events.webhook[%d]", i), name, w.Events); no {
+			specs = append(specs, s)
+			continue
 		}
-		headers, warns, err := config.LoadHeaders(o.Secrets, w.Headers, w.HeadersFile)
-		for _, wn := range warns {
-			if o.Logger != nil {
-				o.Logger.Warn("events.webhook: headers_file", "sink", name, "warning", wn.Msg)
-			}
-		}
+		spec, err := webhookSpec(w, name, &o)
 		if err != nil {
-			return nil, fmt.Errorf("events.webhook %s: %w", name, err)
+			return nil, err
 		}
-		ws, err := NewWebhookSink(WebhookOptions{URL: w.URL, Headers: headers, Key: key, Timeout: w.Timeout.D(),
-			Retries: w.Retry.Max, Backoff: w.Retry.Backoff.D(), MaxBackoff: w.Retry.MaxBackoff.D(), TLSCAFile: w.TLSCAFile, UserAgent: o.UserAgent})
-		if err != nil {
-			return nil, fmt.Errorf("events.webhook %s: %w", name, err)
-		}
-		batch := w.BatchSize
-		if batch <= 0 {
-			batch = 100
-		}
-		interval := w.BatchInterval.D()
-		if interval <= 0 {
-			interval = 2 * time.Second
-		}
-		specs = append(specs, SinkSpec{Sink: ws, Options: SinkOptions{Name: name, Kinds: w.Events, QueueSize: w.QueueSize,
-			OnOverflow: w.OnOverflow, BatchSize: batch, BatchInterval: interval, Remote: true}})
+		specs = append(specs, spec)
 	}
 	return specs, nil
+}
+
+// webhookSpec builds the receiver of one [[events.webhook]].
+func webhookSpec(w config.Webhook, name string, o *ConfigureOptions) (SinkSpec, error) {
+	var key []byte
+	if src := w.HMACSecretSource(); src.IsSet() {
+		v, _, err := o.Secrets.Resolve(src)
+		if err != nil {
+			return SinkSpec{}, fmt.Errorf("events.webhook %s: hmac_secret: %w", name, err)
+		}
+		key = v.Bytes()
+	}
+	headers, warns, err := config.LoadHeaders(o.Secrets, w.Headers, w.HeadersFile)
+	for _, wn := range warns {
+		if o.Logger != nil {
+			o.Logger.Warn("events.webhook: headers_file", "sink", name, "warning", wn.Msg)
+		}
+	}
+	if err != nil {
+		return SinkSpec{}, fmt.Errorf("events.webhook %s: %w", name, err)
+	}
+	ws, err := NewWebhookSink(WebhookOptions{URL: w.URL, Headers: headers, Key: key, Timeout: w.Timeout.D(),
+		Retries: w.Retry.Max, Backoff: w.Retry.Backoff.D(), MaxBackoff: w.Retry.MaxBackoff.D(), TLSCAFile: w.TLSCAFile, UserAgent: o.UserAgent})
+	if err != nil {
+		return SinkSpec{}, fmt.Errorf("events.webhook %s: %w", name, err)
+	}
+	batch := w.BatchSize
+	if batch <= 0 {
+		batch = 100
+	}
+	interval := w.BatchInterval.D()
+	if interval <= 0 {
+		interval = 2 * time.Second
+	}
+	return SinkSpec{Sink: ws, Options: SinkOptions{Name: name, Kinds: w.Events, QueueSize: w.QueueSize,
+		OnOverflow: w.OnOverflow, BatchSize: batch, BatchInterval: interval, Remote: true}}, nil
 }

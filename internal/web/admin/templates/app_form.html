@@ -51,7 +51,7 @@
 {{end}}{{end}}{{if and .New .Vault}}<div class="warn-box grid-full">{{template "icon-warning"}}<span>{{.T "capp.form.password_warning"}}</span></div>
 {{end}}</div>
 </section>
-<section class="form-part" aria-labelledby="tl-h">
+{{with .Place}}{{template "place-part" .}}{{end}}<section class="form-part" aria-labelledby="tl-h">
 <h2 id="tl-h">{{.T "capp.form.tech_part"}}</h2>
 <div class="form-grid">
 {{template "capp-input" (.In "bind_dn")}}

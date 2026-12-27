@@ -119,6 +119,7 @@ Commands:
   privacy breach close <id>      close a data breach with a --summary *
   privacy register               the register of processing in --lang as Markdown; the export is recorded
   privacy compliance             what the administrator fills in or confirms, with gaps; nothing is blocked by them
+  privacy recipients             who gets data of people and in which country; those that get none come first, with the setting that is missing
   privacy compliance mark-backup mark that the store is backed up: the application cannot see it *
   privacy settings               settings of [privacy] in force and where each comes from
   privacy settings set           change settings of [privacy] kept in the store (--set KEY=VALUE) *
@@ -177,6 +178,7 @@ Command flags:
   --comment TEXT         what the person asks, at most 1000 characters
   --config FILE          configuration file (default $ALDAP_CONFIG or /etc/aldap/aldap.toml)
   --data TEXT            which data: the categories, one line
+  --data-location PLACE  app: where the application keeps the data of people: own (servers of the organization) or the code of a country, e.g. DE; without it the application gets no data
   --days N               postpone by N days, at most privacy.postpone_max_days at a time
   --deleted              only entries marked for deletion
   --dir DIR              directory for the secret files (created 0700); existing files are never overwritten
@@ -229,6 +231,7 @@ Command flags:
   --text                 print the full license texts
   --texts FILE           JSON file with the texts of the notice: intro, where, abroad, each with en and uk
   --title TEXT           app: the name of the application for people
+  --transfer-basis TEXT  app: the ground of the transfer to a country that needs one, e.g. the number of the contract
   --type TYPE            copy, rectify, erase or object
   --types LIST           event types, comma separated (default: all)
   --unit UNIT            import every entry into this unit: name, DN or entryUUID (default: the units of the file)

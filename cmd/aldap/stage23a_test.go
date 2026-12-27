@@ -119,6 +119,7 @@ listen = "127.0.0.1:%d"
 rate_limit_rps = 0
 [[api.token]]
 name = "ops"
+data_location = "own"
 token = %q
 scopes = ["locks:read"]
 `, apiPort, tWebAPIToken)+text+extra)

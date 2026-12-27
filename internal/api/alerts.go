@@ -34,6 +34,10 @@ const (
 	// AlertTerms: open data requests or data breaches whose term is near or
 	// over (SPEC §27.4, §27.10). For the role admin only.
 	AlertTerms = "privacy_term"
+	// AlertRecipients: recipients of data of people that get none, because
+	// their settings do not say where they keep it (SPEC §47.5). For the role
+	// admin only.
+	AlertRecipients = "recipients_closed"
 )
 
 // Reasons of AlertTerms.
@@ -82,7 +86,7 @@ const (
 )
 
 // AlertCauses lists every cause in the order the alerts are shown.
-var AlertCauses = []string{AlertDirectory, AlertStoreLocked, AlertBackup, AlertLockdown, AlertAttack, AlertHeld, AlertDisk, AlertSeal, AlertEnded, AlertBreached, AlertTechnical, AlertProxy, AlertRecords, AlertNames, AlertTerms}
+var AlertCauses = []string{AlertDirectory, AlertStoreLocked, AlertRecipients, AlertBackup, AlertLockdown, AlertAttack, AlertHeld, AlertDisk, AlertSeal, AlertEnded, AlertBreached, AlertTechnical, AlertProxy, AlertRecords, AlertNames, AlertTerms}
 
 // Reasons of AlertBackup besides those of store_backup_failed.
 const (
@@ -105,7 +109,8 @@ type Alert struct {
 	// AlertNames, or the earliest term of AlertTerms: a date of requests, a
 	// time of breaches (RFC 3339).
 	Object string `json:"object,omitempty"`
-	// Names are accounts of RecordsTwoDirectories, the first of them.
+	// Names are accounts of RecordsTwoDirectories or recipients of
+	// AlertRecipients, the first of them.
 	Names []string `json:"names,omitempty"`
 	// Reason says why: refused for a directory that refuses the service
 	// account, the reason of store_locked or of store_backup_failed,
@@ -116,8 +121,9 @@ type Alert struct {
 	Reason string `json:"reason,omitempty"`
 	// Accounts and Addresses count what an attack touches; Accounts is also
 	// the number of the accounts of AlertRecords (of RecordsTwoDirectories
-	// the number of the keys in common), of the names of NamesLookAlike and
-	// of the requests or breaches of AlertTerms.
+	// the number of the keys in common), of the names of NamesLookAlike, of
+	// the requests or breaches of AlertTerms and of the recipients of
+	// AlertRecipients.
 	Accounts  int `json:"accounts,omitempty"`
 	Addresses int `json:"addresses,omitempty"`
 	// Address is the address the wrong passwords of a technical login come
@@ -135,7 +141,7 @@ func AlertsBelowAdmin(all []Alert) []Alert {
 	out := make([]Alert, 0, len(all))
 	for i := range all {
 		switch all[i].Cause {
-		case AlertSeal, AlertEnded, AlertBreached, AlertTechnical, AlertProxy, AlertRecords, AlertNames, AlertTerms:
+		case AlertSeal, AlertEnded, AlertBreached, AlertTechnical, AlertProxy, AlertRecords, AlertNames, AlertTerms, AlertRecipients:
 		default:
 			out = append(out, all[i])
 		}

@@ -56,6 +56,7 @@ builtin = true
 [[api.token]]
 name = "Messenger"                       # people see this name on the user page
 token_file = "/run/secrets/messenger-token"
+data_location = "own"                    # where the system keeps the data: "own" or the code of a country
 scopes = ["approvals:read", "approvals:decide"]
 allow_cidrs = ["192.0.2.10/32"]          # required: the addresses of the system
 identify_by = "pairing"

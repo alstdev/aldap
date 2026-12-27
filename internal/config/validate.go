@@ -135,6 +135,7 @@ func (v Validator) Validate(c *Config) *Report {
 	validateConsole(c, rep)
 	c.Privacy.validate("privacy", rep)
 	validateProxyPrivacy(c, rep)
+	validatePlaces(c, rep)
 	validateSealDir(c, rep)
 	c.Trusted.validate("trusted_browsers", rep)
 	c.Approve.validate("approve", rep)

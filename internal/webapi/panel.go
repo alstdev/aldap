@@ -615,6 +615,9 @@ type App struct {
 	// NotApplied marks an application of the console that does not apply
 	// (SPEC §32.11); it has no page.
 	NotApplied bool `json:"not_applied,omitempty"`
+	// Closed is why the application gets no data of people (SPEC §47.5): the
+	// problem of config.Recipient; "" when it does.
+	Closed string `json:"closed,omitempty"`
 }
 
 // AppPage is the page of one application (SPEC §32.9): its settings

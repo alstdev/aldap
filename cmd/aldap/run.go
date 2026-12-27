@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"aldap/internal/api"
 	"aldap/internal/config"
@@ -97,16 +98,18 @@ func serve(ctx context.Context, path string, required bool, o daemonOptions, sig
 		web.stop()
 		ctl.cur.Load().stop()
 	}
-	doReload := func() error {
+	doReload := func(by, ip string) error {
 		notifyManager(ctl.cur.Load().log, "RELOADING=1")
 		// The API and the web API take the new configuration before
 		// config_reload is emitted: whoever reads the event already
 		// talks to the new tokens and administrators.
-		next, err := reload(ctx, ctl.cur.Load(), path, required, o, func(next *daemon) {
+		old := ctl.cur.Load()
+		next, err := reload(ctx, old, path, required, o, func(next *daemon) {
 			ctl.cur.Store(next)
 			rt.reconfigure(ctx, next)
 			web.reconfigure(next)
 			ctl.applyWaiting()
+			next.recipientsChanged(old, by, ip)
 		})
 		ctl.cur.Store(next)
 		notifyManager(next.log, "READY=1\nSTATUS=serving "+describeListen(next))
@@ -118,11 +121,11 @@ func serve(ctx context.Context, path string, required bool, o daemonOptions, sig
 			stop()
 			return 0
 		case req := <-ctl.reqs:
-			req.done <- doReload()
+			req.done <- doReload(req.by, req.ip)
 		case sig := <-sigs:
 			switch sig {
 			case syscall.SIGHUP:
-				_ = doReload() //nolint:errcheck // reload logs and emits config_reload itself
+				_ = doReload("", "") //nolint:errcheck // reload logs and emits config_reload itself
 			default:
 				ctl.cur.Load().log.Info("signal received, shutting down", "signal", sig.String())
 				stop()
@@ -173,6 +176,7 @@ func reload(ctx context.Context, old *daemon, path string, required bool, o daem
 	}
 	next.events.Emit(events.Event{Event: events.ConfigReload, Level: events.LevelLow, Data: map[string]any{"ok": true, "errors": []string{}}})
 	next.log.Info("configuration reloaded", "listen", describeListen(next))
+	next.tellRecipients(time.Now())
 	return next, nil
 }
 

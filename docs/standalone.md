@@ -42,6 +42,7 @@ breached_file = "/etc/aldap/breached.txt"
 [profile.app]
 listen = [":636"]
 virtual_base = "ou=app,dc=aldap"
+data_location = "own"          # where the application keeps the data: own servers or the code of a country
 bases = ["ou=people,dc=example,dc=org"]
 [profile.app.attrs]
 allow = ["uid", "cn", "mail", "memberOf"]
@@ -793,6 +794,8 @@ OpenSSH packages of Ubuntu 24.04 LTS (`deploy/linux-client`, `cmd/aldap/linux_te
 
    ```toml
    [profile.linux]
+   # The servers are those of the organization; the code of the country otherwise.
+   data_location = "own"
    listen       = [":637"]
    transport    = "ldaps"
    virtual_base = "ou=linux,dc=aldap"

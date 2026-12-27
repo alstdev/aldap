@@ -103,7 +103,7 @@ func (c *controller) Compliance(ctx context.Context) (api.Compliance, error) {
 		return api.Compliance{}, err
 	}
 	cb := privacy.ComplianceBasis{RegisterBasis: rb, BreachedCheck: c.daemon().cfg.Vault.Policy.BreachedCheck != "off"}
-	cb.Forwarded = c.daemon().cfg.Events.ForwardsEvents()
+	cb.Forwarded = c.daemon().cfg.ForwardsEvents()
 	if v := c.daemon().state.vault; v != nil {
 		cb.Backup, cb.ShortLogs = v.bk.compliance(), v.signinDays() < config.DefaultSigninHistoryDays
 	}

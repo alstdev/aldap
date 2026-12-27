@@ -56,6 +56,14 @@ func TestClient_BreachCalls(t *testing.T) {
 				{ID: CheckBackup, State: StateDone, Marked: &Mark{At: created, By: "a.admin"}},
 				{ID: CheckBreaches, State: StateAction, Overdue: 1},
 			}}},
+		{"recipients", http.MethodGet, "/v1/web/admin/privacy/recipients", "",
+			`{"items":[{"kind":"app","name":"wiki","path":"profile.wiki","data_location":"JP","problem":"no_basis","title":"Wiki","key":"profile.wiki.transfer_basis","form":true,"refused":4},` +
+				`{"kind":"token","name":"siem","path":"api.token[0]","data_location":"US","transfer_basis":"DPA 7","key":"api.token[0].data_location","edit":"api.token"}],"unread":true}`,
+			func(c *Client) (any, error) { return c.AdminRecipients(ctx, browser) },
+			Recipients{Unread: true, Items: []Recipient{
+				{Kind: RecipientApp, Name: "wiki", Title: "Wiki", Path: "profile.wiki", Key: "profile.wiki.transfer_basis", Location: "JP", Problem: PlaceNoBasis, Form: true, Refused: 4},
+				{Kind: RecipientToken, Name: "siem", Path: "api.token[0]", Key: "api.token[0].data_location", Location: "US", Basis: "DPA 7", Edit: "api.token"},
+			}}},
 		{"mark", http.MethodPost, "/v1/web/admin/privacy/compliance/backup", `{}`, `{"at":"2026-12-13T11:00:00Z","by":"a.admin"}`,
 			func(c *Client) (any, error) { return c.AdminMarkBackup(ctx, browser) }, Mark{At: created, By: "a.admin"}},
 	}

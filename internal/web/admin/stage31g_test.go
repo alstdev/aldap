@@ -29,7 +29,7 @@ func consoleEnv(t *testing.T, role string) *env {
 // newAppForm is a valid form of a new application.
 func newAppForm() url.Values {
 	return url.Values{"name": {"tickets"}, "title": {"Tickets"}, "listen": {":6641"}, "base": {"OU=Staff,DC=example,DC=org"},
-		"attrs": {"uid, mail"}, "bind_dn": {"cn=tickets-reader,ou=services,dc=example,dc=org"}}
+		"attrs": {"uid, mail"}, "bind_dn": {"cn=tickets-reader,ou=services,dc=example,dc=org"}, "data_location": {"own"}}
 }
 
 // consoleForms are the forms of the applications of the console, with
@@ -41,8 +41,8 @@ var consoleForms = []struct {
 }{
 	{pathAppNew, newAppForm(), "app-create tickets"},
 	{pathAppEdit, url.Values{"name": {"helpdesk"}, "title": {"Help desk 2"}, "listen": {":6640"}, "base": {"OU=Staff,DC=example,DC=org"},
-		"attrs": {"uid"}, "bind_dn": {"cn=helpdesk-reader,ou=services,dc=example,dc=org"}}, "app-update helpdesk"},
-	{pathAppEdit, url.Values{"name": {"wiki"}, "title": {"Wiki 2"}, "group": {"CN=wiki-users,OU=Groups,DC=example,DC=org"}}, "app-edit wiki"},
+		"attrs": {"uid"}, "bind_dn": {"cn=helpdesk-reader,ou=services,dc=example,dc=org"}, "data_location": {"own"}}, "app-update helpdesk"},
+	{pathAppEdit, url.Values{"name": {"wiki"}, "title": {"Wiki 2"}, "group": {"CN=wiki-users,OU=Groups,DC=example,DC=org"}, "data_location": {"own"}}, "app-edit wiki"},
 	{pathAppPassword, url.Values{"name": {"helpdesk"}, "confirm": {"1"}}, "app-password helpdesk"},
 	{pathAppDelete, url.Values{"name": {"helpdesk"}, "confirm": {"1"}}, "app-delete helpdesk"},
 }
@@ -244,7 +244,7 @@ func TestConsoleApps_FileApp(t *testing.T) {
 	e.hasNot(r, "capp.reset")
 
 	group := "CN=wiki-editors,OU=Groups,DC=example,DC=org"
-	r = e.act(pathAppEdit, url.Values{"name": {"wiki"}, "title": {"Wiki"}, "group": {group}, "second_factor": {"1"}})
+	r = e.act(pathAppEdit, url.Values{"name": {"wiki"}, "title": {"Wiki"}, "group": {group}, "second_factor": {"1"}, "data_location": {"own"}})
 	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != appHref("wiki")+"&notice=app-saved" {
 		t.Fatalf("saved: %d %q", r.Code, r.Header().Get("Location"))
 	}
@@ -258,7 +258,7 @@ func TestConsoleApps_FileApp(t *testing.T) {
 	}
 
 	// Back to the file.
-	r = e.act(pathAppEdit, url.Values{"name": {"wiki"}, "title": {"Wiki"}, "group": {group}, "second_factor": {"1"}, "reset": {"group"}})
+	r = e.act(pathAppEdit, url.Values{"name": {"wiki"}, "title": {"Wiki"}, "group": {group}, "second_factor": {"1"}, "data_location": {"own"}, "reset": {"group"}})
 	if r.Code != http.StatusSeeOther {
 		t.Fatalf("reset: %d", r.Code)
 	}
@@ -467,6 +467,8 @@ func TestNotice_Fixed(t *testing.T) {
 
 // TestConsoleApps_MatchMockups compares the pages of the applications of
 // the console with their mockups in both languages.
+//
+// The mockup shows the list of places closed: without the countries.
 func TestConsoleApps_MatchMockups(t *testing.T) {
 	skip := map[string]string{"en": "Skip to content", "uk": "Перейти до вмісту"}
 	for _, lang := range []string{"en", "uk"} {
@@ -503,7 +505,7 @@ func TestConsoleApps_MatchMockups(t *testing.T) {
 					t.Fatalf("%d", r.Code)
 				}
 				webtest.CheckNoInline(t, lang+tc.mockup, r.body)
-				sameText(t, lang+"/"+tc.mockup, pageText(r.body, false), mockupText(t, lang, tc.mockup), nil, []string{skip[lang]})
+				sameText(t, lang+"/"+tc.mockup, pageText(reCountries.ReplaceAllString(r.body, ""), false), mockupText(t, lang, tc.mockup), nil, []string{skip[lang]})
 			})
 		}
 	}

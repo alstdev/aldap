@@ -92,7 +92,7 @@
 {{end}}</div>
 </div>
 </section>
-{{end}}{{if .SecretInFile}}<section class="form-part" aria-labelledby="tl-h">
+{{end}}{{with .Place}}{{template "place-part" .}}{{end}}{{if .SecretInFile}}<section class="form-part" aria-labelledby="tl-h">
 <h2 id="tl-h">{{.T "capp.form.tech_part"}}</h2>
 <span class="muted">{{.T "capp.edit.secret_in_file"}}</span>
 </section>

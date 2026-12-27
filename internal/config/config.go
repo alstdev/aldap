@@ -145,18 +145,26 @@ type DirectoryPosix struct {
 
 // Privacy holds [privacy] (SPEC §27, §29.4).
 type Privacy struct {
-	ControllerName     string `toml:"controller_name" doc:"Name of the organization that processes the data of people, shown in the data processing notice (at most 128 characters). Empty: the organization name of the user page."`
-	Contact            string `toml:"contact" doc:"E-mail address or phone for the requests and questions of people about their data, shown in the notice (at most 256 characters)."`
-	GraceDays          int    `toml:"grace_days" doc:"Days (7-90) an account that lost access, and a user or group marked for deletion, keep all their data and can be restored whole."`
-	AnonymiseAfterDays int    `toml:"anonymise_after_days" doc:"Days (90-3650) after an account lost access before everything that identifies the person is deleted from it."`
-	CopyAvailableDays  int    `toml:"copy_available_days" doc:"Days (1-30) a prepared copy of data stays available to the person."`
-	BreachLogDays      int    `toml:"breach_log_days" doc:"Days (365-3650) the records of a closed data breach are kept."`
-	PostponeMaxDays    int    `toml:"postpone_max_days" doc:"Days (1-90) an administrator may postpone a planned deletion at a time."`
-	MassGuard          int    `toml:"mass_guard" doc:"An action or a pass of deletion that disables, marks for deletion or deletes more accounts than this at once (1-1000) runs only after a separate confirmation of the list."`
-	ChangeNoticeDays   int    `toml:"change_notice_days" doc:"Days (1-90) the user page shows a line about a change of the person's data."`
-	SigninHistoryDays  int    `toml:"signin_history_days" doc:"Days (1-365) the store keeps the events: the sign-in history (sign-ins, refusals, locks and their removal) and every other event the page of events shows. Less than 365 is a weaker setting. 0: no events are kept and those kept go at the next pass of deletion. With change_values_days and seal_dir, the only key of [privacy] that proxy takes without such a profile; it needs [store] there, and without [store] only the buffer of events in memory exists."`
-	ChangeValuesDays   int    `toml:"change_values_days" doc:"Days (0-3650, not more than anonymise_after_days) the store keeps the log of values: the value of a setting before and after a change in the console and, in standalone, the data of a user before and after a change, with who changed it and when; a secret is only named. Only administrators read it. The privacy notice of standalone names this term. 0: no log is kept and the log kept goes at the next pass of deletion. In proxy mode it needs [store]."`
-	SealDir            string `toml:"seal_dir" doc:"Directory of the seals of the logs and of the list of deleted, disabled and blocked people: its own mounted volume, not the store directory and not that of its copies; Insigno does not create it. Once an hour, when a log has a new record, and when it stops, the core adds a line to the file of the seals with the number and the hash of the last record of every log: the actions with personal data, the own directory, the sign-in history, the log of values and [events.file]; the list keeps the keys of the records of the people, without names, so that a store restored from an older backup lets none of them in again. Nothing is taken out of either file. Keep a copy of the volume away from the server. Empty (default) = neither, which is an alert for the administrators when there is a store. It needs [store] or [events.file]; without [store] there are only the seals of the file of events."`
+	ControllerName     string  `toml:"controller_name" doc:"Name of the organization that processes the data of people, shown in the data processing notice (at most 128 characters). Empty: the organization name of the user page."`
+	Contact            string  `toml:"contact" doc:"E-mail address or phone for the requests and questions of people about their data, shown in the notice (at most 256 characters)."`
+	GraceDays          int     `toml:"grace_days" doc:"Days (7-90) an account that lost access, and a user or group marked for deletion, keep all their data and can be restored whole."`
+	AnonymiseAfterDays int     `toml:"anonymise_after_days" doc:"Days (90-3650) after an account lost access before everything that identifies the person is deleted from it."`
+	CopyAvailableDays  int     `toml:"copy_available_days" doc:"Days (1-30) a prepared copy of data stays available to the person."`
+	BreachLogDays      int     `toml:"breach_log_days" doc:"Days (365-3650) the records of a closed data breach are kept."`
+	PostponeMaxDays    int     `toml:"postpone_max_days" doc:"Days (1-90) an administrator may postpone a planned deletion at a time."`
+	MassGuard          int     `toml:"mass_guard" doc:"An action or a pass of deletion that disables, marks for deletion or deletes more accounts than this at once (1-1000) runs only after a separate confirmation of the list."`
+	ChangeNoticeDays   int     `toml:"change_notice_days" doc:"Days (1-90) the user page shows a line about a change of the person's data."`
+	SigninHistoryDays  int     `toml:"signin_history_days" doc:"Days (1-365) the store keeps the events: the sign-in history (sign-ins, refusals, locks and their removal) and every other event the page of events shows. Less than 365 is a weaker setting. 0: no events are kept and those kept go at the next pass of deletion. With change_values_days and seal_dir, the only key of [privacy] that proxy takes without such a profile; it needs [store] there, and without [store] only the buffer of events in memory exists."`
+	ChangeValuesDays   int     `toml:"change_values_days" doc:"Days (0-3650, not more than anonymise_after_days) the store keeps the log of values: the value of a setting before and after a change in the console and, in standalone, the data of a user before and after a change, with who changed it and when; a secret is only named. Only administrators read it. The privacy notice of standalone names this term. 0: no log is kept and the log kept goes at the next pass of deletion. In proxy mode it needs [store]."`
+	Hosting            Hosting `toml:"hosting" doc:"The company that hosts the server or its backup copies abroad."`
+	SealDir            string  `toml:"seal_dir" doc:"Directory of the seals of the logs and of the list of deleted, disabled and blocked people: its own mounted volume, not the store directory and not that of its copies; Insigno does not create it. Once an hour, when a log has a new record, and when it stops, the core adds a line to the file of the seals with the number and the hash of the last record of every log: the actions with personal data, the own directory, the sign-in history, the log of values and [events.file]; the list keeps the keys of the records of the people, without names, so that a store restored from an older backup lets none of them in again. Nothing is taken out of either file. Keep a copy of the volume away from the server. Empty (default) = neither, which is an alert for the administrators when there is a store. It needs [store] or [events.file]; without [store] there are only the seals of the file of events."`
+}
+
+// Hosting holds [privacy.hosting] (SPEC §47.4): the company that hosts the
+// server or its backup copies, when it is in another country.
+type Hosting struct {
+	DataLocation  string `toml:"data_location" doc:"Country (ISO 3166-1, two capital letters) of the company that hosts the server or its backup copies, when it is not the country of the organization: the data processing notice and the register name the country, never the company or an address. Empty or \"own\": the data stays in the country of the organization."`
+	TransferBasis string `toml:"transfer_basis" doc:"Ground of the transfer, for example the number of a contract (at most 256 characters). Required for a country outside the European Economic Area that is not a party to Convention No. 108 of the Council of Europe."`
 }
 
 // Values of trusted_browsers.portal and console (SPEC §39.2).
@@ -828,7 +836,11 @@ type Profile struct {
 	// Title is the name of the application for people (SPEC §32.9). It is
 	// left out of the JSON form, which fingerprints the copy of the
 	// profile: the copy does not depend on it.
-	Title            string        `toml:"title" json:"-" doc:"Name of the application for people in the admin console; without it the name of the profile."`
+	Title string `toml:"title" json:"-" doc:"Name of the application for people in the admin console; without it the name of the profile."`
+	// DataLocation and TransferBasis are left out of the JSON form, which
+	// names the copy of the profile: the copy does not depend on them.
+	DataLocation     string        `toml:"data_location" json:"-" doc:"Where the application keeps the data of people it gets: \"own\" (the servers of the organization) or the code of its country (ISO 3166-1, two capital letters, e.g. \"DE\"). Required where the personal data section works (vault, standalone, and proxy with 2FA of people): without it the application answers as if nobody had access to it."`
+	TransferBasis    string        `toml:"transfer_basis" json:"-" doc:"Ground of the transfer, for example the number of a contract (at most 256 characters). Required for a country outside the European Economic Area that is not a party to Convention No. 108 of the Council of Europe."`
 	Listen           []string      `toml:"listen" doc:"Listen addresses, e.g. \":636\" or \"10.0.0.5:636\", or \"systemd:<name>\" for the sockets systemd passes with that FileDescriptorName= (socket activation)."`
 	ProxyProtocol    ProxyProtocol `toml:"proxy_protocol" doc:"PROXY protocol v1/v2 header from a trusted proxy in front of the listeners (client address from the header)."`
 	Transport        string        `toml:"transport" doc:"ldaps, ldap, starttls or ldap+starttls (plain allowed, StartTLS optional)."`
@@ -1131,8 +1143,10 @@ type Events struct {
 
 // StdoutSink holds stdout sink settings ([events.stdout]).
 type StdoutSink struct {
-	Enabled bool   `toml:"enabled" doc:"Enable the sink. Events name people and their addresses, and the output usually goes to the log of the container: with [store], which keeps the events, the default is false."`
-	Format  string `toml:"format" doc:"Output format: json."`
+	Enabled       bool   `toml:"enabled" doc:"Enable the sink. Events name people and their addresses, and the output usually goes to the log of the container: with [store], which keeps the events, the default is false."`
+	Format        string `toml:"format" doc:"Output format: json."`
+	DataLocation  string `toml:"data_location" doc:"Where the reader of the output keeps the data of people it gets: \"own\" (the servers of the organization) or the code of its country (ISO 3166-1, two capital letters, e.g. \"DE\"). Required where the personal data section works (vault, standalone, and proxy with 2FA of people): without it no event is written."`
+	TransferBasis string `toml:"transfer_basis" doc:"Ground of the transfer, for example the number of a contract (at most 256 characters). Required for a country outside the European Economic Area that is not a party to Convention No. 108 of the Council of Europe."`
 }
 
 // FileSink holds file sink settings ([events.file]).
@@ -1153,6 +1167,8 @@ type SyslogSink struct {
 	// TLSCAFile and AllowPlaintext are SPEC §42.9.
 	TLSCAFile      string `toml:"tls_ca_file" doc:"network = tls: CA bundle used to verify the server, at most 4MiB; empty uses the system roots."`
 	AllowPlaintext bool   `toml:"allow_plaintext" doc:"Send events to another host without encryption (warned, reported as insecure_config)."`
+	DataLocation   string `toml:"data_location" doc:"Where the syslog server keeps the data of people it gets: \"own\" (the servers of the organization) or the code of its country (ISO 3166-1, two capital letters, e.g. \"DE\"). Required where the personal data section works (vault, standalone, and proxy with 2FA of people): without it no event is sent."`
+	TransferBasis  string `toml:"transfer_basis" doc:"Ground of the transfer, for example the number of a contract (at most 256 characters). Required for a country outside the European Economic Area that is not a party to Convention No. 108 of the Council of Europe."`
 }
 
 // Webhook holds one webhook sink ([[events.webhook]]).
@@ -1173,6 +1189,8 @@ type Webhook struct {
 	AllowPlaintext bool          `toml:"allow_plaintext" doc:"Accept an http:// url of another host (warned, reported as insecure_config)."`
 	QueueSize      int           `toml:"queue_size" doc:"Pending events kept when the destination is slow."`
 	OnOverflow     string        `toml:"on_overflow" doc:"drop_oldest or block when the queue is full; while the process stops nothing waits."`
+	DataLocation   string        `toml:"data_location" doc:"Where the destination keeps the data of people it gets: \"own\" (the servers of the organization) or the code of its country (ISO 3166-1, two capital letters, e.g. \"DE\"). Required where the personal data section works (vault, standalone, and proxy with 2FA of people): without it no event is sent."`
+	TransferBasis  string        `toml:"transfer_basis" doc:"Ground of the transfer, for example the number of a contract (at most 256 characters). Required for a country outside the European Economic Area that is not a party to Convention No. 108 of the Council of Europe."`
 }
 
 // HMACSecretSource returns the webhook HMAC key source.
@@ -1322,14 +1340,16 @@ type Metrics struct {
 
 // APIToken holds one bearer token ([[api.token]]).
 type APIToken struct {
-	Name       string        `toml:"name" doc:"Unique token name."`
-	Token      secret.Inline `toml:"token" doc:"Token value (at least 32 bytes), inline (warned)."`
-	TokenFile  string        `toml:"token_file" doc:"File holding the token."`
-	TokenEnv   string        `toml:"token_env" doc:"Environment variable holding the token."`
-	Scopes     []string      `toml:"scopes" doc:"Granted scopes: events:read, locks:read, locks:write, status:read, dir:read, dir:write (the own directory of server.mode = standalone), passwords:read (the age of passwords for an external notification system; needs allow_cidrs), inactivity:read (the lock for inactivity for an external notification system; needs allow_cidrs), approvals:read (the requests of people to confirm sign-ins; needs allow_cidrs), approvals:decide (passes the answer of the person on, for the applications that name the token in approve_by; needs allow_cidrs, not together with admin), admin."`
-	AllowCIDRs []string      `toml:"allow_cidrs" doc:"Source networks allowed to use the token."`
-	IdentifyBy string        `toml:"identify_by" doc:"With approvals:read or approvals:decide: how the system names a person. id (the default): the constant identifier of the account (objectGUID, the value of id_attribute, entryUUID). pairing: the same identifier, after the person connected the system with a code of the user page. login, mail: values that change and may be given to somebody else later; only when the system knows nothing better."`
-	Fields     []string      `toml:"fields" doc:"With approvals:read or approvals:decide: what a request tells about the person besides identify_by: login, name, mail; empty: nothing more."`
+	Name          string        `toml:"name" doc:"Unique token name."`
+	Token         secret.Inline `toml:"token" doc:"Token value (at least 32 bytes), inline (warned)."`
+	TokenFile     string        `toml:"token_file" doc:"File holding the token."`
+	TokenEnv      string        `toml:"token_env" doc:"Environment variable holding the token."`
+	Scopes        []string      `toml:"scopes" doc:"Granted scopes: events:read, locks:read, locks:write, status:read, dir:read, dir:write (the own directory of server.mode = standalone), passwords:read (the age of passwords for an external notification system; needs allow_cidrs), inactivity:read (the lock for inactivity for an external notification system; needs allow_cidrs), approvals:read (the requests of people to confirm sign-ins; needs allow_cidrs), approvals:decide (passes the answer of the person on, for the applications that name the token in approve_by; needs allow_cidrs, not together with admin), admin."`
+	AllowCIDRs    []string      `toml:"allow_cidrs" doc:"Source networks allowed to use the token."`
+	IdentifyBy    string        `toml:"identify_by" doc:"With approvals:read or approvals:decide: how the system names a person. id (the default): the constant identifier of the account (objectGUID, the value of id_attribute, entryUUID). pairing: the same identifier, after the person connected the system with a code of the user page. login, mail: values that change and may be given to somebody else later; only when the system knows nothing better."`
+	Fields        []string      `toml:"fields" doc:"With approvals:read or approvals:decide: what a request tells about the person besides identify_by: login, name, mail; empty: nothing more."`
+	DataLocation  string        `toml:"data_location" doc:"Where the system that uses the token keeps the data of people it gets (not needed for a token with the scope status:read alone): \"own\" (the servers of the organization) or the code of its country (ISO 3166-1, two capital letters, e.g. \"DE\"). Required where the personal data section works (vault, standalone, and proxy with 2FA of people): without it the token opens no call."`
+	TransferBasis string        `toml:"transfer_basis" doc:"Ground of the transfer, for example the number of a contract (at most 256 characters). Required for a country outside the European Economic Area that is not a party to Convention No. 108 of the Council of Europe."`
 }
 
 // TokenSource returns the token source.

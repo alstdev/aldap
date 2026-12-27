@@ -320,9 +320,10 @@ list is refused.
   hold now (SPEC §42.2). The role `admin` gets what each is about; the roles below it get `cause` and
   `since` only, one of each cause with the earliest time, and nothing of `log_seal`,
   `ended_access`, `breached_list`, `technical_login`, `proxy_address`, `account_records`,
-  `directory_names` and `privacy_term`: the log of actions with personal data, the list of deleted and
-  blocked people, the check of passwords, the addresses of applications and proxies, the records of
-  accounts, the names of the own directory, the data requests and the data breaches are for `admin`.
+  `directory_names`, `privacy_term` and `recipients_closed`: the log of actions with personal data, the
+  list of deleted and blocked people, the check of passwords, the addresses of applications and proxies,
+  the records of accounts, the names of the own directory, the data requests, the data breaches and the
+  recipients of data are for `admin`.
 - A refusal has `error`, `code` and the fields a form needs, no more.
 
 What `admin` sees without the permission of the server (SPEC §33.3): every value of the key of
@@ -380,6 +381,7 @@ the source of `GET dir/import` has `"hidden": true` in place of its address, bas
 | `POST privacy/planned/held/confirm` | admin | a 2FA code every time |
 | `GET privacy/breaches`, `POST privacy/breaches`, `GET privacy/breaches/{id}`, `PATCH privacy/breaches/{id}`, `POST privacy/breaches/{id}/close` | admin | |
 | `POST privacy/register` | admin | a 2FA code every time |
+| `GET privacy/recipients` | admin | |
 | `GET privacy/compliance`, `POST privacy/compliance/backup` | admin | |
 | `GET log-check`, `POST log-check` | admin | |
 | `POST upstreams/check` | admin | |
@@ -856,6 +858,7 @@ with any `[store]`, `proxy` included, where it holds the views of the card only.
   processing as `text/markdown` (attachment `register-<lang>.md`, `Cache-Control: no-store`):
   `400 bad_request` for another language, `403 invalid_code` for a code that is not accepted
   (counted like a failed sign-in). Emits `admin_action` with `register_export` and the language.
+- `GET privacy/recipients` answers the recipients of data of people as `GET /v1/privacy/recipients`.
 - `GET privacy/compliance` answers the compliance page as `GET /v1/privacy/compliance`; `POST
   privacy/compliance/backup` marks the backup and emits `admin_action` with `backup_mark`.
 - `GET log-check` and `POST log-check` answer as `GET /v1/privacy/log/seals` and `POST

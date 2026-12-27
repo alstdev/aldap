@@ -53,6 +53,9 @@ wiring in `cmd/aldap/control.go`.
   people. `token_name` is absent without a token and with an unknown one: no part of it is kept. The
   refusals of one address (for IPv6 its `/64` network), one reason and one token within a minute are
   one event with their number, sent when the minute ends; the log has the first one at once.
+- **The place of the data** (SPEC §47.5): where the personal data section works, a token with any scope
+  besides `status:read` needs `data_location`. Without it every call of the token answers `403 forbidden`,
+  also one that `status:read` opens.
 - **Accounts with a role in the console** (SPEC §43.11): a token without the scope `admin` has the
   limits of the role `operator`. `POST /v1/blocks`, `DELETE /v1/blocks/{account}` and
   `POST /v1/locks` for such an account, and removing a block or a lock an administrator set, are
@@ -132,6 +135,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET/POST /v1/privacy/requests`, `GET/POST /v1/privacy/requests/{id}`, `GET/POST /v1/privacy/requests/{id}/copy` (`admin`) | the data requests of people and the copies of data ([below](#privacy)); `404 not_vault` where the section does not work |
 | `GET /v1/privacy/planned`, `POST /v1/privacy/planned/{id}/postpone`, `POST /v1/privacy/planned/held/confirm` (`admin`) | the planned deletion: the steps of the next seven days, postponements and the held pass ([below](#privacy)); `404 not_vault` where the section does not work |
 | `GET/POST /v1/privacy/breaches`, `GET/PATCH /v1/privacy/breaches/{id}`, `GET /v1/privacy/register?lang=en\|uk`, `GET /v1/privacy/compliance`, `POST /v1/privacy/compliance/backup` (`admin`) | the journal of data breaches, the register of processing and the compliance page ([below](#privacy)); `404 not_vault` where the section does not work |
+| `GET /v1/privacy/recipients` (`admin`) | who gets data of people and in which country, and who gets none and why ([below](#privacy)); `404 not_vault` where the section does not work |
 | `GET /v1/privacy/log?account=NAME` (`admin`) | the log of actions with personal data of one person ([below](#privacy)); with any `[store]`, `proxy` included |
 | `GET /v1/privacy/log/seals`, `POST /v1/privacy/log/verify` (`admin`) | the seals of the logs and the check of all of them ([below](#privacy)); with any `[store]` or with `[events.file]`, `proxy` included; else `404 no_store` |
 | `GET /v1/admin/totp` (IPC socket only) | name, 2FA secret and `otpauth` URI of the emergency administrator of the panel for `aldapctl admin totp-show` (`Cache-Control: no-store`); `404` when none is configured (docs/web-api.md) |
@@ -404,6 +408,14 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
   measures. It is made from the inputs of the notice (the published version, or the settings
   while none is published), the configuration and the list of administrators. Every export is recorded with its time, who and a fingerprint
   that does not depend on the language.
+- `GET /v1/privacy/recipients` answers the recipients of data of people (SPEC §47.5; docs/privacy.md
+  «Recipients and countries»): `items`, each with `kind` (`app`, `events`,
+  `token`, `hosting`), `name`, `title` of an application, `path` (its table of the configuration),
+  `data_location`, `transfer_basis`, `problem` (`no_place`, `unknown_place`, `refused_country`,
+  `no_basis`; absent when the recipient gets data), `key` (the key of its place; of a closed one the
+  key to set), `console` (set in the console), `form` and `edit` (where the console sets it) and `refused` (what
+  it was refused since it is closed or since the start). `unread`: the store is locked, so the recipients set
+  in the console are not among them.
 - `GET /v1/privacy/compliance` answers the compliance page (SPEC §27.8): `items` in their order,
   each with `id` and `state` (`done`, `action`, or `unmarked` for the backup). `controller` lists
   in `missing` what is not set (`controller_name`, `contact`); `notice` gives `published` and the

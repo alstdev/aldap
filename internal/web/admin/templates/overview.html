@@ -131,7 +131,12 @@
 <a class="link{{if .Bad}} strong{{end}}" href="{{.MustChangeHref}}">{{.MustChange}}</a>
 {{if .Breached}}<a class="link" href="{{.BreachedHref}}">{{.Breached}}</a>{{end}}
 </section>{{end}}
-<section class="card" aria-labelledby="bl-h">
+{{if .Closed}}<section class="card" aria-labelledby="rc-h">
+<h2 id="rc-h">{{.T "recipients.title"}}</h2>
+<span class="strong">{{.Closed}}</span>
+<a class="link" href="/privacy/recipients">{{.T "recipients.open"}}</a>
+</section>
+{{end}}<section class="card" aria-labelledby="bl-h">
 <h2 id="bl-h">{{.T "overview.blocks.title"}}</h2>
 <span><span class="big">{{.Blocks}}</span> {{.T "overview.blocks.here"}}</span>
 <span>{{.Locks}}</span>

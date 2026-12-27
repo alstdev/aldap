@@ -29,9 +29,11 @@ type clientTest struct {
 	UpstreamRequests []vdir.UpstreamRequest `json:"upstream_requests,omitempty"`
 	PostFilter       string                 `json:"post_filter,omitempty"`
 	UpstreamQueries  int                    `json:"upstream_queries"`
-	Honeytoken       string                 `json:"honeytoken,omitempty"`
-	DurationMs       int64                  `json:"duration_ms"`
-	Text             string                 `json:"-"`
+	// Closed: the application gets no data, so it finds nobody (SPEC §47.5).
+	Closed     bool   `json:"closed,omitempty"`
+	Honeytoken string `json:"honeytoken,omitempty"`
+	DurationMs int64  `json:"duration_ms"`
+	Text       string `json:"-"`
 }
 
 // clientTestRequest are the --as-client flags.
@@ -118,7 +120,8 @@ func runAsClient(ctx context.Context, cfg *config.Config, req clientTestRequest,
 	if err != nil {
 		return nil, err
 	}
-	d := vdir.New(rules, src, vdir.Options{Logger: slog.New(slog.DiscardHandler), Version: version})
+	d := vdir.New(rules, src, vdir.Options{Logger: slog.New(slog.DiscardHandler), Version: version,
+		Closed: cfg.Closed(config.RecipientApp, req.Profile) != ""})
 	base := req.Base
 	if base == "" {
 		base = rules.UsersBase.String()
@@ -136,7 +139,7 @@ func runAsClient(ctx context.Context, cfg *config.Config, req clientTestRequest,
 	r := d.Test(ctx, vdir.TestRequest{Base: base, Scope: scope, Filter: filter, Attrs: attrs, SizeLimit: req.Size})
 	out := &clientTest{Profile: req.Profile, Base: base, Scope: scope.String(), Filter: filter, ResultCode: r.Result.Code, Entries: r.Entries,
 		DeniedAttrs: r.DeniedAttrs, DeniedTerms: r.DeniedTerms, UpstreamFilter: r.UpstreamFilter, UpstreamRequests: r.UpstreamRequests, PostFilter: r.PostFilter,
-		UpstreamQueries: r.UpstreamQueries, Honeytoken: r.Honeytoken, DurationMs: r.Duration.Milliseconds(), Text: r.String()}
+		UpstreamQueries: r.UpstreamQueries, Honeytoken: r.Honeytoken, Closed: r.Closed, DurationMs: r.Duration.Milliseconds(), Text: r.String()}
 	if out.Entries == nil {
 		out.Entries = []listener.Entry{}
 	}
