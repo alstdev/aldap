@@ -81,8 +81,12 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 <dl style="align-self: stretch; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px">
 <div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Current version</dt><dd style="margin: 0; overflow-wrap: anywhere">3 of 1 Oct 2026</dd></div>
 <div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Have read it</dt><dd style="margin: 0; overflow-wrap: anywhere">1,180 of 1,241</dd></div>
-<div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Address without sign-in</dt><dd style="margin: 0; overflow-wrap: anywhere"><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 14px">https://passwords.example.org/notice</span></dd></div>
+<div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Address to send to people</dt><dd style="margin: 0; overflow-wrap: anywhere"><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 14px">https://passwords.example.org</span></dd></div>
 </dl>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; box-sizing: border-box; border-radius: 8px; text-decoration: none; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--field)">Who has not read it</a>
+<a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; box-sizing: border-box; border-radius: 8px; text-decoration: none; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--field)">Print or save the current version</a>
+</div>
 
 <form style="display: flex; flex-direction: column; gap: 16px">
 <h2 style="margin: 0; font-size: 20px">Text of the administrator</h2>
@@ -99,8 +103,9 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 </div>
 </div>
 </fieldset>
-<fieldset style="border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<fieldset aria-describedby="where-hint" style="border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px">
 <legend style="padding: 0; margin-bottom: 6px; font-weight: 600">Where the data is kept</legend>
+<span id="where-hint" style="font-size: 14px; color: var(--muted)">Optional: an empty section is left out of the notice. The place of the server and of the backup copies need not be named.</span>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 24px">
 <div style="display: flex; flex-direction: column; gap: 6px">
 <label for="where-uk" style="font-weight: 600">Українською</label>
@@ -112,8 +117,9 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 </div>
 </div>
 </fieldset>
-<fieldset style="border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<fieldset aria-describedby="abroad-hint" style="border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px">
 <legend style="padding: 0; margin-bottom: 6px; font-weight: 600">Transfer abroad</legend>
+<span id="abroad-hint" style="font-size: 14px; color: var(--muted)">Optional: the countries of the recipients are added automatically.</span>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 24px">
 <div style="display: flex; flex-direction: column; gap: 6px">
 <label for="abroad-uk" style="font-weight: 600">Українською</label>
@@ -136,13 +142,14 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 <table style="width: 100%; min-width: 560px; border-collapse: collapse">
 <thead><tr><th scope="col">Section</th><th scope="col">Where it comes from</th></tr></thead>
 <tbody>
-<tr><td>Who processes your data</td><td>Settings: name of the controller, contact</td></tr>
-<tr><td>What data</td><td>Fields marked «personal data»</td></tr>
+<tr><td>Who processes your data</td><td>Settings: name of the controller, registered address, contact</td></tr>
+<tr><td>What data</td><td>Fields marked «personal data»; the history of sign-ins and events</td></tr>
 <tr><td>Where the data comes from</td><td>The mode and the import</td></tr>
 <tr><td>Purpose and legal ground</td><td>The same for everyone: legitimate interest</td></tr>
-<tr><td>Who receives the data</td><td>Applications: the name for people and the fields the application receives</td></tr>
+<tr><td>Who receives the data</td><td>The applications and the fields each one receives; receivers of events; API tokens</td></tr>
 <tr><td>How long the data is kept</td><td>Terms of personal data</td></tr>
 <tr><td>Your rights</td><td>The same text; the contact from the settings</td></tr>
+<tr><td>Automated decisions</td><td>Settings: locks after failed sign-ins and for inactivity</td></tr>
 <tr><td style="border-bottom: 0">Changes of your data</td><td style="border-bottom: 0">Settings: for how many days changes are shown</td></tr>
 </tbody>
 </table>

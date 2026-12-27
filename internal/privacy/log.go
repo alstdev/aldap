@@ -56,6 +56,8 @@ const (
 const (
 	// ExportAcks: the records of acknowledgement of the notice.
 	ExportAcks = "acknowledgements"
+	// ExportUnread: the people who have not read the notice in force.
+	ExportUnread = "notice_unread"
 	// CollectCopy: the account appeared in a copy of the directory.
 	CollectCopy = "copy"
 	// ExportCopy: a copy of data was formed (SPEC §27.3).

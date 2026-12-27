@@ -206,10 +206,92 @@ func (c *controller) NoticeAdmin(ctx context.Context) (api.PrivacyNotice, error)
 	if out.Versions, err = p.Versions(); err != nil {
 		return api.PrivacyNotice{}, privacyAPIError(err)
 	}
-	if base := c.daemon().cfg.Web.Portal.BaseURL; base != "" {
-		out.URL = strings.TrimSuffix(base, "/") + "/notice"
-	}
+	out.URL = c.daemon().cfg.Web.Portal.BaseURL
 	return out, nil
+}
+
+// failureLocks reports whether wrong passwords and codes close a sign-in for
+// a time: in an application, or on the pages, which always count them (SPEC
+// §20.2).
+func failureLocks(cfg *config.Config) bool {
+	if cfg.Ratelimit.Enabled || len(cfg.Web.Clients) > 0 {
+		return true
+	}
+	for _, p := range cfg.Profiles {
+		if cfg.Ratelimit.With(p.Ratelimit).Enabled {
+			return true
+		}
+	}
+	return false
+}
+
+// noticeReaders are the people with access who can read the notice on the
+// user page, whether or not they read it: an account of the copies, or of the
+// own directory, that signs in there now (SPEC §47.7). outside counts the
+// people with access who cannot sign in to it.
+func (d *daemon) noticeReaders(v *vaultState) (readers []privacy.Reader, outside int) {
+	for _, ca := range d.copyAccounts() {
+		switch {
+		case ca.lost != nil || !d.portalAllowed(v, &ca.acct):
+		case ca.local || ca.codes || ca.admin && v.pw != nil:
+			r := privacy.Reader{Key: ca.acct.Key(), Account: ca.acct.Name()}
+			if v.dir != nil {
+				r.Name = v.dir.ShownName(ca.acct.ID)
+			}
+			readers = append(readers, r)
+		default:
+			outside++
+		}
+	}
+	return readers, outside
+}
+
+// NoticeUnread implements webapi.Privacy.
+func (c *controller) NoticeUnread(_ context.Context, offset, limit int) (webapi.NoticeUnread, error) {
+	v, p, err := c.privacyStore()
+	if err != nil {
+		return webapi.NoticeUnread{}, err
+	}
+	out := webapi.NoticeUnread{Items: []privacy.Reader{}, URL: c.daemon().cfg.Web.Portal.BaseURL}
+	cur, err := p.Current()
+	switch {
+	case errors.Is(err, privacy.ErrNoNotice):
+	case err != nil:
+		return webapi.NoticeUnread{}, privacyAPIError(err)
+	default:
+		out.Version = cur.N
+	}
+	var readers []privacy.Reader
+	readers, out.Outside = c.daemon().noticeReaders(v)
+	list, err := p.Unread(readers)
+	if err != nil {
+		return webapi.NoticeUnread{}, privacyAPIError(err)
+	}
+	out.Total = len(list)
+	lo := min(max(offset, 0), len(list))
+	out.Items = append(out.Items, list[lo:min(lo+max(limit, 0), len(list))]...)
+	return out, nil
+}
+
+// NoticeUnreadCSV implements webapi.Privacy and api.Privacy.
+func (c *controller) NoticeUnreadCSV(ctx context.Context) ([]byte, int, error) {
+	v, p, err := c.privacyStore()
+	if err != nil {
+		return nil, 0, err
+	}
+	readers, _ := c.daemon().noticeReaders(v)
+	out, n, err := p.UnreadCSV(ctx, readers)
+	return out, n, privacyAPIError(err)
+}
+
+// NoticeFile implements webapi.Privacy and api.Privacy.
+func (c *controller) NoticeFile(lang string) ([]byte, int, error) {
+	p, err := c.privacyService()
+	if err != nil {
+		return nil, 0, err
+	}
+	out, n, err := p.NoticeFile(lang)
+	return out, n, privacyAPIError(err)
 }
 
 // SetNoticeDraft implements webapi.Privacy.
@@ -331,16 +413,13 @@ func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
 	b.AppPasswords = appPasswordsUsed(d.cfg)
 	b.Notifiers = notifiersOf(d.cfg)
 	b.InactivityNotifiers = inactivityNotifiersOf(d.cfg)
-	b.InactivityLock = v.inactive.On()
+	b.InactivityLock, b.FailureLocks = v.inactive.On(), failureLocks(d.cfg)
 	if b.Approvals = d.asksApproval(); b.Approvals {
 		b.Systems = systemsOf(d.cfg)
 	}
 	b.Receivers, b.Places = receiversOf(d.cfg), placesOf(d.cfg)
-	for _, ca := range d.copyAccounts() {
-		if (ca.local || ca.codes) && d.portalAllowed(v, &ca.acct) {
-			b.People++
-		}
-	}
+	readers, _ := d.noticeReaders(v)
+	b.People = len(readers)
 	return b, nil
 }
 

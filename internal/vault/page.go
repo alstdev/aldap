@@ -3,7 +3,7 @@ package vault
 // This file: the settings of the user page an administrator may change
 // in the panel (SPEC §18.6, §21.3, §22.1): the password generator, the
 // name of the organization, the support contacts, the address of the
-// terms of use, the look, the name of the password of the directory and
+// rules of use, the look, the name of the password of the directory and
 // the hint under the user name. Like the policy they start from the
 // configuration; a value kept in the store takes precedence.
 
@@ -53,7 +53,7 @@ type Page struct {
 	Generator       Generator `json:"generator"`
 	OrgName         string    `json:"org_name"`
 	SupportContacts string    `json:"support_contacts"`
-	// TermsURL is the address of the terms of use; empty = no link.
+	// TermsURL is the address of the rules of use; empty = no link.
 	TermsURL string `json:"terms_url"`
 	// SubtitleUK and SubtitleEN are the line under the name of the
 	// organization in the header of the user page (empty: the line of

@@ -81,7 +81,7 @@ type Config struct {
 // that does not apply stays in the store.
 type Applies struct {
 	// Portal: the organization name, the subtitle, the IT contacts, the
-	// terms of use and the password of the user page; Policy: the password rules;
+	// rules of use and the password of the user page; Policy: the password rules;
 	// Generator: the password generator; Link: the lifetime of links.
 	Portal, Policy, Generator, Link bool
 	// Transition reports the profiles whose end of the transition period

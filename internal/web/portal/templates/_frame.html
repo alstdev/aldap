@@ -25,7 +25,7 @@
 
 {{define "foot"}}{{with .Trusted}}
 <div data-browser-key="{{.Key}}" data-browser-until="{{.Until.UnixMilli}}" data-browser-place="portal" hidden></div>{{end}}
-<footer class="foot">{{if .NoticeLink}}<a href="/notice">{{.T "portal.notice.title"}}</a>{{end}}{{if .Terms}}<a href="{{.Terms}}" rel="noopener noreferrer">{{.T "portal.terms"}}</a>{{end}}</footer>{{end}}
+<footer class="foot">{{if and .NoticeLink .SignedIn}}<a href="/notice">{{.T "portal.notice.title"}}</a>{{end}}{{if .Terms}}<a href="{{.Terms}}" rel="noopener noreferrer">{{.T "portal.terms"}}</a>{{end}}</footer>{{end}}
 
 {{define "password-rules"}}<div class="rules-box">
 <span class="strong" id="rules-title">{{.T "portal.new.rules"}}</span>

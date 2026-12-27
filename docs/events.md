@@ -416,6 +416,7 @@ for before its next use; the event `password_must_change` names the kind), `unlo
 `dir_delete`, `dir_restore`, `dir_bulk`, `dir_import`, `dir_capture_set`, `dir_capture_reset`,
 and for personal data (`server.mode = vault` or `standalone`) `notice_draft` (the draft of the data
 processing notice saved), `acks_export` (the records of acknowledgement exported),
+`unread_export` (the people who have not read the notice in force exported),
 `request_register` (a written data request registered), `request_close` (a data request
 closed), `copy_form` (a copy of data formed), `copy_download` (the copy of data of a written
 request downloaded), `deletion_postpone` (a step of the planned deletion postponed),
@@ -456,7 +457,7 @@ given back; `target` is the account, or `<account>@<profile>` for an application
 `dir_bulk` the action and the number of users (`disable 3 users`), for `dir_import` the format
 and the numbers of created and updated entries (`ldif: 3 created, 1 updated`), for
 `dir_capture_set` the last day of keeping passwords at sign-in (RFC 3339) and for
-`dir_capture_reset` `migration.capture_until`, for `notice_draft` `notice`, for `acks_export`
+`dir_capture_reset` `migration.capture_until`, for `notice_draft` and `unread_export` `notice`, for `acks_export`
 `version <n>` or the user name, for `request_register`, `request_close`, `copy_form` and
 `copy_download` the id of the request, for `deletion_postpone` the account key, for
 `breach_create`, `breach_update` and `breach_close` the id of the breach and for
@@ -466,7 +467,8 @@ follows every change made in the panel, next to the event of the change itself
 others).
 `settings_changed` carries names such as `vault.policy.min_length` and `vault.link.ttl`, never a
 value.
-Personal data settings appear as `privacy.controller_name`, `privacy.contact` and
+Personal data settings appear as `privacy.controller_name`, `privacy.controller_address`,
+`privacy.contact` and
 `privacy.<term>` (`privacy.grace_days` and the other numbers of `[privacy]`).
 
 ## Personal data events

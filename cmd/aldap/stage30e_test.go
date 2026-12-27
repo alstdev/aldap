@@ -113,6 +113,7 @@ func TestStage30e_Standalone(t *testing.T) {
 	p := startOwnPanelWith(t, `
 [privacy]
 controller_name = "Example Org"
+controller_address = "1 Example Street, Kyiv"
 contact = "privacy@example.org"
 grace_days = 7
 anonymise_after_days = 90

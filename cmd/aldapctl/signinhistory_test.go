@@ -62,14 +62,18 @@ func TestEvents_SigninSelection(t *testing.T) {
 		return res
 	}
 
+	// 7d counts back from the real clock, so the end of the time is not a
+	// fixed day either.
+	until := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
 	res := run(0, "events", "--account", "jdoe", "--address", "192.0.2.0/24", "--app", "app", "--result", "fail",
-		"--since", "7d", "--until", "2026-12-21T00:00:00Z", "--limit", "5", "--types", "bind_fail")
+		"--since", "7d", "--until", until.Format(time.RFC3339), "--limit", "5", "--types", "bind_fail")
 	if res.stdout != "2026-12-20T09:00:00Z bind_fail medium profile=app ip=192.0.2.10 account=jdoe reason=invalid_credentials\n" || res.stderr != "" {
 		t.Errorf("history: stdout %q stderr %q", res.stdout, res.stderr)
 	}
 	q := h.last()
 	if !slices.Equal(q.Accounts, []string{"jdoe"}) || q.Address != netip.MustParsePrefix("192.0.2.0/24") || q.App != "app" || q.Result != "fail" ||
-		q.Limit != 5 || !slices.Equal(q.Types, []string{"bind_fail"}) || !q.Until.Equal(time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)) || q.Since.IsZero() {
+		q.Limit != 5 || !slices.Equal(q.Types, []string{"bind_fail"}) || !q.Until.Equal(until) ||
+		until.Sub(q.Since).Round(time.Hour) != 7*24*time.Hour-time.Hour {
 		t.Errorf("query: %+v", q)
 	}
 

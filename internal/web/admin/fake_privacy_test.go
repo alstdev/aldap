@@ -24,8 +24,10 @@ type fakePrivacy struct {
 	published int
 	// csv is the answer of an export of acknowledgements.
 	csv []byte
-	// noController makes a publish fail as without a named controller.
-	noController bool
+	// unread are the people who have not read the version in force; outside
+	// counts those who cannot sign in to the user page.
+	unread  []core.NoticeReader
+	outside int
 	// requests are the data requests; closedMore adds closed requests to
 	// the count of the list.
 	requests   []core.DataRequest
@@ -82,7 +84,7 @@ func sampleNotice(t *testing.T) core.NoticeAdmin {
 		Draft:   core.NoticeTexts{Intro: mockupIntro, Where: mockupWhere, Abroad: mockupAbroad},
 		Current: &versions[0], Next: 4, Stale: true, Reasons: []string{core.ReasonGrace},
 		Read: 1180, People: 1241,
-		Preview: preview, Versions: versions, URL: "https://passwords.example.org/notice",
+		Preview: preview, Versions: versions, URL: "https://passwords.example.org",
 	}
 }
 
@@ -186,8 +188,8 @@ func (f *fakeCore) AdminNoticePublish(_ context.Context, who core.Caller, versio
 	switch {
 	case code != testCode:
 		return core.NoticeVersion{}, coreError(http.StatusForbidden, "invalid_code")
-	case f.privacy.noController:
-		return core.NoticeVersion{}, coreError(http.StatusConflict, "controller_required")
+	case len(st.Missing) > 0:
+		return core.NoticeVersion{}, coreError(http.StatusConflict, "notice_incomplete")
 	case version != st.Next:
 		return core.NoticeVersion{}, coreError(http.StatusConflict, "notice_changed")
 	case st.Current != nil && !st.Stale:
@@ -198,6 +200,56 @@ func (f *fakeCore) AdminNoticePublish(_ context.Context, who core.Caller, versio
 	st.Current, st.Next, st.Stale, st.Reasons = &v, version+1, false, nil
 	st.Versions = append([]core.NoticeVersion{v}, st.Versions...)
 	return v, nil
+}
+
+func (f *fakeCore) AdminNoticeCurrent(_ context.Context, who core.Caller, lang string) (core.Notice, error) {
+	if err := f.privacyRead(who, "notice-current "+lang); err != nil {
+		return core.Notice{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	st := &f.privacy.state
+	if st.Current == nil {
+		return core.Notice{}, coreError(http.StatusNotFound, "no_notice")
+	}
+	return core.Notice{Version: st.Current.N, Published: st.Current.Published, Doc: st.Preview[lang]}, nil
+}
+
+func (f *fakeCore) AdminNoticeFile(_ context.Context, who core.Caller, lang string) ([]byte, error) {
+	if err := f.privacyRead(who, "notice-file "+lang); err != nil {
+		return nil, err
+	}
+	return []byte(`<!doctype html><html lang="` + lang + `">`), nil
+}
+
+func (f *fakeCore) AdminNoticeUnread(_ context.Context, who core.Caller, page int) (core.NoticeUnread, error) {
+	if err := f.privacyRead(who, "notice-unread "+strconv.Itoa(page)); err != nil {
+		return core.NoticeUnread{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	const perPage = 50
+	out := core.NoticeUnread{Total: len(f.privacy.unread), Page: page, PerPage: perPage, Outside: f.privacy.outside, URL: f.privacy.state.URL}
+	if c := f.privacy.state.Current; c != nil {
+		out.Version = c.N
+	}
+	from := min((page-1)*perPage, len(f.privacy.unread))
+	out.Items = f.privacy.unread[from:min(from+perPage, len(f.privacy.unread))]
+	return out, nil
+}
+
+func (f *fakeCore) AdminNoticeUnreadCSV(_ context.Context, who core.Caller, code string) ([]byte, error) {
+	if err := f.privacyAllowed(); err != nil {
+		_ = f.note(who, "refused notice-unread")
+		return nil, err
+	}
+	if err := f.act(who, "notice-unread export", core.RoleAdmin, false); err != nil {
+		return nil, err
+	}
+	if code != testCode {
+		return nil, coreError(http.StatusForbidden, "invalid_code")
+	}
+	return []byte("account,name\r\nt.melnyk,Taras Melnyk\r\n"), nil
 }
 
 func (f *fakeCore) AdminAcknowledgements(_ context.Context, who core.Caller, version int, account, code string) ([]byte, error) {

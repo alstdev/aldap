@@ -43,7 +43,7 @@ func (p *cliPrivacy) Register(ctx context.Context, lang, by string) ([]byte, err
 func (p *cliPrivacy) Recipients(context.Context) (api.Recipients, error) { return cliRecipients, nil }
 
 func (p *cliPrivacy) Compliance(ctx context.Context) (api.Compliance, error) {
-	items, err := p.s.Compliance(ctx, privacy.ComplianceBasis{RegisterBasis: cliAdmins, BreachedCheck: true})
+	items, err := p.s.Compliance(ctx, privacy.ComplianceBasis{RegisterBasis: cliAdmins, BreachedCheck: true, Closed: 2, Readers: cliReaders})
 	return api.Compliance{Items: items}, err
 }
 
@@ -167,6 +167,8 @@ func TestPrivacyComplianceCommands(t *testing.T) {
 		"check of passwords":           "done",
 		"72-hour countdown has ended":  "done",
 		"requests whose term runs out": "done",
+		"every recipient":              "2 without a place get nothing; see «privacy recipients»",
+		"everyone has read":            "no version is published",
 	} {
 		if l := line(out, item); !strings.Contains(l, want) {
 			t.Errorf("%s: %q lacks %q", item, l, want)

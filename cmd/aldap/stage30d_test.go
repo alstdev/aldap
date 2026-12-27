@@ -35,6 +35,7 @@ func TestStage30d_Standalone(t *testing.T) {
 	p := startOwnPanelWith(t, fmt.Sprintf(`
 [privacy]
 controller_name = "Example Org"
+controller_address = "1 Example Street, Kyiv"
 contact = "privacy@example.org"
 
 [[web.client]]
@@ -105,7 +106,7 @@ token_file = %q
 		t.Fatalf("download: %d\n%.300s", doc.status, doc.body)
 	}
 	text := html.UnescapeString(doc.body)
-	for _, want := range []string{`lang="uk"`, "Копія ваших даних", "Olena Koval", "o.koval", "+1 555 0101", "Example Org", "Копія моїх даних", "Сформовано копію даних"} {
+	for _, want := range []string{`lang="uk"`, "Копія ваших даних", "Olena Koval", "o.koval", "+1 555 0101", "Example Org", "Копія моїх даних", "Сформовано копію даних", "Остання дія з обліковим записом", "Автоматичні рішення"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the copy lacks %q\n%s", want, doc.body)
 		}

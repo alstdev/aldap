@@ -11,7 +11,9 @@ import (
 
 // Paths of the data processing notice.
 const (
-	// pathNotice is the notice without sign-in, linked from every page.
+	// pathNotice is the notice a signed-in person opens again, linked from
+	// every page after the sign-in; without a session there is no such page
+	// (SPEC §47.4).
 	pathNotice = "/notice"
 	// pathNoticeStep is the notice a session reads before the account
 	// opens.
@@ -22,9 +24,9 @@ const (
 
 // Kinds of the notice page.
 const (
-	noticePublic = "public"
-	noticeStep   = "step"
-	noticeLink   = "link"
+	noticeAgain = "again"
+	noticeStep  = "step"
+	noticeLink  = "link"
 	// noticeAppLink: on the way of a link for connecting 2FA.
 	noticeAppLink = "app"
 )
@@ -32,7 +34,7 @@ const (
 // noticePage is the data of a page of the notice.
 type noticePage struct {
 	*page
-	// Kind is noticePublic, noticeStep, noticeLink or noticeAppLink.
+	// Kind is noticeAgain, noticeStep, noticeLink or noticeAppLink.
 	Kind string
 	// Version is the number of the version shown; Date its date.
 	Version int
@@ -44,16 +46,21 @@ type noticePage struct {
 	Code     string
 }
 
-// loadNotice reads the version in force in the language of the page;
-// core.ErrNotFound when there is none.
-func (h *Handler) loadNotice(r *http.Request, p *noticePage) error {
-	n, err := h.core.PortalNotice(r.Context(), h.anonymous(r), p.Lang)
+// loadNotice reads the version in force in the language of the page for the
+// session of who; core.ErrNotFound when there is none.
+func (h *Handler) loadNotice(r *http.Request, who core.Caller, p *noticePage) error {
+	n, err := h.core.PortalNotice(r.Context(), who, p.Lang)
 	if err != nil {
 		return err
 	}
+	p.show(&n)
+	return nil
+}
+
+// show puts a version on the page.
+func (p *noticePage) show(n *core.Notice) {
 	p.Version, p.Doc = n.Version, n.Doc
 	p.Date = p.Catalog().DayYear(n.Published)
-	return nil
 }
 
 func (h *Handler) newNotice(w http.ResponseWriter, r *http.Request, kind string) noticePage {
@@ -62,10 +69,32 @@ func (h *Handler) newNotice(w http.ResponseWriter, r *http.Request, kind string)
 	return p
 }
 
-// noticePublicPage shows the notice in force to anyone (SPEC §27.2).
-func (h *Handler) noticePublicPage(w http.ResponseWriter, r *http.Request) {
-	p := h.newNotice(w, r, noticePublic)
-	if err := h.loadNotice(r, &p); err != nil {
+// noticeAgainPage shows the notice in force to a person who signed in.
+// Anyone else gets the answer to an unknown address, cookie or not: nothing
+// tells that the page exists (SPEC §47.4).
+func (h *Handler) noticeAgainPage(w http.ResponseWriter, r *http.Request) {
+	who := h.caller(r)
+	if who.Session == "" {
+		h.Fail(w, r, http.StatusNotFound)
+		return
+	}
+	sess, err := h.core.PortalSession(r.Context(), who)
+	switch {
+	case errors.Is(err, core.ErrSession), err == nil && sess.Step != "" && sess.Step != core.StepNotice:
+		h.Fail(w, r, http.StatusNotFound)
+		return
+	case err != nil:
+		h.refused(w, r, err)
+		return
+	}
+	h.replace(w, sess)
+	if sess.Step == core.StepNotice {
+		web.Redirect(w, pathNoticeStep)
+		return
+	}
+	p := h.newNotice(w, r, noticeAgain)
+	p.CSRF = who.CSRF
+	if err := h.loadNotice(r, who, &p); err != nil {
 		h.refused(w, r, err)
 		return
 	}
@@ -86,7 +115,7 @@ func (h *Handler) renderStep(w http.ResponseWriter, r *http.Request, who core.Ca
 	p := h.newNotice(w, r, noticeStep)
 	p.Back = pathNoticeStep
 	p.CSRF, p.Trusted = who.CSRF, sess.Trusted
-	if err := h.loadNotice(r, &p); err != nil {
+	if err := h.loadNotice(r, who, &p); err != nil {
 		h.refused(w, r, err)
 		return
 	}
@@ -130,10 +159,16 @@ func (h *Handler) linkNotice(w http.ResponseWriter, r *http.Request, lp linkPage
 func (h *Handler) pairNotice(w http.ResponseWriter, r *http.Request, lp linkPage, kind string, refused func(error)) {
 	p := noticePage{page: lp.page, Kind: kind, Username: lp.Username, Code: lp.Code}
 	p.setTitle(p.T("portal.notice.title"))
-	if err := h.loadNotice(r, &p); err != nil {
+	purpose := core.LinkPassword
+	if kind == noticeAppLink {
+		purpose = core.LinkTOTP
+	}
+	n, err := h.core.PortalLinkNoticeText(r.Context(), h.anonymous(r), purpose, lp.Username, lp.Code, p.Lang)
+	if err != nil {
 		refused(err)
 		return
 	}
+	p.show(&n)
 	h.render.Render(w, http.StatusOK, "notice", p)
 }
 

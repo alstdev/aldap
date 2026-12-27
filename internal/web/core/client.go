@@ -172,7 +172,7 @@ var codeErrors = map[string]error{
 	"step_up_required": ErrStepUp, "invalid_code": ErrCode, "code_required": ErrCodeRequired, "invalid_link": ErrLink,
 	"csrf_failed": ErrCSRF, "store_locked": ErrStoreLocked, "policy": ErrPolicy,
 	"notice_required": ErrNoticeRequired, "notice_changed": ErrNoticeChanged, "unchanged": ErrUnchanged,
-	"controller_required": ErrControllerRequired, "request_open": ErrRequestOpen, "request_closed": ErrRequestClosed,
+	"notice_incomplete": ErrNoticeIncomplete, "request_open": ErrRequestOpen, "request_closed": ErrRequestClosed,
 	"no_copy": ErrNoCopy, "breach_closed": ErrBreachClosed, "link_step": ErrStep, "totp_required": ErrTOTPRequired,
 	"service_refused": ErrStopped, "not_allowed": ErrNotAllowed, "restore_by_admin": ErrRestoreByAdmin, "no_totp": ErrNoTOTP,
 	"no_session_key": ErrSessionKey, "old_cookie": ErrOldCookie, "challenge_invalid": ErrChallenge,

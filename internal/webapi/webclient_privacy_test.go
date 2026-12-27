@@ -43,10 +43,8 @@ func TestWebClient_PrivacyContract(t *testing.T) {
 	if err != nil || info.Notice != 1 {
 		t.Fatalf("info: %+v %v", info, err)
 	}
-	notice, err := pc.PortalNotice(ctx, who, "uk")
-	v, _ := p.NoticeVersion()
-	if want := (Notice{Version: 1, Published: v.Published, Doc: v.Doc("uk")}); err != nil || !reflect.DeepEqual(generic(t, notice), generic(t, want)) {
-		t.Fatalf("notice: %+v %v", notice, err)
+	if _, err := pc.PortalNotice(ctx, who, "uk"); !errors.Is(err, core.ErrSession) {
+		t.Fatalf("the notice without a session: %v", err)
 	}
 	l, err := pc.PortalLogin(ctx, who, "uma", umaPass, "", "")
 	if err != nil || l.Step != core.StepNotice {
@@ -54,6 +52,11 @@ func TestWebClient_PrivacyContract(t *testing.T) {
 	}
 	signed := who
 	signed.Session, signed.CSRF = l.Session, l.CSRF
+	v, _ := p.NoticeVersion()
+	want := generic(t, Notice{Version: 1, Published: v.Published, Doc: v.Doc("uk")})
+	if notice, err := pc.PortalNotice(ctx, signed, "uk"); err != nil || !reflect.DeepEqual(generic(t, notice), want) {
+		t.Fatalf("notice: %+v %v", notice, err)
+	}
 	if _, err := pc.PortalNoticeAck(ctx, signed, 2); !errors.Is(err, core.ErrNoticeChanged) {
 		t.Errorf("another version: %v", err)
 	}
@@ -69,6 +72,12 @@ func TestWebClient_PrivacyContract(t *testing.T) {
 	}
 	if err := pc.PortalLinkPassword(ctx, who, "wendy", linkCode, newPass, ""); !errors.Is(err, core.ErrNoticeRequired) {
 		t.Errorf("password before the notice: %v", err)
+	}
+	if notice, err := pc.PortalLinkNoticeText(ctx, who, core.LinkPassword, "wendy", linkCode, "uk"); err != nil || !reflect.DeepEqual(generic(t, notice), want) {
+		t.Errorf("the notice of a link: %+v %v", notice, err)
+	}
+	if _, err := pc.PortalLinkNoticeText(ctx, who, core.LinkPassword, "wendy", "ZZZZ-ZZZZ-ZZZZ", "uk"); !errors.Is(err, core.ErrLink) {
+		t.Errorf("the notice of a wrong link: %v", err)
 	}
 	if err := pc.PortalLinkNotice(ctx, who, core.LinkPassword, "wendy", linkCode, 1); err != nil {
 		t.Fatalf("link notice: %v", err)
@@ -113,6 +122,32 @@ func TestWebClient_PrivacyContract(t *testing.T) {
 	}
 	if _, err := ac.AdminAcknowledgements(ctx, who, 1, "", "000000"); !errors.Is(err, core.ErrCode) {
 		t.Errorf("export with a wrong code: %v", err)
+	}
+	list, err := ac.AdminNoticeUnread(ctx, who, 1)
+	sample, _ := p.NoticeUnread(ctx, 0, DefaultPerPage)
+	sample.Page, sample.PerPage = 1, DefaultPerPage
+	if err != nil || !reflect.DeepEqual(generic(t, list), generic(t, sample)) || len(list.Items) != len(unread) {
+		t.Errorf("unread: %+v %v", list, err)
+	}
+	e.clk.add(31 * time.Second)
+	if data, err := ac.AdminNoticeUnreadCSV(ctx, who, e.code()); err != nil || !strings.HasPrefix(string(data), "account,name") {
+		t.Errorf("export of the unread: %q %v", data, err)
+	}
+	if _, err := ac.AdminNoticeUnreadCSV(ctx, who, "000000"); !errors.Is(err, core.ErrCode) {
+		t.Errorf("export of the unread with a wrong code: %v", err)
+	}
+	if now, err := ac.AdminNoticeCurrent(ctx, who, "uk"); err != nil || now.Version != 2 || now.Doc.Lang != "uk" {
+		t.Errorf("the version to print: %+v %v", now, err)
+	}
+	if data, err := ac.AdminNoticeFile(ctx, who, "uk"); err != nil || !strings.Contains(string(data), `<html lang="uk">`) {
+		t.Errorf("the file: %q %v", data, err)
+	}
+	p.mu.Lock()
+	p.missing = []string{privacy.MissingAddress}
+	p.mu.Unlock()
+	e.clk.add(31 * time.Second)
+	if _, err := ac.AdminNoticePublish(ctx, who, 3, e.code()); !errors.Is(err, core.ErrNoticeIncomplete) {
+		t.Errorf("publish without the address: %v", err)
 	}
 }
 

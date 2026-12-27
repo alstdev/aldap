@@ -169,6 +169,8 @@ or adds a row with the reason.
 |---|---|---|---|---|---|
 | Pages of the section | — | — | `GET /privacy` | — | A page of links to the pages of the section, each of which is a row here; the CLI lists its commands in `help` |
 | The notice: state and preview | 1 | `GET /v1/privacy/notice`, `GET /v1/web/admin/privacy/notice` | `GET /privacy/notice`, `GET /privacy/notice/preview` | `privacy notice` | — |
+| The notice: print or save the version in force | 1 | `GET /v1/privacy/notice/file`, `GET /v1/web/admin/privacy/notice/current`, `GET /v1/web/admin/privacy/notice/file` | `GET /privacy/notice/print`, `GET /privacy/notice/file` | `privacy notice file` | — |
+| Who has not read the notice | 1 | `GET /v1/privacy/notice/unread`, `GET /v1/web/admin/privacy/notice/unread`, `POST /v1/web/admin/privacy/notice/unread` | `GET /privacy/notice/unread`, `POST /privacy/notice/unread` | `privacy notice unread` | — |
 | The notice: keep the draft | 1 | `PUT /v1/privacy/notice`, `PUT /v1/web/admin/privacy/notice` | `POST /privacy/notice/draft` | `privacy notice draft` | — |
 | The notice: publish | 1 | `POST /v1/privacy/notice/publish`, `POST /v1/web/admin/privacy/notice/publish` | `POST /privacy/notice/publish` | `privacy notice publish` | — |
 | Export the acknowledgements | 1 | `GET /v1/privacy/acknowledgements`, `POST /v1/web/admin/privacy/acknowledgements` | `POST /privacy/notice/acknowledgements` | `privacy acknowledgements` | — |
@@ -209,7 +211,7 @@ have no such actions.
 | Sign-in and session of a person | — | `GET /v1/web/portal/info`, `POST /v1/web/portal/login`, `POST /v1/web/portal/login/code`, `GET /v1/web/portal/session`, `POST /v1/web/portal/session/challenge`, `POST /v1/web/portal/logout` | — | — | One's own account: the user page only |
 | Connect 2FA after a sign-in with the password of the directory in the window of `[web.portal] self_enroll_until` | — | `POST /v1/web/portal/login/totp/start`, `POST /v1/web/portal/login/totp/confirm` | — | — | One's own account: the user page only |
 | Connect 2FA by a link with the password of the directory | — | `POST /v1/web/portal/totp-link/check`, `POST /v1/web/portal/totp-link/start`, `POST /v1/web/portal/totp-link/confirm` | — | — | One's own account: the user page only |
-| Set a password by a link | — | `POST /v1/web/portal/link/check`, `POST /v1/web/portal/link/notice`, `POST /v1/web/portal/link/password` | — | — | One's own account: the user page only |
+| Set a password by a link | — | `POST /v1/web/portal/link/check`, `POST /v1/web/portal/link/notice/text`, `POST /v1/web/portal/link/notice`, `POST /v1/web/portal/link/password` | — | — | One's own account: the user page only |
 | The notice: read and acknowledge | — | `GET /v1/web/portal/notice`, `POST /v1/web/portal/notice` | — | — | One's own account: the user page only |
 | One's own account, password, 2FA, keys and details | — | `GET /v1/web/portal/account`, `POST /v1/web/portal/password/set`, `POST /v1/web/portal/password/change`, `POST /v1/web/portal/totp/start`, `POST /v1/web/portal/totp/confirm`, `POST /v1/web/portal/totp/merged`, `POST /v1/web/portal/keys`, `POST /v1/web/portal/keys/remove`, `POST /v1/web/portal/details` | — | — | One's own account: the user page only |
 | One's own open sessions of the user page: see them, end one or all the others (SPEC §42.14) | — | `GET /v1/web/portal/account`, `POST /v1/web/portal/sessions/end` | — | — | One's own account: the user page only |

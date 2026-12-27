@@ -268,23 +268,29 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
   `intro`, `where`, `abroad`, each with `uk` and `en`), `current` (the version in force: `version`,
   `published`, `by`; absent before the first one), `next` (the number of the next version), `stale`
   and `reasons` (why the version in force no longer matches the settings or the draft),
-  `no_controller` (the notice would name no data controller), `read` and `people` (how many people
-  acknowledged the version in force, out of how many; `-1` when unknown) and `preview` (the next
-  version per language).
+  `missing` (the settings the notice needs and does not have: `controller_name`,
+  `controller_address`, `contact`), `read` and `people` (how many people acknowledged the version in
+  force, out of how many; `-1` when unknown) and `preview` (the next version per language).
 - `PUT /v1/privacy/notice` saves the draft (each text at most 4000 characters, no control
   characters except line breaks; `400 bad_request` otherwise) and answers the state.
 - `POST /v1/privacy/notice/publish` with `{"version": <next>}` publishes the next version and
   answers it (`201`). `409 notice_changed`: another version was published since `next` was read;
-  `409 unchanged`: nothing changed since the version in force; `409 controller_required`: neither
-  `privacy.controller_name` nor the name of the organisation is set, so the notice would name no
-  data controller. Versions are never changed or deleted.
+  `409 unchanged`: nothing changed since the version in force; `409 notice_incomplete`: the name of
+  the data controller (`privacy.controller_name` or the name of the organisation), its registered
+  address (`privacy.controller_address`) or the contact (`privacy.contact`) is not set, and the
+  message names what is missing. Versions are never changed or deleted.
+- `GET /v1/privacy/notice/file?lang=uk|en` answers the version in force as `text/html`, a complete
+  document to print or to keep; `404 no_notice` before the first version.
+- `GET /v1/privacy/notice/unread` answers `text/csv` with `account` and `name` of the people who can
+  sign in to the user page and have not read the version in force (`Cache-Control: no-store`); `404
+  no_notice` before the first version. The export is in the log of actions with personal data.
 - `GET /v1/privacy/acknowledgements?version=N` or `?account=NAME` (one of them, `400 bad_request`
   otherwise) answers `text/csv` with `account`, `version`, `acknowledged_at` per record
   (`Cache-Control: no-store`); `404 not_found` for an unknown version or account.
 - `GET /v1/privacy/settings` answers `configured` (the values of the configuration file), `stored`
   (the values kept in `vault.db`), `effective` (the values in force) and `ranges` (the bounds of
   every number). `PUT /v1/privacy/settings` takes the full set of stored values
-  (`controller_name`, `contact`, `days` keyed as in `[privacy]`); a key that is absent falls back to
+  (`controller_name`, `controller_address`, `contact`, `days` keyed as in `[privacy]`); a key that is absent falls back to
   the configuration file, an empty body removes every stored value. A value out of its bounds is
   `400 bad_request`. A change is the event `settings_changed` with the names of the keys.
 - `GET /v1/privacy/requests?state=open|closed` (default `open`) answers `items` and the counts

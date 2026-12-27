@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -128,6 +129,9 @@ func (d *daemon) copyData(_ context.Context, v *vaultState, r *privacy.Request) 
 		out.Blocks = append(out.Blocks, blk)
 	}
 	out.Inactivity = d.copyInactivity(v, r.Key)
+	if err := d.copyUse(v, r.Key, &out); err != nil {
+		return privacy.CopyData{}, err
+	}
 	if out.TOTP, err = v.twofa.TOTPEnrolled(r.Key); err != nil {
 		return privacy.CopyData{}, vaultAPIError(err)
 	}
@@ -152,6 +156,44 @@ func (d *daemon) copyData(_ context.Context, v *vaultState, r *privacy.Request) 
 		}
 	}
 	return out, nil
+}
+
+// copyUse adds when the account and its applications were last used, and
+// what is kept of an administrator.
+func (d *daemon) copyUse(v *vaultState, key string, out *privacy.CopyData) error {
+	m, ok, err := v.activity.Get(key)
+	if err != nil {
+		return vaultAPIError(err)
+	}
+	if ok {
+		out.LastAction = &m.Last
+	}
+	binds, err := v.inactive.BindsOf(key)
+	if err != nil {
+		return vaultAPIError(err)
+	}
+	for _, name := range slices.Sorted(maps.Keys(binds)) {
+		app := name
+		if p := d.cfg.Profiles[name]; p != nil && p.Title != "" {
+			app = p.Title
+		}
+		out.AppUses = append(out.AppUses, privacy.CopyAppUse{App: app, Last: binds[name]})
+	}
+	admins, err := v.selection()
+	if err != nil {
+		return vaultAPIError(err)
+	}
+	if i := slices.IndexFunc(admins, func(a dirstate.Admin) bool { return a.Account.Key() == key }); i >= 0 {
+		out.Role = admins[i].Role
+	}
+	t, ok, err := v.twofa.ConsolePasswordSetAt(key)
+	if err != nil {
+		return vaultAPIError(err)
+	}
+	if ok {
+		out.ConsolePasswordSet = &t
+	}
+	return nil
 }
 
 // maxCopyValues bounds the changes of data in a copy.

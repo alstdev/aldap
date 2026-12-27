@@ -3348,7 +3348,9 @@ var PrivacyRanges = []PrivacyRange{
 // Bounds of the texts of [privacy] in characters.
 const (
 	MaxControllerName = 128
-	MaxPrivacyContact = 256
+	// MaxControllerAddress bounds privacy.controller_address.
+	MaxControllerAddress = 256
+	MaxPrivacyContact    = 256
 )
 
 // Number returns the value of a number key of PrivacyRanges.
@@ -3398,6 +3400,9 @@ func (p *Privacy) validate(path string, rep *Report) {
 	}
 	if err := CheckPrivacyText(p.ControllerName, MaxControllerName); err != nil {
 		rep.errorf(path+".controller_name", "%v", err)
+	}
+	if err := CheckPrivacyText(p.ControllerAddress, MaxControllerAddress); err != nil {
+		rep.errorf(path+".controller_address", "%v", err)
 	}
 	if err := CheckPrivacyText(p.Contact, MaxPrivacyContact); err != nil {
 		rep.errorf(path+".contact", "%v", err)
@@ -3918,10 +3923,10 @@ func (p *WebPortal) SelfEnrollFrom(addr netip.Addr) bool {
 	return false
 }
 
-// WebMaxTermsURL bounds the address of the terms of use.
+// WebMaxTermsURL bounds the address of the rules of use.
 const WebMaxTermsURL = 2048
 
-// CheckTermsURL checks the address of the terms of use of the user page
+// CheckTermsURL checks the address of the rules of use of the user page
 // (SPEC §22.1): an https address with a host and no user, at most
 // WebMaxTermsURL bytes, without spaces or control characters. A path, a
 // query and a fragment are allowed.

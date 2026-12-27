@@ -24,6 +24,8 @@ const (
 	CheckRequests   = "requests"
 	CheckBackup     = "backup"
 	CheckBreaches   = "breaches"
+	CheckRecipients = "recipients"
+	CheckRead       = "notice_read"
 	CheckLogs       = "security_logs"
 )
 
@@ -44,12 +46,6 @@ const (
 	StateAction = "action"
 	// StateUnmarked: the administrator has not confirmed it yet.
 	StateUnmarked = "unmarked"
-)
-
-// Missing values of the item CheckController.
-const (
-	MissingController = "controller_name"
-	MissingContact    = "contact"
 )
 
 // keyBackupMark keeps the mark of the administrator that the store is
@@ -79,9 +75,9 @@ type ComplianceItem struct {
 	State string `json:"state"`
 	// Missing names the values not set (CheckController).
 	Missing []string `json:"missing,omitempty"`
-	// Published tells whether a version of the notice is published and
-	// Reasons why it is out of date (CheckNotice); Reasons also tells what
-	// the logs lack (CheckLogs).
+	// Published tells whether a version of the notice is published
+	// (CheckNotice, CheckRead) and Reasons why it is out of date
+	// (CheckNotice); Reasons also tells what the logs lack (CheckLogs).
 	Published bool     `json:"published,omitempty"`
 	Reasons   []string `json:"reasons,omitempty"`
 	// Terms are the retention terms in force, in days (CheckTerms).
@@ -101,6 +97,11 @@ type ComplianceItem struct {
 	// Overdue counts the open breaches whose countdown ended
 	// (CheckBreaches).
 	Overdue int `json:"overdue,omitempty"`
+	// Closed counts the recipients that get nothing for want of a place
+	// (CheckRecipients), Unread the people with access who have not read the
+	// version in force (CheckRead).
+	Closed int `json:"closed,omitempty"`
+	Unread int `json:"unread,omitempty"`
 }
 
 // ComplianceBasis is what the page takes from outside the section.
@@ -114,6 +115,10 @@ type ComplianceBasis struct {
 	// ShortLogs tells that the events are kept for less than a year,
 	// Forwarded that they go to another system too.
 	ShortLogs, Forwarded bool
+	// Closed counts the recipients of data without a place (SPEC §47.5).
+	Closed int
+	// Readers are the people with access.
+	Readers []Reader
 }
 
 // BackupState is what the compliance page takes of the scheduled copies
@@ -137,18 +142,11 @@ func (s *Service) Compliance(ctx context.Context, cb ComplianceBasis) ([]Complia
 	if err != nil {
 		return nil, err
 	}
-	out := make([]ComplianceItem, 0, 9)
+	out := make([]ComplianceItem, 0, 11)
 
-	it := ComplianceItem{ID: CheckController}
-	if notice.NoController {
-		it.Missing = append(it.Missing, MissingController)
-	}
-	if t.Contact == "" {
-		it.Missing = append(it.Missing, MissingContact)
-	}
-	out = append(out, gap(it, len(it.Missing) > 0))
+	out = append(out, gap(ComplianceItem{ID: CheckController, Missing: notice.Missing}, len(notice.Missing) > 0))
 
-	it = ComplianceItem{ID: CheckNotice, Published: notice.Current != nil, Reasons: notice.Reasons}
+	it := ComplianceItem{ID: CheckNotice, Published: notice.Current != nil, Reasons: notice.Reasons}
 	out = append(out, gap(it, notice.Current == nil || notice.Stale))
 
 	out = append(out, ComplianceItem{ID: CheckTerms, State: StateDone, Terms: map[string]int{
@@ -209,7 +207,13 @@ func (s *Service) Compliance(ctx context.Context, cb ComplianceBasis) ([]Complia
 			it.Overdue++
 		}
 	}
-	out = append(out, gap(it, it.Overdue > 0))
+	out = append(out, gap(it, it.Overdue > 0), gap(ComplianceItem{ID: CheckRecipients, Closed: cb.Closed}, cb.Closed > 0))
+
+	unread, err := s.Unread(cb.Readers)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, gap(ComplianceItem{ID: CheckRead, Published: notice.Current != nil, Unread: len(unread)}, notice.Current == nil || len(unread) > 0))
 
 	it = ComplianceItem{ID: CheckLogs}
 	if cb.ShortLogs {

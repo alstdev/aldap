@@ -80,6 +80,8 @@ const (
 	CheckRequests   = "requests"
 	CheckBackup     = "backup"
 	CheckBreaches   = "breaches"
+	CheckRecipients = "recipients"
+	CheckRead       = "notice_read"
 	CheckLogs       = "security_logs"
 )
 
@@ -93,6 +95,7 @@ const (
 // Missing settings of the controller item.
 const (
 	MissingController = "controller_name"
+	MissingAddress    = "controller_address"
 	MissingContact    = "contact"
 )
 
@@ -133,6 +136,10 @@ type ComplianceItem struct {
 	Scheduled  bool       `json:"scheduled,omitempty"`
 	LastBackup *time.Time `json:"last_backup,omitempty"`
 	Overdue    int        `json:"overdue,omitempty"`
+	// Closed counts the recipients without a place, which get nothing; Unread
+	// the people who have not read the notice in force.
+	Closed int `json:"closed,omitempty"`
+	Unread int `json:"unread,omitempty"`
 }
 
 // Compliance is the compliance page.

@@ -146,7 +146,8 @@ type DirectoryPosix struct {
 // Privacy holds [privacy] (SPEC §27, §29.4).
 type Privacy struct {
 	ControllerName     string  `toml:"controller_name" doc:"Name of the organization that processes the data of people, shown in the data processing notice (at most 128 characters). Empty: the organization name of the user page."`
-	Contact            string  `toml:"contact" doc:"E-mail address or phone for the requests and questions of people about their data, shown in the notice (at most 256 characters)."`
+	ControllerAddress  string  `toml:"controller_address" doc:"Legal address of that organization, shown in the data processing notice (at most 256 characters). No version of the notice is published without a name, an address and a contact; a published one stays in force."`
+	Contact            string  `toml:"contact" doc:"E-mail address (recommended) or phone for the requests and questions of people about their data, shown in the notice (at most 256 characters). No version of the notice is published without it."`
 	GraceDays          int     `toml:"grace_days" doc:"Days (7-90) an account that lost access, and a user or group marked for deletion, keep all their data and can be restored whole."`
 	AnonymiseAfterDays int     `toml:"anonymise_after_days" doc:"Days (90-3650) after an account lost access before everything that identifies the person is deleted from it."`
 	CopyAvailableDays  int     `toml:"copy_available_days" doc:"Days (1-30) a prepared copy of data stays available to the person."`
@@ -414,7 +415,7 @@ type WebPortal struct {
 	OrgName         string   `toml:"org_name" doc:"Name of the organization shown on the user page (at most 128 characters)."`
 	SupportContacts string   `toml:"support_contacts" doc:"Whom a user asks for help, shown on the user page (at most 512 characters; line breaks allowed)."`
 	BaseURL         string   `toml:"base_url" doc:"Address of the user page as people open it: https://host or https://host:port. When set, a created link for setting a password or connecting 2FA is given as a full address; without it, as its code alone."`
-	TermsURL        string   `toml:"terms_url" doc:"Address of the terms of use, linked at the bottom of the user page (https:// only, at most 2048 characters). Without it the page has no such link."`
+	TermsURL        string   `toml:"terms_url" doc:"Address of the rules of use, linked at the bottom of the user page (https:// only, at most 2048 characters). Without it the page has no such link."`
 	// Password is which password opens the page for a person without a role
 	// in the console (SPEC §35.7): PortalPasswordAldap or
 	// PortalPasswordDirectory.
@@ -518,7 +519,7 @@ type WebAdmin struct {
 	// change (SPEC §32.11); without them it only shows. ConsoleListen are
 	// the addresses an application created in the console may listen on.
 	ConsoleApps     bool     `toml:"console_apps" doc:"The console may create applications; they are kept in the store and apply only while this is true (needs [store])."`
-	ConsoleEdit     []string `toml:"console_edit" doc:"Groups of settings the console may change: portal (organization name, header subtitle, IT contacts, terms of use), policy (password rules), generator (password generator), link (lifetime of links), privacy (data controller, contact, terms of keeping data, texts of the data processing notice). A value of another group saved in the console earlier does not apply."`
+	ConsoleEdit     []string `toml:"console_edit" doc:"Groups of settings the console may change: portal (organization name, header subtitle, IT contacts, rules of use), policy (password rules), generator (password generator), link (lifetime of links), privacy (data controller, contact, terms of keeping data, texts of the data processing notice). A value of another group saved in the console earlier does not apply."`
 	ConsoleReadOnly bool     `toml:"console_read_only" doc:"The console only shows: it overrides console_apps, console_edit and profile.<name>.console, and no value saved in the console applies."`
 	ConsoleListen   []string `toml:"console_listen" doc:"Addresses (host:port) an application created in the console may listen on; each serves one application. Ports of the file are not offered."`
 

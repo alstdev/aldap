@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.118.0]
+- **Before the update, run `aldap check` of the new version on the settings in force: it names every application, receiver of events and token that gets no data after the update.**
+- **A version of the data processing notice needs the name of the controller, its registered address and the contact.** The address is a new setting, `privacy.controller_address`, in the file, in the console and in the CLI. The console, the CLI and the API name what is missing. The version published before stays in force and people sign in as before.
+- **The notice opens only after the sign-in to the user page**: `/notice` without it answers like a page that does not exist, and the link at the bottom is on the pages after the sign-in. The flow of a link for a password shows the notice as before.
+- The console prints or saves the version in force in Ukrainian and English for people who cannot sign in; `aldapctl privacy notice file` does the same.
+- **Who has not read the notice**: a page of the console with the address to send to people and an export with a 2FA code, and `aldapctl privacy notice unread`. Signing in to applications does not depend on it.
+- The notice also names the sign-in history and the events with their fields and term, the automated decisions (locks after wrong attempts and for inactivity) with the way to lift them, the date of the last use, and what is kept of administrators of the console. The purpose is «a record of the people who have access and their sign-in to work applications».
+- The copy of data also holds when the account and each application were last used, the role in the console and when the password of the console was set. The register of processing names the same data and the registered address.
+- «Compliance» has eleven items: the recipients of data, who has not read the notice, and the term and the copy of the logs are new.
+- The button under the notice is «Прочитано» in Ukrainian, and the link to the document of the organization at the bottom of the user page is «Rules of use» («Правила користування»). Records of who read a version before the update stay valid.
+- **What to check during the update:**
+  - set `privacy.controller_address` and `privacy.contact`, then publish the next version: «Compliance» shows the gap, and the notice is out of date because its text changed;
+  - everyone reads the new version at the next sign-in to the user page; print it for those who cannot sign in;
+  - a client of the API: the error `controller_required` is now `notice_incomplete`, and `no_controller` of the notice is `missing`, a list of keys.
+- `proxy` where the personal data section does not work does not change.
+
 ## [0.117.0]
 - **Before the update, run `aldap check` of the new version on the settings in force: it names every application, receiver of events and token that gets no data after the update.**
 - **Whoever gets data of people needs a place** where the personal data section works (`vault`, `standalone`, and `proxy` with 2FA of people): `data_location = "own"` for the servers of the organization, or the code of a country such as `"DE"`. A country outside the European Economic Area that is not a party to Convention No. 108 needs `transfer_basis`, the ground of the transfer. Data never goes to the Russian Federation or the Republic of Belarus.

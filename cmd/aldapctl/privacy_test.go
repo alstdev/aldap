@@ -52,6 +52,15 @@ func (p *cliPrivacy) Acknowledgements(ctx context.Context, version int, account 
 	return p.s.AcksCSV(ctx, privacy.AckFilter{Version: version, Account: account})
 }
 
+// cliReaders are the people of the tests who can open the user page.
+var cliReaders = []privacy.Reader{{Key: "key-koval", Account: "o.koval", Name: "Olena Koval"}, {Key: "key-adams", Account: "alice", Name: "Alice Adams"}}
+
+func (p *cliPrivacy) NoticeUnreadCSV(ctx context.Context) ([]byte, int, error) {
+	return p.s.UnreadCSV(ctx, cliReaders)
+}
+
+func (p *cliPrivacy) NoticeFile(lang string) ([]byte, int, error) { return p.s.NoticeFile(lang) }
+
 func (p *cliPrivacy) PrivacySettings() (api.PrivacySettings, error) {
 	stored, err := p.s.TermsOverride()
 	return api.NewPrivacySettings(p.cfg, stored, true), err
@@ -111,7 +120,8 @@ func (p *cliPrivacy) CopyFile(ctx context.Context, id, by string) ([]byte, error
 }
 
 // newPrivacyAPI is the real API with the personal data section of a core
-// in standalone; org is the name of the organization of the user page.
+// in standalone; org is the name of the organization of the user page. With
+// a name the notice has the address and the contact it needs as well.
 func newPrivacyAPI(t *testing.T, org string) (*realAPI, *cliPrivacy) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "store")
@@ -137,6 +147,9 @@ func newPrivacyAPI(t *testing.T, org string) (*realAPI, *cliPrivacy) {
 		t.Fatal(err)
 	}
 	p := &cliPrivacy{cfg: config.DefaultPrivacy(), org: org}
+	if org != "" {
+		p.cfg.ControllerAddress, p.cfg.Contact = "1 Example Street, Kyiv", "privacy@example.org"
+	}
 	basis := func(context.Context) (privacy.Basis, error) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -208,6 +221,18 @@ func TestPrivacyCommands(t *testing.T) {
 		if out := run(exitError, "privacy", "notice", "publish", "--yes"); !strings.Contains(out, "nothing to publish") {
 			t.Errorf("%s: publish of an unchanged notice: %s", name, out)
 		}
+		if out := run(0, "privacy", "notice", "unread"); !strings.Contains(out, "alice,Alice Adams") || strings.Contains(out, "o.koval") {
+			t.Errorf("%s: who has not read: %s", name, out)
+		}
+		if out := run(exitUsage, "privacy", "notice", "file"); !strings.Contains(out, "--lang en or uk") {
+			t.Errorf("%s: the page to print without a language: %s", name, out)
+		}
+		for lang, want := range map[string]string{"en": "Data processing notice", "uk": "Повідомлення про обробку даних"} {
+			if out := run(0, "privacy", "notice", "file", "--lang", lang); !strings.Contains(out, `<html lang="`+lang+`">`) || !strings.Contains(out, want) ||
+				!strings.Contains(out, "1 Example Street, Kyiv") {
+				t.Errorf("%s: the page to print in %s: %.300s", name, lang, out)
+			}
+		}
 		if out := run(exitUsage, "privacy", "acknowledgements"); !strings.Contains(out, "give --version N or --user NAME") {
 			t.Errorf("%s: export without a filter: %s", name, out)
 		}
@@ -233,19 +258,39 @@ func TestPrivacyCommands(t *testing.T) {
 	}
 }
 
-// TestPrivacyCommands_NoController: without a controller name and an
-// organization name the notice is not published, and the CLI says what
-// to set.
-func TestPrivacyCommands_NoController(t *testing.T) {
+// TestPrivacyCommands_Incomplete: a notice that would not say who processes
+// the data is not published, and the CLI names what to set; the commands
+// that set it are enough (SPEC §47.4).
+func TestPrivacyCommands_Incomplete(t *testing.T) {
 	r, _ := newPrivacyAPI(t, "")
 	conn := r.conns(t)["ipc"]
 	res := runApp(t, "", false, append(conn, "privacy", "notice")...)
-	if res.code != 0 || !strings.Contains(res.stdout, "data controller: not named") {
+	if res.code != 0 || !strings.Contains(res.stdout, "set privacy.controller_name, privacy.controller_address, privacy.contact before publishing") {
 		t.Fatalf("notice: %d %s %s", res.code, res.stdout, res.stderr)
 	}
 	res = runApp(t, "", false, append(conn, "privacy", "notice", "publish", "--yes")...)
-	if res.code != exitError || !strings.Contains(res.stderr, "names no data controller") {
+	if res.code != exitError || !strings.Contains(res.stderr, "set privacy.controller_name, privacy.controller_address, privacy.contact") {
 		t.Errorf("publish: %d %s %s", res.code, res.stdout, res.stderr)
+	}
+	for _, args := range [][]string{
+		{"privacy", "notice", "unread"}, {"privacy", "notice", "file", "--lang", "en"},
+	} {
+		if res := runApp(t, "", false, append(append([]string{}, conn...), args...)...); res.code != exitError || !strings.Contains(res.stderr, "no version") {
+			t.Errorf("%v without a version: %d %s %s", args, res.code, res.stdout, res.stderr)
+		}
+	}
+	res = runApp(t, "", false, append(append([]string{}, conn...), "privacy", "settings", "set", "--set", "controller_name=Example Org",
+		"--set", "controller_address=1 Example Street, Kyiv", "--set", "contact=privacy@example.org", "--yes")...)
+	if res.code != 0 || !strings.Contains(res.stdout, "1 Example Street, Kyiv") {
+		t.Fatalf("settings: %d %s %s", res.code, res.stdout, res.stderr)
+	}
+	if res = runApp(t, "", false, append(append([]string{}, conn...), "privacy", "notice", "publish", "--yes")...); res.code != 0 {
+		t.Errorf("publish with everything set: %d %s %s", res.code, res.stdout, res.stderr)
+	}
+	// An empty value goes back to the configuration, which has none.
+	res = runApp(t, "", false, append(append([]string{}, conn...), "privacy", "settings", "set", "--set", "controller_address=", "--yes")...)
+	if res.code != 0 || strings.Contains(res.stdout, "1 Example Street") {
+		t.Errorf("the address cleared: %d %s %s", res.code, res.stdout, res.stderr)
 	}
 }
 

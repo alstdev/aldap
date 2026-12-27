@@ -31,6 +31,7 @@ func TestStage30f_Standalone(t *testing.T) {
 	p := startOwnPanelWith(t, `
 [privacy]
 controller_name = "Example Org"
+controller_address = "1 Example Street, Kyiv"
 contact = "privacy@example.org"
 `)
 	v := p.r.d.state.vault

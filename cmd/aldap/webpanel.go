@@ -1418,6 +1418,7 @@ func privacyDiff(a, b privacy.TermsOverride) []string {
 		}
 	}
 	text("controller_name", a.ControllerName, b.ControllerName)
+	text("controller_address", a.ControllerAddress, b.ControllerAddress)
 	text("contact", a.Contact, b.Contact)
 	for _, r := range config.PrivacyRanges {
 		x, okX := a.Days[r.Key]

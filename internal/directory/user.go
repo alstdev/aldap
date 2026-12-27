@@ -316,6 +316,21 @@ func (d *Directory) User(id string) (User, error) {
 	return v, nil
 }
 
+// ShownName is the name of a user for people: the display name, else the
+// common name; "" for an unknown one.
+func (d *Directory) ShownName(id string) string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	e, err := d.get(id, KindUser)
+	if err != nil {
+		return ""
+	}
+	if e.User.DisplayName != "" {
+		return e.User.DisplayName
+	}
+	return e.User.CN
+}
+
 // userView is the API form of e. The caller holds mu.
 func (d *Directory) userView(e *entry) User {
 	u := e.User

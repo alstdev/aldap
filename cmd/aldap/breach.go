@@ -104,7 +104,13 @@ func (c *controller) Compliance(ctx context.Context) (api.Compliance, error) {
 	}
 	cb := privacy.ComplianceBasis{RegisterBasis: rb, BreachedCheck: c.daemon().cfg.Vault.Policy.BreachedCheck != "off"}
 	cb.Forwarded = c.daemon().cfg.ForwardsEvents()
+	for _, r := range c.daemon().cfg.Recipients() {
+		if r.Problem != "" {
+			cb.Closed++
+		}
+	}
 	if v := c.daemon().state.vault; v != nil {
+		cb.Readers, _ = c.daemon().noticeReaders(v)
 		cb.Backup, cb.ShortLogs = v.bk.compliance(), v.signinDays() < config.DefaultSigninHistoryDays
 	}
 	items, err := p.Compliance(ctx, cb)

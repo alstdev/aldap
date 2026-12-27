@@ -27,6 +27,8 @@ const StepNotice = "notice"
 const (
 	ActionNoticeDraft = "notice_draft"
 	ActionAcksExport  = "acks_export"
+	// ActionUnreadExport: the people who have not read the notice in force.
+	ActionUnreadExport = "unread_export"
 )
 
 // ErrNoticeRequired refuses a password set with a link before the person
@@ -60,6 +62,15 @@ type Privacy interface {
 	// Acknowledgements exports the records of one version or of one
 	// person, named by the user name, as CSV with the number of rows.
 	Acknowledgements(ctx context.Context, version int, account string) ([]byte, int, error)
+	// NoticeUnread returns a page of the people with access who have not read
+	// the notice in force (SPEC §47.7).
+	NoticeUnread(ctx context.Context, offset, limit int) (NoticeUnread, error)
+	// NoticeUnreadCSV exports all of them as CSV with the number of rows;
+	// privacy.ErrNoNotice before the first version.
+	NoticeUnreadCSV(ctx context.Context) ([]byte, int, error)
+	// NoticeFile returns the version in force as an HTML file in lang with
+	// its number (SPEC §47.4).
+	NoticeFile(lang string) ([]byte, int, error)
 	// DataRequests lists the requests of one state (api.RequestsOpen or
 	// api.RequestsClosed).
 	DataRequests(ctx context.Context, state string) (api.DataRequests, error)
@@ -124,12 +135,41 @@ type Notice struct {
 	Doc       privacy.Doc `json:"doc"`
 }
 
+// NoticeUnread is a page of the people with access who have not read the
+// notice in force.
+type NoticeUnread struct {
+	// Version is the version in force; 0 before the first one, with nobody in
+	// the list.
+	Version int `json:"version,omitempty"`
+	// Items are the people of the page, Total all of them.
+	Items   []privacy.Reader `json:"items"`
+	Total   int              `json:"total"`
+	Page    int              `json:"page"`
+	PerPage int              `json:"per_page"`
+	// Outside counts the people with access who cannot sign in to the user
+	// page: they get the printed notice.
+	Outside int `json:"outside"`
+	// URL is the address of the user page, to send to people.
+	URL string `json:"url,omitempty"`
+}
+
 // NoticeAdmin is what the console shows of the notice.
 type NoticeAdmin = api.PrivacyNotice
 
 // NoticeAckRequest acknowledges a version of the notice.
 type NoticeAckRequest struct {
 	Version int `json:"version"`
+}
+
+// LinkNoticeTextRequest reads the notice on the way of a link of the user
+// page.
+type LinkNoticeTextRequest struct {
+	Username string `json:"username"`
+	Link     string `json:"link"`
+	// Purpose is password (also "") or totp.
+	Purpose string `json:"purpose,omitempty"`
+	// Lang is en or uk; another one reads as en.
+	Lang string `json:"lang,omitempty"`
 }
 
 // LinkNoticeRequest acknowledges the notice on the way of a link of the
@@ -205,8 +245,8 @@ func (s *Server) privacyError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "notice_changed", "another version of the notice is in force; read it again")
 	case errors.Is(err, privacy.ErrUnchanged):
 		writeError(w, http.StatusConflict, "unchanged", "the notice did not change since the version in force")
-	case errors.Is(err, privacy.ErrNoController):
-		writeError(w, http.StatusConflict, "controller_required", "set the name of the controller first")
+	case errors.Is(err, privacy.ErrIncomplete):
+		writeError(w, http.StatusConflict, "notice_incomplete", err.Error())
 	case errors.Is(err, privacy.ErrRequestOpen):
 		writeError(w, http.StatusConflict, "request_open", "a request of this type is already waiting for an answer")
 	case errors.Is(err, privacy.ErrRequestClosed):
@@ -221,16 +261,26 @@ func (s *Server) privacyError(w http.ResponseWriter, err error) {
 }
 
 // noticeLang is the language of a notice the page asks for.
-func noticeLang(r *http.Request) string {
-	if r.URL.Query().Get("lang") == privacy.LangUK {
+func noticeLang(lang string) string {
+	if lang == privacy.LangUK {
 		return privacy.LangUK
 	}
 	return privacy.LangEN
 }
 
-// handleNotice answers the version in force, without sign-in (SPEC
-// §27.2): the page /notice and the step of the sign-in read it.
-func (s *Server) handleNotice(w http.ResponseWriter, r *http.Request, _ *call) {
+// handleNotice answers the version in force to a person who signed in, also
+// while the notice is the step of the sign-in; nobody else reads it (SPEC
+// §47.4).
+func (s *Server) handleNotice(w http.ResponseWriter, r *http.Request, c *call) {
+	if c.sess.step != "" && c.sess.step != StepNotice {
+		writeError(w, http.StatusForbidden, "wrong_step", "the session does not open this call")
+		return
+	}
+	s.writeNotice(w, noticeLang(r.URL.Query().Get("lang")))
+}
+
+// writeNotice answers the version in force in lang.
+func (s *Server) writeNotice(w http.ResponseWriter, lang string) {
 	p, ok := s.privacyOn(w)
 	if !ok {
 		return
@@ -240,7 +290,7 @@ func (s *Server) handleNotice(w http.ResponseWriter, r *http.Request, _ *call) {
 		s.privacyError(w, err)
 		return
 	}
-	writeJSON(w, Notice{Version: v.N, Published: v.Published, Doc: v.Doc(noticeLang(r))})
+	writeJSON(w, Notice{Version: v.N, Published: v.Published, Doc: v.Doc(lang)})
 }
 
 // noticePending returns the version the account reads first; without the
@@ -297,8 +347,7 @@ func (s *Server) handleLinkNotice(w http.ResponseWriter, r *http.Request, c *cal
 	if !ok {
 		return
 	}
-	if req.Purpose != "" && req.Purpose != vault.PurposePassword && req.Purpose != vault.PurposeTOTP {
-		writeError(w, http.StatusBadRequest, "bad_request", "purpose is password or totp")
+	if !linkPurpose(w, req.Purpose) {
 		return
 	}
 	var ackErr error
@@ -319,6 +368,100 @@ func (s *Server) handleLinkNotice(w http.ResponseWriter, r *http.Request, c *cal
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// linkPurpose checks the purpose of a link; it writes the refusal.
+func linkPurpose(w http.ResponseWriter, purpose string) bool {
+	if purpose == "" || purpose == vault.PurposePassword || purpose == vault.PurposeTOTP {
+		return true
+	}
+	writeError(w, http.StatusBadRequest, "bad_request", "purpose is password or totp")
+	return false
+}
+
+// handleLinkNoticeText answers the version in force on the way of a link:
+// the name and the code of the link prove the person, as for the other steps
+// of the link, which stays valid.
+func (s *Server) handleLinkNoticeText(w http.ResponseWriter, r *http.Request, c *call) {
+	var req LinkNoticeTextRequest
+	if !decode(w, r, &req) || !linkPurpose(w, req.Purpose) {
+		return
+	}
+	if _, ok := s.linkStep(w, c, KindUser, s.o.Portal != nil, req.Username, s.linkCounter(c), func() error {
+		return s.checkLinkOf(r.Context(), req.Purpose, strings.TrimSpace(req.Username), req.Link)
+	}); ok {
+		s.writeNotice(w, noticeLang(req.Lang))
+	}
+}
+
+// handleNoticeCurrent answers the version in force to the console, for the
+// page to print.
+func (s *Server) handleNoticeCurrent(w http.ResponseWriter, r *http.Request, _ *call) {
+	s.writeNotice(w, noticeLang(r.URL.Query().Get("lang")))
+}
+
+// handleNoticeFile answers the version in force as an HTML file.
+func (s *Server) handleNoticeFile(w http.ResponseWriter, r *http.Request, _ *call) {
+	p, ok := s.privacyOn(w)
+	if !ok {
+		return
+	}
+	lang := noticeLang(r.URL.Query().Get("lang"))
+	out, n, err := p.NoticeFile(lang)
+	if err != nil {
+		s.privacyError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+privacy.NoticeFileName(n, lang)+`"`)
+	_, _ = w.Write(out) //nolint:errcheck // the client went away
+}
+
+// handleNoticeUnread lists the people with access who have not read the
+// notice in force.
+func (s *Server) handleNoticeUnread(w http.ResponseWriter, r *http.Request, _ *call) {
+	p, ok := s.privacyOn(w)
+	if !ok {
+		return
+	}
+	page, perPage, ok := pageParams(w, r)
+	if !ok {
+		return
+	}
+	out, err := p.NoticeUnread(r.Context(), (page-1)*perPage, perPage)
+	if err != nil {
+		s.privacyError(w, err)
+		return
+	}
+	out.Page, out.PerPage = page, perPage
+	writeJSON(w, out)
+}
+
+// handleNoticeUnreadExport exports all of them; it asks for a 2FA code every
+// time (SPEC §47.7).
+func (s *Server) handleNoticeUnreadExport(w http.ResponseWriter, r *http.Request, c *call) {
+	var req CodeRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	p, ok := s.privacyOn(w)
+	if !ok {
+		return
+	}
+	if !s.checkCode(w, c, req.Code, s.o.Now()) {
+		writeError(w, http.StatusForbidden, "invalid_code", "the code was not accepted")
+		return
+	}
+	out, _, err := p.NoticeUnreadCSV(r.Context())
+	if err != nil {
+		s.privacyError(w, err)
+		return
+	}
+	s.action(c, ActionUnreadExport, "notice")
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="notice-unread.csv"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(out) //nolint:errcheck // the client went away
 }
 
 func (s *Server) handleNoticeAdmin(w http.ResponseWriter, r *http.Request, _ *call) {

@@ -67,6 +67,15 @@ type CopyData struct {
 	// Inactivity is the lock for inactivity of the account and of its
 	// access to applications (SPEC §34.5): set or coming, with the date.
 	Inactivity []CopyInactive
+	// LastAction is the last action with the account, nil when none is
+	// noted; AppUses are the last sign-ins to applications (SPEC §32.3,
+	// §34.2).
+	LastAction *time.Time
+	AppUses    []CopyAppUse
+	// Role is the role in the administrator console, "" for none;
+	// ConsolePasswordSet is when the password of the console was set.
+	Role               string
+	ConsolePasswordSet *time.Time
 	// PasswordSet is when the own password was set; nil without one.
 	PasswordSet *time.Time
 	// TOTP tells that an authenticator app is connected.
@@ -159,6 +168,13 @@ type CopyAppPassword struct {
 	Set time.Time
 	// Last is the last sign-in with it; nil before the first.
 	Last *time.Time
+}
+
+// CopyAppUse is the last sign-in to an application.
+type CopyAppUse struct {
+	// App is the name of the application for people.
+	App  string
+	Last time.Time
 }
 
 // CopyBlock is a block of the account.

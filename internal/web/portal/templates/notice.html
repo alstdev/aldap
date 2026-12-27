@@ -13,9 +13,9 @@
 <input type="hidden" name="version" value="{{.Version}}">
 <button class="btn btn-wide" type="submit">{{.T "portal.notice.read"}}</button>
 </form>
-<form class="single-form" method="post" action="/sign-out">
+<form class="top-form" method="post" action="/sign-out">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<button class="btn-plain btn-wide" type="submit">{{.T "portal.notice.sign_out"}}</button>
+<button class="link" type="submit">{{.T "portal.notice.sign_out"}}</button>
 </form>
 {{else if eq .Kind "link"}}<form class="single-form" method="post" action="/set-password/notice" data-once>
 <input type="hidden" name="csrf" value="{{.FormToken}}">
@@ -33,4 +33,5 @@
 <button class="btn btn-wide" type="submit">{{.T "portal.notice.read"}}</button>
 <span class="lead">{{.T "portal.notice.next_app"}}</span>
 </form>
+{{else}}<a class="link link-start" href="/">{{.T "portal.back"}}</a>
 {{end}}</main>{{template "foot" .}}{{end}}

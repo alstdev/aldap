@@ -239,6 +239,12 @@ func TestStage38f_TwoDirectories_OnePerson(t *testing.T) {
 			extra := newStoreKeys(t).fileTOML() + secondUpstream(two.dc.URL())
 			r := startDaemonApp(t, extra, "auth = \"local\"\n"+replicaApp)
 			d := &twoDirs{running: r, two: two}
+			if same == "entry" {
+				// The entry has it from its creation: an entryUUID never
+				// changes, and another one under the same key is another person.
+				d.setDirAttr(t, bobDN, "entryUUID", entry)
+				two.setDirAttr(t, bobDN, "entryUUID", entry)
+			}
 			d.genericUsers(t, nil)
 			two.genericUsers(t, nil)
 			if same == "server" {
@@ -248,8 +254,6 @@ func TestStage38f_TwoDirectories_OnePerson(t *testing.T) {
 				two.setDirAttr(t, bobDN, "uid", "bob.brown")
 				two.setDirAttr(t, bobDN, "sAMAccountName", "bob.brown")
 				two.setDirAttr(t, bobDN, "employeeNumber", bobKeyValue)
-				d.setDirAttr(t, bobDN, "entryUUID", entry)
-				two.setDirAttr(t, bobDN, "entryUUID", entry)
 			}
 			d.sync(t)
 			d.moved(t)

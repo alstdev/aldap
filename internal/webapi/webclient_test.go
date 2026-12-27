@@ -659,7 +659,8 @@ func TestWebClient_Bounds(t *testing.T) {
 		"length, least": {core.GeneratorMinLength, vault.MinGeneratorLength}, "length, most": {core.GeneratorMaxLength, vault.MaxGeneratorLength},
 		"org_name": {core.OrgNameMaxLen, vault.MaxOrgName}, "support_contacts": {core.SupportMaxLen, vault.MaxSupportContacts},
 		"controller_name": {core.ControllerNameMaxLen, config.MaxControllerName}, "privacy contact": {core.PrivacyContactMaxLen, config.MaxPrivacyContact},
-		"notice text": {core.NoticeTextMaxLen, privacy.MaxText},
+		"controller_address": {core.ControllerAddressMaxLen, config.MaxControllerAddress},
+		"notice text":        {core.NoticeTextMaxLen, privacy.MaxText},
 	} {
 		if pair[0] != pair[1] {
 			t.Errorf("%s: the panel has %d, the core %d", name, pair[0], pair[1])
@@ -671,8 +672,8 @@ func TestWebClient_Bounds(t *testing.T) {
 	if core.DecisionApprove != "approve" || core.DecisionReject != "reject" {
 		t.Error("the decisions differ")
 	}
-	reasons := []string{privacy.ReasonController, privacy.ReasonContact, privacy.ReasonFields, privacy.ReasonSource, privacy.ReasonRecipients,
-		privacy.ReasonGrace, privacy.ReasonAnonymise, privacy.ReasonChanges, privacy.ReasonBackups, privacy.ReasonBrowsers, privacy.ReasonValues, privacy.ReasonApprovals, privacy.ReasonText}
+	reasons := []string{privacy.ReasonController, privacy.ReasonAddress, privacy.ReasonContact, privacy.ReasonFields, privacy.ReasonSource, privacy.ReasonRecipients,
+		privacy.ReasonGrace, privacy.ReasonAnonymise, privacy.ReasonChanges, privacy.ReasonBackups, privacy.ReasonEvents, privacy.ReasonBrowsers, privacy.ReasonValues, privacy.ReasonLocks, privacy.ReasonApprovals, privacy.ReasonText}
 	if !slices.Equal(core.NoticeReasons, reasons) {
 		t.Errorf("the reasons of an out-of-date notice differ: %v, %v", core.NoticeReasons, reasons)
 	}

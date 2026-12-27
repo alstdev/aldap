@@ -87,7 +87,7 @@ addresses of its forms are left out. The values of the look are in `docs/portal-
 | `admin-settings-nt-hash.html` | Settings with the section of NT hashes (`vault`, `standalone`); of the editable sections only the first is shown |
 | `portal-new-password-required.html` | New password right after signing in, for a password that does not meet the password rules |
 | `portal-notice.html` | Data processing notice right after signing in: until «I have read it» the user page offers only the notice and «Sign out» |
-| `portal-notice-public.html` | The same notice without sign-in, at the address `/notice`: no buttons |
+| `portal-notice-read.html` | The notice in force after it was read, at the address `/notice`: no buttons |
 | `portal-set-password-notice.html` | The notice in the password link flow, before «New password» |
 | `portal-account-privacy.html` | Account page with the banner of an answer, the blocks «Data requests» and «Changes of your data», and the link to the notice in the bottom line |
 | `portal-request-new.html` | New data request: four kinds, one of them already waiting for an answer; the comment |
@@ -109,7 +109,7 @@ addresses of its forms are left out. The values of the look are in `docs/portal-
 | `admin-privacy-breach-closed.html` | A closed data breach: the date and the summary, the facts still correctable (derived from `admin-privacy-breach.html`) |
 | `admin-privacy-compliance.html` | Personal data, «Compliance»: the checklist and the export of the register of processing |
 | `admin-privacy-notice.html` | Personal data, «Notice»: an out-of-date notice, the text of the administrator in two languages, the sections built automatically, publishing, the export of acknowledgements |
-| `admin-privacy-notice-preview.html` | Personal data, preview of the next version of the notice as people will see it, with the choice of language (composed of `portal-notice-public.html` in the frame of the console) |
+| `admin-privacy-notice-preview.html` | Personal data, preview of the next version of the notice as people will see it, with the choice of language (composed of `portal-notice-read.html` in the frame of the console) |
 | `admin-settings-privacy.html` | Settings with the section of personal data; of the editable sections only this one is shown |
 | `admin-user-log.html` | User card with the section «Log of actions with personal data»; of the card only the heading and this section are shown |
 | `portal-account-apps.html` | Account page with the section «Passwords of applications»: an application with a generated password that takes only it, and one with a password the user chooses, not set yet |
@@ -212,7 +212,7 @@ dark values apply when the system theme is dark or the dark theme is chosen.
 - User page: one column. A form is a card at most 440 px wide; the account is a column of at most 620 px with groups of rows. The sizes are in `docs/portal-look.md`.
 - Admin panel: navigation on the left, content on the right; on a narrow screen the navigation moves above the content; wide tables scroll inside their own block.
 - Bottom line of the admin panel on every page after sign-in: the version of the service and the «Licences» link, across the whole width under the navigation and the content, 14 px, colour `--muted`, a `--line` border on top. When the panel has another version, it is shown too. The sign-in pages have no bottom line.
-- Bottom line of the user page: the data processing notice when there is one and «Terms of use» when an address is set. No version and no «Licences».
+- Bottom line of the user page: the data processing notice when there is one and «Rules of use» when an address is set. No version and no «Licences».
 - A field has a label, an optional hint between the label and the field and a height of 52 px (44 px in the admin panel). Buttons and links are at least 44 px high.
 - A state is never shown by colour alone: every chip has an icon and a text.
 - The password field has an eye button inside it; the eye is crossed out while the password is visible.
@@ -232,7 +232,7 @@ dark values apply when the system theme is dark or the dark theme is chosen.
 | directory copy | копія каталогу |
 | password storage | сховище паролів |
 | licences | ліцензії |
-| terms of use | умови користування |
+| rules of use | правила користування |
 | unit | підрозділ |
 | user name | імʼя користувача |
 | marked for deletion | позначено на видалення |
@@ -251,7 +251,7 @@ dark values apply when the system theme is dark or the dark theme is chosen.
 | must change the password | мусить змінити пароль; потрібно змінити |
 | NT hash | NT-хеш |
 | data processing notice | повідомлення про обробку даних |
-| I have read it | ознайомлений |
+| I have read it | прочитано |
 | data request | запит щодо даних |
 | copy of data | копія даних |
 | changes of your data | зміни ваших даних |

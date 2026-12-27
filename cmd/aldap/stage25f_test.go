@@ -154,7 +154,7 @@ func TestReleaseWorkflowManual_Detects(t *testing.T) {
 	}
 }
 
-// TestStage25f_TermsURL: the address of the terms of use comes from
+// TestStage25f_TermsURL: the address of the rules of use comes from
 // [web.portal] terms_url, the panel replaces or removes it, an address
 // other than https is refused by the core, and settings_changed names the
 // key (SPEC §22.1, TESTING 161).

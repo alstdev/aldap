@@ -67,6 +67,25 @@ func (t *Tracker) LocksOf(key string) []State {
 	return out
 }
 
+// BindsOf returns the last bind of the account key in each application the
+// records name, keyed by profile (SPEC §27.3).
+func (t *Tracker) BindsOf(key string) (map[string]time.Time, error) {
+	if t == nil || key == "" {
+		return nil, nil
+	}
+	r, err := t.read()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]time.Time{}
+	for k, at := range r.binds {
+		if profile, ok := strings.CutSuffix(strings.TrimPrefix(k, prefixBind), "/"+key); ok {
+			out[profile] = at
+		}
+	}
+	return out, nil
+}
+
 // splitLock returns the account key and the profile of a lock record key.
 func splitLock(k string) (key, profile string) {
 	if rest, ok := strings.CutPrefix(k, prefixLockAccount); ok {

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,6 +28,8 @@ func TestStage30b_Notice(t *testing.T) {
 	p := startOwnPanelWith(t, fmt.Sprintf(`
 [privacy]
 controller_name = "Example Org"
+controller_address = "1 Example Street, Kyiv"
+contact = "privacy@example.org"
 
 [[web.client]]
 name = "page"
@@ -161,8 +164,8 @@ token_file = %q
 }
 
 // TestStage30b_Vault: vault has the section, names the attributes the
-// applications receive, and refuses to publish a notice that names no
-// controller (SPEC §27).
+// applications receive, and refuses to publish a notice that does not say
+// who processes the data (SPEC §27.2, §47.4).
 func TestStage30b_Vault(t *testing.T) {
 	p := startPanel(t, "vault", "")
 	sess := p.rescue(t)
@@ -186,9 +189,9 @@ func TestStage30b_Vault(t *testing.T) {
 	p.b.clk.add(totp.Period)
 	code := totp.Code(p.b.secret, totp.Step(p.b.clk.now()))
 	status, raw = p.do(t, http.MethodPost, "privacy/notice/publish", sess, map[string]any{"version": 1, "code": code}, nil)
-	want(t, "publish without a controller", status, raw, http.StatusConflict, "controller_required")
-	if !st.NoController {
-		t.Error("vault: the state does not say that the controller is missing")
+	want(t, "publish without a controller", status, raw, http.StatusConflict, "notice_incomplete")
+	if missing := []string{privacy.MissingController, privacy.MissingAddress, privacy.MissingContact}; !slices.Equal(st.Missing, missing) {
+		t.Errorf("vault: the state says that %v is missing, want %v", st.Missing, missing)
 	}
 }
 

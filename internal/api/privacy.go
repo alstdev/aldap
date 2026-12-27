@@ -29,6 +29,13 @@ type Privacy interface {
 	// Acknowledgements exports the records of one version or of one
 	// person as CSV with the number of rows.
 	Acknowledgements(ctx context.Context, version int, account string) ([]byte, int, error)
+	// NoticeUnreadCSV exports the people with access who have not read the
+	// notice in force as CSV with the number of rows (SPEC §47.7);
+	// privacy.ErrNoNotice before the first version.
+	NoticeUnreadCSV(ctx context.Context) ([]byte, int, error)
+	// NoticeFile returns the version in force as an HTML file in lang with
+	// its number (SPEC §47.4).
+	NoticeFile(lang string) ([]byte, int, error)
 	// PrivacySettings returns the settings of [privacy].
 	PrivacySettings() (PrivacySettings, error)
 	// SetPrivacySettings replaces the values kept in the store (an absent
@@ -84,15 +91,17 @@ type PrivacyNotice struct {
 	privacy.NoticeState
 	// Versions lists the published versions, the newest first.
 	Versions []privacy.VersionInfo `json:"versions"`
-	// URL is the address of the notice without sign-in; empty without
+	// URL is the address of the user page, to send to people: it shows the
+	// notice after the sign-in (SPEC §47.7). Empty without
 	// web.portal.base_url.
 	URL string `json:"url,omitempty"`
 }
 
 // PrivacyTerms are the values of [privacy] (SPEC §29.4).
 type PrivacyTerms struct {
-	ControllerName string `json:"controller_name"`
-	Contact        string `json:"contact"`
+	ControllerName    string `json:"controller_name"`
+	ControllerAddress string `json:"controller_address"`
+	Contact           string `json:"contact"`
 	// Days holds the numbers keyed as config.PrivacyRanges.
 	Days map[string]int `json:"days"`
 }
@@ -132,7 +141,7 @@ func NewPrivacySettings(configured config.Privacy, stored privacy.TermsOverride,
 }
 
 func privacyTerms(p config.Privacy) PrivacyTerms {
-	out := PrivacyTerms{ControllerName: p.ControllerName, Contact: p.Contact, Days: map[string]int{}}
+	out := PrivacyTerms{ControllerName: p.ControllerName, ControllerAddress: p.ControllerAddress, Contact: p.Contact, Days: map[string]int{}}
 	for _, r := range config.PrivacyRanges {
 		out.Days[r.Key] = p.Number(r.Key)
 	}
@@ -169,8 +178,8 @@ func privacyError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "request_open", "a request of this type of the person is already waiting for an answer")
 	case errors.Is(err, privacy.ErrRequestClosed):
 		writeError(w, http.StatusConflict, "request_closed", "the request is closed")
-	case errors.Is(err, privacy.ErrNoController):
-		writeError(w, http.StatusConflict, "controller_required", "set privacy.controller_name or the name of the organization first")
+	case errors.Is(err, privacy.ErrIncomplete):
+		writeError(w, http.StatusConflict, "notice_incomplete", err.Error())
 	case errors.Is(err, privacy.ErrNoCopy):
 		writeError(w, http.StatusNotFound, "no_copy", "the request has no copy of data to download")
 	default:
@@ -255,6 +264,41 @@ func (s *Server) handlePrivacyAcks(w http.ResponseWriter, r *http.Request, _ *ca
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(out) //nolint:errcheck,gosec // CSV with nosniff (api.go), not a page; the client went away
+}
+
+// handleNoticeUnread exports the people who have not read the notice in
+// force.
+func (s *Server) handleNoticeUnread(w http.ResponseWriter, r *http.Request, _ *call) {
+	p, ok := s.privacySection(w)
+	if !ok {
+		return
+	}
+	out, _, err := p.NoticeUnreadCSV(r.Context())
+	if err != nil {
+		privacyError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(out) //nolint:errcheck // CSV with nosniff (api.go), not a page; the client went away
+}
+
+// handleNoticeFile answers the notice in force as an HTML file.
+func (s *Server) handleNoticeFile(w http.ResponseWriter, r *http.Request, _ *call) {
+	p, ok := s.privacySection(w)
+	if !ok {
+		return
+	}
+	out, n, err := p.NoticeFile(r.URL.Query().Get("lang"))
+	if err != nil {
+		privacyError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+privacy.NoticeFileName(n, r.URL.Query().Get("lang"))+`"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(out) //nolint:errcheck,gosec // written by a template, a file to save; the client went away
 }
 
 func (s *Server) handlePrivacySettings(w http.ResponseWriter, _ *http.Request, _ *call) {

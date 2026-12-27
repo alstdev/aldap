@@ -1629,7 +1629,7 @@ func sampleSettings() core.Settings {
 // the core sends them only with the section.
 func samplePrivacySettings() *core.PrivacySettings {
 	terms := func() core.PrivacyTerms {
-		return core.PrivacyTerms{ControllerName: "Example Org", Contact: "privacy@example.org", Days: map[string]int{
+		return core.PrivacyTerms{ControllerName: "Example Org", ControllerAddress: "1 Example Street, Kyiv", Contact: "privacy@example.org", Days: map[string]int{
 			"grace_days": 30, "anonymise_after_days": 1095, "copy_available_days": 7, "breach_log_days": 1095,
 			"postpone_max_days": 30, "mass_guard": 20, "change_notice_days": 7, "signin_history_days": 90,
 			"change_values_days": 90,

@@ -42,6 +42,7 @@ type Core interface {
 	PortalLinkCheck(ctx context.Context, who core.Caller, username, link string) (core.PortalLink, error)
 	PortalLinkNotice(ctx context.Context, who core.Caller, purpose, username, link string, version int) error
 	PortalNotice(ctx context.Context, who core.Caller, lang string) (core.Notice, error)
+	PortalLinkNoticeText(ctx context.Context, who core.Caller, purpose, username, link, lang string) (core.Notice, error)
 	PortalNoticeAck(ctx context.Context, who core.Caller, version int) (core.PortalSession, error)
 	PortalLinkPassword(ctx context.Context, who core.Caller, username, link, password, code string) error
 	PortalTOTPLinkCheck(ctx context.Context, who core.Caller, username, link string) (core.PortalLink, error)
@@ -220,7 +221,7 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("POST "+pathAppLinkNotice, h.appLinkNoticeAck)
 	h.mux.HandleFunc("POST "+pathAppLinkPassword, h.appLinkPassword)
 	h.mux.HandleFunc("POST "+pathAppLinkConfirm, h.appLinkConfirm)
-	h.mux.HandleFunc("GET "+pathNotice, h.noticePublicPage)
+	h.mux.HandleFunc("GET "+pathNotice, h.noticeAgainPage)
 	h.mux.HandleFunc("GET "+pathNoticeStep, h.noticeStepPage)
 	h.mux.HandleFunc("POST "+pathNoticeStep, h.noticeAck)
 	h.mux.HandleFunc("GET "+pathNew, h.newPasswordPage)
@@ -355,10 +356,10 @@ type page struct {
 	Home string
 	// Sub is the line under the lettering on the steps of the sign-in.
 	Sub string
-	// Terms is the address of the terms of use; empty = no link.
+	// Terms is the address of the rules of use; empty = no link.
 	Terms string
-	// NoticeLink shows the link to the data processing notice: a version
-	// is in force.
+	// NoticeLink shows the link to the data processing notice on the pages
+	// after the sign-in: a version is in force.
 	NoticeLink bool
 	// CSRF is the hidden field of the forms of a session.
 	CSRF string
@@ -535,10 +536,17 @@ func opens(sess core.PortalSession, path string) bool {
 // in force until the browser uses the new one.
 func (h *Handler) extend(w http.ResponseWriter, r *http.Request, who core.Caller) (core.PortalSession, error) {
 	sess, err := h.core.PortalSession(r.Context(), who)
-	if err == nil && sess.NewSession != "" {
-		h.cookies.SetSessionID(w, sess.NewSession)
+	if err == nil {
+		h.replace(w, sess)
 	}
 	return sess, err
+}
+
+// replace gives the browser the cookie the core made for a session.
+func (h *Handler) replace(w http.ResponseWriter, sess core.PortalSession) {
+	if sess.NewSession != "" {
+		h.cookies.SetSessionID(w, sess.NewSession)
+	}
 }
 
 // session returns the caller of a browser whose session waits for one of

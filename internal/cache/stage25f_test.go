@@ -54,7 +54,7 @@ func TestStage25f_Replica_ExpiryWarning(t *testing.T) {
 	ev := &evSink{}
 	r := expiringReplica(ev)
 	ctx := context.Background()
-	soon := time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)
+	soon := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 2, 0)
 	base := expiring{}
 	for _, n := range names("u", 40) {
 		base[n] = time.Time{}

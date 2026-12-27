@@ -27,8 +27,8 @@ type Block struct {
 
 // Section is a titled part of a document.
 type Section struct {
-	// ID names the section: who, data, source, purpose, recipients,
-	// abroad, terms, where, rights, changes.
+	// ID names the section: who, data, source, purpose, automated,
+	// recipients, abroad, terms, where, rights, changes.
 	ID      string  `json:"id"`
 	Heading string  `json:"heading"`
 	Blocks  []Block `json:"blocks"`
@@ -135,6 +135,39 @@ func (in *Inputs) paired() bool {
 	return slices.ContainsFunc(in.Systems, func(s System) bool { return s.Paired })
 }
 
+// fields names the data the directory keeps of a person, each once.
+func (c *catalog) fields(in *Inputs) []string {
+	out := c.labels(in.Fields)
+	if in.Linux {
+		out = append(out, c.t("field.linux"))
+	}
+	if in.AppPasswords {
+		out = append(out, c.t("field.app_passwords"))
+	}
+	return dedupe(out)
+}
+
+// data is the section of the data the service keeps.
+func (c *catalog) data(in *Inputs) []Block {
+	out := []Block{
+		para(plain(upperFirst(c.t(c.in(in.Mode, "notice.data_text"), "fields", strings.Join(c.fields(in), ", "), "own", c.t(c.in(in.Mode, "notice.data_own")))))...),
+		para(plain(c.t("notice.data_admin"))...),
+	}
+	if in.EventDays > 0 {
+		out = append(out, para(plain(c.t("notice.data_events", "period", c.period(in.EventDays)))...))
+	} else {
+		out = append(out, para(plain(c.t("notice.data_events_off"))...))
+	}
+	out = append(out, para(plain(c.t("notice.data_device"))...))
+	if in.BrowserDays > 0 {
+		out = append(out, para(plain(c.t("notice.data_browsers", "period", c.period(in.BrowserDays)))...))
+	}
+	if in.Approvals {
+		out = append(out, para(plain(c.t("notice.data_approvals"))...))
+	}
+	return out
+}
+
 // render builds the document of a language.
 func render(lang string, in Inputs, t Texts) (Doc, error) {
 	c, err := textsOf(lang)
@@ -147,28 +180,21 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 		d.Sections = append(d.Sections, Section{ID: id, Heading: c.t("notice." + id), Blocks: blocks})
 	}
 
+	// Only a preview lacks one of the three: such a version is not
+	// published.
+	var who []Block
+	if in.Controller != "" {
+		who = append(who, para(plain(in.Controller)...))
+	}
+	if in.Address != "" {
+		who = append(who, para(plain(c.t("notice.who_address", "address", in.Address))...))
+	}
 	if in.Contact != "" {
-		sec("who", para(c.runs("notice.who_text", contact, "controller", in.Controller)...))
-	} else {
-		sec("who", para(c.runs("notice.who_text_bare", nil, "controller", in.Controller)...))
+		who = append(who, para(c.runs("notice.who_contact", contact)...))
 	}
+	sec("who", who...)
 
-	fields := c.labels(in.Fields)
-	if in.Linux {
-		fields = append(fields, c.t("field.linux"))
-	}
-	if in.AppPasswords {
-		fields = append(fields, c.t("field.app_passwords"))
-	}
-	fields = dedupe(fields)
-	data := []Block{para(plain(upperFirst(c.t(c.in(in.Mode, "notice.data_text"), "fields", strings.Join(fields, ", "), "own", c.t(c.in(in.Mode, "notice.data_own")))))...)}
-	if in.BrowserDays > 0 {
-		data = append(data, para(plain(c.t("notice.data_browsers", "period", c.period(in.BrowserDays)))...))
-	}
-	if in.Approvals {
-		data = append(data, para(plain(c.t("notice.data_approvals"))...))
-	}
-	sec("data", data...)
+	sec("data", c.data(&in)...)
 
 	source := "notice.source_vault"
 	if in.Mode == ModeStandalone {
@@ -176,6 +202,7 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 	}
 	sec("source", para(plain(c.t(source))...))
 	sec("purpose", para(plain(c.t("notice.purpose_text", "controller", in.Controller))...))
+	sec("automated", c.automated(&in, contact)...)
 
 	if len(in.Recipients) == 0 {
 		sec("recipients", para(plain(c.t("notice.recipients_none"))...))
@@ -214,7 +241,10 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 		plain(c.t("notice.terms_access")),
 		plain(c.t(c.in(in.Mode, "notice.terms_grace"), "period", c.period(in.GraceDays))),
 		plain(upperFirst(c.t("notice.terms_anonymise", "period", c.period(in.AnonymiseAfterDays)))),
-		plain(c.t("notice.terms_log")),
+		plain(c.t("notice.terms_log")), plain(c.t("notice.terms_copy")),
+	}
+	if in.EventDays > 0 {
+		terms = append(terms, plain(c.t("notice.terms_events", "period", c.period(in.EventDays))), plain(c.t("notice.terms_logins")))
 	}
 	if in.ValueDays > 0 {
 		terms = append(terms, plain(upperFirst(c.t("notice.terms_values", "period", c.period(in.ValueDays)))))
@@ -240,6 +270,26 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 
 	sec("changes", para(plain(c.t("notice.changes_text", "period", c.period(in.ChangeNoticeDays)))...))
 	return d, nil
+}
+
+// automated explains the decisions about access Insigno makes itself: when,
+// from what data, how they end and the rights of the person (SPEC §47.3).
+func (c *catalog) automated(in *Inputs, contact map[string]string) []Block {
+	var items [][]Run
+	if in.Failures {
+		items = append(items, plain(c.t("notice.automated_failures")))
+	}
+	if in.Inactivity {
+		items = append(items, plain(c.t("notice.automated_inactivity")))
+	}
+	if len(items) == 0 {
+		return []Block{para(plain(c.t("notice.automated_none"))...)}
+	}
+	out := []Block{para(plain(c.t("notice.automated_text"))...), {List: items}, para(plain(c.t("notice.automated_rights"))...)}
+	if in.Contact != "" {
+		out = append(out, para(c.runs("notice.automated_contact", contact)...))
+	}
+	return out
 }
 
 // abroad says which recipients keep data outside the servers of the

@@ -41,8 +41,9 @@ const (
 
 // Names of the texts of personal data in the settings form.
 const (
-	fieldController = "controller_name"
-	fieldContact    = "privacy_contact"
+	fieldController        = "controller_name"
+	fieldControllerAddress = "controller_address"
+	fieldContact           = "privacy_contact"
 )
 
 // privacyNumbers are the numbers of personal data in the order of the
@@ -188,8 +189,9 @@ type settingsForm struct {
 	passwordName, usernameHint     string
 	usernameHintUK, usernameHintEN string
 	// pageInstall offers to install the user page as an application.
-	pageInstall         bool
-	controller, contact string
+	pageInstall bool
+	// controller, address and contact say who processes the data.
+	controller, address, contact string
 	// days holds the numbers of personal data by their key.
 	days map[string]string
 	// The lists of breached passwords by link: the field of links as it
@@ -244,7 +246,7 @@ func formOf(s core.Settings) settingsForm {
 	}
 	if pr := s.Privacy; pr != nil {
 		e := pr.Effective
-		f.controller, f.contact, f.days = e.ControllerName, e.Contact, map[string]string{}
+		f.controller, f.address, f.contact, f.days = e.ControllerName, e.ControllerAddress, e.Contact, map[string]string{}
 		for _, r := range pr.Ranges {
 			f.days[r.Key] = strconv.Itoa(e.Days[r.Key])
 		}
@@ -271,7 +273,7 @@ func formFrom(r *http.Request) settingsForm {
 		pagePassword: get(fieldPagePassword), pageStyle: get(fieldPageStyle), pageColor: get(fieldPageColor), pageBackground: get(fieldPageBackground),
 		passwordName: get(fieldPasswordName), usernameHint: get(fieldUsernameHint),
 		usernameHintUK: get(fieldUsernameHintUK), usernameHintEN: get(fieldUsernameHintEN), pageInstall: on(fieldPageInstall),
-		controller: get(fieldController), contact: get(fieldContact), days: days,
+		controller: get(fieldController), address: get(fieldControllerAddress), contact: get(fieldContact), days: days,
 		breachedLinks: strings.ReplaceAll(r.PostForm.Get(fieldBreachedURLs), "\r\n", "\n"),
 		denyOrgWords:  on(fieldDenyOrgWords), denyWords: strings.ReplaceAll(r.PostForm.Get(fieldDenyWords), "\r\n", "\n"),
 		breachedHours: get(fieldBreachedRefresh), breachedMax: get(fieldBreachedMax),
@@ -336,7 +338,7 @@ var fieldKeys = map[string]string{ //nolint:gosec // G101: keys of the configura
 	fieldPasswordName: "web.portal.directory_password_name", fieldUsernameHint: "web.portal.username_hint",
 	fieldUsernameHintUK: "web.portal.username_hint_text.uk", fieldUsernameHintEN: "web.portal.username_hint_text.en",
 	fieldPageInstall: "web.portal.install",
-	fieldController:  "privacy.controller_name", fieldContact: "privacy.contact",
+	fieldController:  "privacy.controller_name", fieldControllerAddress: "privacy.controller_address", fieldContact: "privacy.contact",
 	"grace_days": "privacy.grace_days", fieldAnonymiseDays: "privacy.anonymise_after_days",
 	"copy_available_days": "privacy.copy_available_days", "postpone_max_days": "privacy.postpone_max_days",
 	"mass_guard": "privacy.mass_guard", "breach_log_days": "privacy.breach_log_days", "change_notice_days": "privacy.change_notice_days",
@@ -559,6 +561,7 @@ func pageWith(c core.UserPageSettings, o core.UserPageOverride) core.UserPageSet
 // console would make.
 func privacyWith(c core.PrivacyTerms, o core.PrivacyOverride) core.PrivacyTerms {
 	setString(&c.ControllerName, o.ControllerName)
+	setString(&c.ControllerAddress, o.ControllerAddress)
 	setString(&c.Contact, o.Contact)
 	days := make(map[string]int, len(c.Days))
 	for k, v := range c.Days {
@@ -720,6 +723,7 @@ func (f settingFields) privacy(pr *core.PrivacySettings, form settingsForm) []se
 	contact.Mono = true
 	out := []settingView{
 		f.text("settings.privacy.controller.", fieldController, e.ControllerName, form.controller, fieldText, core.ControllerNameMaxLen),
+		f.text("settings.privacy.address.", fieldControllerAddress, e.ControllerAddress, form.address, fieldText, core.ControllerAddressMaxLen),
 		contact,
 	}
 	for _, n := range privacyNumbers {
@@ -944,13 +948,17 @@ func (f settingsForm) privacy(pr *core.PrivacySettings, num func(name, value str
 	if !privacyText(f.controller, core.ControllerNameMaxLen) {
 		bad[fieldController] = true
 	}
+	if !privacyText(f.address, core.ControllerAddressMaxLen) {
+		bad[fieldControllerAddress] = true
+	}
 	if !privacyText(f.contact, core.PrivacyContactMaxLen) {
 		bad[fieldContact] = true
 	}
 	out := &core.PrivacyOverride{
-		ControllerName: pick(f.controller, e.ControllerName, c.ControllerName, st.ControllerName),
-		Contact:        pick(f.contact, e.Contact, c.Contact, st.Contact),
-		Days:           map[string]int{},
+		ControllerName:    pick(f.controller, e.ControllerName, c.ControllerName, st.ControllerName),
+		ControllerAddress: pick(f.address, e.ControllerAddress, c.ControllerAddress, st.ControllerAddress),
+		Contact:           pick(f.contact, e.Contact, c.Contact, st.Contact),
+		Days:              map[string]int{},
 	}
 	shown := map[string]bool{}
 	for _, n := range privacyNumbers {
@@ -1044,7 +1052,7 @@ func refusedFields(err error) map[string]bool {
 	return out
 }
 
-// termsURL reports an address the core takes for the terms of use: the
+// termsURL reports an address the core takes for the rules of use: the
 // rule of config.CheckTermsURL, checked here so that the form names the
 // field (a test compares the two).
 func termsURL(raw string) bool {

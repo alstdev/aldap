@@ -94,7 +94,7 @@ var copyWhatKeys = map[string]string{
 	"restrict/block": "block", "change/block": "unblock", "delete/totp": "totp", "delete/app_password": "app_password",
 	"restrict/disabled": "disabled", "change/disabled": "enabled",
 	"restrict/deletion": "deleted", "change/deletion": "restored",
-	"export/acknowledgements": "export_acks", "export/copy": "export_copy", "export/copy_download": "download_copy",
+	"export/acknowledgements": "export_acks", "export/notice_unread": "export_unread", "export/copy": "export_copy", "export/copy_download": "download_copy",
 	"restrict/password": "must_change", "export/password_age": "export_password_age",
 	"export/recording": "export_recording", "view/recording": "view_recording",
 	"export/diagnostics": "export_diagnostics", "view/log": "view_log", "view/request": "view_request", "view/change_values": "view_changes",
@@ -226,14 +226,21 @@ func (c *catalog) accessTable(d *CopyData) copyTable {
 		{Head: c.t("copy.access_state"), Cells: []string{c.t("copy.state." + state)}},
 		{Head: c.t("copy.blocks"), Cells: []string{blocks}},
 	}}
+	row := func(head, cell string) { t.Rows = append(t.Rows, copyRow{Head: head, Cells: []string{cell}}) }
+	if d.LastAction != nil {
+		row(c.t("copy.last_action"), c.date(*d.LastAction))
+	}
+	for _, a := range d.AppUses {
+		row(c.t("copy.app_last", "app", a.App), c.date(a.Last))
+	}
 	if d.PasswordSet != nil {
-		t.Rows = append(t.Rows, copyRow{Head: c.t("copy.password"), Cells: []string{c.date(*d.PasswordSet)}})
+		row(c.t("copy.password"), c.date(*d.PasswordSet))
 	}
 	totp := c.t("copy.totp_off")
 	if d.TOTP {
 		totp = c.t("copy.totp_on")
 	}
-	t.Rows = append(t.Rows, copyRow{Head: c.t("copy.totp"), Cells: []string{totp}})
+	row(c.t("copy.totp"), totp)
 	for _, x := range d.Inactivity {
 		head := c.t("copy.inactive_account")
 		if x.App != "" {
@@ -243,14 +250,21 @@ func (c *catalog) accessTable(d *CopyData) copyTable {
 		if x.Locked {
 			cell = c.t("copy.inactive_locked", "date", c.date(x.Date))
 		}
-		t.Rows = append(t.Rows, copyRow{Head: head, Cells: []string{cell}})
+		row(head, cell)
 	}
 	for _, a := range d.AppPasswords {
 		cell := c.t("copy.app_password_unused", "set", c.date(a.Set))
 		if a.Last != nil {
 			cell = c.t("copy.app_password_used", "set", c.date(a.Set), "last", c.date(*a.Last))
 		}
-		t.Rows = append(t.Rows, copyRow{Head: c.t("copy.app_password", "app", a.App), Cells: []string{cell}})
+		row(c.t("copy.app_password", "app", a.App), cell)
+	}
+	if d.Role != "" {
+		row(c.t("copy.role"), c.t("register.role."+roleKey(d.Role)))
+		row(c.t("copy.admin_actions"), c.t("copy.admin_actions_text"))
+	}
+	if d.ConsolePasswordSet != nil {
+		row(c.t("copy.console_password"), c.date(*d.ConsolePasswordSet))
 	}
 	return t
 }

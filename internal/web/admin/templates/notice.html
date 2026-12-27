@@ -10,7 +10,7 @@
 {{template "icon-warning"}}<div class="box-body">
 <h2 id="st-h">{{.BannerTitle}}</h2>
 <span>{{.BannerText}}</span>
-{{if .Settings}}<a class="link" href="/settings">{{.T "privacy.notice.no_controller.link"}}</a>
+{{if .Missing}}<a class="link" href="/settings">{{.T "privacy.notice.missing.link"}}</a>
 {{end}}</div>
 </section>
 {{end}}{{if .Current}}<dl class="values">
@@ -18,14 +18,19 @@
 <div><dt>{{.T "privacy.notice.read"}}</dt><dd>{{.Read}}</dd></div>
 {{if .URL}}<div><dt>{{.T "privacy.notice.url"}}</dt><dd><span class="mono">{{.URL}}</span></dd></div>
 {{end}}</dl>
+<div class="actions">
+<a class="btn-plain" href="/privacy/notice/unread">{{.T "privacy.notice.unread"}}</a>
+<a class="btn-plain" href="/privacy/notice/print">{{.T "privacy.notice.print"}}</a>
+</div>
 {{end}}<form class="form-wide" method="post" action="/privacy/notice/draft" data-once>
 {{template "csrf" .}}
 <h2>{{.T "privacy.notice.draft"}}</h2>
 {{if .Fixed}}<div class="warn-box">{{template "icon-warning"}}<span>{{template "parts" .FixedText}}</span></div>
 {{end}}{{if .DraftError}}{{template "alert" .DraftError}}
-{{end}}{{range .Texts}}<fieldset class="set">
+{{end}}{{range .Texts}}<fieldset class="set"{{if .Hint}} aria-describedby="{{.Name}}-hint"{{end}}>
 <legend>{{.Legend}}</legend>
-<div class="form-grid">
+{{if .Hint}}<span class="hint" id="{{.Name}}-hint">{{.Hint}}</span>
+{{end}}<div class="form-grid">
 <div class="field">
 <label class="strong" for="{{.Name}}-uk">{{$.T "privacy.notice.lang_uk"}}</label>
 <textarea class="input input-area" id="{{.Name}}-uk" name="{{.Name}}-uk" rows="{{.Rows}}" maxlength="{{$.Max}}" lang="uk"{{if $.Fixed}} readonly{{end}}>{{.UK}}</textarea>
@@ -69,7 +74,7 @@
 <button class="btn" type="submit">{{.T "privacy.notice.publish_button" "n" .Next}}</button>
 </div>
 </form>
-{{else if .Settings}}<span>{{.T "privacy.notice.no_controller.publish"}}</span>
+{{else if .Missing}}<span>{{.Missing}}</span>
 {{else}}<span>{{.T "privacy.notice.up_to_date"}}</span>
 {{end}}</section>
 {{if .Versions}}<section class="box box-full" aria-labelledby="ak-h">

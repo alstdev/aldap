@@ -2,6 +2,14 @@
 
 Оновлюється наприкінці кожного етапу (5–10 рядків). Читати першим після `CLAUDE.md`.
 
+## Stage 38h, частина 4: повідомлення про обробку даних, версія 0.118.0 (2026-12-27)
+- `SPEC.md` §47.2–§47.4, §47.7, §27.2, §27.3, §27.7, §27.8; сценарії 604–610.
+- Чого бракує для публікації, каже `Inputs.missing` (`internal/privacy/notice.go`); нове обов'язкове значення — рядок там і підпис `compliance.missing.*`.
+- `/notice` без сеансу відповідає обробник сторінки, якої немає (`internal/web/portal/notice.go`, `noticeAgainPage`); текст повідомлення для сценарію посилання — `link/notice/text`.
+- Хто має прочитати — `noticeReaders` (`cmd/aldap/privacy.go`): лише ті, хто може увійти на сторінку користувача; решту пораховано (`outside`).
+- Новий кошик сховища чи новий вид запису — рядок у `peopleData` або `noPeopleData` (`internal/privacy/complete_test.go`), інакше `TestPeopleData_Named` не пройде.
+- Далі: 38h-5.
+
 ## Stage 38h, частина 3: одержувачі даних і країна, версія 0.117.0 (2026-12-27)
 - `SPEC.md` §47.5; сценарії 597–603.
 - Правило місця — `internal/config/recipients.go` (`Recipients`, `ClosedRecipients`, `NewlyUnplaced`); новий вид одержувача (клієнт RADIUS, застосунок SSO) — рядок у `Recipients`. Країни — `internal/country`; нове право токена вважається читанням даних людей, доки його немає в `noPeopleScopes`.

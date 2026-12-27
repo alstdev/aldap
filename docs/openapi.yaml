@@ -1632,10 +1632,11 @@ components:
         confirm_names: { type: array, items: { type: string }, description: "the user names of a 409 confirm that stay in the own hint under the user name" }
     PrivacyTerms:
       type: object
-      required: [controller_name, contact, days]
+      required: [controller_name, controller_address, contact, days]
       description: "Values of [privacy] (SPEC §29.4)."
       properties:
         controller_name: { type: string, maxLength: 128, description: "empty: the organisation name of the user page" }
+        controller_address: { type: string, maxLength: 256, description: the registered address of the controller }
         contact: { type: string, maxLength: 256 }
         days:
           type: object
@@ -1646,6 +1647,7 @@ components:
       description: Values of [privacy] kept in the store; an absent value is the one of the configuration.
       properties:
         controller_name: { type: string, maxLength: 128 }
+        controller_address: { type: string, maxLength: 256 }
         contact: { type: string, maxLength: 256 }
         days: { type: object, additionalProperties: { type: integer } }
     PrivacySettings:
@@ -1684,7 +1686,7 @@ components:
             type: object
             required: [id, heading, blocks]
             properties:
-              id: { type: string, enum: [who, data, source, purpose, recipients, abroad, terms, where, rights, changes] }
+              id: { type: string, enum: [who, data, source, purpose, recipients, abroad, terms, where, rights, automated, changes] }
               heading: { type: string }
               blocks: { type: array, items: { $ref: "#/components/schemas/PrivacyBlock" } }
     PrivacyBlock:
@@ -1720,15 +1722,34 @@ components:
         current: { $ref: "#/components/schemas/PrivacyVersion" }
         next: { type: integer, description: the number the next version gets }
         stale: { type: boolean, description: the version in force no longer matches the settings or the draft }
-        reasons: { type: array, items: { type: string, enum: [controller, contact, fields, source, recipients, grace_days, anonymise_after_days, change_notice_days, backup_days, browser_days, change_values_days, approvals, text] } }
-        no_controller: { type: boolean, description: the notice would name no controller and is not published until one is set }
+        reasons: { type: array, items: { type: string, enum: [controller, controller_address, contact, fields, source, recipients, grace_days, anonymise_after_days, change_notice_days, backup_days, browser_days, change_values_days, signin_history_days, locks, approvals, text] } }
+        missing: { type: array, items: { type: string, enum: [controller_name, controller_address, contact] }, description: the settings the notice needs and does not have; no version is published until all of them are set }
         read: { type: integer, description: people who acknowledged the version in force }
         people: { type: integer, description: "people who can read it; -1: unknown" }
         preview: { type: object, description: the next version keyed by language, additionalProperties: { $ref: "#/components/schemas/PrivacyDoc" } }
         versions: { type: array, items: { $ref: "#/components/schemas/PrivacyVersion" }, description: the newest first }
-        url: { type: string, description: "address of the notice without sign-in; absent without web.portal.base_url" }
+        url: { type: string, description: "address of the user page, to send to people; absent without web.portal.base_url" }
         fixed: { type: boolean, description: "the group privacy is not in [web.admin] console_edit (SPEC §32.11): the draft is empty, the next version gets the default texts and saving a draft answers 403 not_allowed" }
         saved: { $ref: "#/components/schemas/PrivacyTexts", description: "with fixed: the texts kept in the store that do not apply" }
+    NoticeUnread:
+      type: object
+      required: [items, total, page, per_page, outside]
+      description: The people who have not read the version in force.
+      properties:
+        version: { type: integer, description: the version in force; absent before the first one }
+        items:
+          type: array
+          items:
+            type: object
+            required: [account]
+            properties:
+              account: { type: string }
+              name: { type: string }
+        total: { type: integer }
+        page: { type: integer }
+        per_page: { type: integer }
+        outside: { type: integer, description: people with access who cannot sign in to the user page }
+        url: { type: string, description: "address of the user page; absent without web.portal.base_url" }
     PortalNotice:
       type: object
       required: [version, published, doc]
@@ -2351,9 +2372,9 @@ components:
       type: object
       required: [id, state]
       properties:
-        id: { type: string, enum: [controller, notice, terms, breached_list, register, requests, backup, breaches, security_logs] }
+        id: { type: string, enum: [controller, notice, terms, breached_list, register, requests, backup, breaches, recipients, notice_read, security_logs] }
         state: { type: string, enum: [done, action, unmarked] }
-        missing: { type: array, items: { type: string, enum: [controller_name, contact] } }
+        missing: { type: array, items: { type: string, enum: [controller_name, controller_address, contact] } }
         published: { type: boolean, description: a version of the notice is published }
         reasons: { type: array, items: { type: string }, description: "why the published notice is out of date; of security_logs: short_term (the events are kept for less than 365 days) and no_receiver (no copy of them goes to another system)" }
         terms: { type: object, additionalProperties: { type: integer }, description: the terms in days }
@@ -2363,6 +2384,8 @@ components:
         scheduled: { type: boolean, description: "the core writes scheduled copies of the store ([store.backup]); the item is then marked by itself" }
         last_backup: { type: string, format: date-time, description: the last successful scheduled copy }
         overdue: { type: integer, description: open breaches whose countdown has ended }
+        closed: { type: integer, description: "recipients of data without a place, which get nothing (recipients)" }
+        unread: { type: integer, description: "people who have not read the notice in force (notice_read)" }
     Compliance:
       type: object
       required: [items]
@@ -4318,15 +4341,37 @@ paths:
       x-scope: admin
       description: |
         Publishes the draft as version (the next number): another number is 409 notice_changed, a
-        notice that would not change is 409 unchanged, a notice that names no controller (neither
-        privacy.controller_name nor the name of the organisation) is 409 controller_required. Emits
-        notice_published with the token name.
+        notice that would not change is 409 unchanged. 409 notice_incomplete, with the missing
+        settings in the message, while the name of the controller (privacy.controller_name or the
+        name of the organisation), its registered address (privacy.controller_address) or the
+        contact (privacy.contact) is not set. Emits notice_published with the token name.
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [version], properties: { version: { type: integer } } } } } }
       responses:
         "201": { description: published, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyVersion" } } } }
         "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/notice/file:
+    get:
+      x-scope: admin
+      parameters:
+        - { name: lang, in: query, schema: { type: string, enum: [en, uk] }, description: the language of the document; en by default }
+      description: The version in force as a page to print or to keep, a complete document without outside parts. 404 no_notice before the first version.
+      responses:
+        "200": { description: OK, content: { text/html: { schema: { type: string } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/privacy/notice/unread:
+    get:
+      x-scope: admin
+      description: |
+        The people who can sign in to the user page and have not read the version in force, as CSV
+        (account, name). Recorded in the log of actions with personal data. 404 no_notice before
+        the first version.
+      responses:
+        "200": { description: OK, content: { text/csv: { schema: { type: string } } } }
+        "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/privacy/acknowledgements:
     get:
@@ -6270,8 +6315,8 @@ paths:
       description: |
         Publishes the draft as the next version; a 2FA code every time (403 invalid_code). version
         is the number the page showed: another one is 409 notice_changed, a notice that would not
-        change is 409 unchanged, a notice that names no controller is 409 controller_required.
-        Emits notice_published. Role admin.
+        change is 409 unchanged; 409 notice_incomplete while the name, the registered address or the
+        contact of the controller is not set. Emits notice_published. Role admin.
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [version, code], properties: { version: { type: integer }, code: { type: string } } } } } }
       responses:
         "200": { description: published, content: { application/json: { schema: { $ref: "#/components/schemas/PrivacyVersion" } } } }
@@ -6279,6 +6324,61 @@ paths:
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/notice/current:
+    get:
+      x-scope: web:admin
+      parameters:
+        - { name: lang, in: query, schema: { type: string, enum: [en, uk] }, description: the language of the document; en by default }
+      description: The version in force, to print it. 404 no_notice before the first version. Role admin.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortalNotice" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/notice/file:
+    get:
+      x-scope: web:admin
+      parameters:
+        - { name: lang, in: query, schema: { type: string, enum: [en, uk] }, description: the language of the document; en by default }
+      description: The version in force as a page to keep, a complete document without outside parts. 404 no_notice before the first version. Role admin.
+      responses:
+        "200": { description: OK, content: { text/html: { schema: { type: string } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/privacy/notice/unread:
+    get:
+      x-scope: web:admin
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+      description: |
+        The people who can sign in to the user page and have not read the version in force, by the
+        user name, in pages. outside counts the people with access who cannot sign in there and
+        need the printed version. Role admin.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/NoticeUnread" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: web:admin
+      description: |
+        Exports the whole list as CSV (account, name); a 2FA code every time (403 invalid_code).
+        Emits admin_action unread_export; recorded in the log of actions with personal data. Role
+        admin.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [code], properties: { code: { type: string } } } } } }
+      responses:
+        "200": { description: OK, content: { text/csv: { schema: { type: string } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/privacy/acknowledgements:
     post:
@@ -7405,6 +7505,32 @@ paths:
         "400": { $ref: "#/components/responses/Policy" }
         "403": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+  /v1/web/portal/link/notice/text:
+    post:
+      x-scope: web:portal
+      description: |
+        The data processing notice in force on the way of a link; no session. purpose names the
+        link: password (the default) or totp. The name and the code of the link are checked as by
+        its first step and the link stays valid; every wrong pair is the same 403 invalid_link. 404
+        no_notice before the first version.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, link]
+              properties:
+                username: { type: string }
+                link: { type: string }
+                purpose: { type: string, enum: [password, totp] }
+                lang: { type: string, enum: [en, uk], description: the language of the document; en by default }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortalNotice" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
   /v1/web/portal/link/notice:
     post:
       x-scope: web:portal
@@ -7503,11 +7629,13 @@ paths:
       parameters:
         - { name: lang, in: query, schema: { type: string, enum: [en, uk] }, description: the language of the document; en by default }
       description: |
-        The data processing notice in force, without sign-in (the page /notice and the step
-        notice of the sign-in). 404 no_notice before the first version; 404 not_found outside
-        vault and standalone modes.
+        The data processing notice in force, for the step notice of the sign-in and for a signed-in
+        person. 401 without a session, 403 wrong_step before the 2FA code. 404 no_notice before the first version; 404 not_found where
+        the personal data section does not work.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PortalNotice" } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
     post:
       x-scope: web:portal

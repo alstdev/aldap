@@ -25,23 +25,11 @@ func privacyEnv(t *testing.T, lang string) *env {
 	return e
 }
 
-// noticeDiff lists how the page of the notice differs from its mockup:
-// an application is named by its profile until it has a name for people.
-var noticeDiff = map[string]struct{ mockup, page []string }{
-	"en": {
-		mockup: []string{"Applications: the name for people and the fields the application receives"},
-		page:   []string{"Skip to content", "Applications: the name and the fields the application receives"},
-	},
-	"uk": {
-		mockup: []string{"Застосунки: назва для людей і поля, які отримує застосунок"},
-		page:   []string{"Перейти до вмісту", "Застосунки: назва і поля, які отримує застосунок"},
-	},
-}
-
 // TestPrivacyNotice_MatchesMockup compares the page of the notice with
 // its mockup in both languages (SPEC §27).
 func TestPrivacyNotice_MatchesMockup(t *testing.T) {
 	t.Parallel()
+	skip := map[string]string{"en": "Skip to content", "uk": "Перейти до вмісту"}
 	for _, lang := range []string{"en", "uk"} {
 		e := privacyEnv(t, lang)
 		r := e.get(pathNotice)
@@ -49,8 +37,7 @@ func TestPrivacyNotice_MatchesMockup(t *testing.T) {
 			t.Fatalf("%s: %d", lang, r.Code)
 		}
 		webtest.CheckNoInline(t, lang+"/notice", r.body)
-		d := noticeDiff[lang]
-		sameText(t, lang+"/admin-privacy-notice.html", pageText(r.body, false), mockupText(t, lang, "admin-privacy-notice.html"), d.mockup, d.page)
+		sameText(t, lang+"/admin-privacy-notice.html", pageText(r.body, false), mockupText(t, lang, "admin-privacy-notice.html"), nil, []string{skip[lang]})
 	}
 }
 
@@ -101,6 +88,7 @@ var noticeForms = []struct {
 	{pathNoticeDraft, url.Values{"intro-uk": {"Вступ"}, "intro-en": {"Intro"}}, "notice-draft"},
 	{pathNoticePublish, url.Values{"version": {"4"}, "code": {testCode}}, "notice-publish"},
 	{pathNoticeAcks, url.Values{"ack": {"version"}, "ver": {"3"}, "code": {testCode}}, "acks"},
+	{pathNoticeUnread, url.Values{"code": {testCode}}, "notice-unread export"},
 }
 
 // TestPrivacy_Menu: the section is in the menu of an administrator of a
@@ -135,7 +123,7 @@ func TestPrivacy_Menu(t *testing.T) {
 // below an administrator, and the forms do not reach the core then.
 func TestPrivacy_Access(t *testing.T) {
 	t.Parallel()
-	pages := []string{pathPrivacy, pathNotice, pathNoticePreview}
+	pages := []string{pathPrivacy, pathNotice, pathNoticePreview, pathNoticePrint, pathNoticeFile, pathNoticeUnread}
 	e := newEnv(t)
 	e.signIn()
 	for _, p := range pages {
@@ -226,14 +214,23 @@ func TestPrivacyNotice_States(t *testing.T) {
 		t.Error("the first version is not offered")
 	}
 
-	// No controller: the page says where to name one and offers nothing to
-	// publish.
-	e.core.set(func(f *fakeCore) { f.privacy.state.NoController = true })
-	r = e.get(pathNotice)
-	e.has(r, "privacy.notice.no_controller.title", "privacy.notice.no_controller.text", "privacy.notice.no_controller.publish")
-	e.hasNot(r, "privacy.notice.none.title")
-	if !strings.Contains(r.body, `<a class="link" href="/settings">`) || strings.Contains(r.body, `action="/privacy/notice/publish"`) {
-		t.Error("the page without a controller")
+	// Without the settings that say who processes the data the page names
+	// them and offers nothing to publish; a version in force stays.
+	e.core.set(func(f *fakeCore) { f.privacy.state.Missing = []string{core.MissingAddress, core.MissingContact} })
+	names := e.text("compliance.missing.controller_address") + ", " + e.text("compliance.missing.contact") + "."
+	for _, current := range []bool{false, true} {
+		if current {
+			e.core.set(func(f *fakeCore) { st := sampleNotice(t); f.privacy.state.Current = st.Current })
+		}
+		r = e.get(pathNotice)
+		e.has(r, "privacy.notice.missing.title")
+		e.hasNot(r, "privacy.notice.none.title")
+		if strings.Count(r.body, names) != 2 || !strings.Contains(r.body, `<a class="link" href="/settings">`) || strings.Contains(r.body, `action="/privacy/notice/publish"`) {
+			t.Errorf("the page with settings missing: %s", r.body)
+		}
+		if got := strings.Contains(r.body, strings.ReplaceAll(e.text("privacy.notice.missing.in_force"), "{n}", "3")); got != current {
+			t.Errorf("a version in force %v, the page says so: %v", current, got)
+		}
 	}
 }
 
@@ -280,16 +277,21 @@ func TestPrivacyNotice_Publish(t *testing.T) {
 		{"no code", url.Values{"version": {"4"}}, http.StatusForbidden, "dir.code.refused", 0},
 		{"wrong code", url.Values{"version": {"4"}, "code": {"654321"}}, http.StatusForbidden, "dir.code.refused", 1},
 		{"another version", url.Values{"version": {"5"}, "code": {testCode}}, http.StatusConflict, "privacy.notice.changed", 2},
-		{"no controller", url.Values{"version": {"4"}, "code": {testCode}, "nc": {"1"}}, http.StatusConflict, "privacy.notice.no_controller.text", 3},
+		{"no address", url.Values{"version": {"4"}, "code": {testCode}, "no": {"1"}}, http.StatusConflict, "privacy.notice.missing.title", 3},
 	} {
-		e.core.set(func(f *fakeCore) { f.privacy.noController = c.form.Get("nc") != "" })
+		e.core.set(func(f *fakeCore) {
+			f.privacy.state.Missing = nil
+			if c.form.Get("no") != "" {
+				f.privacy.state.Missing = []string{core.MissingAddress}
+			}
+		})
 		r := e.act(pathNoticePublish, c.form)
 		if r.Code != c.status || e.core.called("notice-publish") != c.calls {
 			t.Errorf("%s: %d, %d calls", c.name, r.Code, e.core.called("notice-publish"))
 		}
 		e.has(r, c.key)
 	}
-	e.core.set(func(f *fakeCore) { f.privacy.noController = false })
+	e.core.set(func(f *fakeCore) { f.privacy.state.Missing = nil })
 	if r := e.act(pathNoticePublish, url.Values{"version": {"x"}, "code": {testCode}}); r.Code != http.StatusBadRequest {
 		t.Errorf("a bad number: %d", r.Code)
 	}

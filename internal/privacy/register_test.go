@@ -133,7 +133,7 @@ func TestCompliance_Gaps(t *testing.T) {
 	f := newFixture(t, ModeStandalone)
 	ctx := context.Background()
 	f.basis.OrgName = ""
-	if err := f.s.SetTermsOverride(TermsOverride{Contact: ptr("")}); err != nil {
+	if err := f.s.SetTermsOverride(TermsOverride{ControllerAddress: ptr(""), Contact: ptr("")}); err != nil {
 		t.Fatal(err)
 	}
 	items := func(cb ComplianceBasis) map[string]ComplianceItem {
@@ -148,7 +148,7 @@ func TestCompliance_Gaps(t *testing.T) {
 			out[it.ID] = it
 			order = append(order, it.ID)
 		}
-		want := []string{CheckController, CheckNotice, CheckTerms, CheckBreached, CheckRegister, CheckRequests, CheckBackup, CheckBreaches, CheckLogs}
+		want := []string{CheckController, CheckNotice, CheckTerms, CheckBreached, CheckRegister, CheckRequests, CheckBackup, CheckBreaches, CheckRecipients, CheckRead, CheckLogs}
 		if strings.Join(order, ",") != strings.Join(want, ",") {
 			t.Fatalf("order = %v", order)
 		}
@@ -157,18 +157,23 @@ func TestCompliance_Gaps(t *testing.T) {
 
 	// Everything open: nothing set, nothing published, no list, no export,
 	// no mark.
-	got := items(ComplianceBasis{})
+	readers := []Reader{{Key: "alice", Account: "alice"}, {Key: "bob", Account: "bob"}}
+	got := items(ComplianceBasis{Closed: 2, Readers: readers})
 	for id, state := range map[string]string{
 		CheckController: StateAction, CheckNotice: StateAction, CheckTerms: StateDone, CheckBreached: StateAction,
 		CheckRegister: StateAction, CheckRequests: StateDone, CheckBackup: StateUnmarked, CheckBreaches: StateDone,
-		CheckLogs: StateAction,
+		CheckRecipients: StateAction, CheckRead: StateAction, CheckLogs: StateAction,
 	} {
 		if got[id].State != state {
 			t.Errorf("%s = %s, want %s", id, got[id].State, state)
 		}
 	}
-	if m := got[CheckController].Missing; strings.Join(m, ",") != "controller_name,contact" {
+	if m := got[CheckController].Missing; strings.Join(m, ",") != "controller_name,controller_address,contact" {
 		t.Errorf("missing = %v", m)
+	}
+	// Nobody has a version to read before the first one.
+	if got[CheckRecipients].Closed != 2 || got[CheckRead].Published || got[CheckRead].Unread != 0 {
+		t.Errorf("recipients = %+v, read = %+v", got[CheckRecipients], got[CheckRead])
 	}
 	if got[CheckNotice].Published || got[CheckRegister].Exported != nil || got[CheckTerms].Terms["grace_days"] != 30 {
 		t.Errorf("items = %+v", got)
@@ -187,6 +192,16 @@ func TestCompliance_Gaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := f.s.MarkBackup("anna"); err != nil {
+		t.Fatal(err)
+	}
+	cb.Readers = readers
+	if err := f.s.Acknowledge(Account{Key: "alice", Name: "alice"}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got = items(cb); got[CheckRead].State != StateAction || got[CheckRead].Unread != 1 || !got[CheckRead].Published {
+		t.Errorf("one of two read it: %+v", got[CheckRead])
+	}
+	if err := f.s.Acknowledge(Account{Key: "bob", Name: "bob"}, 1); err != nil {
 		t.Fatal(err)
 	}
 	got = items(cb)

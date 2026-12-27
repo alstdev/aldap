@@ -283,7 +283,7 @@ const (
 	OrgNameMaxLen      = 128
 	UsernameHintMaxLen = 128
 	SupportMaxLen      = 512
-	// TermsMaxLen bounds the address of the terms of use, in bytes.
+	// TermsMaxLen bounds the address of the rules of use, in bytes.
 	TermsMaxLen = 2048
 	// Kinds of the password generator.
 	GeneratorWords = "words"

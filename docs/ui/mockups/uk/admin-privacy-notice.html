@@ -80,9 +80,13 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 
 <dl style="align-self: stretch; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px">
 <div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Чинна версія</dt><dd style="margin: 0; overflow-wrap: anywhere">3 від 1 жовт. 2026</dd></div>
-<div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Ознайомилися з нею</dt><dd style="margin: 0; overflow-wrap: anywhere">1 180 із 1 241</dd></div>
-<div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Адреса без входу</dt><dd style="margin: 0; overflow-wrap: anywhere"><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 14px">https://passwords.example.org/notice</span></dd></div>
+<div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Прочитали її</dt><dd style="margin: 0; overflow-wrap: anywhere">1 180 із 1 241</dd></div>
+<div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Адреса для розсилки</dt><dd style="margin: 0; overflow-wrap: anywhere"><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 14px">https://passwords.example.org</span></dd></div>
 </dl>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; box-sizing: border-box; border-radius: 8px; text-decoration: none; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--field)">Хто не прочитав</a>
+<a href="#top" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; box-sizing: border-box; border-radius: 8px; text-decoration: none; font-weight: 600; color: var(--text); background: var(--surface); border: 1px solid var(--field)">Надрукувати або зберегти чинну версію</a>
+</div>
 
 <form style="display: flex; flex-direction: column; gap: 16px">
 <h2 style="margin: 0; font-size: 20px">Текст адміністратора</h2>
@@ -99,8 +103,9 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 </div>
 </div>
 </fieldset>
-<fieldset style="border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<fieldset aria-describedby="where-hint" style="border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px">
 <legend style="padding: 0; margin-bottom: 6px; font-weight: 600">Де зберігаються</legend>
+<span id="where-hint" style="font-size: 14px; color: var(--muted)">Необовʼязково: порожнього розділу в повідомленні немає. Місця сервера й резервних копій називати не треба.</span>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 24px">
 <div style="display: flex; flex-direction: column; gap: 6px">
 <label for="where-uk" style="font-weight: 600">Українською</label>
@@ -112,8 +117,9 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 </div>
 </div>
 </fieldset>
-<fieldset style="border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<fieldset aria-describedby="abroad-hint" style="border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px">
 <legend style="padding: 0; margin-bottom: 6px; font-weight: 600">Передача за межі країни</legend>
+<span id="abroad-hint" style="font-size: 14px; color: var(--muted)">Необовʼязково: країни одержувачів додаються самі.</span>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 24px">
 <div style="display: flex; flex-direction: column; gap: 6px">
 <label for="abroad-uk" style="font-weight: 600">Українською</label>
@@ -136,13 +142,14 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 <table style="width: 100%; min-width: 560px; border-collapse: collapse">
 <thead><tr><th scope="col">Розділ</th><th scope="col">Звідки береться</th></tr></thead>
 <tbody>
-<tr><td>Хто обробляє</td><td>Налаштування: назва володільця, контакт</td></tr>
-<tr><td>Які дані</td><td>Поля з позначкою «персональні дані»</td></tr>
+<tr><td>Хто обробляє</td><td>Налаштування: назва володільця, юридична адреса, контакт</td></tr>
+<tr><td>Які дані</td><td>Поля з позначкою «персональні дані»; історія входів і подій</td></tr>
 <tr><td>Звідки дані</td><td>Режим роботи й імпорт</td></tr>
 <tr><td>Мета і підстава</td><td>Однакові для всіх: законний інтерес</td></tr>
-<tr><td>Кому передаються</td><td>Застосунки: назва для людей і поля, які отримує застосунок</td></tr>
+<tr><td>Кому передаються</td><td>Застосунки й поля, які отримує кожен; приймачі подій; токени API</td></tr>
 <tr><td>Скільки зберігаються</td><td>Строки персональних даних</td></tr>
 <tr><td>Ваші права</td><td>Однаковий текст; контакт із налаштувань</td></tr>
+<tr><td>Автоматичні рішення</td><td>Налаштування: блокування за невдалі входи й неактивність</td></tr>
 <tr><td style="border-bottom: 0">Зміни ваших даних</td><td style="border-bottom: 0">Налаштування: скільки днів показувати зміни</td></tr>
 </tbody>
 </table>
@@ -154,7 +161,7 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 
 <section aria-labelledby="pb-h" style="flex: 1 1 100%; min-width: 0; box-sizing: border-box; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px">
 <h2 id="pb-h" style="margin: 0; font-size: 18px">Публікація</h2>
-<span>Кожен побачить нову версію при наступному вході на сторінку користувача й має з нею ознайомитися. Видалення діятиме за строками нової версії.</span>
+<span>Кожен побачить нову версію при наступному вході на сторінку користувача й має її прочитати. Видалення діятиме за строками нової версії.</span>
 <form style="align-self: stretch; display: flex; flex-direction: column; gap: 12px">
 <div style="display: flex; flex-direction: column; gap: 6px">
 <label for="pc" style="font-weight: 600">Код 2FA</label>

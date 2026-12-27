@@ -75,6 +75,8 @@ func sampleCompliance() core.Compliance {
 		{ID: core.CheckRequests, State: core.StateAction, Requests: []core.TermCount{{Term: core.TermConsider, Count: 1, Date: "2026-12-15"}}},
 		{ID: core.CheckBackup, State: core.StateUnmarked},
 		{ID: core.CheckBreaches, State: core.StateDone},
+		{ID: core.CheckRecipients, State: core.StateDone},
+		{ID: core.CheckRead, State: core.StateAction, Published: true, Unread: 61},
 		{ID: core.CheckLogs, State: core.StateDone},
 	}}
 }
@@ -302,7 +304,7 @@ func TestCompliance_Notes(t *testing.T) {
 	marked := core.Mark{At: mockupToday, By: "a.admin"}
 	e.core.set(func(f *fakeCore) {
 		f.privacy.breaches.compliance = core.Compliance{Items: []core.ComplianceItem{
-			{ID: core.CheckController, State: core.StateAction, Missing: []string{core.MissingController, core.MissingContact}},
+			{ID: core.CheckController, State: core.StateAction, Missing: []string{core.MissingController, core.MissingAddress, core.MissingContact}},
 			{ID: core.CheckNotice, State: core.StateAction},
 			{ID: core.CheckTerms, State: core.StateDone},
 			{ID: core.CheckBreached, State: core.StateAction},
@@ -312,6 +314,8 @@ func TestCompliance_Notes(t *testing.T) {
 				{Term: core.TermFulfil, Count: 3, Date: "2026-12-20"}}},
 			{ID: core.CheckBackup, State: core.StateDone, Marked: &marked},
 			{ID: core.CheckBreaches, State: core.StateAction, Overdue: 2},
+			{ID: core.CheckRecipients, State: core.StateAction, Closed: 2},
+			{ID: core.CheckRead, State: core.StateAction, Published: true, Unread: 61},
 			{ID: core.CheckLogs, State: core.StateAction, Reasons: []string{"short_term", "no_receiver"}},
 			{ID: "unknown", State: core.StateAction},
 		}}
@@ -321,7 +325,7 @@ func TestCompliance_Notes(t *testing.T) {
 		t.Fatalf("page: %d", r.Code)
 	}
 	for _, want := range []string{
-		"Not set: the name of the controller, the contact for personal data questions.",
+		"Not set: the name of the controller, the registered address of the controller, the contact for personal data questions.",
 		"No version is published.", "The check is off in the configuration of the server.", "The register has not been exported yet.",
 		"2 requests must be considered today. 1 request was not fulfilled in time: the term ended on 11 Dec 2026. 3 requests must be fulfilled by 20 Dec 2026.",
 		"Marked on 14 Dec 2026 by a.admin.", "2 open breaches whose 72-hour countdown has ended.",
@@ -329,12 +333,14 @@ func TestCompliance_Notes(t *testing.T) {
 		`href="/privacy/requests" aria-label="Fix:`, `href="/privacy/breaches" aria-label="Fix:`,
 		"The events are kept for less than a year or not at all: set 365 days in the settings. No copy of the logs goes to another system",
 		`href="/settings" aria-label="Fix: The logs are kept`,
+		"2 recipients have no place and get nothing.", `href="/privacy/recipients" aria-label="Fix:`,
+		"61 people have not read it yet.", `href="/privacy/notice/unread" aria-label="Fix:`,
 	} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
-	if strings.Count(r.body, `aria-label="Fix:`) != 5 || strings.Contains(r.body, `action="/privacy/compliance/backup"`) || strings.Contains(r.body, ">10. ") {
+	if strings.Count(r.body, `aria-label="Fix:`) != 7 || strings.Contains(r.body, `action="/privacy/compliance/backup"`) || strings.Contains(r.body, ">12. ") {
 		t.Errorf("links, mark or unknown item: %s", r.body)
 	}
 }

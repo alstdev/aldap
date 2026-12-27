@@ -23,7 +23,7 @@ const masked = "?"
 // person. A target of another action, and of an unknown one, counts as a
 // name; a new action whose target is none belongs here.
 var plainTargets = []string{"transition_set", "transition_reset", "settings_change", "sync_approve", "sync_reject", "dir_bulk", "dir_import",
-	"dir_capture_set", "dir_capture_reset", "notice_draft", "request_register", "request_close", "copy_form", "copy_download",
+	"dir_capture_set", "dir_capture_reset", "notice_draft", "unread_export", "request_register", "request_close", "copy_form", "copy_download",
 	"deletion_confirm", "breach_create", "breach_update", "breach_close", "register_export", "backup_mark", "upstream_check", "lockdown_on",
 	"lockdown_off", "sync_start", "baseline_learn", "app_test", "app_create", "app_update", "app_edit", "app_delete", "app_password",
 	"notice_close", "breached_update", "config_view", "draft_review", "config_reload", "store_backup", "store_unlock", "record_start",

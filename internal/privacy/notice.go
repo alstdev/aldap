@@ -166,8 +166,11 @@ type System struct {
 // Inputs are what the automatic sections of a version were built from.
 // Comparing them with the current ones tells why a notice is out of date.
 type Inputs struct {
-	Mode         string      `json:"mode"`
-	Controller   string      `json:"controller"`
+	Mode       string `json:"mode"`
+	Controller string `json:"controller"`
+	// Address is the legal address of the controller; "" in a version from
+	// before the notice named it (SPEC §47.4).
+	Address      string      `json:"controller_address,omitempty"`
 	Contact      string      `json:"contact"`
 	Fields       []Field     `json:"fields"`
 	Recipients   []Recipient `json:"recipients"`
@@ -189,6 +192,14 @@ type Inputs struct {
 	// before and after a change (SPEC §42.3); 0 where no such log is kept
 	// and in a version from before the notice named it.
 	ValueDays int `json:"change_values_days,omitempty"`
+	// EventDays is how long the store keeps the sign-in history and the
+	// other events (SPEC §47.6); 0 where none are kept and in a version from
+	// before the notice named them.
+	EventDays int `json:"signin_history_days,omitempty"`
+	// Failures and Inactivity are the locks the notice explains as automated
+	// decisions (SPEC §47.3).
+	Failures   bool `json:"failure_locks,omitempty"`
+	Inactivity bool `json:"inactivity_locks,omitempty"`
 	// Approvals: an application asks people to confirm their sign-ins
 	// (SPEC §36.4).
 	Approvals bool `json:"approvals,omitempty"`
@@ -203,6 +214,7 @@ type Inputs struct {
 // Reasons a notice is out of date (NoticeState.Reasons), in this order.
 const (
 	ReasonController = "controller"
+	ReasonAddress    = "controller_address"
 	ReasonContact    = "contact"
 	ReasonFields     = "fields"
 	ReasonSource     = "source"
@@ -213,9 +225,56 @@ const (
 	ReasonBackups    = "backup_days"
 	ReasonBrowsers   = "browser_days"
 	ReasonValues     = "change_values_days"
+	ReasonEvents     = "signin_history_days"
+	ReasonLocks      = "locks"
 	ReasonApprovals  = "approvals"
 	ReasonText       = "text"
 )
+
+// Values a notice is not published without (SPEC §47.4).
+const (
+	MissingController = "controller_name"
+	MissingAddress    = "controller_address"
+	MissingContact    = "contact"
+)
+
+// missing names the values that say who processes the data and are not set.
+func (in *Inputs) missing() []string {
+	var out []string
+	for _, v := range []struct{ value, key string }{
+		{in.Controller, MissingController}, {in.Address, MissingAddress}, {in.Contact, MissingContact},
+	} {
+		if strings.TrimSpace(v.value) == "" {
+			out = append(out, v.key)
+		}
+	}
+	return out
+}
+
+// IncompleteError refuses a version that would not say who processes the
+// data; it matches ErrIncomplete.
+type IncompleteError struct {
+	// Missing are the keys of [privacy] that are not set; the name of the
+	// organization on the user page stands in for controller_name.
+	Missing []string
+}
+
+// Error names the keys to set.
+func (e *IncompleteError) Error() string {
+	return "privacy: set " + strings.Join(e.Keys(), ", ") + " first: a notice says who processes the data"
+}
+
+// Is matches ErrIncomplete.
+func (e *IncompleteError) Is(target error) bool { return target == ErrIncomplete }
+
+// Keys are the names of the missing values as the configuration has them.
+func (e *IncompleteError) Keys() []string {
+	out := make([]string, 0, len(e.Missing))
+	for _, m := range e.Missing {
+		out = append(out, "privacy."+m)
+	}
+	return out
+}
 
 // changed lists why b differs from a.
 func changed(a, b Inputs) []string {
@@ -226,6 +285,7 @@ func changed(a, b Inputs) []string {
 		}
 	}
 	add(a.Controller != b.Controller, ReasonController)
+	add(a.Address != b.Address, ReasonAddress)
 	add(a.Contact != b.Contact, ReasonContact)
 	add(!slices.Equal(a.Fields, b.Fields) || a.Linux != b.Linux || a.AppPasswords != b.AppPasswords, ReasonFields)
 	add(a.Mode != b.Mode, ReasonSource)
@@ -243,6 +303,8 @@ func changed(a, b Inputs) []string {
 	add(a.BackupDays != b.BackupDays, ReasonBackups)
 	add(a.BrowserDays != b.BrowserDays, ReasonBrowsers)
 	add(a.ValueDays != b.ValueDays, ReasonValues)
+	add(a.EventDays != b.EventDays, ReasonEvents)
+	add(a.Failures != b.Failures || a.Inactivity != b.Inactivity, ReasonLocks)
 	add(a.Approvals != b.Approvals, ReasonApprovals)
 	return out
 }
@@ -289,9 +351,10 @@ type NoticeState struct {
 	// settings or the draft; Reasons say why.
 	Stale   bool     `json:"stale"`
 	Reasons []string `json:"reasons,omitempty"`
-	// NoController tells that the notice would name no controller: it
-	// cannot be published until a name is set.
-	NoController bool `json:"no_controller,omitempty"`
+	// Missing names what is not set of who processes the data
+	// (MissingController, MissingAddress, MissingContact): no version is
+	// published until all three are; the one in force stays (SPEC §47.4).
+	Missing []string `json:"missing,omitempty"`
 	// Read counts the people who acknowledged the current version.
 	Read int `json:"read"`
 	// People counts the people who can read it; -1 = unknown.
@@ -465,12 +528,13 @@ func (s *Service) inputs(ctx context.Context) (Inputs, Basis, error) {
 		controller = b.OrgName
 	}
 	in := Inputs{
-		Mode: s.config().Mode, Controller: controller, Contact: t.Contact,
+		Mode: s.config().Mode, Controller: controller, Address: t.ControllerAddress, Contact: t.Contact,
 		Fields: b.Fields, Recipients: b.Recipients, Linux: b.Linux, AppPasswords: b.AppPasswords, Notifiers: b.Notifiers,
 		InactivityNotifiers: b.InactivityNotifiers,
 		GraceDays:           t.GraceDays, AnonymiseAfterDays: t.AnonymiseAfterDays, ChangeNoticeDays: t.ChangeNoticeDays,
 		BackupDays: b.BackupDays, BrowserDays: b.BrowserDays, Approvals: b.Approvals, Systems: b.Systems,
 		Receivers: b.Receivers, Places: b.Places,
+		EventDays: t.SigninHistoryDays, Failures: b.FailureLocks, Inactivity: b.InactivityLock,
 	}
 	if in.Mode == ModeStandalone { // elsewhere the log has no data of people
 		in.ValueDays = t.ChangeValuesDays
@@ -498,7 +562,7 @@ func (s *Service) Notice(ctx context.Context) (NoticeState, error) {
 	if err != nil {
 		return NoticeState{}, err
 	}
-	st := NoticeState{Draft: draft, Next: 1, People: b.People, Preview: map[string]Doc{}, NoController: in.Controller == ""}
+	st := NoticeState{Draft: draft, Next: 1, People: b.People, Preview: map[string]Doc{}, Missing: in.missing()}
 	if s.config().Fixed {
 		saved, err := s.savedDraft(cur)
 		if err != nil {
@@ -535,14 +599,15 @@ func (s *Service) Notice(ctx context.Context) (NoticeState, error) {
 // one. Everyone reads it at the next sign-in to the user page. A number
 // that is not the next one (a second click, another tab) is refused with
 // ErrOldVersion, a notice that would not change with ErrUnchanged, and
-// one that names no controller with ErrNoController.
+// one that does not say who processes the data with an IncompleteError; the
+// version in force stays.
 func (s *Service) Publish(ctx context.Context, by string, n int) (VersionInfo, error) {
 	in, _, err := s.inputs(ctx)
 	if err != nil {
 		return VersionInfo{}, err
 	}
-	if in.Controller == "" {
-		return VersionInfo{}, ErrNoController
+	if missing := in.missing(); len(missing) > 0 {
+		return VersionInfo{}, &IncompleteError{Missing: missing}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -706,21 +771,8 @@ func (s *Service) Acknowledge(a Account, n int) error {
 
 // readCount counts the accounts that acknowledged version n.
 func (s *Service) readCount(n int) (int, error) {
-	count := 0
-	err := s.st.ForEach(store.BucketNoticeAcks, func(_ string, raw []byte) error {
-		var r ackRecord
-		if err := json.Unmarshal(raw, &r); err != nil {
-			return fmt.Errorf("privacy: acknowledgements: %w", store.ErrCorrupted)
-		}
-		for _, a := range r.Acks {
-			if a.Version == n {
-				count++
-				break
-			}
-		}
-		return nil
-	})
-	return count, err
+	read, err := s.readers(n)
+	return len(read), err
 }
 
 // AckFilter selects the records of acknowledgement to export: one version
@@ -805,13 +857,7 @@ func writeAcks(rows []ackRow) ([]byte, error) {
 		return nil, err
 	}
 	for _, r := range rows {
-		// A user name that starts like a formula is written as text, so a
-		// spreadsheet does not run it.
-		name := r.name
-		if name != "" && strings.ContainsRune("=+-@\t\r", rune(name[0])) {
-			name = "'" + name
-		}
-		if err := w.Write([]string{name, strconv.Itoa(r.ack.Version), r.ack.At.UTC().Format(time.RFC3339)}); err != nil {
+		if err := w.Write([]string{csvText(r.name), strconv.Itoa(r.ack.Version), r.ack.At.UTC().Format(time.RFC3339)}); err != nil {
 			return nil, err
 		}
 	}

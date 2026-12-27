@@ -84,7 +84,7 @@ func newFixture(t *testing.T, mode string) *fixture {
 	t.Helper()
 	f := &fixture{st: openStore(t), ev: &sink{}, now: time.Date(2026, 12, 14, 9, 30, 0, 0, time.UTC), basis: sampleBasis()}
 	terms := config.DefaultPrivacy()
-	terms.Contact = "privacy@example.org"
+	terms.Contact, terms.ControllerAddress = "privacy@example.org", "1 Example Street, Example City"
 	f.log = NewLog(f.st, func() time.Time { return f.now })
 	s, err := New(Options{Store: f.st, Events: f.ev, Now: func() time.Time { return f.now }, Log: f.log,
 		Basis: func(context.Context) (Basis, error) { return f.basis, nil }}, Config{Mode: mode, Terms: terms})
@@ -288,32 +288,81 @@ func TestPublish_VersionsAndStale(t *testing.T) {
 	}
 }
 
-// TestPublish_NoController: a notice must name who processes the data
-// (SPEC §27.2): without a controller name and an organization name it is
-// not published, and the console is told so beforehand.
-func TestPublish_NoController(t *testing.T) {
+// TestPublish_Incomplete: a notice says who processes the data (SPEC §47.4):
+// without the name of the controller, its legal address or the contact no
+// version is published, the state names what is missing, and the version in
+// force stays.
+func TestPublish_Incomplete(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
+	full := TermsOverride{ControllerName: ptr("Example Org"), ControllerAddress: ptr("1 Example Street"), Contact: ptr("privacy@example.org")}
+	for _, tc := range []struct {
+		name string
+		edit func(*TermsOverride)
+		want []string
+	}{
+		{"name", func(o *TermsOverride) { o.ControllerName = nil }, []string{MissingController}},
+		{"address", func(o *TermsOverride) { o.ControllerAddress = nil }, []string{MissingAddress}},
+		{"contact", func(o *TermsOverride) { o.Contact = nil }, []string{MissingContact}},
+		{"blank", func(o *TermsOverride) { o.ControllerAddress, o.Contact = ptr(" "), ptr("") }, []string{MissingAddress, MissingContact}},
+		{"all", func(o *TermsOverride) { *o = TermsOverride{} }, []string{MissingController, MissingAddress, MissingContact}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, ModeVault)
+			f.basis.OrgName = ""
+			if err := f.s.Reload(Config{Mode: ModeVault, Terms: config.DefaultPrivacy()}); err != nil {
+				t.Fatal(err)
+			}
+			for n := 1; n <= 2; n++ { // before the first version and after it
+				o := full
+				tc.edit(&o)
+				if err := f.s.SetTermsOverride(o); err != nil {
+					t.Fatal(err)
+				}
+				if st, err := f.s.Notice(ctx); err != nil || !slices.Equal(st.Missing, tc.want) {
+					t.Fatalf("missing = %v, %v, want %v", st.Missing, err, tc.want)
+				}
+				_, err := f.s.Publish(ctx, "alice", n)
+				var inc *IncompleteError
+				if !errors.Is(err, ErrIncomplete) || !errors.As(err, &inc) || !slices.Equal(inc.Missing, tc.want) {
+					t.Fatalf("publish %d = %v, want %v missing", n, err, tc.want)
+				}
+				for _, m := range tc.want {
+					if !strings.Contains(err.Error(), "privacy."+m) {
+						t.Errorf("the refusal does not name privacy.%s: %v", m, err)
+					}
+				}
+				if v, err := f.s.Current(); n == 1 && !errors.Is(err, ErrNoNotice) || n == 2 && (err != nil || v.N != 1) {
+					t.Errorf("in force = %+v, %v", v, err)
+				}
+				if n == 1 {
+					if err := f.s.SetTermsOverride(full); err != nil {
+						t.Fatal(err)
+					}
+					if st, err := f.s.Notice(ctx); err != nil || len(st.Missing) != 0 {
+						t.Fatalf("missing with all three = %v, %v", st.Missing, err)
+					}
+					if _, err := f.s.Publish(ctx, "alice", 1); err != nil {
+						t.Fatalf("publish with all three: %v", err)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestPublish_OrgName: the name of the organization on the user page is the
+// name of the controller while none is set.
+func TestPublish_OrgName(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, ModeVault)
-	f.basis.OrgName = ""
-	st, err := f.s.Notice(ctx)
-	if err != nil || !st.NoController {
-		t.Fatalf("state = %+v, %v", st, err)
-	}
-	if _, err := f.s.Publish(ctx, "alice", 1); !errors.Is(err, ErrNoController) {
-		t.Fatalf("publish without a controller: %v", err)
-	}
-	if _, err := f.s.Current(); !errors.Is(err, ErrNoNotice) {
-		t.Errorf("a version was kept: %v", err)
-	}
-	if err := f.s.SetTermsOverride(TermsOverride{ControllerName: ptr("Example Org")}); err != nil {
+	if _, err := f.s.Publish(context.Background(), "alice", 1); err != nil {
 		t.Fatal(err)
 	}
-	if st, err := f.s.Notice(ctx); err != nil || st.NoController {
-		t.Fatalf("state with a name = %+v, %v", st, err)
-	}
-	if _, err := f.s.Publish(ctx, "alice", 1); err != nil {
-		t.Fatalf("publish with a name: %v", err)
+	v, err := f.s.Current()
+	if err != nil || v.Inputs.Controller != "Example Org" {
+		t.Errorf("version = %+v, %v", v, err)
 	}
 }
 
@@ -480,13 +529,13 @@ func TestRender_Sections(t *testing.T) {
 	for _, s := range uk.Sections {
 		ids = append(ids, s.ID)
 	}
-	if want := []string{"who", "data", "source", "purpose", "recipients", "abroad", "terms", "where", "rights", "changes"}; !slices.Equal(ids, want) {
+	if want := []string{"who", "data", "source", "purpose", "automated", "recipients", "abroad", "terms", "where", "rights", "changes"}; !slices.Equal(ids, want) {
 		t.Errorf("sections = %v", ids)
 	}
 	text := docText(uk)
 	for _, want := range []string{
 		"Перший абзац.\nДругий абзац.\n",
-		"Хто обробляє\nExample Org. Питання щодо ваших даних: privacy@example.org",
+		"Хто обробляє\nExample Org\nПитання щодо ваших даних: privacy@example.org",
 		"Імʼя, прізвище, імʼя користувача, електронна пошта, телефони, колір перепустки, дані входу на сервери Linux; стан доступу",
 		"Від працівників, які ведуть облік, і з попередньої системи обліку організації.",
 		"законний інтерес Example Org",
@@ -506,7 +555,7 @@ func TestRender_Sections(t *testing.T) {
 		t.Error("objectClass is named as personal data")
 	}
 	// The contact is a code run of its own.
-	who := uk.Sections[0].Blocks[0].Para
+	who := uk.Sections[0].Blocks[1].Para
 	if len(who) != 2 || !who[1].Code || who[1].Text != "privacy@example.org" {
 		t.Errorf("who = %+v", who)
 	}
@@ -516,7 +565,7 @@ func TestRender_Sections(t *testing.T) {
 		t.Fatal(err)
 	}
 	text = docText(en)
-	for _, want := range []string{"Example Org.\n", "From the accounts kept by the IT service", "It is not given to work applications.",
+	for _, want := range []string{"Who processes your data\nExample Org\nWhat data\n", "From the accounts kept by the IT service", "It is not given to work applications.",
 		"To a provider in the EU.", "kept for 21 days", "400 days after the access", "You can send a request on the account page. ", "for 1 day."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("en notice lacks %q:\n%s", want, text)

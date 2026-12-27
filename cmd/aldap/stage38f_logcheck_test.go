@@ -174,7 +174,7 @@ func TestStage38f_DamagedEventsFile(t *testing.T) {
 // not open is a mismatch of the seals; the next seal writes it anew, and the
 // next check finds nothing.
 func TestStage38f_DamagedNoteOfTheLastSeal(t *testing.T) {
-	r, clk, _, dir, _ := loggedApp(t)
+	r, clk, u, dir, _ := loggedApp(t)
 	clk.add(sealEvery)
 	s := r.d.state.seals
 	s.pass()
@@ -187,6 +187,10 @@ func TestStage38f_DamagedNoteOfTheLastSeal(t *testing.T) {
 		s.last = nil // as after a start
 		s.mu.Unlock()
 		clk.add(24 * time.Hour)
+		// A new record: without one there is nothing to seal.
+		if err := r.controller().CardViewed(logCtx(), u.ID); err != nil {
+			t.Fatal(err)
+		}
 		s.pass()
 		st, err := r.controller().PrivacyLogState(logCtx())
 		if err != nil || st.Check == nil || len(st.Check.Mismatches) != 1 || st.Check.Mismatches[0].Log != api.LogOfSeals || st.Check.Mismatches[0].Reason != "unreadable" {

@@ -1,0 +1,46 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "pinned" .}}
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.T "privacy.unread.title"}}</h1>
+<span class="muted">{{.Lead}}</span>
+</div>
+{{if .URL}}<section class="box" aria-labelledby="ur-h">
+<h2 id="ur-h">{{.T "privacy.unread.url"}}</h2>
+<span class="mono" id="page-url">{{.URL}}</span>
+<span class="small muted">{{.T "privacy.unread.url_hint"}}</span>
+<button class="btn-plain" type="button" data-copy="page-url" data-copied="{{.T "link.copied"}}" hidden>{{.T "privacy.unread.copy"}}</button>
+</section>
+{{end}}{{if .Outside}}<div class="warn-box">{{template "icon-warning"}}<span>{{.Outside}} <a href="/privacy/notice/print">{{.T "privacy.notice.print"}}</a></span></div>
+{{end}}<div class="table-box">
+{{if .People}}<table>
+<thead><tr><th scope="col">{{.T "privacy.unread.account"}}</th><th scope="col">{{.T "privacy.unread.name"}}</th></tr></thead>
+<tbody>
+{{range .People}}<tr><td class="mono">{{.Account}}</td><td>{{.Name}}</td></tr>
+{{end}}</tbody>
+</table>{{else}}<div class="empty">{{.T "privacy.unread.none"}}</div>{{end}}
+</div>
+{{if .Range}}<div class="pager">
+<span class="muted">{{.Range}}</span>
+<div class="pager-links">
+{{if .Prev}}<a class="btn-plain" href="{{.Prev}}">{{.T "users.prev"}}</a>{{else}}<span class="btn-plain" aria-disabled="true">{{.T "users.prev"}}</span>{{end}}
+{{if .Next}}<a class="btn-plain" href="{{.Next}}">{{.T "users.next"}}</a>{{else}}<span class="btn-plain" aria-disabled="true">{{.T "users.next"}}</span>{{end}}
+</div>
+</div>
+<section class="box" aria-labelledby="ex-h">
+<h2 id="ex-h">{{.T "privacy.unread.export"}}</h2>
+<span>{{.T "privacy.unread.export_text"}}</span>
+<form class="form-stack" method="post" action="/privacy/notice/unread">
+{{template "csrf" .}}
+{{template "code-field" .}}
+<div class="actions">
+<button class="btn" type="submit">{{.T "privacy.unread.submit"}}</button>
+</div>
+</form>
+</section>
+{{end}}</main>
+</div>
+{{template "foot" .}}{{end}}

@@ -266,9 +266,9 @@ func (v settingsView) rows() []settingRow {
 		}
 	}
 	if p := v.Privacy; p != nil {
-		out = append(out,
-			settingRow{key: setPrivacy + "controller_name", value: dash(p.Effective.ControllerName), stored: p.Stored.ControllerName != nil},
-			settingRow{key: setPrivacy + "contact", value: dash(p.Effective.Contact), stored: p.Stored.Contact != nil})
+		for _, x := range p.texts() {
+			out = append(out, settingRow{key: setPrivacy + x.key, value: dash(x.value), stored: x.stored})
+		}
 		for _, r := range p.Ranges {
 			_, stored := p.Stored.Days[r.Key]
 			out = append(out, settingRow{key: setPrivacy + r.Key, value: strconv.Itoa(p.Effective.Days[r.Key]), stored: stored,
@@ -453,16 +453,8 @@ func yesNoValue(key, value string) (*bool, error) {
 
 func (v settingsView) applyPrivacy(r *settingsRequest, key, value string) error {
 	switch {
-	case key == "controller_name" || key == "contact":
-		var p *string
-		if value != "" {
-			p = &value
-		}
-		if key == "contact" {
-			r.Privacy.Contact = p
-		} else {
-			r.Privacy.ControllerName = p
-		}
+	case r.Privacy.text(key) != nil:
+		setText(r.Privacy.text(key), value)
 	case slices.ContainsFunc(v.Privacy.Ranges, func(x privacyRange) bool { return x.Key == key }):
 		if value == "" {
 			delete(r.Privacy.Days, key)

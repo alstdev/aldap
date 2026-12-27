@@ -466,11 +466,36 @@ func (f *fakeCore) PortalLinkNotice(_ context.Context, who core.Caller, purpose,
 	return nil
 }
 
+func (f *fakeCore) PortalLinkNoticeText(_ context.Context, who core.Caller, purpose, username, link, lang string) (core.Notice, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	check, name := f.link, "link-notice-text "
+	if purpose == core.LinkTOTP {
+		check, name = f.appLink, "app-link-notice-text "
+	}
+	if err := f.note(who, name+lang); err != nil {
+		return core.Notice{}, err
+	}
+	if err := check(username, link); err != nil {
+		return core.Notice{}, err
+	}
+	if f.notice == nil {
+		return core.Notice{}, coreError(http.StatusNotFound, "no_notice")
+	}
+	return *f.notice, nil
+}
+
 func (f *fakeCore) PortalNotice(_ context.Context, who core.Caller, lang string) (core.Notice, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.note(who, "notice "+lang); err != nil {
 		return core.Notice{}, err
+	}
+	if err := f.held(who); err != nil {
+		return core.Notice{}, err
+	}
+	if f.step != "" && f.step != core.StepNotice {
+		return core.Notice{}, coreError(http.StatusForbidden, "wrong_step")
 	}
 	if f.notice == nil {
 		return core.Notice{}, coreError(http.StatusNotFound, "no_notice")

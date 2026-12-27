@@ -121,6 +121,15 @@ func TestStage35d_WarningAndRestore(t *testing.T) {
 	if err != nil || len(cp.Inactivity) == 0 || !cp.Inactivity[0].Locked || cp.Inactivity[0].Date.IsZero() {
 		t.Fatalf("copy of alice: %+v %v", cp.Inactivity, err)
 	}
+	// The copy also says when the account and the application were last used
+	// and what is kept of an administrator (SPEC §47.3).
+	bound := t0.Add(day)
+	if cp.LastAction == nil || cp.LastAction.Before(bound) || len(cp.AppUses) != 1 || !cp.AppUses[0].Last.Equal(bound) || cp.AppUses[0].App == "" {
+		t.Errorf("the last use in the copy: %v %+v, want %v", cp.LastAction, cp.AppUses, bound)
+	}
+	if cp.Role != config.RoleAdmin || cp.ConsolePasswordSet == nil {
+		t.Errorf("the role in the copy: %q, console password set %v", cp.Role, cp.ConsolePasswordSet)
+	}
 
 	// The person: without 2FA, a refusal that says so; with a wrong code,
 	// a refusal; with the code, the access is back and the count starts

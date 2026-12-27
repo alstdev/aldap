@@ -183,8 +183,10 @@ func TestPages_MatchMockups(t *testing.T) {
 			e.signIn()
 			return e.act(pathApp, nil)
 		}},
-		{mockup: "portal-notice-public.html", open: func(e *env) resp {
+		{mockup: "portal-notice-read.html", open: func(e *env) resp {
 			e.core.notice = loadNotice(e.t, e.noticeLang())
+			e.core.read = e.core.notice.Version
+			e.signIn()
 			return e.get(pathNotice)
 		}},
 		{mockup: "portal-notice.html", open: func(e *env) resp {

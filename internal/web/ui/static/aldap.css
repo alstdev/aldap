@@ -400,6 +400,19 @@ th[scope="row"]{font-size:.9375rem;color:var(--text)}
 .box .mono{font-size:.875rem;overflow-wrap:anywhere}
 .box .cell-sub{font-size:.8125rem}
 
+/* Print: only the page itself, dark on white in every theme; of a page with
+   a document to print, only the document */
+.doc-title{display:flex;flex-direction:column;gap:4px}
+.doc .doc-title h2{font-size:1.5rem}
+@media print{
+html,html:not([data-theme="light"]),html[data-theme="dark"]{color-scheme:light;--bg:#ffffff;--surface:#ffffff;--fill:#eef0f3;--line:#c9ced6;--text:#000000;--muted:#3d444d;--accent:#000000}
+.top,.nav,.skip,.foot,.panel-foot{display:none}
+h1,h2,h3{break-after:avoid}
+.main{padding:0}
+.to-print>:not(.doc){display:none}
+.to-print .doc{max-width:none;padding:0;border:0}
+}
+
 /* User page (SPEC §40, docs/portal-look.md): the attributes of the page
    choose a color and a background from the tables below. .look carries
    the values, for the page and for the samples in the console. */

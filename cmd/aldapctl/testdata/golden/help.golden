@@ -99,6 +99,8 @@ Commands:
   privacy notice                 the data processing notice: version in force, who read it, whether it is out of date
   privacy notice draft           save the texts of the notice from --texts as the draft; people see them once published *
   privacy notice publish         publish the draft as the next version; everyone reads it at the next sign-in *
+  privacy notice unread          who has not read the version in force, as CSV: whom to remind; the export is recorded
+  privacy notice file            the version in force in --lang as a page to print for people without the user page
   privacy acknowledgements       records of acknowledgement of one --version or one --user as CSV
   privacy requests               requests of people about their data waiting for an answer, or --closed
   privacy request <id>           one request about personal data
@@ -198,7 +200,7 @@ Command flags:
   --inactive-warning DURATION app set: warn the person DURATION before the lock (24h-2160h); off: no warning; empty: vault.policy.inactive_warning
   --json                 print the API answer as JSON
   --kind KIND            only this kind: main, console or app (passwords expiry); account or app (inactivity)
-  --lang en|uk           the language of the document: the copy of data or the register
+  --lang en|uk           the language of the document: the notice, the copy of data or the register
   --limit N              at most N events (1–10000)
   --listen ADDR          app: the address of an application of the console, one of [web.admin] console_listen
   --measures TEXT        the measures taken

@@ -224,6 +224,8 @@ func TestPortalDirectory_Session(t *testing.T) {
 		// code opened it (SPEC §36.1).
 		"POST session/challenge": true, "GET approvals": true, "POST approvals/answer": true,
 		"POST approvals/window": true, "POST approvals/not-me": true,
+		// The notice is about the sign-in too (SPEC §47.4).
+		"GET notice": true,
 		// So does the system the person confirms them in (SPEC §36.7).
 		"POST systems/code": true, "POST systems/disconnect": true,
 		// The person ends the own sessions with the password of this

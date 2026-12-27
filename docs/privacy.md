@@ -44,26 +44,47 @@ connecting 2FA, the sign-in history — and the user page works, so the whole se
 
 ## Settings
 
-The keys of `[privacy]` are listed in [config.md](config.md). `controller_name`, `contact` and
-the terms can also be changed in the console (Settings) or with `aldapctl privacy settings set`;
+The keys of `[privacy]` are listed in [config.md](config.md). `controller_name`, `controller_address`,
+`contact` and the terms can also be changed in the console (Settings) or with `aldapctl privacy settings set`;
 the stored values take precedence over the configuration file. The terms in force are those of
 the published notice; a change of a setting marks the notice out of date until the next
 version is published.
 
 ## Data processing notice
 
-The notice is built from the settings: the controller and the contact, the data, the source, the
-purpose and the ground, the recipients (the applications with their fields; each API token with
+There is one notice for everything Insigno does with data of people: the user page, the applications,
+the sign-in history, the locks, the trusted browsers. There are no pages that ask for consent: the
+ground is the legitimate interest of the controller. The notice is built from the settings: the
+controller, its registered address and the contact, the data (the sign-in history and the events about
+the person with their fields and term among them), the source, the purpose and the ground, the
+recipients (the applications with their fields; each API token with
 the scope `passwords:read` as an external notification system that receives the login name, the
 identifier of the account and the age of its passwords, and each token with `inactivity:read` that
 receives when access ends for inactivity, `docs/vault.md`; the notification channels
 receive no personal data, see `docs/notify.md`), the countries of the recipients outside the servers of the
 organization, the terms (with scheduled copies of the store, also how long data stays in them:
-`keep` × `every` of `[store.backup]`). The administrator writes the introduction, «Where the data are kept» and
-«Transfer abroad» in Ukrainian and English. Each publication is a new version. A person reads
-the version in force once, after the sign-in to the user page or in the flow of a link (for a password or for connecting 2FA);
-the record of acknowledgement is kept until the account is anonymised. `/notice` shows the
-version in force without a sign-in.
+`keep` × `every` of `[store.backup]`), the automated decisions (the locks after wrong attempts and for
+inactivity: what is taken for them and how a lock is lifted) and the rights. The administrator writes the
+introduction, «Where the data are kept» and «Transfer abroad» in Ukrainian and English.
+
+**A version is published only with the name of the controller, its registered address and the contact.**
+The console, the CLI and the API name what is missing. After an update of Insigno the version published before
+stays in force and people sign in as before; «Compliance» shows the gap until the values are set.
+Insigno does not ask where the server and the backup copies are and does not publish it: «Where the data
+are kept» is optional. A company that hosts them in another country is a recipient (below).
+
+Each publication is a new version. A person reads the version in force once, after the sign-in to the
+user page or in the flow of a link (for a password or for connecting 2FA), and presses «I have read it»;
+the record of it is kept until the account is anonymised. `/notice` shows the version in force after the
+sign-in only: without it the answer is that of a page that does not exist.
+
+- **For people who cannot sign in**: «Print or save the current version» in the console, in both
+  languages, or `aldapctl privacy notice file --lang en|uk --out FILE`.
+- **Who has not read it**: the list in the console with the address of the user page to send to people,
+  and the export as CSV with a 2FA code, or `aldapctl privacy notice unread`. The list holds the people
+  who have access and can sign in to the user page; the number of those who cannot is next to it. The
+  export is an entry of the log of actions with personal data of each of them.
+- Applications do not depend on it: a person who has not read the notice signs in to them as before.
 
 ## Recipients and countries
 
@@ -135,6 +156,14 @@ records (`vault`), is entered with a letter like any other. The copy of the firs
 is still kept and says that the record is marked for deletion; the copy of the second holds the names
 and the records the store has. While the directory cannot be read, no copy is formed (`unavailable`):
 it would say that nothing is kept.
+
+The copy holds what Insigno keeps about the person: the fields of the record, the unit and the groups, the
+state of access and the locks with their reason, when the password was changed and whether 2FA is
+connected, when the account and each application were last used, the role in the console, when
+the password of the console was set and that the actions there are recorded and given by the contact, SSH keys,
+the passwords of applications without their values, trusted browsers, requests, the versions of the notice that were read. Passwords, their hashes and the
+secrets of 2FA are never in it. `TestPeopleData_Named` fails when the store gets a kind of records with
+data of people that the notice, the register and the copy do not name.
 
 A copy of data is formed only for a request and only by an administrator, with a 2FA code. It
 is one HTML file without scripts, styles or external resources, kept encrypted in the store for
@@ -453,7 +482,7 @@ notifying the supervisory authority and the people, and why.
 ## Register of processing
 
 The register of processing activities is a Markdown document built from the settings: the
-controller and the contact, the purposes and the ground, the categories of people and data, the
+controller with its registered address and the contact, the purposes and the ground, the categories of people and data, the
 recipients, the transfer abroad with the countries and the grounds, the terms (the scheduled copies of the store, the sign-in history while it is kept and the trusted browsers included), the log of actions with personal data and how it is
 kept, the administrators of the console with their roles (the emergency administrator
 included), the security measures. It is exported in the console (in the language of the page,
@@ -464,9 +493,9 @@ the compliance page asks for a new one once the settings change.
 
 The tab «Compliance» lists what the administrator fills in or confirms. Each item is «Done»,
 «Action needed» or, for the backup, «Not marked», with what is missing and a link to the
-place of the fix. The page blocks nothing.
+place of the fix. The page only shows the state.
 
-1. The name of the controller and the contact for personal data questions are set.
+1. The name of the controller, its registered address and the contact for personal data questions are set.
 2. The notice is published and not out of date.
 3. The terms are set (always: the defaults apply).
 4. The check of passwords against known leaks is on (not in `proxy`).
@@ -477,6 +506,10 @@ place of the fix. The page blocks nothing.
    older than twice the interval; without them the application cannot see this, so the
    administrator marks it once.
 8. No open data breach has an ended 72-hour countdown.
+9. Every recipient of data has a place («Recipients and countries»).
+10. Everyone who can sign in to the user page has read the version of the notice in force.
+11. The events are kept for at least 365 days, and a copy of them goes to another system
+    (`[events.syslog]` or `[[events.webhook]]`).
 
 ## What the section does not do
 

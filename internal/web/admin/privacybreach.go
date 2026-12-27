@@ -121,14 +121,15 @@ var complianceTitles = map[string]string{
 	core.CheckTerms: "compliance.item.terms", core.CheckBreached: "compliance.item.breached_list",
 	core.CheckRegister: "compliance.item.register", core.CheckRequests: "compliance.item.requests",
 	core.CheckBackup: "compliance.item.backup", core.CheckBreaches: "compliance.item.breaches",
-	core.CheckLogs: "compliance.item.security_logs",
+	core.CheckLogs: "compliance.item.security_logs", core.CheckRecipients: "compliance.item.recipients",
+	core.CheckRead: "compliance.item.notice_read",
 }
 
 // complianceFix is the place of the fix of an item that needs an action.
 var complianceFix = map[string]string{
 	core.CheckController: pathSettings, core.CheckNotice: pathNotice,
 	core.CheckRequests: pathRequests, core.CheckBreaches: pathBreaches,
-	core.CheckLogs: pathSettings,
+	core.CheckLogs: pathSettings, core.CheckRecipients: pathRecipients, core.CheckRead: pathNoticeUnread,
 }
 
 func (h *Handler) breachRoutes() {
@@ -532,30 +533,31 @@ func (p *panelPage) backupNote(it *core.ComplianceItem) string {
 	return p.T("compliance.note.unmarked")
 }
 
+// noticeNote says why the notice needs a new version.
+func (p *panelPage) noticeNote(it *core.ComplianceItem) string {
+	switch {
+	case it.State == core.StateDone:
+		return ""
+	case !it.Published:
+		return p.T("compliance.note.unpublished")
+	}
+	reasons := make([]string, 0, len(it.Reasons))
+	for _, rs := range it.Reasons {
+		reasons = append(reasons, p.T("privacy.reason."+rs))
+	}
+	return strings.TrimSpace(strings.Join(reasons, " ") + " " + p.T("compliance.note.stale"))
+}
+
 // complianceNote explains an item in one line; empty when nothing to add.
 func (p *panelPage) complianceNote(it *core.ComplianceItem) string {
 	cat := p.Catalog()
 	switch it.ID {
 	case core.CheckController:
 		if len(it.Missing) > 0 {
-			names := make([]string, 0, len(it.Missing))
-			for _, m := range it.Missing {
-				names = append(names, p.T("compliance.missing."+m))
-			}
-			return p.T("compliance.note.missing", "names", strings.Join(names, ", "))
+			return p.T("compliance.note.missing", "names", p.missingNames(it.Missing))
 		}
 	case core.CheckNotice:
-		switch {
-		case it.State == core.StateDone:
-		case !it.Published:
-			return p.T("compliance.note.unpublished")
-		default:
-			reasons := make([]string, 0, len(it.Reasons))
-			for _, rs := range it.Reasons {
-				reasons = append(reasons, p.T("privacy.reason."+rs))
-			}
-			return strings.TrimSpace(strings.Join(reasons, " ") + " " + p.T("compliance.note.stale"))
-		}
+		return p.noticeNote(it)
 	case core.CheckBreached:
 		if it.State != core.StateDone {
 			return p.T("compliance.note.breached_off")
@@ -577,6 +579,12 @@ func (p *panelPage) complianceNote(it *core.ComplianceItem) string {
 		if it.Overdue > 0 {
 			return p.N("compliance.note.overdue", it.Overdue)
 		}
+	case core.CheckRecipients:
+		if it.Closed > 0 {
+			return p.N("compliance.note.closed", it.Closed)
+		}
+	case core.CheckRead:
+		return p.readNote(it)
 	case core.CheckLogs:
 		notes := make([]string, 0, len(it.Reasons))
 		for _, rs := range it.Reasons {
@@ -648,4 +656,15 @@ func (h *Handler) registerFile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data) //nolint:errcheck,gosec // Markdown as an attachment under a sandbox policy with nosniff, not a page; the client went away
+}
+
+// readNote says who has not read the notice in force.
+func (p *panelPage) readNote(it *core.ComplianceItem) string {
+	switch {
+	case !it.Published:
+		return p.T("compliance.note.unpublished")
+	case it.Unread > 0:
+		return p.N("compliance.note.unread", it.Unread)
+	}
+	return ""
 }

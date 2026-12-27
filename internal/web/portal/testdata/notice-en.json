@@ -20,7 +20,21 @@
 					{
 						"para": [
 							{
-								"text": "Example Org. Questions about your data: "
+								"text": "Example Org"
+							}
+						]
+					},
+					{
+						"para": [
+							{
+								"text": "Address: 1 Example Street, Example City"
+							}
+						]
+					},
+					{
+						"para": [
+							{
+								"text": "Questions about your data: "
 							},
 							{
 								"text": "privacy@example.org",
@@ -37,7 +51,28 @@
 					{
 						"para": [
 							{
-								"text": "First name, last name, user name, e-mail address, phones, position, department, employee number, unit, groups, SSH keys; the state of access, blocks with their reason, the date of the password change, whether an authenticator app is connected. The password is stored so that nobody can read it."
+								"text": "First name, last name, user name, e-mail address, phones, position, department, employee number, unit, groups, SSH keys; the state of access, blocks with their reason, the date of the last action, the date of the password change, whether an authenticator app is connected, links for setting a password or connecting the app. The password is stored so that nobody can read it."
+							}
+						]
+					},
+					{
+						"para": [
+							{
+								"text": "If you work in the administrator console: your role, links for signing in to it, the date of its password and what you did there, with your name. That password is stored so that nobody can read it."
+							}
+						]
+					},
+					{
+						"para": [
+							{
+								"text": "The history of sign-ins and the other events about you: the time, the application, the IP address, the result and the reason of a refusal; locks, and changes of the password and of the second factor. It is kept for 1 year."
+							}
+						]
+					},
+					{
+						"para": [
+							{
+								"text": "Your own device is treated like one of the organisation. Insigno sees only what the browser or the application sends: the IP address and the kind of the browser."
 							}
 						]
 					},
@@ -70,7 +105,52 @@
 					{
 						"para": [
 							{
-								"text": "Keeping the record of employees and signing in to work applications. The legal ground is the legitimate interest of Example Org (Article 11 of the Law of Ukraine «On Personal Data Protection»). The «I have read it» button only confirms that you have read this text; it is not consent."
+								"text": "Keeping the record of the people who have access and signing in to work applications. The legal ground is the legitimate interest of Example Org (Article 11, part 1, item 6 of the Law of Ukraine «On Personal Data Protection»). The «I have read it» button only confirms that you have read this text; it is not consent."
+							}
+						]
+					}
+				]
+			},
+			{
+				"id": "automated",
+				"heading": "Automated decisions",
+				"blocks": [
+					{
+						"para": [
+							{
+								"text": "Insigno makes some decisions about your access itself:"
+							}
+						]
+					},
+					{
+						"list": [
+							[
+								{
+									"text": "After several wrong passwords or codes the sign-in is closed for a time: to one application, to all of them, or from the address the attempts came from. The wrong attempts with your name and from your IP address are counted for this. The lock ends by itself; the IT service of the organisation can remove it earlier."
+								}
+							],
+							[
+								{
+									"text": "If you have not used your account or an application for a long time, access to it is closed. The date of your last action is used for this. The IT service of the organisation can give the access back; you can get the access to an application back yourself if the account page has the button «Get access back»."
+								}
+							]
+						]
+					},
+					{
+						"para": [
+							{
+								"text": "You have the right to know how the automated processing of your data works and the right to protection against an automated decision that has legal consequences for you (Article 8, part 2, items 12 and 13 of the Law of Ukraine «On Personal Data Protection»)."
+							}
+						]
+					},
+					{
+						"para": [
+							{
+								"text": "To have a person explain and review such a decision, write to: "
+							},
+							{
+								"text": "privacy@example.org",
+								"code": true
 							}
 						]
 					}
@@ -145,6 +225,21 @@
 							[
 								{
 									"text": "The log of actions with your data and closed requests: until the end of the next year."
+								}
+							],
+							[
+								{
+									"text": "A copy of your data made at your request: until it is downloaded or until the date shown with the request."
+								}
+							],
+							[
+								{
+									"text": "The history of sign-ins and the other events about you: 1 year."
+								}
+							],
+							[
+								{
+									"text": "The user names you had before: until everything that can identify you is deleted."
 								}
 							],
 							[

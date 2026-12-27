@@ -57,6 +57,20 @@ func sealLines(t *testing.T, dir string) []string {
 	return strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
 }
 
+// settleEvents writes every event so far into the store with its link.
+// Otherwise the first pass of a new day writes those that wait, and its
+// seal is not one of a quiet hour: with an hour added to the clock, that is
+// every run between 23:00 and 24:00 UTC.
+func settleEvents(t *testing.T, r *running) {
+	t.Helper()
+	r.d.state.bus.Flush()
+	h := r.d.state.vault.history.h
+	h.CatchUp(t.Context())
+	if err := h.Settle(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // kindEvents are the events of a kind in the log of the daemon.
 func kindEvents(r *running, kind string) []events.Record {
 	var out []events.Record
@@ -111,6 +125,7 @@ func TestStage38b_Seals(t *testing.T) {
 	r.setOwnPassword(t, "ann", pw)
 	r.syncCopy(t)
 	waitFor(t, func() bool { return len(sealLines(t, dir)) >= 1 })
+	settleEvents(t, r)
 	r.d.state.seals.pass()
 	was := sealLines(t, dir)
 	for _, line := range was {

@@ -70,12 +70,17 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 
 <section aria-labelledby="n0" style="display: flex; flex-direction: column; gap: 6px">
 <h2 id="n0" style="margin: 0; font-size: 18px">Who processes your data</h2>
-<div>Example Org. Questions about your data: <span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 15px">privacy@example.org</span></div>
+<div>Example Org</div>
+<div>Address: 1 Example Street, Example City</div>
+<div>Questions about your data: <span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 15px">privacy@example.org</span></div>
 </section>
 
 <section aria-labelledby="n1" style="display: flex; flex-direction: column; gap: 6px">
 <h2 id="n1" style="margin: 0; font-size: 18px">What data</h2>
-<div>First name, last name, user name, e-mail address, phones, position, department, employee number, unit, groups, SSH keys; the state of access, blocks with their reason, the date of the password change, whether an authenticator app is connected. The password is stored so that nobody can read it.</div>
+<div>First name, last name, user name, e-mail address, phones, position, department, employee number, unit, groups, SSH keys; the state of access, blocks with their reason, the date of the last action, the date of the password change, whether an authenticator app is connected, links for setting a password or connecting the app. The password is stored so that nobody can read it.</div>
+<div>If you work in the administrator console: your role, links for signing in to it, the date of its password and what you did there, with your name. That password is stored so that nobody can read it.</div>
+<div>The history of sign-ins and the other events about you: the time, the application, the IP address, the result and the reason of a refusal; locks, and changes of the password and of the second factor. It is kept for 1 year.</div>
+<div>Your own device is treated like one of the organisation. Insigno sees only what the browser or the application sends: the IP address and the kind of the browser.</div>
 <div>To protect sign-ins, Insigno may keep a key in your browser and remember which browsers you sign in from and when. A browser you do not use is forgotten after 90 days.</div>
 </section>
 
@@ -86,36 +91,46 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 
 <section aria-labelledby="n3" style="display: flex; flex-direction: column; gap: 6px">
 <h2 id="n3" style="margin: 0; font-size: 18px">Purpose and legal ground</h2>
-<div>Keeping the record of employees and signing in to work applications. The legal ground is the legitimate interest of Example Org (Article 11 of the Law of Ukraine «On Personal Data Protection»). The «I have read it» button only confirms that you have read this text; it is not consent.</div>
+<div>Keeping the record of the people who have access and signing in to work applications. The legal ground is the legitimate interest of Example Org (Article 11, part 1, item 6 of the Law of Ukraine «On Personal Data Protection»). The «I have read it» button only confirms that you have read this text; it is not consent.</div>
 </section>
 
 <section aria-labelledby="n4" style="display: flex; flex-direction: column; gap: 6px">
-<h2 id="n4" style="margin: 0; font-size: 18px">Who receives the data</h2>
-<div>Work applications of the organisation, each only the fields it needs:<ul style="margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px"><li>Mail: user name, e-mail address, first name, last name</li><li>VPN: user name, groups</li><li>Linux servers: user name, groups, SSH keys</li></ul></div>
+<h2 id="n4" style="margin: 0; font-size: 18px">Automated decisions</h2>
+<div>Insigno makes some decisions about your access itself:</div>
+<div><ul style="margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px"><li>After several wrong passwords or codes the sign-in is closed for a time: to one application, to all of them, or from the address the attempts came from. The wrong attempts with your name and from your IP address are counted for this. The lock ends by itself; the IT service of the organisation can remove it earlier.</li><li>If you have not used your account or an application for a long time, access to it is closed. The date of your last action is used for this. The IT service of the organisation can give the access back; you can get the access to an application back yourself if the account page has the button «Get access back».</li></ul></div>
+<div>You have the right to know how the automated processing of your data works and the right to protection against an automated decision that has legal consequences for you (Article 8, part 2, items 12 and 13 of the Law of Ukraine «On Personal Data Protection»).</div>
+<div>To have a person explain and review such a decision, write to: <span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 15px">privacy@example.org</span></div>
 </section>
 
 <section aria-labelledby="n5" style="display: flex; flex-direction: column; gap: 6px">
-<h2 id="n5" style="margin: 0; font-size: 18px">Transfer abroad</h2>
-<div>Not transferred.</div>
+<h2 id="n5" style="margin: 0; font-size: 18px">Who receives the data</h2>
+<div>Work applications of the organisation, each only the fields it needs:</div>
+<div><ul style="margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px"><li>Mail: user name, e-mail address, first name, last name</li><li>VPN: user name, groups</li><li>Linux servers: user name, groups, SSH keys</li></ul></div>
 </section>
 
 <section aria-labelledby="n6" style="display: flex; flex-direction: column; gap: 6px">
-<h2 id="n6" style="margin: 0; font-size: 18px">How long the data is kept</h2>
-<div><ul style="margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px"><li>While you have access to the work applications.</li><li>After the access is closed, everything is kept for 30 days so that a mistake can be corrected; then the password and the authenticator app are deleted.</li><li>3 years after the access is closed, everything that can identify you is deleted.</li><li>The log of actions with your data and closed requests: until the end of the next year.</li><li>Backups and logs kept elsewhere follow the rules of the organisation.</li></ul></div>
+<h2 id="n6" style="margin: 0; font-size: 18px">Transfer abroad</h2>
+<div>Not transferred.</div>
 </section>
 
 <section aria-labelledby="n7" style="display: flex; flex-direction: column; gap: 6px">
-<h2 id="n7" style="margin: 0; font-size: 18px">Where the data is kept</h2>
-<div>On a server of the organisation in Ukraine.</div>
+<h2 id="n7" style="margin: 0; font-size: 18px">How long the data is kept</h2>
+<div><ul style="margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px"><li>While you have access to the work applications.</li><li>After the access is closed, everything is kept for 30 days so that a mistake can be corrected; then the password and the authenticator app are deleted.</li><li>3 years after the access is closed, everything that can identify you is deleted.</li><li>The log of actions with your data and closed requests: until the end of the next year.</li><li>A copy of your data made at your request: until it is downloaded or until the date shown with the request.</li><li>The history of sign-ins and the other events about you: 1 year.</li><li>The user names you had before: until everything that can identify you is deleted.</li><li>Backups and logs kept elsewhere follow the rules of the organisation.</li></ul></div>
 </section>
 
 <section aria-labelledby="n8" style="display: flex; flex-direction: column; gap: 6px">
-<h2 id="n8" style="margin: 0; font-size: 18px">Your rights</h2>
-<div><ul style="margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px"><li>To know which of your data is processed, where it comes from, why and who receives it.</li><li>To get a copy of your data.</li><li>To ask to correct inaccurate data.</li><li>To ask to delete data or to restrict its processing.</li><li>To object to the processing.</li><li>To complain to the personal data protection authority or to a court.</li></ul><span style="display: block; margin-top: 8px">You can send a request on the account page or in writing: <span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 15px">privacy@example.org</span>. The answer comes within 30 days, free of charge.</span></div>
+<h2 id="n8" style="margin: 0; font-size: 18px">Where the data is kept</h2>
+<div>On a server of the organisation in Ukraine.</div>
 </section>
 
 <section aria-labelledby="n9" style="display: flex; flex-direction: column; gap: 6px">
-<h2 id="n9" style="margin: 0; font-size: 18px">Changes of your data</h2>
+<h2 id="n9" style="margin: 0; font-size: 18px">Your rights</h2>
+<div><ul style="margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px"><li>To know which of your data is processed, where it comes from, why and who receives it.</li><li>To get a copy of your data.</li><li>To ask to correct inaccurate data.</li><li>To ask to delete data or to restrict its processing.</li><li>To object to the processing.</li><li>To complain to the personal data protection authority or to a court.</li></ul></div>
+<div>You can send a request on the account page or in writing: <span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 15px">privacy@example.org</span>. The answer comes within 30 days, free of charge.</div>
+</section>
+
+<section aria-labelledby="n10" style="display: flex; flex-direction: column; gap: 6px">
+<h2 id="n10" style="margin: 0; font-size: 18px">Changes of your data</h2>
 <div>If the organisation changes or deletes your data or restricts access to it, the account page shows a line about it for 7 days.</div>
 </section>
 </article>

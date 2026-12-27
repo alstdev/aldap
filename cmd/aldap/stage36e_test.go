@@ -26,6 +26,7 @@ import (
 // dataTerms are the settings of the personal data section of the tests.
 const dataTerms = `[privacy]
 controller_name = "Example Org"
+controller_address = "1 Example Street, Kyiv"
 contact = "privacy@example.org"
 grace_days = 7
 anonymise_after_days = 90
@@ -57,7 +58,7 @@ func TestStage36e_Page(t *testing.T) {
 	var st api.PrivacyNotice
 	status, raw := p.do(t, http.MethodGet, "privacy/notice", sess, nil, &st)
 	want(t, "notice", status, raw, http.StatusOK, "")
-	if st.Current != nil || st.Next != 1 || st.NoController {
+	if st.Current != nil || st.Next != 1 || len(st.Missing) != 0 {
 		t.Fatalf("notice: %s", raw)
 	}
 	p.publishNotice(t, sess, 1)

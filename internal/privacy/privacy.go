@@ -89,6 +89,9 @@ type Basis struct {
 	// InactivityLock tells that a rule of the lock for inactivity is in
 	// force (SPEC §34.5): the last action of a person also serves it.
 	InactivityLock bool
+	// FailureLocks tells that wrong passwords and codes close the sign-in
+	// for a time ([ratelimit] enabled).
+	FailureLocks bool
 	// People counts the people who can read the notice; -1 = unknown.
 	People int
 	// BackupDays is how long the data of a deleted person stays in the
@@ -139,10 +142,10 @@ var (
 	ErrOldVersion = errors.New("privacy: a newer version of the notice is published")
 	// ErrUnchanged: publishing would repeat the version in force.
 	ErrUnchanged = errors.New("privacy: the notice did not change since the version in force")
-	// ErrNoController: neither the name of the controller nor the name of
-	// the organization is set, and a notice must name who processes the
-	// data.
-	ErrNoController = errors.New("privacy: the notice names no controller")
+	// ErrIncomplete: the name of the controller, its legal address or the
+	// contact for questions about the data is not set, and a notice says all
+	// three (SPEC §47.4); IncompleteError names what is missing.
+	ErrIncomplete = errors.New("privacy: the notice does not say who processes the data")
 )
 
 // Record keys of the bucket privacy.
@@ -211,15 +214,16 @@ func (s *Service) Mode() string { return s.config().Mode }
 // TermsOverride holds the values of [privacy] kept in the store; a nil
 // text or a missing number leaves the value of the configuration.
 type TermsOverride struct {
-	ControllerName *string `json:"controller_name,omitempty"`
-	Contact        *string `json:"contact,omitempty"`
+	ControllerName    *string `json:"controller_name,omitempty"`
+	ControllerAddress *string `json:"controller_address,omitempty"`
+	Contact           *string `json:"contact,omitempty"`
 	// Days holds the numbers keyed as config.PrivacyRanges.
 	Days map[string]int `json:"days,omitempty"`
 }
 
 // Empty reports an override that changes nothing.
 func (o TermsOverride) Empty() bool {
-	return o.ControllerName == nil && o.Contact == nil && len(o.Days) == 0
+	return o.ControllerName == nil && o.ControllerAddress == nil && o.Contact == nil && len(o.Days) == 0
 }
 
 // check returns the errors of the set values, one per key.
@@ -228,6 +232,11 @@ func (o TermsOverride) check() map[string]error {
 	if v := o.ControllerName; v != nil {
 		if err := config.CheckPrivacyText(*v, config.MaxControllerName); err != nil {
 			out["controller_name"] = fmt.Errorf("controller_name %w", err)
+		}
+	}
+	if v := o.ControllerAddress; v != nil {
+		if err := config.CheckPrivacyText(*v, config.MaxControllerAddress); err != nil {
+			out["controller_address"] = fmt.Errorf("controller_address %w", err)
 		}
 	}
 	if v := o.Contact; v != nil {
@@ -272,6 +281,9 @@ func (o TermsOverride) valid() TermsOverride {
 	if bad["controller_name"] != nil {
 		o.ControllerName = nil
 	}
+	if bad["controller_address"] != nil {
+		o.ControllerAddress = nil
+	}
 	if bad["contact"] != nil {
 		o.Contact = nil
 	}
@@ -291,6 +303,9 @@ func (o TermsOverride) valid() TermsOverride {
 func (o TermsOverride) Apply(base config.Privacy) config.Privacy {
 	if v := o.ControllerName; v != nil {
 		base.ControllerName = *v
+	}
+	if v := o.ControllerAddress; v != nil {
+		base.ControllerAddress = *v
 	}
 	if v := o.Contact; v != nil {
 		base.Contact = *v

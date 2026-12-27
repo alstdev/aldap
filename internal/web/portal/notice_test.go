@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,26 +22,37 @@ func noticeEnv(t *testing.T, lang string) *env {
 	return e
 }
 
-// TestNotice_Public: the notice in force is open without sign-in, in the
-// language of the page; every page links to it once a version exists.
-func TestNotice_Public(t *testing.T) {
+// readEnv returns a browser of an account that has read version 4 of the
+// notice in lang and signed in.
+func readEnv(t *testing.T, lang string) *env {
+	t.Helper()
+	e := noticeEnv(t, lang)
+	e.core.set(func(f *fakeCore) { f.read = f.notice.Version })
+	e.signIn()
+	return e
+}
+
+// TestNotice_Again: a person who signed in opens the notice in force again,
+// in the language of the page; every page after the sign-in links to it once
+// a version exists (SPEC §47.4).
+func TestNotice_Again(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
 	// No version yet: no link and no page.
-	r := e.get(pathSignIn)
-	if strings.Contains(r.body, `href="/notice"`) {
-		t.Error("a link to a notice that does not exist")
+	e := newEnv(t)
+	e.signIn()
+	if r := e.get(pathHome); r.Code != http.StatusOK || strings.Contains(r.body, `href="/notice"`) {
+		t.Errorf("a link to a notice that does not exist: %d", r.Code)
 	}
 	if r := e.get(pathNotice); r.Code != http.StatusNotFound {
 		t.Errorf("no version: %d", r.Code)
 	}
 
-	e = noticeEnv(t, "uk")
-	r = e.get(pathNotice)
+	e = readEnv(t, "uk")
+	r := e.get(pathNotice)
 	if r.Code != http.StatusOK {
 		t.Fatalf("status %d", r.Code)
 	}
-	e.has(r, "portal.notice.title")
+	e.has(r, "portal.notice.title", "portal.back")
 	for _, want := range []string{"Версія 4 від 14 груд. 2026", "Хто обробляє", `<span class="mono">privacy@example.org</span>`,
 		"<li>Пошта: імʼя користувача, електронна пошта, імʼя, прізвище</li>", "На сервері організації в Україні."} {
 		if !strings.Contains(r.body, want) {
@@ -50,26 +62,103 @@ func TestNotice_Public(t *testing.T) {
 	// The text names the button «I have read it»; the page has no form.
 	e.hasNot(r, "portal.notice.lead.step", "portal.notice.next")
 	if strings.Contains(r.body, "<form class=\"single-form\"") {
-		t.Error("the public notice has a form")
+		t.Error("the notice read again has a form")
 	}
 	if call, _ := e.core.lastCall(); call != "notice uk" {
 		t.Errorf("the notice was asked as %q", call)
 	}
 	// The link is first in the line under the page.
-	r = e.get(pathSignIn)
-	at := strings.Index(r.body, `<footer class="foot">`)
-	if at < 0 {
-		t.Fatal("no footer")
-	}
-	foot := r.body[at:]
-	if !strings.HasPrefix(foot, `<footer class="foot"><a href="/notice">`+e.text("portal.notice.title")+`</a><a href="`+testTerms) {
-		t.Errorf("footer: %.200s", foot)
+	for _, path := range []string{pathHome, pathNotice, pathChange} {
+		r = e.get(path)
+		at := strings.Index(r.body, `<footer class="foot">`)
+		if at < 0 {
+			t.Fatalf("%s: no footer", path)
+		}
+		foot := r.body[at:]
+		if !strings.HasPrefix(foot, `<footer class="foot"><a href="/notice">`+e.text("portal.notice.title")+`</a><a href="`+testTerms+`" rel="noopener noreferrer">Правила користування</a>`) {
+			t.Errorf("%s: footer: %.200s", path, foot)
+		}
 	}
 	// The core is down: the page of the failure.
 	e.core.failWith("notice", core.ErrUnavailable)
 	if r := e.get(pathNotice); r.Code != http.StatusServiceUnavailable {
 		t.Errorf("core down: %d", r.Code)
 	}
+}
+
+// TestNotice_ClosedWithoutSignIn is TESTING.md 605: for anyone who is not
+// signed in, /notice answers exactly what an address without a page answers:
+// the code, the headers and the body, also with a made-up or an ended session
+// and before the 2FA code; no page before the sign-in links to it.
+func TestNotice_ClosedWithoutSignIn(t *testing.T) {
+	t.Parallel()
+	for name, prepare := range map[string]func(*env){
+		"no cookies": func(*env) {},
+		"a visit":    func(e *env) { e.get(pathSignIn) },
+		"made-up session": func(e *env) {
+			e.signIn()
+			e.core.set(func(f *fakeCore) { f.signedIn = false })
+		},
+		"before the code": func(e *env) {
+			e.core.set(func(f *fakeCore) { f.account.TOTP = true })
+			e.post(pathSignIn, signInForm(testUser, testPassword))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for _, lang := range []string{"uk", "en"} {
+				var got [2]resp
+				for i, path := range []string{pathNotice, "/no-such-page"} {
+					e := noticeEnv(t, lang)
+					e.core.set(func(f *fakeCore) { f.read = f.notice.Version })
+					prepare(e)
+					got[i] = e.get(path)
+				}
+				if got[0].Code != http.StatusNotFound || got[1].Code != http.StatusNotFound {
+					t.Fatalf("%s: %d, an unknown address %d", lang, got[0].Code, got[1].Code)
+				}
+				for i := range got {
+					got[i].body = reOneTime.ReplaceAllString(got[i].body, "$1")
+				}
+				if got[0].body != got[1].body {
+					t.Errorf("%s: the body differs:\n%s\n%s", lang, got[0].body, got[1].body)
+				}
+				if a, b := headerText(got[0].Header()), headerText(got[1].Header()); a != b {
+					t.Errorf("%s: the headers differ:\n%s\n%s", lang, a, b)
+				}
+			}
+		})
+	}
+	e := noticeEnv(t, "en")
+	for _, path := range []string{pathSignIn, pathLink, pathAppLink, "/no-such-page"} {
+		if r := e.get(path); strings.Contains(r.body, `href="/notice"`) || !strings.Contains(r.body, `rel="noopener noreferrer">Rules of use</a>`) {
+			_, line, _ := strings.Cut(r.body, "<footer")
+			t.Errorf("%s: the line under the page: %.300s", path, line)
+		}
+	}
+	// The step of the sign-in is the page to read it on.
+	e.post(pathSignIn, signInForm(testUser, testPassword))
+	if r := e.get(pathNotice); r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathNoticeStep {
+		t.Errorf("while it waits: %d %q", r.Code, r.Header().Get("Location"))
+	}
+}
+
+// headerText writes the headers of an answer without the values made anew
+// for every browser.
+func headerText(h http.Header) string {
+	var out []string
+	for name, values := range h {
+		for _, v := range values {
+			if name == "Set-Cookie" {
+				key, rest, _ := strings.Cut(v, "=")
+				_, attrs, _ := strings.Cut(rest, ";")
+				v = key + ";" + attrs
+			}
+			out = append(out, name+": "+v)
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, "\n")
 }
 
 // TestNotice_AfterSignIn: a person who has not read the version in force

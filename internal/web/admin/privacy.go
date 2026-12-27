@@ -41,7 +41,7 @@ var privacySections = []struct{ href, key string }{
 var autoSections = []struct{ id, key string }{
 	{"who", "privacy.auto.who"}, {"data", "privacy.auto.data"}, {"source", "privacy.auto.source"},
 	{"purpose", "privacy.auto.purpose"}, {"recipients", "privacy.auto.recipients"}, {"terms", "privacy.auto.terms"},
-	{"rights", "privacy.auto.rights"}, {"changes", "privacy.auto.changes"},
+	{"rights", "privacy.auto.rights"}, {"automated", "privacy.auto.automated"}, {"changes", "privacy.auto.changes"},
 }
 
 // Kinds of an export of acknowledgements.
@@ -58,9 +58,11 @@ const maxAckUser = 256
 type textPair struct {
 	Name   string
 	Legend string
-	UK     string
-	EN     string
-	Rows   int
+	// Hint stands under the legend; empty = none.
+	Hint string
+	UK   string
+	EN   string
+	Rows int
 }
 
 // autoRow is one row of the table of the sections the core writes.
@@ -89,9 +91,9 @@ type noticePage struct {
 	// is something to publish.
 	Next    int
 	Publish bool
-	// Settings links the banner to the settings, where the missing value
-	// is set.
-	Settings bool
+	// Missing says which settings a version cannot be published without;
+	// the banner links the settings then.
+	Missing string
 	// Versions are the published versions for the export.
 	Versions []optionView
 	AckKind  string
@@ -128,6 +130,7 @@ func (h *Handler) privacyRoutes() {
 	h.mux.HandleFunc("POST "+pathNoticeDraft, h.noticeDraft)
 	h.mux.HandleFunc("POST "+pathNoticePublish, h.noticePublish)
 	h.mux.HandleFunc("POST "+pathNoticeAcks, h.noticeAcks)
+	h.readerRoutes()
 	h.requestRoutes()
 	h.plannedRoutes()
 	h.breachRoutes()
@@ -191,10 +194,10 @@ func (h *Handler) noticePage(w http.ResponseWriter, base *panelPage, st core.Not
 		}
 		p.FixedText = p.codeText(key, map[string]string{"value": `"privacy"`, "key": "[web.admin] console_edit"})
 	}
-	abroad := textPair{Name: "abroad", Legend: p.T("privacy.notice.abroad"), UK: t.Abroad.UK, EN: t.Abroad.EN, Rows: 2}
+	abroad := textPair{Name: "abroad", Legend: p.T("privacy.notice.abroad"), Hint: p.T("privacy.notice.abroad_hint"), UK: t.Abroad.UK, EN: t.Abroad.EN, Rows: 2}
 	p.Texts = []textPair{
 		{Name: "intro", Legend: p.T("privacy.notice.intro"), UK: t.Intro.UK, EN: t.Intro.EN, Rows: 5},
-		{Name: "where", Legend: p.T("privacy.notice.where"), UK: t.Where.UK, EN: t.Where.EN, Rows: 2},
+		{Name: "where", Legend: p.T("privacy.notice.where"), Hint: p.T("privacy.notice.where_hint"), UK: t.Where.UK, EN: t.Where.EN, Rows: 2},
 		abroad,
 	}
 	p.Auto = p.autoRows(st.Preview[p.Lang].Sections)
@@ -202,13 +205,28 @@ func (h *Handler) noticePage(w http.ResponseWriter, base *panelPage, st core.Not
 	h.render.Render(w, status, "notice", p)
 }
 
+// missingNames lists the settings that say who processes the data and are
+// not set.
+func (p *panelPage) missingNames(missing []string) string {
+	names := make([]string, 0, len(missing))
+	for _, m := range missing {
+		names = append(names, p.T("compliance.missing."+m))
+	}
+	return strings.Join(names, ", ")
+}
+
 // banner says why the notice needs to be published, or why it cannot be.
 func (p *noticePage) banner(st core.NoticeAdmin) {
 	switch {
-	case st.NoController:
+	case len(st.Missing) > 0:
 		// Nothing is published until the settings name who processes the
 		// data.
-		p.BannerTitle, p.BannerText, p.Settings = p.T("privacy.notice.no_controller.title"), p.T("privacy.notice.no_controller.text"), true
+		names := p.missingNames(st.Missing)
+		p.BannerTitle, p.BannerText = p.T("privacy.notice.missing.title"), p.T("privacy.notice.missing.text", "names", names)
+		if st.Current != nil {
+			p.BannerText += " " + p.T("privacy.notice.missing.in_force", "n", st.Current.N)
+		}
+		p.Missing = p.T("privacy.notice.missing.publish", "names", names)
 	case st.Current == nil:
 		p.BannerTitle, p.BannerText, p.Publish = p.T("privacy.notice.none.title"), p.T("privacy.notice.none.text"), true
 	case st.Stale:
@@ -339,8 +357,8 @@ func (h *Handler) noticePublish(w http.ResponseWriter, r *http.Request) {
 			msg, status = p.T("privacy.notice.changed"), http.StatusConflict
 		case errors.Is(err, core.ErrUnchanged):
 			msg, status = p.T("privacy.notice.unchanged"), http.StatusConflict
-		case errors.Is(err, core.ErrControllerRequired):
-			msg, status = p.T("privacy.notice.no_controller.text"), http.StatusConflict
+		case errors.Is(err, core.ErrNoticeIncomplete):
+			status = http.StatusConflict
 		default:
 			h.refused(w, r, err)
 			return
@@ -351,6 +369,7 @@ func (h *Handler) noticePublish(w http.ResponseWriter, r *http.Request) {
 		h.refused(w, r, err)
 		return
 	}
+	// The banner of the page says what is missing.
 	h.noticePage(w, p, st, nil, status, func(np *noticePage) { np.PublishError = msg })
 }
 
@@ -413,12 +432,7 @@ func (h *Handler) noticeAcks(w http.ResponseWriter, r *http.Request) {
 		h.refused(w, r, err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+core.NoticeFileName(version, user)+`"`)
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data) //nolint:errcheck,gosec // CSV as an attachment with nosniff, not a page; the client went away
+	sendFile(w, "text/csv; charset=utf-8", core.NoticeFileName(version, user), data)
 }
 
 // previewPage is the data of the preview of the next version.
@@ -441,13 +455,7 @@ func (h *Handler) noticePreview(w http.ResponseWriter, r *http.Request) {
 		h.refused(w, r, err)
 		return
 	}
-	lang := r.URL.Query().Get("lang")
-	if _, ok := st.Preview[lang]; !ok {
-		lang = p.Lang
-	}
-	pp := previewPage{panelPage: p, Next: st.Next, Doc: st.Preview[lang]}
-	for _, l := range []struct{ code, key string }{{"uk", "privacy.notice.lang_uk"}, {"en", "privacy.notice.lang_en"}} {
-		pp.Langs = append(pp.Langs, navItem{Href: pathNoticePreview + "?lang=" + l.code, Label: p.T(l.key), Current: l.code == lang})
-	}
-	h.render.Render(w, http.StatusOK, "notice_preview", pp)
+	lang := p.noticeLang(r)
+	h.render.Render(w, http.StatusOK, "notice_preview",
+		previewPage{panelPage: p, Next: st.Next, Doc: st.Preview[lang], Langs: p.langTabs(pathNoticePreview, lang)})
 }

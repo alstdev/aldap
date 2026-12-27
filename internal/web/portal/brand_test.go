@@ -78,9 +78,9 @@ func TestBrand_Header(t *testing.T) {
 		withRequests(e, requestOne, requestTwo)
 		check(pathApprove, e.get(pathApprove), signedIn)
 
-		notice := noticeEnv(t, "en")
+		notice := readEnv(t, "en")
 		notice.setInfo(func(i *core.PortalInfo) { i.OrgName = org })
-		check(pathNotice, notice.get(pathNotice), outside)
+		check(pathNotice, notice.get(pathNotice), signedIn)
 	}
 }
 

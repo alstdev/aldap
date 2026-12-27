@@ -16,6 +16,7 @@ import (
 	"aldap/internal/events"
 	"aldap/internal/privacy"
 	"aldap/internal/totp"
+	"aldap/internal/vault"
 )
 
 // fakePrivacy is the personal data section of the tests: one version of
@@ -26,6 +27,8 @@ type fakePrivacy struct {
 	read    map[string][]int
 	draft   privacy.Texts
 	down    bool
+	// missing are the settings that keep a version from being published.
+	missing []string
 	// named is the term of the trusted browsers in days a version names.
 	named   map[int]int
 	exports []string
@@ -111,6 +114,35 @@ func (f *fakePrivacy) NoticeAdmin(context.Context) (NoticeAdmin, error) {
 	return NoticeAdmin{NoticeState: privacy.NoticeState{Draft: f.draft, Next: f.current + 1}}, nil
 }
 
+// unread are the people of the tests who have not read the notice.
+var unread = []privacy.Reader{{Key: "k-1", Account: "alice", Name: "Alice Adams"}, {Key: "k-2", Account: "bob"}, {Key: "k-3", Account: "carol"}}
+
+func (f *fakePrivacy) NoticeUnread(_ context.Context, offset, limit int) (NoticeUnread, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	lo := min(offset, len(unread))
+	return NoticeUnread{Version: f.current, Items: unread[lo:min(lo+limit, len(unread))], Total: len(unread), Outside: 2, URL: "https://passwords.example.org"}, nil
+}
+
+func (f *fakePrivacy) NoticeUnreadCSV(context.Context) ([]byte, int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.current == 0 {
+		return nil, 0, privacy.ErrNoNotice
+	}
+	f.exports = append(f.exports, "unread")
+	return []byte("account,name\n"), len(unread), nil
+}
+
+func (f *fakePrivacy) NoticeFile(lang string) ([]byte, int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.current == 0 {
+		return nil, 0, privacy.ErrNoNotice
+	}
+	return []byte("<!doctype html><html lang=\"" + lang + "\">"), f.current, nil
+}
+
 func (f *fakePrivacy) SetNoticeDraft(t privacy.Texts) error {
 	if err := t.Validate(); err != nil {
 		return err
@@ -124,6 +156,9 @@ func (f *fakePrivacy) SetNoticeDraft(t privacy.Texts) error {
 func (f *fakePrivacy) PublishNotice(_ context.Context, _ string, n int) (privacy.VersionInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if len(f.missing) > 0 {
+		return privacy.VersionInfo{}, &privacy.IncompleteError{Missing: f.missing}
+	}
 	if n != f.current+1 {
 		return privacy.VersionInfo{}, privacy.ErrOldVersion
 	}
@@ -207,13 +242,13 @@ func TestPrivacy_FollowsTheConfiguration(t *testing.T) {
 }
 
 // TestPrivacy_RouteRules: every call of the console is for the role admin
-// with a session; the user page reads the notice without one, and only a
-// session that waits for the notice acknowledges it (SPEC §27.1, §27.2).
+// with a session; the user page reads the notice with one too, and only a
+// session that waits for the notice acknowledges it (SPEC §27.1, §47.4).
 func TestPrivacy_RouteRules(t *testing.T) {
 	n := 0
 	for _, rt := range Routes() {
 		if !rt.Privacy {
-			if strings.Contains(rt.Path, "privacy") || strings.HasSuffix(rt.Path, "/notice") {
+			if strings.Contains(rt.Path, "privacy") || strings.HasSuffix(rt.Path, "/notice") || strings.HasSuffix(rt.Path, "/notice/text") {
 				t.Errorf("%s %s is not marked as a call of the section", rt.Method, rt.Path)
 			}
 			continue
@@ -228,19 +263,23 @@ func TestPrivacy_RouteRules(t *testing.T) {
 			if rt.Method == http.MethodPost && rt.Path == portalPrefix+"notice" && (!rt.Session || rt.Step != StepNotice) {
 				t.Errorf("acknowledgement: session %v step %q", rt.Session, rt.Step)
 			}
+			if rt.Method == http.MethodGet && rt.Path == portalPrefix+"notice" && (!rt.Session || rt.Step != stepAny) {
+				t.Errorf("the notice: session %v step %q", rt.Session, rt.Step)
+			}
 			if strings.HasSuffix(rt.Path, "/copy") && (!rt.Session || rt.Step != "") {
 				t.Errorf("copy: session %v step %q", rt.Session, rt.Step)
 			}
 		}
 	}
-	if n != 28 {
+	if n != 33 {
 		t.Errorf("%d calls of the section", n)
 	}
 }
 
 // TestPrivacy_NoticeStep is scenario 137: after the sign-in the page
 // opens only the notice and the sign-out until «I have read it»; a new
-// version asks again. The public notice needs no session.
+// version asks again. The notice is read with a session only, from the step
+// of the notice on (SPEC §47.4).
 func TestPrivacy_NoticeStep(t *testing.T) {
 	p := newFakePrivacy(3)
 	e, _ := pageEnv(t, withPrivacy(p))
@@ -248,14 +287,21 @@ func TestPrivacy_NoticeStep(t *testing.T) {
 	if r := e.page(PortalLogin{}, "GET", "info", nil); json.Unmarshal(r.body, &info) != nil || info.Notice != 3 {
 		t.Fatalf("info: %s", r.body)
 	}
-	var pub Notice
-	if r := e.page(PortalLogin{}, "GET", "notice?lang=uk", nil); r.status != http.StatusOK || json.Unmarshal(r.body, &pub) != nil || pub.Version != 3 || pub.Doc.Lang != "uk" {
-		t.Fatalf("public notice: %d %s", r.status, r.body)
-	}
-	if r := e.page(PortalLogin{}, "GET", "notice?lang=xx", nil); !strings.Contains(string(r.body), `"lang":"en"`) {
-		t.Errorf("unknown language: %s", r.body)
+	if r := e.page(PortalLogin{}, "GET", "notice?lang=uk", nil); r.status != http.StatusUnauthorized || r.code() != "session_required" || strings.Contains(string(r.body), "Example Org") {
+		t.Fatalf("the notice without a session: %d %s", r.status, r.body)
 	}
 	l := e.signIn("uma", umaPass)
+	readable := func(when string) {
+		t.Helper()
+		var n Notice
+		if r := e.page(l, "GET", "notice?lang=uk", nil); r.status != http.StatusOK || json.Unmarshal(r.body, &n) != nil || n.Version != 3 || n.Doc.Lang != "uk" {
+			t.Errorf("%s: %d %s", when, r.status, r.body)
+		}
+	}
+	readable("at the step of the notice")
+	if r := e.page(l, "GET", "notice?lang=xx", nil); !strings.Contains(string(r.body), `"lang":"en"`) {
+		t.Errorf("unknown language: %s", r.body)
+	}
 	if l.Step != StepNotice || e.ev.count(events.WebLoginOK, "") != 1 {
 		t.Fatalf("sign-in: %+v", l.PortalSession)
 	}
@@ -278,6 +324,7 @@ func TestPrivacy_NoticeStep(t *testing.T) {
 	if r := e.page(l, "GET", "account", nil); r.status != http.StatusOK {
 		t.Fatalf("account after reading: %d", r.status)
 	}
+	readable("after reading")
 	if r := e.page(l, "POST", "notice", NoticeAckRequest{Version: 3}); r.status != http.StatusForbidden || r.code() != "wrong_step" {
 		t.Errorf("a second acknowledgement: %d %s", r.status, r.code())
 	}
@@ -361,7 +408,21 @@ func TestPrivacy_LinkFlow(t *testing.T) {
 	if r := e.page(PortalLogin{}, "POST", "link/notice", LinkNoticeRequest{Username: "uma", Link: "ZZZZ-ZZZZ-ZZZZ", Version: 2}); r.code() != "invalid_link" {
 		t.Errorf("acknowledgement with a wrong code: %d %s", r.status, r.body)
 	}
-	if got := e.ev.count(events.WebLoginFail, ReasonLinkInvalid); got != before+2 {
+	// The text of the notice needs the right pair as well.
+	text := func(link, purpose string) resp {
+		return e.page(PortalLogin{}, "POST", "link/notice/text", LinkNoticeTextRequest{Username: "uma", Link: link, Purpose: purpose, Lang: "uk"})
+	}
+	if r := text("ZZZZ-ZZZZ-ZZZZ", vault.PurposePassword); r.code() != "invalid_link" || strings.Contains(string(r.body), "Example Org") {
+		t.Errorf("the text with a wrong code: %d %s", r.status, r.body)
+	}
+	if r := text(linkCode, "admin"); r.status != http.StatusBadRequest {
+		t.Errorf("the text for another purpose: %d %s", r.status, r.body)
+	}
+	var n Notice
+	if r := text(linkCode, ""); r.status != http.StatusOK || json.Unmarshal(r.body, &n) != nil || n.Version != 2 || n.Doc.Lang != "uk" || uma.link != linkCode {
+		t.Errorf("the text: %d %s", r.status, r.body)
+	}
+	if got := e.ev.count(events.WebLoginFail, ReasonLinkInvalid); got != before+3 {
 		t.Errorf("%d counted refusals", got-before)
 	}
 	if r := e.page(PortalLogin{}, "POST", "link/notice", LinkNoticeRequest{Username: "uma", Link: linkCode, Version: 1}); r.code() != "notice_changed" {
@@ -439,6 +500,87 @@ func TestPrivacy_Console(t *testing.T) {
 	}
 	if !slices.Equal(got, []string{"notice_draft notice", "acks_export uma"}) {
 		t.Errorf("admin_action %v", got)
+	}
+}
+
+// TestPrivacy_NoticeIncomplete: a notice that would not say who processes the
+// data is refused with the names of the settings to fill in (SPEC §47.4).
+func TestPrivacy_NoticeIncomplete(t *testing.T) {
+	p := newFakePrivacy(1)
+	p.missing = []string{privacy.MissingAddress, privacy.MissingContact}
+	e, _ := dirEnv(t, withPrivacy(p))
+	l := e.login()
+	e.clk.add(totp.Period)
+	r := e.as(l, "POST", "privacy/notice/publish", PublishRequest{Version: 2, Code: e.code()})
+	if r.status != http.StatusConflict || r.code() != "notice_incomplete" || p.current != 1 ||
+		!strings.Contains(string(r.body), "privacy.controller_address, privacy.contact") {
+		t.Errorf("publish: %d %s", r.status, r.body)
+	}
+}
+
+// TestPrivacy_NoticeUnread is TESTING.md 607, 608: the list of the people who
+// have not read the notice comes in pages; its export asks for a 2FA code
+// every time and is an action of the administrator; the version to print
+// comes in both languages. Only for the role admin.
+func TestPrivacy_NoticeUnread(t *testing.T) {
+	p := newFakePrivacy(4)
+	e, dir := dirEnv(t, withPrivacy(p))
+	op := &fakeAdmin{key: "k-op", name: "olga", role: operator, enrolled: true}
+	dir.add(op)
+	olga := e.sessionOf(op)
+	for _, c := range []struct{ method, path string }{
+		{"GET", "privacy/notice/unread"}, {"POST", "privacy/notice/unread"}, {"GET", "privacy/notice/current"}, {"GET", "privacy/notice/file"},
+	} {
+		if r := e.as(olga, c.method, c.path, CodeRequest{Code: "000000"}); r.status != http.StatusForbidden || r.code() != "forbidden" {
+			t.Errorf("operator: %s %s: %d %s", c.method, c.path, r.status, r.body)
+		}
+	}
+	l := e.login()
+	r := e.as(l, "GET", "privacy/notice/unread?page=2&per_page=2", nil)
+	want := `{"version":4,"items":[{"account":"carol"}],"total":3,"page":2,"per_page":2,"outside":2,"url":"https://passwords.example.org"}`
+	if got := strings.TrimSpace(string(r.body)); r.status != http.StatusOK || got != want {
+		t.Errorf("list: %d %s", r.status, got)
+	}
+	if r := e.as(l, "GET", "privacy/notice/unread?page=0", nil); r.status != http.StatusBadRequest {
+		t.Errorf("page 0: %d", r.status)
+	}
+
+	if r := e.as(l, "POST", "privacy/notice/unread", CodeRequest{}); r.code() != "invalid_code" || len(p.exports) != 0 {
+		t.Errorf("export without a code: %d %s", r.status, r.body)
+	}
+	e.clk.add(totp.Period)
+	r = e.as(l, "POST", "privacy/notice/unread", CodeRequest{Code: e.code()})
+	if r.status != http.StatusOK || r.header.Get("Content-Type") != "text/csv; charset=utf-8" || r.header.Get("Cache-Control") != "no-store" ||
+		r.header.Get("Content-Disposition") != `attachment; filename="notice-unread.csv"` || !slices.Equal(p.exports, []string{"unread"}) {
+		t.Errorf("export: %d %v %s", r.status, r.header, r.body)
+	}
+	exported := 0
+	for _, ev := range e.ev.all() {
+		if ev.Event == events.AdminAction && ev.Data["action"] == ActionUnreadExport && ev.Data["target"] == "notice" {
+			exported++
+		}
+	}
+	if exported != 1 {
+		t.Errorf("%d events of the export", exported)
+	}
+
+	for _, lang := range []string{"uk", "en"} {
+		var n Notice
+		if r := e.as(l, "GET", "privacy/notice/current?lang="+lang, nil); r.status != http.StatusOK || json.Unmarshal(r.body, &n) != nil || n.Version != 4 || n.Doc.Lang != lang {
+			t.Errorf("%s: %d %s", lang, r.status, r.body)
+		}
+		r := e.as(l, "GET", "privacy/notice/file?lang="+lang, nil)
+		if r.status != http.StatusOK || r.header.Get("Content-Disposition") != `attachment; filename="notice-v4-`+lang+`.html"` || !strings.Contains(string(r.body), `<html lang="`+lang+`">`) {
+			t.Errorf("%s: %d %v %s", lang, r.status, r.header, r.body)
+		}
+	}
+	p.mu.Lock()
+	p.current = 0
+	p.mu.Unlock()
+	for _, path := range []string{"current", "file"} {
+		if r := e.as(l, "GET", "privacy/notice/"+path, nil); r.status != http.StatusNotFound || r.code() != "no_notice" {
+			t.Errorf("%s without a version: %d %s", path, r.status, r.body)
+		}
 	}
 }
 

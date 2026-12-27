@@ -67,6 +67,10 @@ type complianceItem struct {
 	Scheduled  bool       `json:"scheduled"`
 	LastBackup *time.Time `json:"last_backup"`
 	Overdue    int        `json:"overdue"`
+	// Closed counts the recipients that get nothing, Unread the people who
+	// have not read the notice in force.
+	Closed int `json:"closed"`
+	Unread int `json:"unread"`
 }
 
 type complianceView struct {
@@ -366,19 +370,12 @@ func cmdPrivacyRegister(s *session, _ []string) error {
 	if err != nil {
 		return err
 	}
-	if s.o.out != "" {
-		if err := s.writeOut(b); err != nil {
-			return err
-		}
-		putf(s.app.stderr, "wrote %s\n", s.o.out)
-		return nil
-	}
-	return s.writeText(b)
+	return s.writeDocument(b)
 }
 
 // complianceTitles are the items of the compliance page in words.
 var complianceTitles = map[string]string{
-	"controller":    "name of the controller and the contact for personal data questions",
+	"controller":    "name and address of the controller and the contact for personal data questions",
 	"notice":        "the notice is published and up to date",
 	"terms":         "retention terms are set",
 	"breached_list": "the check of passwords against a list of breaches is on",
@@ -386,6 +383,8 @@ var complianceTitles = map[string]string{
 	"requests":      "requests whose term runs out",
 	"backup":        "the store is backed up (scheduled copies, or a mark of the administrator)",
 	"breaches":      "no open breach whose 72-hour countdown has ended",
+	"recipients":    "every recipient of data has a place",
+	"notice_read":   "everyone has read the notice in force",
 	"security_logs": "the events are kept for a year and copied to another system",
 }
 
@@ -397,6 +396,23 @@ var logGaps = map[string]string{
 
 // complianceStates are the states in words.
 var complianceStates = map[string]string{"done": "done", "action": "action needed", "unmarked": "not marked"}
+
+// requestsNote counts the requests by the term that runs out.
+func requestsNote(it *complianceItem) string {
+	out := make([]string, 0, len(it.Requests))
+	for _, r := range it.Requests {
+		verb := "consider"
+		if r.Term == "fulfill" {
+			verb = "fulfill"
+		}
+		when := "by " + r.Date
+		if r.Late {
+			when = "the term passed " + r.Date
+		}
+		out = append(out, fmt.Sprintf("%d to %s, %s", r.Count, verb, when))
+	}
+	return strings.Join(out, "; ")
+}
 
 // complianceNote explains an item in one line; empty when nothing to add.
 func complianceNote(it *complianceItem) string {
@@ -425,31 +441,34 @@ func complianceNote(it *complianceItem) string {
 		}
 		return "last exported " + it.Exported.Local().Format(time.DateOnly)
 	case "requests":
-		var out []string
-		for _, r := range it.Requests {
-			verb := "consider"
-			if r.Term == "fulfill" {
-				verb = "fulfill"
-			}
-			when := "by " + r.Date
-			if r.Late {
-				when = "the term passed " + r.Date
-			}
-			out = append(out, fmt.Sprintf("%d to %s, %s", r.Count, verb, when))
-		}
-		return strings.Join(out, "; ")
+		return requestsNote(it)
 	case "backup":
 		return backupNote(it)
 	case "breaches":
 		if it.Overdue > 0 {
 			return fmt.Sprintf("%d open; see «privacy breaches»", it.Overdue)
 		}
+	case "recipients", "notice_read":
+		return peopleNote(it)
 	case "security_logs":
 		var out []string
 		for _, rs := range it.Reasons {
 			out = append(out, logGaps[rs])
 		}
 		return strings.Join(out, "; ")
+	}
+	return ""
+}
+
+// peopleNote explains the items of the recipients and of the readers.
+func peopleNote(it *complianceItem) string {
+	switch {
+	case it.ID == "recipients" && it.Closed > 0:
+		return fmt.Sprintf("%d without a place get nothing; see «privacy recipients»", it.Closed)
+	case it.ID == "notice_read" && !it.Published:
+		return "no version is published; see «privacy notice»"
+	case it.ID == "notice_read" && it.Unread > 0:
+		return fmt.Sprintf("%d have not read it; see «privacy notice unread»", it.Unread)
 	}
 	return ""
 }

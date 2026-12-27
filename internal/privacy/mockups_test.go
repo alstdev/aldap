@@ -24,17 +24,17 @@ func mockupNotice(lang string) (Inputs, Texts) {
 		{Attr: "memberOf"}, {Attr: "sshPublicKey"}}
 	// The names of the applications are the names the administrator gave
 	// them; the mockups name them in the language of the page.
-	mail, linux := "Mail", "Linux servers"
+	mail, linux, address := "Mail", "Linux servers", "1 Example Street, Example City"
 	if lang == LangUK {
-		mail, linux = "Пошта", "Сервери Linux"
+		mail, linux, address = "Пошта", "Сервери Linux", "вул. Зразкова, 1, м. Зразок"
 	}
-	in := Inputs{Mode: ModeStandalone, Controller: "Example Org", Contact: "privacy@example.org", Fields: fields,
+	in := Inputs{Mode: ModeStandalone, Controller: "Example Org", Address: address, Contact: "privacy@example.org", Fields: fields,
 		Recipients: []Recipient{
 			{Name: mail, Fields: []Field{{Attr: "uid"}, {Attr: "mail"}, {Attr: "givenName"}, {Attr: "sn"}}},
 			{Name: "VPN", Fields: []Field{{Attr: "uid"}, {Attr: "memberOf"}}},
 			{Name: linux, Fields: []Field{{Attr: "uid"}, {Attr: "memberOf"}, {Attr: "sshPublicKey"}}},
 		},
-		GraceDays: 30, AnonymiseAfterDays: 1095, ChangeNoticeDays: 7, BrowserDays: 90}
+		GraceDays: 30, AnonymiseAfterDays: 1095, ChangeNoticeDays: 7, BrowserDays: 90, EventDays: 365, Failures: true, Inactivity: true}
 	texts := Texts{
 		Intro: Lang{
 			EN: "Example Org keeps a record of its employees and gives them access to work applications. This notice describes which of your data this needs, where it comes from, who receives it and how long it is kept.",
@@ -116,19 +116,20 @@ func TestRender_Mockups(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := docLines(doc)
-		for _, page := range []string{"portal-notice-public", "portal-notice", "portal-set-password-notice"} {
+		for _, page := range []string{"portal-notice-read", "portal-notice", "portal-set-password-notice"} {
 			lines := mockupLines(t, filepath.Join("..", "..", "docs", "ui", "mockups", lang, page+".html"))
 			start := slices.Index(lines, version)
 			if start < 0 {
 				t.Fatalf("%s/%s: no line %q", lang, page, version)
 			}
 			start++
-			if page != "portal-notice-public" {
+			if page != "portal-notice-read" {
 				// The line that says why the page is shown.
 				start++
 			}
 			if start+len(got) > len(lines) {
-				t.Fatalf("%s/%s: the mockup is shorter than the notice", lang, page)
+				t.Errorf("%s/%s: the mockup is shorter than the notice", lang, page)
+				continue
 			}
 			for i, line := range got {
 				if lines[start+i] != line {

@@ -332,6 +332,8 @@ var routeTable = []route{
 	{Route{"GET", "/v1/privacy/notice", ScopeAdmin}, (*Server).handlePrivacyNotice},
 	{Route{"PUT", "/v1/privacy/notice", ScopeAdmin}, (*Server).handlePrivacyDraft},
 	{Route{"POST", "/v1/privacy/notice/publish", ScopeAdmin}, (*Server).handlePrivacyPublish},
+	{Route{"GET", "/v1/privacy/notice/unread", ScopeAdmin}, (*Server).handleNoticeUnread},
+	{Route{"GET", "/v1/privacy/notice/file", ScopeAdmin}, (*Server).handleNoticeFile},
 	{Route{"GET", "/v1/privacy/acknowledgements", ScopeAdmin}, (*Server).handlePrivacyAcks},
 	{Route{"GET", "/v1/privacy/settings", ScopeAdmin}, (*Server).handlePrivacySettings},
 	{Route{"PUT", "/v1/privacy/settings", ScopeAdmin}, (*Server).handlePrivacySettingsPut},

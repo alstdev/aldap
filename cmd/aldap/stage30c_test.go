@@ -58,6 +58,7 @@ func TestStage30c_Standalone(t *testing.T) {
 	p := startOwnPanelWith(t, fmt.Sprintf(`
 [privacy]
 controller_name = "Example Org"
+controller_address = "1 Example Street, Kyiv"
 contact = "privacy@example.org"
 
 [[web.client]]

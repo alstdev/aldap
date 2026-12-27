@@ -52,6 +52,13 @@
     }
   }
 
+  // A page to print has a button for it where a script can print.
+  var prints = document.querySelectorAll('[data-print]');
+  for (var pr = 0; pr < prints.length; pr++) {
+    prints[pr].hidden = false;
+    prints[pr].addEventListener('click', function () { window.print(); });
+  }
+
   // A form marked data-once is sent once: a second press while the
   // answer is on its way does nothing.
   function once(event) {

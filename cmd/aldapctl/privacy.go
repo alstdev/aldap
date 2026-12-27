@@ -48,24 +48,54 @@ type noticeView struct {
 	Next    int            `json:"next"`
 	Stale   bool           `json:"stale"`
 	Reasons []string       `json:"reasons"`
-	// NoController: nothing is published until a controller is named.
-	NoController bool            `json:"no_controller"`
-	Read         int             `json:"read"`
-	People       int             `json:"people"`
-	Versions     []noticeVersion `json:"versions"`
-	URL          string          `json:"url"`
+	// Missing are the settings of [privacy] nothing is published without.
+	Missing  []string        `json:"missing"`
+	Read     int             `json:"read"`
+	People   int             `json:"people"`
+	Versions []noticeVersion `json:"versions"`
+	URL      string          `json:"url"`
 }
 
 type privacyTermsView struct {
-	ControllerName string         `json:"controller_name"`
-	Contact        string         `json:"contact"`
-	Days           map[string]int `json:"days"`
+	ControllerName    string         `json:"controller_name"`
+	ControllerAddress string         `json:"controller_address"`
+	Contact           string         `json:"contact"`
+	Days              map[string]int `json:"days"`
 }
 
 type privacyStored struct {
-	ControllerName *string        `json:"controller_name,omitempty"`
-	Contact        *string        `json:"contact,omitempty"`
-	Days           map[string]int `json:"days,omitempty"`
+	ControllerName    *string        `json:"controller_name,omitempty"`
+	ControllerAddress *string        `json:"controller_address,omitempty"`
+	Contact           *string        `json:"contact,omitempty"`
+	Days              map[string]int `json:"days,omitempty"`
+}
+
+// text is the text of [privacy] with the name key; nil for another key.
+func (p *privacyStored) text(key string) **string {
+	switch key {
+	case "controller_name":
+		return &p.ControllerName
+	case "controller_address":
+		return &p.ControllerAddress
+	case "contact":
+		return &p.Contact
+	}
+	return nil
+}
+
+// privacyText is one text of [privacy].
+type privacyText struct {
+	key, value string
+	stored     bool
+}
+
+// texts are the texts of [privacy] in the order of the notice.
+func (v *privacySettingsView) texts() []privacyText {
+	return []privacyText{
+		{"controller_name", v.Effective.ControllerName, v.Stored.ControllerName != nil},
+		{"controller_address", v.Effective.ControllerAddress, v.Stored.ControllerAddress != nil},
+		{"contact", v.Effective.Contact, v.Stored.Contact != nil},
+	}
 }
 
 type privacyRange struct {
@@ -110,6 +140,16 @@ func (c *client) PrivacyAcks(ctx context.Context, version int, user string) ([]b
 	return c.request(ctx, http.MethodGet, "/v1/privacy/acknowledgements?"+q.Encode(), "", nil)
 }
 
+// NoticeUnread returns who has not read the notice in force as CSV.
+func (c *client) NoticeUnread(ctx context.Context) ([]byte, error) {
+	return c.request(ctx, http.MethodGet, "/v1/privacy/notice/unread", "", nil)
+}
+
+// NoticeFile returns the notice in force as a page to print.
+func (c *client) NoticeFile(ctx context.Context, lang string) ([]byte, error) {
+	return c.request(ctx, http.MethodGet, "/v1/privacy/notice/file?lang="+url.QueryEscape(lang), "", nil)
+}
+
 func (c *client) PrivacySettings(ctx context.Context) (privacySettingsView, error) {
 	var v privacySettingsView
 	return v, c.getJSON(ctx, "/v1/privacy/settings", &v)
@@ -137,8 +177,8 @@ func cmdPrivacyNotice(s *session, _ []string) error {
 }
 
 func writeNotice(w io.Writer, v noticeView) {
-	if v.NoController {
-		putln(w, "data controller: not named; set privacy.controller_name or the name of the organization before publishing")
+	if len(v.Missing) > 0 {
+		putf(w, "%s\n", incompleteNotice(v.Missing))
 	}
 	if v.Current == nil {
 		putln(w, "version in force: none published; the user page asks nobody to read a notice")
@@ -156,7 +196,7 @@ func writeNotice(w io.Writer, v noticeView) {
 		}
 	}
 	if v.URL != "" {
-		putf(w, "address without sign-in: %s\n", v.URL)
+		putf(w, "address to send to people: %s (the notice opens after the sign-in)\n", v.URL)
 	}
 	if len(v.Versions) > 0 {
 		t := table(w)
@@ -166,6 +206,17 @@ func writeNotice(w io.Writer, v noticeView) {
 		}
 		_ = t.Flush() //nolint:errcheck // terminal output
 	}
+}
+
+// incompleteNotice says which settings the notice needs to name who
+// processes the data.
+func incompleteNotice(missing []string) string {
+	keys := make([]string, len(missing))
+	for i, k := range missing {
+		keys[i] = setPrivacy + k
+	}
+	return "the notice does not say who processes the data: set " + strings.Join(keys, ", ") +
+		" before publishing (aldapctl privacy settings set)"
 }
 
 // cmdPrivacyDraft keeps the texts of the administrator from a JSON file:
@@ -214,8 +265,8 @@ func cmdPrivacyPublish(s *session, _ []string) error {
 	if err != nil {
 		return err
 	}
-	if v.NoController {
-		return errors.New("the notice names no data controller: set privacy.controller_name or the name of the organization first")
+	if len(v.Missing) > 0 {
+		return errors.New(incompleteNotice(v.Missing))
 	}
 	if v.Current != nil && !v.Stale {
 		return fmt.Errorf("the notice did not change since version %d: nothing to publish", v.Current.N)
@@ -244,14 +295,50 @@ func cmdPrivacyAcks(s *session, _ []string) error {
 	if err != nil {
 		return err
 	}
-	if s.o.out != "" {
-		if err := s.writeOut(b); err != nil {
-			return err
-		}
-		putf(s.app.stderr, "wrote %s\n", s.o.out)
-		return nil
+	return s.writeDocument(b)
+}
+
+// writeDocument writes a document of the core to the file of --out or to
+// the output.
+func (s *session) writeDocument(b []byte) error {
+	if s.o.out == "" {
+		return s.writeText(b)
 	}
-	return s.writeText(b)
+	if err := s.writeOut(b); err != nil {
+		return err
+	}
+	putf(s.app.stderr, "wrote %s\n", s.o.out)
+	return nil
+}
+
+// cmdPrivacyUnread lists the people who have not read the notice in force
+// as CSV: whom to remind.
+func cmdPrivacyUnread(s *session, _ []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	b, err := c.NoticeUnread(s.ctx())
+	if err != nil {
+		return err
+	}
+	return s.writeDocument(b)
+}
+
+// cmdPrivacyNoticeFile writes the notice in force as a page to print.
+func cmdPrivacyNoticeFile(s *session, _ []string) error {
+	if s.o.lang != "en" && s.o.lang != "uk" {
+		return usagef("privacy notice file: give --lang en or uk, the language of the notice")
+	}
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	b, err := c.NoticeFile(s.ctx(), s.o.lang)
+	if err != nil {
+		return err
+	}
+	return s.writeDocument(b)
 }
 
 func cmdPrivacySettings(s *session, _ []string) error {
@@ -270,12 +357,21 @@ func cmdPrivacySettings(s *session, _ []string) error {
 	return nil
 }
 
+// setText keeps value in p; an empty one goes back to the configuration.
+func setText(p **string, value string) {
+	*p = nil
+	if value != "" {
+		*p = &value
+	}
+}
+
 func writePrivacySettings(w io.Writer, v privacySettingsView) {
 	t := table(w)
 	putln(t, "KEY\tIN FORCE\tFROM\tRANGE")
 	from := func(stored bool) string { return yesNo(stored, "store", "configuration") }
-	putf(t, "controller_name\t%s\t%s\t-\n", dash(v.Effective.ControllerName), from(v.Stored.ControllerName != nil))
-	putf(t, "contact\t%s\t%s\t-\n", dash(v.Effective.Contact), from(v.Stored.Contact != nil))
+	for _, x := range v.texts() {
+		putf(t, "%s\t%s\t%s\t-\n", x.key, dash(x.value), from(x.stored))
+	}
 	for _, r := range v.Ranges {
 		_, stored := v.Stored.Days[r.Key]
 		putf(t, "%s\t%d\t%s\t%d-%d\n", r.Key, v.Effective.Days[r.Key], from(stored), r.Min, r.Max)
@@ -311,16 +407,8 @@ func cmdPrivacySettingsSet(s *session, _ []string) error {
 		}
 		keys = append(keys, key)
 		switch {
-		case key == "controller_name" || key == "contact":
-			var p *string
-			if value != "" {
-				p = &value
-			}
-			if key == "contact" {
-				want.Contact = p
-			} else {
-				want.ControllerName = p
-			}
+		case want.text(key) != nil:
+			setText(want.text(key), value)
 		case slices.ContainsFunc(cur.Ranges, func(r privacyRange) bool { return r.Key == key }):
 			if value == "" {
 				delete(want.Days, key)

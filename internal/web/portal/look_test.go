@@ -124,7 +124,8 @@ func TestLook_OneMarkup(t *testing.T) {
 				pages++
 			}
 		}
-		same(noticeEnv(t, lang), pathSignIn, pathNotice)
+		same(noticeEnv(t, lang), pathSignIn)
+		same(readEnv(t, lang), pathNotice)
 		e := newEnv(t)
 		e.lang = langHeader[lang]
 		same(e, pathSignIn, pathLink, pathAppLink)

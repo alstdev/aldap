@@ -305,6 +305,23 @@ func registerTerms(c *catalog, in *registerInputs) []string {
 	return out
 }
 
+// registerController names who processes the data, or what is not set.
+func registerController(c *catalog, n *Inputs) []string {
+	out := make([]string, 0, 3)
+	for _, v := range []struct{ value, none, key, arg string }{
+		{n.Controller, "register.controller_none", "register.controller_name", "controller"},
+		{n.Address, "register.controller_address_none", "register.controller_address", "address"},
+		{n.Contact, "register.contact_none", "register.contact", "contact"},
+	} {
+		if v.value == "" {
+			out = append(out, c.t(v.none))
+		} else {
+			out = append(out, c.t(v.key, v.arg, md(v.value)))
+		}
+	}
+	return out
+}
+
 // renderRegister writes the register as Markdown.
 func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, error) {
 	c, err := textsOf(lang)
@@ -320,15 +337,8 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 	b.WriteString(c.t("register.made", "date", c.date(now)) + "\n")
 
 	sec("controller")
-	if n.Controller == "" {
-		item(c.t("register.controller_none"))
-	} else {
-		item(c.t("register.controller_name", "controller", md(n.Controller)))
-	}
-	if n.Contact == "" {
-		item(c.t("register.contact_none"))
-	} else {
-		item(c.t("register.contact", "contact", md(n.Contact)))
+	for _, s := range registerController(c, n) {
+		item(s)
 	}
 
 	sec("purpose")
@@ -344,17 +354,15 @@ func renderRegister(lang string, in *registerInputs, now time.Time) ([]byte, err
 	}
 
 	sec("data")
-	fields := c.labels(n.Fields)
-	if n.Linux {
-		fields = append(fields, c.t("field.linux"))
-	}
-	if n.AppPasswords {
-		fields = append(fields, c.t("field.app_passwords"))
-	}
+	fields := c.fields(n)
 	for i := range fields {
 		fields[i] = md(fields[i])
 	}
-	b.WriteString(upperFirst(c.t(c.in(n.Mode, "notice.data_text"), "fields", strings.Join(dedupe(fields), ", "), "own", c.t(c.in(n.Mode, "notice.data_own")))) + "\n")
+	b.WriteString(upperFirst(c.t(c.in(n.Mode, "notice.data_text"), "fields", strings.Join(fields, ", "), "own", c.t(c.in(n.Mode, "notice.data_own")))) + "\n")
+	b.WriteString("\n" + c.t("register.data_admin") + "\n\n" + c.t("register.data_acks") + "\n")
+	if n.EventDays > 0 {
+		b.WriteString("\n" + c.t("register.data_events") + "\n")
+	}
 	if n.BrowserDays > 0 {
 		b.WriteString("\n" + c.t("register.data_browsers") + "\n")
 	}

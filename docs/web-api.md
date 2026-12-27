@@ -373,8 +373,8 @@ the source of `GET dir/import` has `"hidden": true` in place of its address, bas
 | `PUT settings` | admin | yes |
 | `GET sync/{profile}/held` | admin | |
 | `POST sync/{profile}/held` | admin | yes |
-| `GET privacy/notice`, `PUT privacy/notice` | admin | |
-| `POST privacy/notice/publish`, `POST privacy/acknowledgements` | admin | a 2FA code every time |
+| `GET privacy/notice`, `PUT privacy/notice`, `GET privacy/notice/current` (`lang`), `GET privacy/notice/file` (`lang`), `GET privacy/notice/unread` (`page`, `per_page`) | admin | |
+| `POST privacy/notice/publish`, `POST privacy/notice/unread`, `POST privacy/acknowledgements` | admin | a 2FA code every time |
 | `GET privacy/requests` (`state`), `GET privacy/requests/{id}`, `POST privacy/requests`, `POST privacy/requests/{id}/close` | admin | |
 | `POST privacy/requests/{id}/copy`, `POST privacy/requests/{id}/copy/file` | admin | a 2FA code every time |
 | `GET privacy/planned`, `POST privacy/planned/{id}/postpone` | admin | |
@@ -502,7 +502,7 @@ Refusals of these calls:
 | `not_standalone` | 404 | the filter `moved_no_password` of `GET users` outside `server.mode = "standalone"` |
 | `exists`, `ambiguous`, `held_changed`, `not_replica` | 409 | the state does not allow the action |
 | `no_notice` | 404 | no version of the notice is published |
-| `notice_changed`, `unchanged`, `controller_required` | 409 | another version was published meanwhile; nothing changed since the version in force; the notice would name no data controller |
+| `notice_changed`, `unchanged`, `notice_incomplete` | 409 | another version was published meanwhile; nothing changed since the version in force; the name, the registered address or the contact of the data controller is not set |
 | `invalid_code` | 403 | the 2FA code of a publication or an export was not accepted |
 | `not_allowed` | 403 | the configuration file does not let the console make this change (SPEC §32.11); the message names the setting |
 | `bad_request` | 400 | a value is missing or out of bounds |
@@ -521,13 +521,13 @@ back to the configuration. Everything is checked before anything is written.
 | password policy (`min_length`, `max_length`, `require_upper`, `require_lower`, `require_digit`, `require_symbol`, `ascii_only`, `deny_username`, `deny_org_words`, `deny_words`, `history`) | `policy` | `vault` |
 | lifetime of new links, seconds (5 minutes to 72 hours) | `link_ttl_s` | both, with `[store]` |
 | end of the transition period of a profile | `PUT`/`DELETE apps/{profile}/transition` | `vault` |
-| user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), the line under it by language (`subtitle_uk`, `subtitle_en`), support contacts (`support_contacts`), address of the terms of use (`terms_url`), the password that opens the page (`password`: `aldap` or `directory`, absent outside `vault`; SPEC §35.7), its look (`style`, `color`, `background`; SPEC §40.3), what the texts call the password of the directory (`directory_password_name`, absent in `standalone`; SPEC §40.4), the hint under the user name (`username_hint` with the own text `username_hint_uk`, `username_hint_en`; SPEC §40.5), the offer to install it as an application (`install`; SPEC §41.5) | `page` | `vault`, `standalone`, `proxy` with a user page; in `proxy` without the generator |
-| personal data: name of the data controller (`controller_name`), contact for questions about personal data (`contact`), the terms in days and `mass_guard` (`days`, keyed as in `[privacy]`) | `privacy` | `vault`, `standalone`, `proxy` with the personal data section |
+| user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), the line under it by language (`subtitle_uk`, `subtitle_en`), support contacts (`support_contacts`), address of the rules of use (`terms_url`), the password that opens the page (`password`: `aldap` or `directory`, absent outside `vault`; SPEC §35.7), its look (`style`, `color`, `background`; SPEC §40.3), what the texts call the password of the directory (`directory_password_name`, absent in `standalone`; SPEC §40.4), the hint under the user name (`username_hint` with the own text `username_hint_uk`, `username_hint_en`; SPEC §40.5), the offer to install it as an application (`install`; SPEC §41.5) | `page` | `vault`, `standalone`, `proxy` with a user page; in `proxy` without the generator |
+| personal data: name of the data controller (`controller_name`), its registered address (`controller_address`), contact for questions about personal data (`contact`), the terms in days and `mass_guard` (`days`, keyed as in `[privacy]`) | `privacy` | `vault`, `standalone`, `proxy` with the personal data section |
 
 - Stored values are kept in the store and survive a restart. They take precedence over the
   configuration file only while their group is in `[web.admin] console_edit` and
   `console_read_only` is off (SPEC §32.11): `portal` (organization name, subtitle, contacts,
-  terms of use, the password of the page, its look, the name of the password of the directory, the
+  rules of use, the password of the page, its look, the name of the password of the directory, the
   hint under the user name and the offer to install the page), `policy`, `generator`, `link` and `privacy`. `editable` lists the groups that
   apply now. A `PUT settings` that changes a value of another group answers `403 not_allowed`
   and names the setting; the stored values of the other groups are kept as they are.
@@ -799,11 +799,19 @@ directory (SPEC §27.1; `404 not_found` otherwise); `GET session` of the panel h
   apply.
 - `POST privacy/notice/publish` with `{"version": <next>, "code": "<2FA code>"}` publishes the
   next version (`201`). The number protects against a second click: once a version is
-  published, the same request is `409 notice_changed`.
+  published, the same request is `409 notice_changed`. `409 notice_incomplete` while a setting of
+  `missing` is not set.
+- `GET privacy/notice/current` answers the version in force (`version`, `published`, `doc`) for the
+  page to print, `GET privacy/notice/file` the same version as an HTML file; `404 no_notice` before
+  the first version.
+- `GET privacy/notice/unread` lists the people who can sign in to the user page and have not read the
+  version in force: `items` (`account`, `name`), `total`, `page`, `per_page`, `version`, `outside`
+  (people with access who cannot sign in there and need the printed version) and `url` (the address
+  of the user page to send). `POST privacy/notice/unread` with `"code"` answers the whole list as CSV.
 - `POST privacy/acknowledgements` with `{"version": N}` or `{"account": "NAME"}` and `"code"`
   answers the records as CSV (`Content-Disposition: attachment`, `Cache-Control: no-store`).
-- A saved draft and an export emit `admin_action` with the action `notice_draft` or
-  `acks_export`; a publication emits `notice_published` with the version and the administrator.
+- A saved draft and an export emit `admin_action` with the action `notice_draft`,
+  `acks_export` or `unread_export`; a publication emits `notice_published` with the version and the administrator.
 
 ### Data requests and the log
 
@@ -1019,8 +1027,9 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST sessions/end` | signed in | ends another session of the person, or all the others («Own sessions») |
 | `POST restore-access` | signed in | gives the access of the person to an application locked for inactivity back with a 2FA code, body `{"profile", "code"}` (SPEC §34.4): `204`; `403 restore_by_admin` (the application is given back by IT, or 2FA was connected after the access was taken away; `restore` of the lock is then `admin`), `403 no_totp` (2FA is not connected), `403 invalid_code` (counted like a wrong code), `404` when it is not locked. `GET account` has `inactivity` with each lock and coming lock |
 | `POST details` | signed in | changes the fields the person changes (`standalone`) |
-| `GET notice` | none | the notice in force (`?lang=uk|en`); `404 no_notice` before the first version |
+| `GET notice` | step `notice` or signed in | the notice in force (`?lang=uk|en`); `404 no_notice` before the first version |
 | `POST notice` | step `notice` | records that the person read the version (`{"version": N}`) and opens the next step |
+| `POST link/notice/text` | none | the notice in force with the name and the code of a link (`purpose` as below, `lang`); a wrong pair is `403 invalid_link` like at the first step of the link |
 | `POST link/notice` | none | the same with the name and the code of a link; `purpose` `totp` for a link for connecting 2FA, `password` or none for a password link |
 | `POST requests` | signed in | sends a data request (`type`, `comment`, `lang`); `409 request_open` while a request of the type waits for an answer |
 | `GET requests/{id}` | signed in | one request of the person; opening an answer marks it as seen. A request of another person is `404 not_found` |
@@ -1160,7 +1169,7 @@ Sign-in:
   step that follows. When the notice cannot be read the sign-in is refused with
   `503 unavailable`, never let through without it. In the password link flow `link/check`
   answers `"notice"` (the version to read, `0` for none), and `link/password` is
-  `409 notice_required` until `link/notice` has recorded it.
+  `409 notice_required` until `link/notice` has recorded it; `link/notice/text` answers its text.
 - `POST login/code` ends the session of the first step and answers with a new one, so an
   identifier issued before the code never opens the account. A code works once. Sessions that
   wait for the code are bounded per account apart from the signed-in ones: starting sign-ins

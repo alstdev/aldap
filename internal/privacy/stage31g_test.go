@@ -23,7 +23,7 @@ func TestFixed_StoredValuesDoNotApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	terms := config.DefaultPrivacy()
-	terms.Contact = "privacy@example.org"
+	terms.Contact, terms.ControllerAddress = "privacy@example.org", "1 Example Street"
 	if err := f.s.Reload(Config{Mode: ModeVault, Terms: terms, Fixed: true}); err != nil {
 		t.Fatal(err)
 	}

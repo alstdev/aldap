@@ -24,9 +24,9 @@ var (
 	// ErrUnchanged: the notice matches the version in force; there is
 	// nothing to publish.
 	ErrUnchanged = errors.New("core: nothing changed")
-	// ErrControllerRequired: the notice names no controller; the settings
-	// must name one before it is published.
-	ErrControllerRequired = errors.New("core: no controller is named")
+	// ErrNoticeIncomplete: the settings do not say who processes the data
+	// (NoticeAdmin.Missing); no version is published until they do.
+	ErrNoticeIncomplete = errors.New("core: the notice does not say who processes the data")
 )
 
 // NoticeRun is a piece of text of the notice; Code marks a name of a
@@ -86,6 +86,7 @@ type NoticeVersion struct {
 // Reasons why the version in force no longer matches.
 const (
 	ReasonController = "controller"
+	ReasonAddress    = "controller_address"
 	ReasonContact    = "contact"
 	ReasonFields     = "fields"
 	ReasonSource     = "source"
@@ -96,13 +97,15 @@ const (
 	ReasonBackups    = "backup_days"
 	ReasonBrowsers   = "browser_days"
 	ReasonValues     = "change_values_days"
+	ReasonEvents     = "signin_history_days"
+	ReasonLocks      = "locks"
 	ReasonApprovals  = "approvals"
 	ReasonText       = "text"
 )
 
 // NoticeReasons lists every reason, in the order the page shows them.
-var NoticeReasons = []string{ReasonController, ReasonContact, ReasonFields, ReasonSource, ReasonRecipients,
-	ReasonGrace, ReasonAnonymise, ReasonChanges, ReasonBackups, ReasonBrowsers, ReasonValues, ReasonApprovals, ReasonText}
+var NoticeReasons = []string{ReasonController, ReasonAddress, ReasonContact, ReasonFields, ReasonSource, ReasonRecipients,
+	ReasonGrace, ReasonAnonymise, ReasonChanges, ReasonBackups, ReasonEvents, ReasonBrowsers, ReasonValues, ReasonLocks, ReasonApprovals, ReasonText}
 
 // NoticeAdmin is what the console shows of the notice.
 type NoticeAdmin struct {
@@ -116,9 +119,10 @@ type NoticeAdmin struct {
 	// say why.
 	Stale   bool     `json:"stale"`
 	Reasons []string `json:"reasons,omitempty"`
-	// NoController tells that the notice would name no controller: it is
-	// not published until the settings name one.
-	NoController bool `json:"no_controller,omitempty"`
+	// Missing are the settings that say who processes the data and are not
+	// set (MissingController, MissingAddress, MissingContact): no version is
+	// published until all of them are.
+	Missing []string `json:"missing,omitempty"`
 	// Fixed tells that the configuration does not let the console change
 	// the texts: the next version has the default ones. Saved holds the
 	// texts saved earlier, which do not apply (SPEC §32.11).
@@ -132,24 +136,26 @@ type NoticeAdmin struct {
 	Preview map[string]NoticeDoc `json:"preview"`
 	// Versions lists the published versions, the newest first.
 	Versions []NoticeVersion `json:"versions"`
-	// URL is the address of the notice without sign-in; empty when the
-	// address of the user page is not set.
+	// URL is the address of the user page, to send to people; empty when it
+	// is not set.
 	URL string `json:"url,omitempty"`
 }
 
 // PrivacyTerms are the settings of personal data in force.
 type PrivacyTerms struct {
-	ControllerName string         `json:"controller_name"`
-	Contact        string         `json:"contact"`
-	Days           map[string]int `json:"days"`
+	ControllerName    string         `json:"controller_name"`
+	ControllerAddress string         `json:"controller_address"`
+	Contact           string         `json:"contact"`
+	Days              map[string]int `json:"days"`
 }
 
 // PrivacyOverride holds the settings of personal data kept in the
 // storage; a nil or missing value follows the configuration.
 type PrivacyOverride struct {
-	ControllerName *string        `json:"controller_name,omitempty"`
-	Contact        *string        `json:"contact,omitempty"`
-	Days           map[string]int `json:"days,omitempty"`
+	ControllerName    *string        `json:"controller_name,omitempty"`
+	ControllerAddress *string        `json:"controller_address,omitempty"`
+	Contact           *string        `json:"contact,omitempty"`
+	Days              map[string]int `json:"days,omitempty"`
 }
 
 // PrivacyRange is the allowed range of a number of the settings.
@@ -170,15 +176,17 @@ type PrivacySettings struct {
 
 // Bounds of the texts of personal data, in characters.
 const (
-	ControllerNameMaxLen = 128
-	PrivacyContactMaxLen = 256
+	ControllerNameMaxLen    = 128
+	ControllerAddressMaxLen = 256
+	PrivacyContactMaxLen    = 256
 	// NoticeTextMaxLen bounds each text of the administrator in the
 	// notice.
 	NoticeTextMaxLen = 4000
 )
 
 // PortalNotice returns the version of the notice in force in lang;
-// ErrNotFound before the first one. It needs no session.
+// ErrNotFound before the first one. It needs a session that is signed in or
+// waits for the notice.
 func (c *Client) PortalNotice(ctx context.Context, who Caller, lang string) (Notice, error) {
 	var out Notice
 	return out, c.do(ctx, who, http.MethodGet, portalPrefix+"notice"+query(url.Values{"lang": {lang}}), nil, &out)
@@ -192,6 +200,20 @@ func (c *Client) PortalNoticeAck(ctx context.Context, who Caller, version int) (
 	}{version}
 	var out PortalSession
 	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"notice", in, &out)
+}
+
+// PortalLinkNoticeText returns the version of the notice in force in lang on
+// the way of a link of purpose (LinkPassword, LinkTOTP). ErrLink for a wrong
+// pair; the link stays valid.
+func (c *Client) PortalLinkNoticeText(ctx context.Context, who Caller, purpose, username, link, lang string) (Notice, error) {
+	in := struct {
+		Username string `json:"username"`
+		Link     string `json:"link"`
+		Purpose  string `json:"purpose"`
+		Lang     string `json:"lang"`
+	}{username, link, purpose, lang}
+	var out Notice
+	return out, c.do(ctx, who, http.MethodPost, portalPrefix+"link/notice/text", in, &out)
 }
 
 // PortalLinkNotice records, on the way of a link of purpose
@@ -243,6 +265,58 @@ func (c *Client) AdminAcknowledgements(ctx context.Context, who Caller, version 
 	}{version, account, code}
 	var out []byte
 	return out, c.sendJSON(ctx, c.hc, who, http.MethodPost, adminPrefix+"privacy/acknowledgements", in, &out)
+}
+
+// AdminNoticeCurrent returns the version in force in lang for the page to
+// print; ErrNotFound before the first one.
+func (c *Client) AdminNoticeCurrent(ctx context.Context, who Caller, lang string) (Notice, error) {
+	var out Notice
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"privacy/notice/current"+query(url.Values{"lang": {lang}}), nil, &out)
+}
+
+// AdminNoticeFile returns the version in force as an HTML file in lang.
+func (c *Client) AdminNoticeFile(ctx context.Context, who Caller, lang string) ([]byte, error) {
+	var out []byte
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"privacy/notice/file"+query(url.Values{"lang": {lang}}), nil, &out)
+}
+
+// NoticeReader is a person who has not read the notice in force.
+type NoticeReader struct {
+	Account string `json:"account"`
+	Name    string `json:"name,omitempty"`
+}
+
+// NoticeUnread is a page of the people with access who have not read the
+// notice in force.
+type NoticeUnread struct {
+	// Version is the version in force; 0 before the first one.
+	Version int            `json:"version,omitempty"`
+	Items   []NoticeReader `json:"items"`
+	Total   int            `json:"total"`
+	Page    int            `json:"page"`
+	PerPage int            `json:"per_page"`
+	// Outside counts the people with access who cannot sign in to the user
+	// page.
+	Outside int `json:"outside"`
+	// URL is the address of the user page.
+	URL string `json:"url,omitempty"`
+}
+
+// AdminNoticeUnread returns a page of the people who have not read the
+// notice in force.
+func (c *Client) AdminNoticeUnread(ctx context.Context, who Caller, page int) (NoticeUnread, error) {
+	var out NoticeUnread
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"privacy/notice/unread"+query(url.Values{"page": {strconv.Itoa(page)}}), nil, &out)
+}
+
+// AdminNoticeUnreadCSV exports all of them as CSV. It needs a 2FA code every
+// time.
+func (c *Client) AdminNoticeUnreadCSV(ctx context.Context, who Caller, code string) ([]byte, error) {
+	in := struct {
+		Code string `json:"code"`
+	}{code}
+	var out []byte
+	return out, c.sendJSON(ctx, c.hc, who, http.MethodPost, adminPrefix+"privacy/notice/unread", in, &out)
 }
 
 // NoticeFileName is the name of an export of acknowledgements.
