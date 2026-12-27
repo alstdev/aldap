@@ -399,6 +399,7 @@ func (k *keyMover) load() {
 	if k.v.st.Locked() {
 		return
 	}
+	k.v.shared.load()
 	var resync []string
 	noted := map[string]keyRecord{}
 	k.mu.Lock()
@@ -575,6 +576,7 @@ func (k *keyMover) check() {
 			}
 		}
 	}
+	k.apart(src)
 	k.settled(src)
 }
 
@@ -687,6 +689,7 @@ func (k *keyMover) move(name string, scheme dirstate.KeyScheme, accts []dirstate
 	}
 	pairs, shared := keyPairs(accts)
 	common := commonPairs(accts, pairs, others)
+	k.v.shared.notTheirs(name, accts, func(a *dirstate.Account) string { return a.PrevKey }, pairs, common)
 	k.flushHistory(pairs)
 	p, err := k.plan(name, pairs, k.closedPairs(name, accts, pairs, everyone), everyone)
 	if err == nil {
@@ -750,6 +753,9 @@ func (k *keyMover) shift(name string, rec *keyRecord, former string, p movePlan,
 				if err := noteKeyAttr(tx, name, *rec); err != nil {
 					return err
 				}
+				if err := moveOwners(tx, pairs); err != nil {
+					return err
+				}
 				if err := signin.Moved(tx, rec.At, p.signIns); err != nil {
 					return err
 				}
@@ -780,6 +786,7 @@ func (k *keyMover) shift(name string, rec *keyRecord, former string, p movePlan,
 	k.v.loadInactive()
 	k.v.loadLogins()
 	k.v.seenMoved(pairs)
+	k.v.shared.reload()
 	k.mu.Lock()
 	if ku := k.ups[name]; ku != nil {
 		ku.take(*rec)

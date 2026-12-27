@@ -9,6 +9,8 @@ package ids
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"log/slog"
@@ -95,6 +97,8 @@ type BindObs struct {
 	PwHash string
 	OK     bool
 	Reason string
+	// Blocked marks a bind refused because its address is locked.
+	Blocked bool
 }
 
 // SearchObs is one client search.
@@ -117,8 +121,13 @@ type SearchObs struct {
 type attempt struct {
 	t       time.Time
 	account string
-	pwHash  string
-	ok      bool
+	// pwHash is the hash of a refused password only. pwTag are its first bits
+	// (tagOf), of a right password too: enough to tell that it was tried on
+	// another account, and shared by too many passwords to tell this one.
+	pwHash string
+	pwTag  uint16
+	tagged bool // pwTag is set
+	ok     bool
 }
 
 // source is the recent history of one client IP.
@@ -129,11 +138,20 @@ type source struct {
 	lastSeen  time.Time
 }
 
-// Bounds of the history of one source.
+// size is how much of Engine.kept the source takes.
+func (s *source) size() int { return len(s.attempts) + len(s.streak) }
+
+// Bounds of the history.
 const (
-	maxAttempts = 10000 // attempts, and names of the streak
+	maxAttempts = 10000 // attempts, and names of the streak, of one source
+	maxKept     = 60000 // attempts and names of all sources together
 	maxName     = 256   // bytes of an account name kept as it is
-	sweepEvery  = time.Minute
+	// maxAttackIPs is how many addresses an attack names.
+	maxAttackIPs = 10000
+	sweepEvery   = time.Minute
+	// evidence is how many times what a detector needs stays of a source
+	// when the history is cut short.
+	evidence = 3
 )
 
 type attack struct {
@@ -153,6 +171,7 @@ type Engine struct {
 	mu        sync.Mutex
 	cfg       config.Intrusion
 	sources   map[string]*source
+	kept      int // size of all sources
 	attacks   map[string]*attack
 	baselines map[string]*baseline
 	learnTill time.Time
@@ -253,8 +272,60 @@ func (e *Engine) evictSource() {
 		n = 1
 	}
 	for i := 0; i < n && i < len(cands); i++ {
+		e.kept -= cands[i].s.size()
 		delete(e.sources, cands[i].ip)
 	}
+}
+
+// enough is how many of the last attempts of a source every detector can do
+// with.
+func enough(cfg config.Intrusion) int {
+	return evidence * max(cfg.Spray.MinAccounts, cfg.Stuffing.MinPairs, cfg.SlowBrute.MinFailures, cfg.Enumeration.MinAccounts, 1)
+}
+
+// makeRoom keeps the history of all sources within maxKept. The longest
+// histories give up their oldest part first, down to what the detectors need;
+// then sources go (evictSource). A quarter of the room is free afterwards, so
+// it runs seldom. The caller holds mu.
+func (e *Engine) makeRoom() {
+	if e.kept <= maxKept {
+		return
+	}
+	const goal = maxKept * 3 / 4
+	least := enough(e.cfg)
+	for most := maxAttempts / 2; e.kept > goal && most > least; most /= 2 {
+		e.cut(max(most, least))
+	}
+	e.cut(least)
+	for n := len(e.sources); e.kept > goal; n = len(e.sources) {
+		if e.evictSource(); len(e.sources) == n {
+			break // what is left takes part in an attack
+		}
+	}
+}
+
+// cut leaves the last n attempts and names of every source.
+func (e *Engine) cut(n int) {
+	for _, s := range e.sources {
+		was := s.size()
+		s.cut(n)
+		e.kept += s.size() - was
+	}
+}
+
+func (s *source) cut(n int) {
+	if len(s.attempts) > n {
+		s.attempts = slices.Clone(s.attempts[len(s.attempts)-n:])
+	}
+	if len(s.streak) <= n {
+		return
+	}
+	names := slices.SortedFunc(maps.Keys(s.streak), func(a, b string) int { return s.streak[b].Compare(s.streak[a]) })
+	streak := make(map[string]time.Time, n)
+	for _, name := range names[:n] {
+		streak[name] = s.streak[name]
+	}
+	s.streak = streak
 }
 
 // inActiveAttack reports whether ip is one of the sources of an active
@@ -278,10 +349,11 @@ func (e *Engine) Bind(o BindObs) {
 	cfg := e.cfg
 	s := e.src(o.IP)
 	s.lastSeen = now
+	was := s.size()
 	acct := accountKey(o.Account)
-	a := attempt{t: now, account: acct, pwHash: o.PwHash, ok: o.OK}
-	if a.ok && !s.tried(a) {
-		a.pwHash = "" // a right password: nothing of it stays
+	a := attempt{t: now, account: acct, pwHash: o.PwHash, pwTag: tagOf(o.PwHash), tagged: o.PwHash != "", ok: o.OK}
+	if a.ok {
+		a.pwHash = ""
 	}
 	s.attempts = append(s.attempts, a)
 	s.prune(now, maxWindow(cfg))
@@ -290,6 +362,11 @@ func (e *Engine) Bind(o BindObs) {
 	} else if _, known := s.streak[acct]; acct != "" && (known || len(s.streak) < max(maxAttempts, cfg.Enumeration.MinAccounts)) {
 		s.streak[acct] = now
 	}
+	if o.Blocked { // its history does not grow beyond what the detectors need
+		s.cut(enough(cfg))
+	}
+	e.kept += s.size() - was
+	e.makeRoom()
 	var hits []detection
 	if !o.OK {
 		hits = s.detect(cfg, now)
@@ -319,10 +396,10 @@ func accountKey(name string) string {
 	return clip(name, maxName-33) + "#" + hex.EncodeToString([]byte(digest(name)))
 }
 
-// tried reports whether the password of a was tried on another account: a
-// success is a part of a spray then.
-func (s *source) tried(a attempt) bool {
-	return a.pwHash != "" && slices.ContainsFunc(s.attempts, func(b attempt) bool { return b.pwHash == a.pwHash && b.account != a.account })
+// tagOf is attempt.pwTag of a hash.
+func tagOf(pwHash string) uint16 {
+	sum := sha256.Sum256([]byte(pwHash))
+	return binary.BigEndian.Uint16(sum[:])
 }
 
 func maxWindow(cfg config.Intrusion) time.Duration {
@@ -348,6 +425,9 @@ func (s *source) prune(now time.Time, span time.Duration) {
 	if len(s.attempts) > maxAttempts {
 		s.attempts = append(s.attempts[:0], s.attempts[len(s.attempts)-maxAttempts:]...)
 	}
+	if cap(s.attempts) > 1024 && cap(s.attempts) > 4*len(s.attempts) { // give the room back
+		s.attempts = slices.Clone(s.attempts)
+	}
 }
 
 // sweep forgets what no detector looks at any more, also of the sources that
@@ -362,15 +442,17 @@ func (e *Engine) sweep(now time.Time) {
 	span := maxWindow(e.cfg)
 	names, hashes := now.Add(-span), now.Add(-max(e.cfg.Spray.Window.D(), e.cfg.Stuffing.Window.D()))
 	for ip, s := range e.sources {
+		was := s.size()
 		s.prune(now, span)
 		for i := range s.attempts {
 			if !s.attempts[i].t.Before(hashes) {
 				break
 			}
-			s.attempts[i].pwHash = ""
+			s.attempts[i].pwHash, s.attempts[i].pwTag, s.attempts[i].tagged = "", 0, false
 		}
 		maps.DeleteFunc(s.streak, func(_ string, at time.Time) bool { return at.Before(names) })
 		maps.DeleteFunc(s.lastRecon, func(_ string, at time.Time) bool { return now.Sub(at) >= reconRepeat })
+		e.kept += s.size() - was
 		if len(s.attempts)+len(s.streak)+len(s.lastRecon) == 0 && !e.inActiveAttack(ip) {
 			delete(e.sources, ip)
 		}
@@ -418,9 +500,12 @@ func (s *source) within(now time.Time, w time.Duration) []attempt {
 	return s.attempts[i:]
 }
 
-// spray: one password (hash) tried against min_accounts distinct accounts.
+// spray: one password (hash) tried against min_accounts distinct accounts,
+// those it opened too.
 func (s *source) spray(c config.Spray, now time.Time) (detection, bool) {
 	byHash := map[string]map[string]bool{}
+	tags := map[uint16][]string{} // of a refused password → its hashes
+	var opened []attempt
 	all := map[string]bool{}
 	failures := 0
 	for _, a := range s.within(now, c.Window.D()) {
@@ -431,6 +516,9 @@ func (s *source) spray(c config.Spray, now time.Time) (detection, bool) {
 			failures++
 		}
 		all[a.account] = true
+		if a.ok && a.tagged {
+			opened = append(opened, a)
+		}
 		if a.pwHash == "" {
 			continue
 		}
@@ -438,8 +526,14 @@ func (s *source) spray(c config.Spray, now time.Time) (detection, bool) {
 		if m == nil {
 			m = map[string]bool{}
 			byHash[a.pwHash] = m
+			tags[a.pwTag] = append(tags[a.pwTag], a.pwHash)
 		}
 		m[a.account] = true
+	}
+	for _, a := range opened {
+		for _, hash := range tags[a.pwTag] {
+			byHash[hash][a.account] = true
+		}
 	}
 	best := 0
 	for _, m := range byHash {
@@ -458,24 +552,29 @@ func (s *source) spray(c config.Spray, now time.Time) (detection, bool) {
 }
 
 // stuffing: min_pairs distinct (account, password) pairs with mostly
-// distinct passwords (a leaked credential list, not a spray).
+// distinct passwords (a leaked credential list, not a spray). The pairs that
+// opened an account are pairs of the list too.
 func (s *source) stuffing(c config.Stuffing, now time.Time) (detection, bool) {
-	pairs := map[string]bool{}
-	hashes := map[string]bool{}
+	type pair struct {
+		account string
+		pwTag   uint16
+	}
+	pairs := map[pair]bool{}
+	passwords := map[uint16]bool{}
 	accounts := map[string]bool{}
 	failures := 0
 	for _, a := range s.within(now, c.Window.D()) {
-		if a.account == "" || a.pwHash == "" {
+		if a.account == "" || !a.tagged {
 			continue
 		}
 		if !a.ok {
 			failures++
 		}
-		pairs[a.account+"\x00"+a.pwHash] = true
-		hashes[a.pwHash] = true
+		pairs[pair{a.account, a.pwTag}] = true
+		passwords[a.pwTag] = true
 		accounts[a.account] = true
 	}
-	if c.MinPairs <= 0 || len(pairs) < c.MinPairs || len(hashes) < (c.MinPairs+1)/2 {
+	if c.MinPairs <= 0 || len(pairs) < c.MinPairs || len(passwords) < (c.MinPairs+1)/2 {
 		return detection{}, false
 	}
 	return detection{kind: KindStuffing, accounts: len(accounts), failures: failures, span: c.Window.D()}, true
@@ -518,7 +617,9 @@ func (e *Engine) record(d detection, ip, profile string, now time.Time) {
 		a = &attack{Attack: Attack{ID: fmt.Sprintf("%s-%d-%d", d.kind, now.Unix(), e.seq.Add(1)), Kind: d.kind, FirstSeen: now}, ips: map[string]bool{}, accounts: map[string]bool{}, lastSummary: now}
 		e.attacks[d.kind] = a
 	}
-	a.ips[ip] = true
+	if len(a.ips) < maxAttackIPs {
+		a.ips[ip] = true
+	}
 	a.LastSeen = now
 	if d.accounts > a.Accounts {
 		a.Accounts = d.accounts
@@ -610,6 +711,7 @@ func (e *Engine) Tick() {
 			delete(e.attacks, kind)
 			for ip := range a.ips {
 				if s := e.sources[ip]; s != nil {
+					e.kept -= s.size()
 					s.attempts = nil
 					s.streak = map[string]time.Time{}
 				}

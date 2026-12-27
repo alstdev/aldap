@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.115.0]
+- **Before the update, run `aldap check` of the new version on the settings in force.**
+- **The records of a person of one generic directory never open anything for a person of another one**, also after the values of `id_attribute` differ again, after the owner of the records left the directory, and while the copy of the other directory is not read. Records whose owner has another key now, or left, go to nobody; an Insigno block and a lock for inactivity stay with their person.
+- **A person whose value of `id_attribute` did not change keeps the records**, so after a value is corrected only the person who got the new value needs a link to set a password and has to connect 2FA again. This replaces the advice of 0.111.0 to send a link to both.
+- **The detectors of attacks keep a bounded amount of memory for all addresses together**, and passwords that open an account count for `spray` and `stuffing` again.
+- **What to check during the update:**
+  - with two or more generic directories, accounts that have records wait until the copies of all these directories were read once after the update: make sure each directory answers. The server log says how many accounts wait;
+  - «Overview» or `aldapctl status` may name people whose records went to nobody: send those who have access a link to set a password.
+
 ## [0.114.0]
 - **A DN of a user names one person.** With people of one name (`rdn_attr` that repeats, such as `cn`), a read or a bind with the DN of one of them never answers for another, and in `cache.mode = "replica"` each of them always has the same DN.
 - **What a client sends no longer decides how much memory and disk the core takes**: a search may name up to 2000 attributes of up to 256 bytes, an event is at most 64 KiB, the detectors keep digests, and the sign-in history joins the refusals of the limits and adds at most 5000 refusals an hour. Every wrong password within that bound is a record of its own, as before.

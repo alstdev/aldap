@@ -695,8 +695,20 @@ owner» names the directories and the number of such keys, and the server log na
 - Two `[[upstream]]` entries of one directory are no such case: entries with the same `entryUUID`,
   `nsUniqueId` or `ipaUniqueID`, or with the same DN in upstreams that name a server in common, are one
   person.
-- Once the keys differ, each person has records of the own. What was kept under the common key goes to
-  nobody: send both a link to set a password and let them connect 2FA again.
+- Once the keys differ, the person whose records they were keeps them, if the key of that person did
+  not change. Otherwise the records go to nobody: the alert names both people, and each who has access
+  needs a link to set a password and has to connect 2FA again.
+- The same holds when the owner of a key left the directory, and somebody of another one gets the key
+  later: nobody signs in with the password or the 2FA of the one who left. An Insigno block and a lock
+  for inactivity of the former owner stay with that person and do not keep out the present one.
+- While the copy of one of the directories is not read, a key that was found to be common stays so, also
+  after a restart. A key with records whose owner is not known yet waits: the account is refused until
+  the copies of all generic directories were read once. The server log says how many accounts wait.
+
+To tell whose the records are, the store keeps a note with every record key of a generic directory: the
+name of the `[[upstream]]`, the login, a hash of the value that names the entry for good and a hash of
+the DN. The login leaves the note once the person has left and no records are under the key; the note
+goes with the term of the sign-in history.
 
 Only what the core reads can be compared: the copies of the directories, the administrators of the
 panel and the account an application without a copy asks about. Between two applications without a copy

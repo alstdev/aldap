@@ -215,6 +215,8 @@ type vaultState struct {
 	// onUnlock, set by the controller, applies them once the store opens.
 	apps     *appstore.Service
 	onUnlock atomic.Pointer[func()]
+	// endWeb, set by the runtime state, ends the web sessions of an account.
+	endWeb atomic.Pointer[func(key string)]
 	// tech knows the addresses the technical logins signed in from (SPEC
 	// §43.7); nil until the daemon is built.
 	tech *techAddrs

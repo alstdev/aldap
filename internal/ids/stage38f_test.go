@@ -199,7 +199,7 @@ func TestStage38f_IdleSourceForgotten(t *testing.T) {
 	}
 	now = now.Add(sweepEvery)
 	e.Tick()
-	if len(s.attempts) != 1 || s.attempts[0].pwHash != "" {
+	if len(s.attempts) != 1 || s.attempts[0].pwHash != "" || s.attempts[0].tagged || s.attempts[0].pwTag != 0 {
 		t.Errorf("after the windows that compare passwords: %+v", s.attempts)
 	}
 	now = now.Add(all)
@@ -209,9 +209,9 @@ func TestStage38f_IdleSourceForgotten(t *testing.T) {
 	}
 }
 
-// TestStage38f_RightPasswordNotKept: nothing of a right password stays with
-// the detectors, unless it was tried on another account before: that success
-// counts for a spray.
+// TestStage38f_RightPasswordNotKept: the hash of a right password does not
+// stay with the detectors; the first bits of it that do tell a success that
+// is a part of a spray.
 func TestStage38f_RightPasswordNotKept(t *testing.T) {
 	now := stage38fStart
 	attacks := 0
@@ -224,8 +224,8 @@ func TestStage38f_RightPasswordNotKept(t *testing.T) {
 	bind(stage38fIP, "alice.adams", "right", true)
 	bind(stage38fIP, "alice.adams", "typo", true) // of the same account
 	for _, a := range e.sources[stage38fIP].attempts[1:] {
-		if a.pwHash != "" {
-			t.Errorf("the hash %q of a right password is kept", a.pwHash)
+		if a.pwHash != "" || a.pwTag != tagOf("right") && a.pwTag != tagOf("typo") {
+			t.Errorf("of a right password is kept: %+v", a)
 		}
 	}
 	const ip = "192.0.2.8"

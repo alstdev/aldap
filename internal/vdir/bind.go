@@ -200,7 +200,7 @@ func (d *Directory) blocked(b *bindCtx, v ratelimit.Verdict) listener.Result {
 	d.blockedEvent(b, v)
 	if d.o.Observer != nil && b.key != "" {
 		// The detectors see the attempt even though it was refused.
-		d.o.Observer.Bind(ids.BindObs{Profile: d.rules.Name, IP: b.ip, KnownSource: d.knownSource(c), ConnID: c.ID(), Account: b.key, PwHash: b.pwHash, OK: false, Reason: v.Reason})
+		d.o.Observer.Bind(ids.BindObs{Profile: d.rules.Name, IP: b.ip, KnownSource: d.knownSource(c), ConnID: c.ID(), Account: b.key, PwHash: b.pwHash, OK: false, Reason: v.Reason, Blocked: v.Reason == ratelimit.ReasonIPLocked})
 	}
 	return listener.Result{Code: v.Code}
 }

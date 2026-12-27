@@ -70,6 +70,18 @@ func (v *vaultState) configureSignins(cfg *config.Config) {
 	v.noteLogDays()
 }
 
+// historyTerm is how long the history keeps a sign-in.
+func (v *vaultState) historyTerm() time.Duration {
+	days := int64(-1)
+	if v.history != nil {
+		days = v.history.days.Load()
+	}
+	if days < 0 { // not read yet: the longest term
+		days = 365
+	}
+	return time.Duration(days) * 24 * time.Hour
+}
+
 // noteLogDays reads the terms of the sign-in history and of the log of
 // values in force: after the start, an unlock, a reload and a change in
 // the console or the API.

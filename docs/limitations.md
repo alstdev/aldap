@@ -259,6 +259,10 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   their 2FA, trusted browsers and Insigno block are in common. `aldap check` warns about directories with
   the same or nested bases and no `id_attribute`; use an attribute whose values never repeat in any
   directory (`docs/vault.md`).
+- **People who left before the update to 0.115.0** and have neither a record of lost access nor an Insigno
+  block are not known as the owners of their records: when somebody of another generic directory gets the
+  same value of `id_attribute` or the same DN, the records under it are theirs. Set `id_attribute` to an
+  attribute whose values never repeat (`docs/vault.md`).
 - **The copy of data leaves out sign-ins it cannot tie to the account:** a record of the sign-in
   history made before version 0.89.0, and one of a name no copy of the directory knew, has a name
   only, and the login may have been another person's. The console shows such records by the name;

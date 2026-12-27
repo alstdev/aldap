@@ -244,16 +244,15 @@ func (k *keyMover) follow(name string, scheme dirstate.KeyScheme, h heldKeys, sr
 		if blocked && stayed && blk.DN != "" {
 			note(key, dirstate.AccountKey("", blk.DN))
 		}
-		if a, ok := find.key(key); ok {
-			if to, moved := k.renamed(key, find, true); moved {
-				k.rekey(name, key, &to)
-				continue
-			}
-			note(key, a.Entry)
+		a, held := find.key(key)
+		if to, moved := k.renamed(key, find, held); moved {
+			k.rekey(name, key, &to)
 			continue
 		}
-		if to, moved := k.renamed(key, find, false); moved {
-			k.rekey(name, key, &to)
+		if held {
+			if !a.Shared { // else it may be somebody else's
+				note(key, a.Entry)
+			}
 			continue
 		}
 		if blocked && blk.DN != "" && (scheme.Attr == "" || stayed) && !k.named(&blk) {

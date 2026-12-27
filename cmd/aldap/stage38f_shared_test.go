@@ -105,7 +105,7 @@ func TestStage38f_SharedKeys_Selection(t *testing.T) {
 	}
 	st := &sharedState{several: true}
 	a := marked[0].Account
-	if st.marks("ad", nil, true)("k", &a) || !st.marks("ad", nil, false)("k", &a) {
+	if (&keyView{st: st, complete: true}).marks("ad")("k", &a) || !(&keyView{st: st}).marks("ad")("k", &a) {
 		t.Error("a mark made before: want it until everything is read")
 	}
 	clean := shareAdmins(marked, func(string, *dirstate.Account) bool { return false })

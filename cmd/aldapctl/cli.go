@@ -316,9 +316,9 @@ func recordsText(a alertView, object string) string {
 	case recordsBlockGone:
 		return fmt.Sprintf("the directory has no entry with the DN these people were blocked with: %s; if an entry was renamed or moved, block the person again; if the person is gone, lift the block", object)
 	case recordsTwoDirs:
-		return fmt.Sprintf("people of two directories (%s) have the same value of id_attribute or the same DN, %d in all: none of them signs in with an Insigno password or 2FA, and the server log names them; set id_attribute to an attribute whose values never repeat in any of the directories, or give one person of each pair another value, then set the Insigno passwords of both and connect their 2FA again", object, a.Accounts)
+		return fmt.Sprintf("people of two directories (%s) have the same value of id_attribute or the same DN, %d in all: none of them signs in with an Insigno password or 2FA, and the server log names them; set id_attribute to an attribute whose values never repeat in any of the directories, or give one person of each pair another value, then set the Insigno password of the one whose value changed and connect the 2FA again", object, a.Accounts)
 	}
-	return fmt.Sprintf("several people had their records in common: %s; the records belong to nobody now: set the Insigno passwords of these people and connect their 2FA again", object)
+	return fmt.Sprintf("these people had the same value of id_attribute or the same DN, at one time or one after another: %s; their records belong to nobody now: set the Insigno passwords of those who have access and connect their 2FA again", object)
 }
 
 // sealText and endedText say what is wrong with the seals of the logs and

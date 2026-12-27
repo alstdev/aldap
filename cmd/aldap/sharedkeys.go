@@ -6,7 +6,8 @@ package main
 // the same one. Records under such a key would be of both, so neither has a
 // key: the copies of the directories and the selection of administrators
 // mark these accounts (dirstate.Account.Shared), and an alert names the
-// directories.
+// directories. Whose the records are when the keys differ again tells
+// keyowners.go.
 
 import (
 	"maps"
@@ -48,6 +49,7 @@ type sharedCopy struct {
 type sharedState struct {
 	copies  []sharedCopy
 	adminUp string // upstream of the selection when it is a generic one
+	generic map[string]bool
 	// several: there is more than one generic directory. Nothing can be in
 	// common otherwise.
 	several bool
@@ -71,25 +73,34 @@ type sharedKey struct {
 type sharedKeys struct {
 	v     *vaultState
 	state atomic.Pointer[sharedState]
-	// view is what holders told last, for the accounts read outside a copy.
-	view atomic.Pointer[[]keyHolder]
+	// view is the last look, for the accounts read outside a copy.
+	view atomic.Pointer[keyView]
 	// mu holds one change of a copy or of the selection at a time: no two
 	// of them are served that both give one key to a person.
 	mu sync.Mutex
+	// owners are the notes of keyowners.go by record key; the map is
+	// replaced, never changed. read says that they were read from the store.
+	owners map[string]keyOwner
+	read   bool
 
 	// found are the common keys of the copies and of the selection, live
-	// those of the accounts read outside a copy.
+	// those of the accounts read outside a copy, outside these accounts by
+	// their entry.
 	foundMu     sync.Mutex
 	found, live map[string]sharedKey
+	outside     map[string]outsider
+	unsure      int         // accounts told last that wait for a copy
+	waiting     atomic.Bool // soon has a look to come
 }
 
 // sharedStateOf reads a configuration with its profiles.
 func sharedStateOf(cfg *config.Config, profiles []*servedProfile) *sharedState {
-	st := &sharedState{same: map[[2]string]bool{}}
+	st := &sharedState{same: map[[2]string]bool{}, generic: map[string]bool{}}
 	var names []string
 	for _, name := range sortedKeys(cfg.Upstreams) {
 		if u := cfg.Upstreams[name]; u != nil && u.Kind == "generic" && cfg.Server.Mode != "standalone" {
 			names = append(names, name)
+			st.generic[name] = true
 		}
 	}
 	st.several = len(names) > 1
@@ -111,13 +122,17 @@ func sharedStateOf(cfg *config.Config, profiles []*servedProfile) *sharedState {
 	return st
 }
 
-// configure takes the directories of a started configuration.
+// configure takes the directories of a started configuration. Whose the
+// records are is noted before a directory leaves it.
 func (s *sharedKeys) configure(st *sharedState) {
 	if s == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if old := s.state.Load(); old != nil {
+		s.look(old)
+	}
 	s.state.Store(st)
 	s.review()
 }
@@ -149,16 +164,6 @@ func (st *sharedState) other(up, key string, a *dirstate.Account, hs []keyHolder
 		}
 	}
 	return "", false
-}
-
-// marks tells whether an account of up shares its key. While something is
-// not read yet (complete is false) a mark made before stays: the other
-// person may be there.
-func (st *sharedState) marks(up string, hs []keyHolder, complete bool) func(key string, a *dirstate.Account) bool {
-	return func(key string, a *dirstate.Account) bool {
-		_, ok := st.other(up, key, a, hs)
-		return ok || st.several && !complete && a.Shared
-	}
 }
 
 func copyHolder(up string, data any) keyHolder {
@@ -218,9 +223,9 @@ func (s *sharedKeys) publisher(up string) func(data any, set func(data any)) {
 			set(data)
 			return
 		}
-		hs, complete := s.holders(st)
-		data, _ = vdir.ShareKeys(data, st.marks(up, hs, complete))
-		s.revise(st, append(hs, copyHolder(up, data)), false)
+		w, _ := s.look(st)
+		data, _ = vdir.ShareKeys(data, w.marks(up))
+		s.revise(w.with(copyHolder(up, data)))
 		set(data)
 		s.review()
 	}
@@ -235,9 +240,9 @@ func (s *sharedKeys) publishAdmins(admins []dirstate.Admin, set func([]dirstate.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if st := s.state.Load(); st != nil && st.adminUp != "" {
-		hs, complete := s.holders(st)
-		admins = shareAdmins(admins, st.marks(st.adminUp, hs, complete))
-		s.revise(st, append(hs, adminHolder(st.adminUp, admins)), false)
+		w, _ := s.look(st)
+		admins = shareAdmins(admins, w.marks(st.adminUp))
+		s.revise(w.with(adminHolder(st.adminUp, admins)))
 	}
 	err := set(admins)
 	s.review()
@@ -262,29 +267,34 @@ func shareAdmins(admins []dirstate.Admin, shared func(key string, a *dirstate.Ac
 }
 
 // review marks the accounts by what the copies and the selection say now
-// and notes the common keys for the alert; the caller holds mu.
+// and notes the common keys for the alert; the caller holds mu. Records that
+// have to leave their key do it in the background.
 func (s *sharedKeys) review() {
 	st := s.state.Load()
 	if st == nil {
 		return
 	}
-	hs, complete := s.holders(st)
-	s.revise(st, hs, complete)
-	hs, _ = s.holders(st)
-	s.view.Store(&hs)
-	s.note(st, hs)
+	w, due := s.look(st)
+	s.revise(w)
+	marked := *w
+	marked.hs, _ = s.holders(st)
+	s.view.Store(&marked)
+	s.note(&marked)
+	if len(due) > 0 {
+		s.v.keys.kick()
+	}
 }
 
 // revise marks the copies and the selection in use; the caller holds mu.
-func (s *sharedKeys) revise(st *sharedState, hs []keyHolder, complete bool) {
-	for _, c := range st.copies {
-		c.rep.Revise(func(data any) (any, bool) { return vdir.ShareKeys(data, st.marks(c.upstream, hs, complete)) })
+func (s *sharedKeys) revise(w *keyView) {
+	for _, c := range w.st.copies {
+		c.rep.Revise(func(data any) (any, bool) { return vdir.ShareKeys(data, w.marks(c.upstream)) })
 	}
-	if st.adminUp == "" {
+	if w.st.adminUp == "" {
 		return
 	}
 	if admins, err := s.v.fullSelection(); err == nil && len(admins) > 0 {
-		s.v.setSelection(shareAdmins(admins, st.marks(st.adminUp, hs, complete)))
+		s.v.setSelection(shareAdmins(admins, w.marks(w.st.adminUp)))
 	}
 }
 
@@ -293,18 +303,21 @@ func (s *sharedKeys) mark(up string, a *dirstate.Account) {
 	if s == nil {
 		return
 	}
-	st, hs := s.state.Load(), s.view.Load()
-	if st == nil || hs == nil {
-		return
-	}
+	w := s.view.Load()
 	key := a.OwnKey()
-	other, ok := st.other(up, key, a, *hs)
-	if !ok {
+	if w == nil || a.GUID != "" || key == "" {
 		return
 	}
-	a.Share(true)
-	if slices.ContainsFunc(st.copies, func(c sharedCopy) bool { return c.upstream == up }) {
-		return // the copy tells it
+	copied := slices.ContainsFunc(w.st.copies, func(c sharedCopy) bool { return c.upstream == up })
+	if !copied && w.st.generic[up] {
+		s.noteOutside(up, key, a)
+	}
+	other, ok := w.other(up, key, a)
+	if ok || w.unsure(key, a) {
+		a.Share(true)
+	}
+	if !ok || copied { // the copy tells it
+		return
 	}
 	s.foundMu.Lock()
 	defer s.foundMu.Unlock()
@@ -323,49 +336,44 @@ func (s *sharedKeys) mark(up string, a *dirstate.Account) {
 func pairOf(a, b string) [2]string { return [2]string{min(a, b), max(a, b)} }
 
 // note keeps the common keys for the alert and tells the log the new ones.
-func (s *sharedKeys) note(st *sharedState, hs []keyHolder) {
+func (s *sharedKeys) note(w *keyView) {
 	now := s.v.now().UTC()
-	s.foundMu.Lock()
 	next := map[string]sharedKey{}
 	fresh := map[[2]string][]string{}
-	add := func(up string, a *dirstate.Account) {
+	unsure := 0
+	s.foundMu.Lock()
+	s.eachHeld(w.st, func(up string, a *dirstate.Account) {
 		key := a.OwnKey()
-		if _, ok := next[key]; ok {
+		if _, ok := next[key]; ok || !a.Shared {
 			return
 		}
 		old, known := s.found[key]
-		other, ok := st.other(up, key, a, hs)
+		other, ok := w.other(up, key, a)
 		switch pair := pairOf(up, other); {
 		case ok && (!known || old.upstreams != pair):
-			next[key] = sharedKey{upstreams: pair, since: now}
+			sk := sharedKey{upstreams: pair, since: now}
+			if o, noted := w.owners[key]; noted && o.Shared != nil {
+				sk.since = o.Shared.Since
+			}
+			next[key] = sk
 			fresh[pair] = append(fresh[pair], a.Name())
 		case known:
 			next[key] = old
+		default:
+			unsure++
 		}
-	}
-	for _, c := range st.copies {
-		if data, _, ok := c.rep.Current(); ok {
-			accts := vdir.ReplicaShared(data)
-			for i := range accts {
-				add(c.upstream, &accts[i])
-			}
-		}
-	}
-	if st.adminUp != "" {
-		if admins, err := s.v.fullSelection(); err == nil {
-			for i := range admins {
-				if admins[i].Account.Shared {
-					add(st.adminUp, &admins[i].Account)
-				}
-			}
-		}
-	}
+	})
 	s.found = next
 	maps.DeleteFunc(s.live, func(key string, sk sharedKey) bool {
-		_, ok := st.other(sk.up, key, &sk.acct, hs)
+		_, ok := w.other(sk.up, key, &sk.acct)
 		return !ok
 	})
+	wait := unsure > 0 && s.unsure == 0
+	s.unsure = unsure
 	s.foundMu.Unlock()
+	if wait {
+		s.v.logger().Warn("accounts wait for the copies of all generic directories: another one may have the person whose their records are", "accounts", unsure)
+	}
 	for pair, names := range fresh {
 		slices.Sort(names)
 		s.v.logger().Warn("people of two directories have the same record key: they have no Insigno password, 2FA or console until the keys differ",

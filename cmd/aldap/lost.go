@@ -335,8 +335,8 @@ func (v *vaultState) leftRecord(k string, records map[string]dirstate.LostAccoun
 func (v *vaultState) returned(copies map[string]seenAccount, records map[string]dirstate.LostAccount) bool {
 	changed := false
 	for k, rec := range records {
-		if _, back := copies[k]; !back || !rec.Apps {
-			continue
+		if s, back := copies[k]; !back || !rec.Apps || s.acct.Shared {
+			continue // or somebody else has the key now
 		}
 		rec.Apps, rec.Profiles = false, nil
 		if err := v.putLost(k, rec); err != nil {

@@ -23,7 +23,7 @@ func TestAlertText(t *testing.T) {
 		api.AlertEnded:       "the list of deleted and blocked people is not written: check the volume of privacy.seal_dir",
 		api.AlertTechnical:   "application wiki: 7 wrong passwords of its technical login from its address 192.0.2.10, which stays open: check the password set in the application; if it is right, somebody types the name into its sign-in form",
 		api.AlertProxy:       "web container portal: the address of a proxy, 192.0.2.10, arrives instead of the addresses of people, who share one limit of failed sign-ins: let the proxy send X-Forwarded-For, or take the address out of trusted_proxies",
-		api.AlertRecords:     "several people had their records in common: \"other.one, vera.hill\"; the records belong to nobody now: set the Insigno passwords of these people and connect their 2FA again",
+		api.AlertRecords:     "these people had the same value of id_attribute or the same DN, at one time or one after another: \"other.one, vera.hill\"; their records belong to nobody now: set the Insigno passwords of those who have access and connect their 2FA again",
 		api.AlertNames:       "the own directory has no group cn=admins,ou=groups, a role group of [web.admin]: nobody has its role; create the group or correct the DN",
 		api.AlertTerms:       "requests about personal data without an answer, near or past the term to consider them: 2; the earliest term: 2026-12-17",
 		api.AlertBreached:    "no list of breached passwords yet, so new passwords are accepted without this check: aldapctl breached status",

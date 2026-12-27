@@ -70,7 +70,9 @@ func (k *keyMover) respell(name string, accts []dirstate.Account, others *otherK
 	var pairs map[string]string
 	var shared map[string][]string
 	if rec.Attr == "" { // else a record under a DN is one left behind: nobody gets it
-		pairs, shared = respelledPairs(k.known(name, accts), others)
+		known := k.known(name, accts)
+		pairs, shared = respelledPairs(known, others)
+		k.v.shared.notTheirs(name, known, func(a *dirstate.Account) string { return dirstate.FormerDNKey(a.DN) }, pairs, shared)
 	}
 	rec.Text, rec.At = keyText, k.v.now().UTC()
 	p, err := k.planText(pairs, shared)

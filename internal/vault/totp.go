@@ -404,6 +404,10 @@ func (c *reuseCache) remove(key, scope string) {
 	}
 }
 
+// ForgetCodes forgets the last codes of an account key: another person has
+// the key now.
+func (v *Vault) ForgetCodes(key string) { v.reuse.drop(key) }
+
 func (c *reuseCache) drop(key string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

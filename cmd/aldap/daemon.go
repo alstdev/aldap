@@ -126,6 +126,8 @@ func newRuntimeState(cfg *config.Config, log *slog.Logger, host string, secrets 
 			return nil, err
 		}
 		rs.vault.bus, rs.vault.tech = bus, rs.tech
+		end := rs.endWebSessions
+		rs.vault.endWeb.Store(&end)
 		rs.tech.open(rs.vault.st)
 		rs.vault.openSignins(bus)
 		rs.vault.openValues()

@@ -193,8 +193,10 @@ func (c *controller) UserPasswordRemove(ctx context.Context, account, by string)
 // endWebSessions ends every session of the account in the console and on
 // the user page: what they were opened with is no longer in force. A
 // sign-in under way opens none either.
-func (d *daemon) endWebSessions(key string) {
-	if w := d.state.web.Load(); w != nil {
+func (d *daemon) endWebSessions(key string) { d.state.endWebSessions(key) }
+
+func (rs *runtimeState) endWebSessions(key string) {
+	if w := rs.web.Load(); w != nil {
 		w.EndAccount(key)
 	}
 }
