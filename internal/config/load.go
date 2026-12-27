@@ -293,6 +293,11 @@ func finalizeProfile(cfg *Config, p *Profile) {
 
 // finalizeRest sets the defaults outside the profiles.
 func finalizeRest(cfg *Config) {
+	if cfg.Store.Enabled() && cfg.origins["events.stdout.enabled"] == "" {
+		// The store keeps the events: the log of the container holds no
+		// names of people and no addresses (SPEC §47.6).
+		cfg.Events.Stdout.Enabled = false
+	}
 	for i := range cfg.Events.Webhooks {
 		w, def := &cfg.Events.Webhooks[i], DefaultWebhook()
 		setInt(&w.BatchSize, def.BatchSize)

@@ -41,6 +41,10 @@ type Record struct {
 	Time time.Time `json:"-"`
 	// Key is Event.Key (not serialized).
 	Key string `json:"-"`
+	// Subject is the name of the person the event is about, as it was
+	// before events.hash_accounts; not serialized, and "" for a sign-in or
+	// without a person. A reader in the process finds the account by it.
+	Subject string `json:"-"`
 
 	// size is about the memory the record takes (clipRecord).
 	size int
@@ -55,6 +59,9 @@ type Record struct {
 func (r *Record) OfEmergency() bool {
 	return r.Key == KeyEmergency || (r.Event == WebLoginOK && r.Data["kind"] == KeyEmergency)
 }
+
+// Size is about the memory the record takes.
+func (r *Record) Size() int { return r.size }
 
 // JSON renders the record as one JSON object without a trailing newline.
 func (r Record) JSON() []byte {

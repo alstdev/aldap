@@ -167,7 +167,7 @@ func (c *waitingCore) api(t *testing.T, port int) int {
 func (c *waitingCore) reloads(t *testing.T) []events.Record {
 	t.Helper()
 	var all []events.Record
-	c.ipc(t, http.MethodGet, "/v1/events?limit=10000", &all)
+	c.ipc(t, http.MethodGet, "/v1/events?after=0&limit=10000", &all)
 	return slices.DeleteFunc(all, func(r events.Record) bool { return r.Event != events.ConfigReload })
 }
 

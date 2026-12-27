@@ -171,7 +171,7 @@ func TestStage35e_ProxyStore(t *testing.T) {
 		}
 	}
 	// The buffer after a sequence number is not a selection.
-	if got, src := ipcEvents(t, r, url.Values{"after": {"0"}, "types": {"bind_ok"}}); src != "" || len(got) != 3 || got[0].Seq == 0 {
+	if got, src := ipcEvents(t, r, url.Values{"after": {"0"}, "types": {"bind_ok"}}); src != api.EventsFromBuffer || len(got) != 3 || got[0].Seq == 0 {
 		t.Errorf("after=0: %s %+v", src, got)
 	}
 
@@ -184,23 +184,35 @@ func TestStage35e_ProxyStore(t *testing.T) {
 		t.Fatalf("after a restart: %q", got)
 	}
 
-	// The pass of deletion removes the records past the term.
+	// The other events are there too, those of both starts.
+	waitFor(t, func() bool { return len(historyOf(t, ctl, signin.Query{Types: []string{events.Startup}})) == 2 })
+
+	// The pass of deletion removes the records past the term. A record that
+	// still waits in memory is seconds old, never past the term: write it.
 	v := r2.d.state.vault
+	if err := v.history.h.Flush(); err != nil {
+		t.Fatal(err)
+	}
 	v.passMu.Lock()
-	v.signinPass(time.Now().Add(89 * day))
+	v.signinPass(time.Now().Add(364 * day))
 	v.passMu.Unlock()
 	if got := historyOf(t, ctl, all); len(got) != 3 {
 		t.Fatalf("deleted within the term: %+v", got)
 	}
 	v.passMu.Lock()
-	v.signinPass(time.Now().Add(91 * day))
+	v.signinPass(time.Now().Add(366 * day))
 	v.passMu.Unlock()
 	if got := historyOf(t, ctl, all); len(got) != 0 {
 		t.Fatalf("kept past the term: %+v", got)
 	}
+	// The other events of the store, such as the start, go with the sign-ins.
 	waitEvents(t, r2, "data_deleted", events.DataDeleted, func(e events.Record) bool {
-		return e.Data["kind"] == privacy.DeletedSigninHistory && e.Data["rule"] == privacy.RuleSigninHistory && e.Data["count"] == float64(3)
+		n, _ := e.Data["count"].(float64)
+		return e.Data["kind"] == privacy.DeletedSigninHistory && e.Data["rule"] == privacy.RuleSigninHistory && n > 3
 	})
+	if got := historyOf(t, ctl, signin.Query{Types: []string{events.Startup}}); len(got) != 0 {
+		t.Errorf("events past the term: %+v", got)
+	}
 }
 
 // TestStage35e_ProxyStoreOff: with signin_history_days = 0 nothing is
@@ -276,7 +288,7 @@ func TestStage35e_VaultPerson(t *testing.T) {
 	}
 	waitFor(t, func() bool { // written to the store
 		keys, err := v.st.Keys(store.BucketSigninHistory)
-		return err == nil && len(keys) == 2
+		return err == nil && len(keys) == len(historyOf(t, ctl, signin.Query{All: true}))
 	})
 	got := signinLines(historyOf(t, ctl, signin.Query{}))
 	if !slices.Equal(got, []string{"bind_ok  1", "bind_ok " + alice + " 1"}) {
@@ -292,9 +304,13 @@ func TestStage35e_VaultPerson(t *testing.T) {
 	if got, src := ipcEvents(t, r, url.Values{"account": {"alice.adams"}}); src != api.EventsFromBuffer || len(got) != 1 {
 		t.Errorf("0 days: %s %+v", src, got)
 	}
+	left, err := v.st.Keys(store.BucketSigninHistory)
+	if err != nil || len(left) < 2 {
+		t.Fatalf("records before the pass: %d %v", len(left), err)
+	}
 	n, err := v.pruneSignins(time.Now())
-	if err != nil || n != 2 {
-		t.Fatalf("pass after 0 days: %d %v", n, err)
+	if err != nil || n != len(left) {
+		t.Fatalf("pass after 0 days: %d of %d %v", n, len(left), err)
 	}
 	if keys, err := v.st.Keys(store.BucketSigninHistory); err != nil || len(keys) != 0 {
 		t.Fatalf("records left: %d %v", len(keys), err)

@@ -65,6 +65,7 @@
         "n": { "type": "integer", "minimum": 1, "description": "The number of the line" },
         "prev": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of the line before, without its end; missing in the first line" },
         "first": { "type": "integer", "minimum": 1, "description": "The number of the oldest line kept; in the first line of a file after a rotation deleted an older file" },
+        "old": { "type": "integer", "minimum": 1, "description": "The number of the last line deleted because it was past privacy.signin_history_days; in the first line of a file" },
         "lost": { "type": "integer", "minimum": 1, "description": "How many records before this line were not written" }
       }
     }
@@ -253,7 +254,7 @@
             "required": ["kind", "count", "rule"],
             "additionalProperties": false,
             "properties": {
-              "kind": { "enum": ["copy", "secrets", "log", "requests", "history", "group", "nt_hash", "breaches", "accounts", "signin_history", "browsers", "change_values"] },
+              "kind": { "enum": ["copy", "secrets", "log", "requests", "history", "group", "nt_hash", "breaches", "accounts", "signin_history", "events_file", "browsers", "change_values"] },
               "count": { "type": "integer", "minimum": 1 },
               "rule": { "enum": ["downloaded", "copy_available_days", "grace_days", "retention", "nt_hash", "breach_log_days", "left_selection", "signin_history_days", "change_values_days", "browser_idle"] }
             }

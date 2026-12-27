@@ -346,7 +346,7 @@ var commands = []command{
 	{name: "admins", summary: "administrators of the admin console from the directory: role, access, console password, 2FA, last sign-in", flags: []string{"json"}, run: cmdAdmins},
 	{name: "admins lost", summary: "accounts that lost their role in the admin console and keep data here", flags: []string{"json"}, run: cmdAdminsLost},
 	{name: "lockdown", args: "on|off", summary: "switch the global lockdown", mutating: true, min: 1, max: 1, run: cmdLockdown},
-	{name: "events", summary: "buffered events, or the sign-ins selected by --account, --address, --app, --result, --since or --until; --follow streams new ones", flags: []string{"follow", "types", "after", "limit", "account", "address", "app", "result", "since", "until", "json"}, run: cmdEvents},
+	{name: "events", summary: "the newest events, or the sign-ins selected by --account, --address, --app, --result, --since or --until; --follow streams new ones", flags: []string{"follow", "types", "after", "limit", "account", "address", "app", "result", "since", "until", "json"}, run: cmdEvents},
 	{name: "indicators", summary: "suspicious IPs and accounts with scores", flags: []string{"format", "min-score", "json"}, run: cmdIndicators},
 	{name: "reload", summary: "reload the configuration file", mutating: true, run: cmdReload},
 	{name: "config get", summary: "print the running configuration (secrets masked)", flags: []string{"out", "force"}, run: cmdConfigGet},

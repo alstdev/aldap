@@ -75,6 +75,7 @@ func sampleCompliance() core.Compliance {
 		{ID: core.CheckRequests, State: core.StateAction, Requests: []core.TermCount{{Term: core.TermConsider, Count: 1, Date: "2026-12-15"}}},
 		{ID: core.CheckBackup, State: core.StateUnmarked},
 		{ID: core.CheckBreaches, State: core.StateDone},
+		{ID: core.CheckLogs, State: core.StateDone},
 	}}
 }
 
@@ -311,6 +312,7 @@ func TestCompliance_Notes(t *testing.T) {
 				{Term: core.TermFulfil, Count: 3, Date: "2026-12-20"}}},
 			{ID: core.CheckBackup, State: core.StateDone, Marked: &marked},
 			{ID: core.CheckBreaches, State: core.StateAction, Overdue: 2},
+			{ID: core.CheckLogs, State: core.StateAction, Reasons: []string{"short_term", "no_receiver"}},
 			{ID: "unknown", State: core.StateAction},
 		}}
 	})
@@ -325,12 +327,14 @@ func TestCompliance_Notes(t *testing.T) {
 		"Marked on 14 Dec 2026 by a.admin.", "2 open breaches whose 72-hour countdown has ended.",
 		`href="/settings" aria-label="Fix: Name of the controller`, `href="/privacy/notice" aria-label="Fix:`,
 		`href="/privacy/requests" aria-label="Fix:`, `href="/privacy/breaches" aria-label="Fix:`,
+		"The events are kept for less than a year or not at all: set 365 days in the settings. No copy of the logs goes to another system",
+		`href="/settings" aria-label="Fix: The logs are kept`,
 	} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("the page lacks %q", want)
 		}
 	}
-	if strings.Count(r.body, `aria-label="Fix:`) != 4 || strings.Contains(r.body, `action="/privacy/compliance/backup"`) || strings.Contains(r.body, ">9. ") {
+	if strings.Count(r.body, `aria-label="Fix:`) != 5 || strings.Contains(r.body, `action="/privacy/compliance/backup"`) || strings.Contains(r.body, ">10. ") {
 		t.Errorf("links, mark or unknown item: %s", r.body)
 	}
 }

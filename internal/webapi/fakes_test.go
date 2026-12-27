@@ -496,12 +496,12 @@ func (p *fakePanel) ApprovalCancel(id string) (api.Approval, error) {
 
 func (p *fakePanel) Blocks() ([]api.Block, error) { return nil, p.note("blocks") }
 
-func (p *fakePanel) Events(q EventQuery) []events.Record {
+func (p *fakePanel) Events(q EventQuery) ([]events.Record, string) {
 	p.mu.Lock()
 	p.lastEvents = q
 	p.mu.Unlock()
 	_ = p.note("events")
-	return nil
+	return nil, api.EventsFromHistory
 }
 
 func (p *fakePanel) SignIns(_ context.Context, q signin.Query, export bool) (SigninList, error) {

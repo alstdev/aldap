@@ -9,7 +9,7 @@ company are in [legal.md](legal.md). This file describes how the section works.
 | Mode | The section |
 |---|---|
 | `proxy` without `[store]` | nothing of the section; with `[events.file]` only the check of the file of events and its seals (`seal_dir`) |
-| `proxy` with `[store]` | only the log of actions with personal data, which records the views of the card and of the sign-ins of a user, with the seals and the check of every log (`seal_dir`), and the terms of the sign-in history (`signin_history_days`) and of the log of values (`change_values_days`), the only other keys of `[privacy]` there |
+| `proxy` with `[store]` | only the log of actions with personal data, which records the views of the card and of the sign-ins of a user, with the seals and the check of every log (`seal_dir`), and the terms of the events in the store with the sign-in history (`signin_history_days`) and of the log of values (`change_values_days`), the only other keys of `[privacy]` there |
 | `proxy` with `[store]` and a profile that checks a 2FA code before the password of the directory (`auth = "upstream"`, `second_factor = "totp"`) | everything below, with the differences of «In `proxy`» |
 | `vault`, `standalone` | everything below |
 
@@ -94,6 +94,10 @@ keeps them until the account is anonymised, and the register of processing says 
 the section says that the history is not kept. A copy holds at most 5000 lines, the newest ones;
 the others are found with `aldapctl events --account <name>`.
 
+The section «Events of your account» lists the other events about this person in the store within the same
+term: the date, the kind, the application and the count of equal ones of one day. It names neither the
+administrator who acted nor an address. Without such events the copy has no such section.
+
 In `standalone` the section «Your data before and after changes» lists every change of the data of
 this person within `privacy.change_values_days`: the time, the field, the value before and after,
 never the employee; of a password only that it changed. It holds the newest 5000 changes.
@@ -141,7 +145,7 @@ server leaves a trace the check finds. Each of these logs has a chain of its own
 |---|---|---|
 | actions with personal data | store | `actions` |
 | history of the own directory (`standalone`) | store | `directory` |
-| sign-in history | store | `signin_history` |
+| events in the store, the sign-in history among them | store | `signin_history` |
 | values of the settings before and after a change | store | `values` |
 | values of the cards of people (`standalone`) | store | `card_values` |
 | file of events (`[events.file]`) | the file itself, rotated files included | `events`, with a hash of its path in the seals |
@@ -290,9 +294,12 @@ shows the next seven days; «Postpone» puts a step off with a reason. A pass th
 than `mass_guard` accounts waits for a confirmation with a 2FA code. Every deletion emits
 `data_deleted` or `data_anonymised`, and the store files are rewritten after it.
 
-The sign-in history is kept for `signin_history_days` (`0`: none); the same pass deletes the
-records past the term, and anonymisation removes the names of the account from it
-([vault.md](vault.md) «Sign-in history»).
+The events in the store, the sign-in history among them, are kept for `signin_history_days` (default
+`365`; `0`: none); the same pass deletes the records past the term, and anonymisation removes the names
+of the account from them ([vault.md](vault.md) «Sign-in history»). In an event about somebody or
+something else the name of the administrator who acted (`by`) stays until the term. With `[events.file]` its files go
+after the same term. A term below 365 days, and events that no syslog server or webhook receives, are in
+«Weaker settings», in «Compliance» and in `aldap check`.
 
 The values of settings before and after a change are kept for `change_values_days` (`0`: none, at
 most `anonymise_after_days`) with the administrator who changed them, the time and the address.

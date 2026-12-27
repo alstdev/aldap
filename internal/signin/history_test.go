@@ -320,7 +320,7 @@ func TestHistory_Run(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		f.h.Run(ctx, ch)
+		f.h.Run(ctx, ch, nil)
 	}()
 	ch <- rec(events.BindFail, "alice", "wiki", "192.0.2.10", t0)
 	ch <- rec(events.BindFail, "bob", "wiki", "192.0.2.10", t0.Add(time.Second))

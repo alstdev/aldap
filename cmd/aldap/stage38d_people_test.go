@@ -31,13 +31,14 @@ func keysOf(t *testing.T, v *vaultState, account string) []string {
 	var out []string
 	for line := range strings.Lines(signinRecords(t, v)) {
 		var r struct {
+			Event   string `json:"event"`
 			Account string `json:"account"`
 			Key     string `json:"account_key"`
 		}
 		if err := json.Unmarshal([]byte(line), &r); err != nil {
 			t.Fatal(err)
 		}
-		if r.Account == account {
+		if r.Account == account && signin.ResultOf(r.Event) != "" {
 			out = append(out, r.Key)
 		}
 	}

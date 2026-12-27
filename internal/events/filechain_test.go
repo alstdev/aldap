@@ -350,22 +350,30 @@ func remove(t *testing.T, name string) {
 func TestFullFiles(t *testing.T) {
 	t.Parallel()
 	const mb = 1 << 20
+	same := make([][2]string, 3)
+	days := [][2]string{{"2026-01-01", "2026-01-01"}, {"2026-01-02", "2026-01-02"}, {"2026-01-03", "2026-01-03"}}
 	for _, tt := range []struct {
 		name   string
 		sizes  []int64
 		firsts []int64
+		dates  [][2]string
 		terms  []string
 		want   bool
 	}{
-		{"as many and full", []int64{mb, mb, 10}, []int64{9, 9, 9}, []string{"2x1"}, true},
-		{"one short", []int64{mb, 10}, []int64{9, 9}, []string{"2x1"}, false},
-		{"one not full", []int64{mb, 100, 10}, []int64{9, 9, 9}, []string{"2x1"}, false},
-		{"fewer were kept once", []int64{mb, 10}, []int64{9, 9}, []string{"1x1", "5x1"}, true},
-		{"smaller ones were kept once", []int64{mb, mb, 10}, []int64{9, 9, 9}, []string{"2x1", "2x9"}, true},
-		{"larger ones now", []int64{mb, mb, 10}, []int64{9, 9, 9}, []string{"2x9"}, false},
-		{"a term that is none", []int64{mb, mb, 10}, []int64{9, 9, 9}, []string{"many", "2x1"}, true},
+		{"as many and full", []int64{mb, mb, 10}, []int64{9, 9, 9}, same, []string{"2x1"}, true},
+		{"one short", []int64{mb, 10}, []int64{9, 9}, same, []string{"2x1"}, false},
+		{"one not full", []int64{mb, 100, 10}, []int64{9, 9, 9}, same, []string{"2x1"}, false},
+		{"fewer were kept once", []int64{mb, 10}, []int64{9, 9}, same, []string{"1x1", "5x1"}, true},
+		{"smaller ones were kept once", []int64{mb, mb, 10}, []int64{9, 9, 9}, same, []string{"2x1", "2x9"}, true},
+		{"larger ones now", []int64{mb, mb, 10}, []int64{9, 9, 9}, same, []string{"2x9"}, false},
+		{"a term that is none", []int64{mb, mb, 10}, []int64{9, 9, 9}, same, []string{"many", "2x1"}, true},
+		{"a file for every day, not full", []int64{mb, 100, 10}, []int64{9, 9, 9}, days, []string{"2x1d"}, true},
+		{"one of the same day, not full", []int64{100, 100, 10}, []int64{9, 9, 9}, [][2]string{days[0], {days[0][0], days[0][1]}, days[2]}, []string{"2x1d"}, false},
+		{"a file for every day, one short", []int64{100, 10}, []int64{9, 9}, days, []string{"2x1d"}, false},
+		{"for every day once", []int64{100, 100, 10}, []int64{9, 9, 9}, days, []string{"2x1", "2x1d"}, true},
+		{"never for every day", []int64{100, 100, 10}, []int64{9, 9, 9}, days, []string{"2x1"}, false},
 	} {
-		if got := fullFiles(tt.sizes, tt.firsts, tt.terms); got != tt.want {
+		if got := fullFiles(tt.sizes, tt.firsts, tt.dates, tt.terms); got != tt.want {
 			t.Errorf("%s: %v", tt.name, got)
 		}
 	}

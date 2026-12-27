@@ -1,15 +1,18 @@
-// Package signin keeps the sign-in history in the store (SPEC §38.5):
+// Package signin keeps the events in the store (SPEC §38.5, §47.6), all of
+// one term, privacy.signin_history_days: the sign-in history, which is the
 // sign-ins into the applications, the user page and the console, their
-// refusals, the locks and their removal, for privacy.signin_history_days
-// days. It reads the records of the event bus, so the include and
+// refusals, the locks and their removal, and every other event the page of
+// events shows. It reads the records of the event bus, so the include and
 // exclude lists and events.hash_accounts apply to it as to every sink,
 // and it writes outside the path of a bind: a full queue or a locked
-// store costs records of the history, never a sign-in.
+// store costs records, never a sign-in.
 //
 // The successful sign-ins of one account into one application from one
 // address within an hour of the clock are one record with their count
 // (data.count) and the time of the last (data.last), and so are the binds
-// the limits refused for one reason; every other record is kept on its own
+// the limits refused for one reason. Of events of another kind that are the
+// same but for their time, the first of an hour is a record of its own and
+// the rest are one more. Every other record is kept on its own
 // (refusals.go bounds how many of an hour). A key of the bucket is the time
 // of the record and a random suffix: the keys name nobody.
 //
@@ -20,8 +23,10 @@
 package signin
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -40,9 +45,22 @@ import (
 	"aldap/internal/store"
 )
 
-// Kinds are the events the history keeps.
+// Kinds are the events of the sign-in history.
 var Kinds = []string{events.BindOK, events.BindFail, events.BindBlocked, events.WebLoginOK, events.WebLoginFail, events.WebBlocked,
 	events.Lock, events.Unlock}
+
+// Unkept are the kinds that are not kept in the store, each with the
+// reason. They stay in the buffer of events and go to the receivers.
+var Unkept = map[string]string{
+	events.Search:         "one for every search of an application: it is about the work of the application, and nothing on the page of events shows it",
+	events.SessionSummary: "one for every connection: it only counts its requests",
+	events.ShadowDiff:     "it lists the entries two directories answer differently during a comparison that somebody follows, up to thousands of DNs of people",
+}
+
+// Kept are the kinds that are kept in the store.
+func Kept() []string {
+	return slices.DeleteFunc(events.Kinds(), func(kind string) bool { return Unkept[kind] != "" })
+}
 
 // Results of a record of the history.
 const (
@@ -96,23 +114,30 @@ type Store interface {
 type Options struct {
 	// Now is time.Now when nil.
 	Now func() time.Time
-	// Days returns privacy.signin_history_days in force; 0 keeps nothing.
-	Days   func() int
+	// Days returns privacy.signin_history_days in force; 0 keeps nothing,
+	// and less than 0 is not known yet: the records wait.
+	Days func() int
+	// KeyOf finds the record key of the person an event is about, which is
+	// no sign-in (events.Record.Subject); nil: none.
+	KeyOf  func(r *events.Record) string
 	Logger *slog.Logger
 	// Missed returns how many records were lost on their way to the
 	// history so far (nil: none).
 	Missed func() uint64
 	// FlushEvery is how often the records reach the store (default 1s).
 	FlushEvery time.Duration
-	// MaxPending bounds the records waiting for the store (default 10000).
-	MaxPending int
+	// MaxPending bounds the records waiting for the store (default 10000),
+	// MaxPendingBytes the memory they take (default 2 KiB for each).
+	MaxPending, MaxPendingBytes int
 }
 
 // History is the sign-in history.
 type History struct {
-	st  Store
-	o   Options
-	log *slog.Logger
+	// asked are the readers that wait for the events of before (CatchUp).
+	asked chan chan struct{}
+	st    Store
+	o     Options
+	log   *slog.Logger
 
 	// writing is held while records go from pending to the store: a reader
 	// that takes it first finds every record in one of the two. It is taken
@@ -120,16 +145,20 @@ type History struct {
 	writing sync.Mutex
 
 	mu sync.Mutex
-	// pending are the records not yet in the store, by key.
+	// pending are the records not yet in the store, by key, and bytes what
+	// they take in memory.
 	pending map[string]*events.Record
-	// joined are the successful sign-ins and the refusals of the limits of
-	// the current hour, by what joins them: the key in the store and the
-	// record.
+	bytes   int
+	// joined are the successful sign-ins, the refusals of the limits and
+	// the other events that came again in the current hour, by what joins
+	// them: the key in the store and the record. seen is what joins the
+	// events that are no sign-ins and have a record of their own.
 	joined map[string]joinedRecord
+	seen   map[string]bool
 	hour   time.Time
-	// taken counts the new records of the hour the bounds of refusals.go
-	// name.
-	taken map[string]int
+	// taken counts the new records of the hour, by their class
+	// (refusals.go).
+	taken map[string]*taken
 	// moved are the account keys of a former scheme with the new ones.
 	moved map[string]string
 	// dropped counts the records lost to a full queue or a locked store,
@@ -166,16 +195,20 @@ func New(st Store, o Options) *History {
 	if o.MaxPending <= 0 {
 		o.MaxPending = 10000
 	}
-	return &History{st: st, o: o, log: o.Logger, pending: map[string]*events.Record{}, joined: map[string]joinedRecord{}, taken: map[string]int{}, held: map[string]bool{}}
+	if o.MaxPendingBytes <= 0 {
+		o.MaxPendingBytes = events.RoomOf(o.MaxPending)
+	}
+	return &History{asked: make(chan chan struct{}), st: st, o: o, log: o.Logger, pending: map[string]*events.Record{}, joined: map[string]joinedRecord{}, seen: map[string]bool{}, taken: map[string]*taken{}, held: map[string]bool{}}
 }
 
 // Kept reports whether the history is kept: privacy.signin_history_days
 // is not 0 and the store is open.
 func (h *History) Kept() bool { return h != nil && h.o.Days() > 0 && !h.st.Locked() }
 
-// Run notes the records of sub and writes them every FlushEvery until
-// ctx ends; the last ones are written then.
-func (h *History) Run(ctx context.Context, sub <-chan events.Record) {
+// Run notes the records of logins and of others and writes them every
+// FlushEvery until ctx ends; the last ones are written then. The sign-ins
+// have a queue of their own: other events take none of its room.
+func (h *History) Run(ctx context.Context, logins, others <-chan events.Record) {
 	t := time.NewTicker(h.o.FlushEvery)
 	defer t.Stop()
 	for {
@@ -183,7 +216,10 @@ func (h *History) Run(ctx context.Context, sub <-chan events.Record) {
 		case <-ctx.Done():
 			for {
 				select {
-				case r := <-sub:
+				case r := <-logins:
+					h.Note(r)
+					continue
+				case r := <-others:
 					h.Note(r)
 					continue
 				default:
@@ -192,11 +228,39 @@ func (h *History) Run(ctx context.Context, sub <-chan events.Record) {
 			}
 			logged(h.log, h.Settle())
 			return
-		case r := <-sub:
+		case r := <-logins:
 			h.Note(r)
+		case r := <-others:
+			h.Note(r)
+		case done := <-h.asked:
+			for range len(logins) {
+				h.Note(<-logins)
+			}
+			for range len(others) {
+				h.Note(<-others)
+			}
+			close(done)
 		case <-t.C:
 			logged(h.log, h.Flush())
 		}
+	}
+}
+
+// CatchUp waits until the events of before the call are noted, so that who
+// reads the store after an action finds the event of it. Without Run, and
+// after a second, it goes on without them.
+func (h *History) CatchUp(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	done := make(chan struct{})
+	select {
+	case h.asked <- done:
+	case <-ctx.Done():
+		return
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
 	}
 }
 
@@ -206,18 +270,19 @@ func logged(log *slog.Logger, err error) {
 	}
 }
 
-// Note takes a record of the bus; a kind the history does not keep is
-// ignored.
+// Note takes a record of the bus; a kind that is not kept is ignored.
 func (h *History) Note(r events.Record) {
-	if ResultOf(r.Event) == "" {
+	if Unkept[r.Event] != "" {
 		return
+	}
+	if r.Key == "" && r.Subject != "" && h.o.KeyOf != nil && ResultOf(r.Event) == "" {
+		r.Key = h.o.KeyOf(&r)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.follow(&r)
-	if h.o.Days() <= 0 {
-		clear(h.pending)
-		clear(h.joined)
+	if h.o.Days() == 0 {
+		h.empty()
 		return
 	}
 	at := r.Time
@@ -227,6 +292,7 @@ func (h *History) Note(r events.Record) {
 	if hour := at.Truncate(time.Hour); !hour.Equal(h.hour) {
 		if hour.After(h.hour) {
 			clear(h.joined)
+			clear(h.seen)
 			clear(h.taken)
 			h.hour = hour
 		}
@@ -235,51 +301,93 @@ func (h *History) Note(r events.Record) {
 	if at.Truncate(time.Hour).Equal(h.hour) {
 		jk = h.joins(rec)
 	}
-	if j, ok := h.joined[jk]; ok {
-		n, _ := j.rec.Data[DataCount].(int) //nolint:errcheck // set below
-		j.rec.Data[DataCount] = n + 1
-		j.rec.Data[DataLast] = at.Format(time.RFC3339Nano)
-		h.pending[j.key] = j.rec
+	if h.counted(jk, at) {
 		return
 	}
-	if len(h.pending) >= h.o.MaxPending || !h.room(rec) {
+	if len(h.pending) >= h.o.MaxPending || h.bytes+rec.Size() > h.o.MaxPendingBytes {
 		h.dropped++
 		return
 	}
+	if !h.room(rec) {
+		if rec, jk = over(rec); h.counted(jk, at) {
+			return
+		}
+	}
 	key := newKey(at)
-	if jk != "" {
+	switch {
+	case jk != "":
 		rec.Data[DataCount] = 1
 		rec.Data[DataLast] = at.Format(time.RFC3339Nano)
 		h.joined[jk] = joinedRecord{key: key, rec: rec}
+	case ResultOf(rec.Event) == "":
+		h.seen[joinKey(rec)] = true
 	}
-	h.pending[key] = rec
+	h.put(key, rec)
 }
 
-// keptRecord is the record as the history keeps it: no sequence number
-// (it belongs to the buffer of the process), only keptData of data and a
-// name of an ordinary length.
+// counted counts an event at the time at in the record of the hour that
+// joins it; false: there is none. The caller holds mu.
+func (h *History) counted(jk string, at time.Time) bool {
+	j, ok := h.joined[jk]
+	if !ok {
+		return false
+	}
+	n, _ := j.rec.Data[DataCount].(int) //nolint:errcheck // set by Note
+	j.rec.Data[DataCount] = n + 1
+	j.rec.Data[DataLast] = at.Format(time.RFC3339Nano)
+	h.put(j.key, j.rec)
+	return true
+}
+
+// put adds a record to those that wait for the store; the caller holds mu.
+func (h *History) put(key string, r *events.Record) {
+	if _, there := h.pending[key]; !there {
+		h.bytes += r.Size()
+	}
+	h.pending[key] = r
+}
+
+// empty forgets what waits for the store and what joins the records of the
+// hour; the caller holds mu.
+func (h *History) empty() {
+	clear(h.pending)
+	h.bytes = 0
+	clear(h.joined)
+	clear(h.seen)
+}
+
+// keptRecord is the record as the store keeps it: no sequence number (it
+// belongs to the buffer of the process), of a sign-in only keptData of data,
+// and a name of an ordinary length.
 func keptRecord(r events.Record, at time.Time) *events.Record {
 	c := r
-	c.Seq = 0
+	c.Seq, c.Subject = 0, ""
 	c.Time = at
 	c.Account = events.ClipText(r.Account, maxName)
 	c.Data = make(map[string]any, len(r.Data)+2)
+	signIn := ResultOf(r.Event) != ""
 	for k, v := range r.Data {
-		if keptData[k] {
+		if !signIn || keptData[k] {
 			c.Data[k] = v
 		}
 	}
 	return &c
 }
 
-// joinKey is what joins sign-ins: the kind, the account, the application,
-// the address and the data of the event.
+// joinKey is what joins records: the kind, the account, the application,
+// the address and the data of the event; of an event that is no sign-in also
+// what else stands in it but its time and its connection. It is a hash: the
+// data may be long.
 func joinKey(r *events.Record) string {
-	parts := make([]string, 0, 6+len(r.Data))
+	parts := make([]string, 0, 10+len(r.Data))
 	parts = append(parts, r.Event, r.Key, r.Account, r.AccountHash, r.Profile, r.ClientIP)
+	signIn := ResultOf(r.Event) != ""
+	if !signIn {
+		parts = append(parts, r.Reason, r.Level, r.Upstream, r.UpstreamServer)
+	}
 	keys := make([]string, 0, len(r.Data))
 	for k := range r.Data {
-		if keptData[k] {
+		if !signIn || keptData[k] {
 			keys = append(keys, k)
 		}
 	}
@@ -287,10 +395,11 @@ func joinKey(r *events.Record) string {
 	for _, k := range keys {
 		parts = append(parts, k+"="+fmt.Sprint(r.Data[k]))
 	}
-	return strings.Join(parts, "\x00")
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return string(sum[:])
 }
 
-// keptData are the fields of data the history keeps. A name is not one of
+// keptData are the fields of data kept of a sign-in. A name is not one of
 // them: it stands in account, which Forget clears.
 var keptData = map[string]bool{"app": true, "kind": true, "bind_kind": true, "form": true, "ad_data": true, "password": true, "via": true,
 	"approval": true, "reason": true, "scope": true, "profile": true, "target": true, "until": true, "source": true, "failures": true,
@@ -301,6 +410,9 @@ var keptData = map[string]bool{"app": true, "kind": true, "bind_kind": true, "fo
 type stored struct {
 	events.Record
 	AccountKey string `json:"account_key,omitempty"`
+	// LeftSalt is the salt of the hash of the names that stayed when those
+	// of a person were taken out (chain.go).
+	LeftSalt []byte `json:"zl,omitempty"`
 	// Mark is the link of the record in the chain.
 	chain.Mark
 }
@@ -359,6 +471,7 @@ func (h *History) Move(pairs map[string]string) {
 	}
 	// A former key joins nothing any more.
 	clear(h.joined)
+	clear(h.seen)
 }
 
 // follow gives r the key its account has after Move; the caller holds mu.
@@ -392,10 +505,13 @@ func (h *History) Flush() error {
 	if h.o.Missed != nil {
 		h.missed = h.o.Missed()
 	}
-	if h.o.Days() <= 0 {
+	switch days := h.o.Days(); {
+	case days == 0:
 		// The term went to 0 after the records came: none is kept.
-		clear(h.pending)
-		clear(h.joined)
+		h.empty()
+	case days < 0:
+		h.mu.Unlock()
+		return nil
 	}
 	if h.st.Locked() {
 		h.mu.Unlock()
@@ -415,6 +531,7 @@ func (h *History) Flush() error {
 	}
 	taken := maps.Clone(h.pending)
 	clear(h.pending)
+	h.bytes = 0
 	h.mu.Unlock()
 	if h.begun && len(w.records) == 0 && w.lost == 0 && !h.due(w.open) {
 		return nil
@@ -428,7 +545,7 @@ func (h *History) Flush() error {
 			case newer:
 			case w.open[k] || h.held[k]:
 				// The count of the record goes on; it is written again.
-				h.pending[k] = r
+				h.put(k, r)
 			default:
 				h.dropped++
 			}
@@ -442,8 +559,9 @@ func (h *History) Flush() error {
 // endHour ends the hour of the joined records a minute after the clock
 // did: a record on its way may still belong to it. The caller holds mu.
 func (h *History) endHour(now time.Time) {
-	if len(h.joined) > 0 && !now.Before(h.hour.Add(time.Hour+time.Minute)) {
+	if !now.Before(h.hour.Add(time.Hour + time.Minute)) {
 		clear(h.joined)
+		clear(h.seen)
 	}
 }
 
@@ -474,12 +592,20 @@ type Query struct {
 	App string
 	// Result is one of Results.
 	Result string
-	// Types narrows the kinds.
+	// Types narrows the kinds; without them the sign-ins are selected
+	// (Kinds), or the events of every kind with All.
 	Types []string
+	All   bool
 	// Limit bounds the answer: the newest Limit records.
 	Limit int
 	// Keep selects the records a role of the console sees (nil = all).
 	Keep func(r *events.Record) bool
+}
+
+// EventsOf selects the events of types, or of every kind without them; false
+// when one of them is not kept in the store.
+func EventsOf(types []string) (Query, bool) {
+	return Query{All: len(types) == 0, Types: types}, !slices.ContainsFunc(types, func(t string) bool { return Unkept[t] != "" })
 }
 
 // Person reports a selection by a person.
@@ -489,7 +615,7 @@ func (q *Query) Person() bool { return len(q.Accounts) > 0 || len(q.Hashes) > 0 
 // events passes q.
 func (q *Query) Match(r *events.Record) bool {
 	res := ResultOf(r.Event)
-	if res == "" || (q.Result != "" && res != q.Result) || (len(q.Types) > 0 && !slices.Contains(q.Types, r.Event)) {
+	if res == "" && len(q.Types) == 0 && !q.All || q.Result != "" && res != q.Result || len(q.Types) > 0 && !slices.Contains(q.Types, r.Event) {
 		return false
 	}
 	if q.App != "" && r.Profile != q.App || q.Keep != nil && !q.Keep(r) {
@@ -525,7 +651,10 @@ func (q *Query) matchPerson(r *events.Record) bool {
 			}
 		}
 	}
-	return r.AccountHash != "" && slices.Contains(q.Hashes, r.AccountHash)
+	if r.AccountHash != "" {
+		return slices.Contains(q.Hashes, r.AccountHash)
+	}
+	return r.Account == "" && r.Key == "" && ResultOf(r.Event) == "" && slices.ContainsFunc(events.People(r), q.names)
 }
 
 // namedInKey reports a lock of a former version that names the person in
@@ -548,6 +677,21 @@ func Span(r *events.Record) (first, last time.Time) {
 		}
 	}
 	return first, last
+}
+
+// CountOf is how many equal events a record joins; 1 for one of its own,
+// whatever its data count.
+func CountOf(r *events.Record) int {
+	if r.Data[DataLast] == nil {
+		return 1
+	}
+	switch c := r.Data[DataCount].(type) {
+	case int:
+		return max(c, 1)
+	case float64:
+		return max(int(c), 1)
+	}
+	return 1
 }
 
 // joinSpan is the longest time between the first and the last sign-in of
@@ -631,8 +775,9 @@ func (h *History) Each(q Query, fn func(r *events.Record) bool) error {
 			return nil
 		}
 	}
+	kinds := q.kinds()
 	return h.st.ForEachRange(store.BucketSigninHistory, from, to, true, func(key string, v []byte) error {
-		if _, ok := pending[key]; ok {
+		if _, ok := pending[key]; ok || kinds != nil && !kinds[kindOf(v)] {
 			return nil
 		}
 		r, err := decode(key, v)
@@ -644,6 +789,36 @@ func (h *History) Each(q Query, fn func(r *events.Record) bool) error {
 		}
 		return nil
 	})
+}
+
+// kinds are the kinds of events q may match; nil for all.
+func (q *Query) kinds() map[string]bool {
+	of := q.Types
+	switch {
+	case len(of) > 0:
+	case q.All:
+		return nil
+	default:
+		of = Kinds
+	}
+	out := make(map[string]bool, len(of))
+	for _, k := range of {
+		out[k] = true
+	}
+	return out
+}
+
+// kindOf is the kind of the record with the JSON v, read without decoding
+// the rest: a selection of a rare kind passes over every record of the term.
+// Only fixed texts stand before the field.
+func kindOf(v []byte) string {
+	const field = `"event":"`
+	_, rest, ok := bytes.Cut(v, []byte(field))
+	if !ok {
+		return ""
+	}
+	kind, _, _ := bytes.Cut(rest, []byte(`"`))
+	return string(kind)
 }
 
 // pruneBatch bounds the records one transaction deletes.
@@ -658,8 +833,7 @@ func (h *History) Prune(now time.Time, days int) (int, error) {
 	}
 	if days <= 0 {
 		h.mu.Lock()
-		clear(h.pending)
-		clear(h.joined)
+		h.empty()
 		h.mu.Unlock()
 	}
 	total := 0
@@ -679,8 +853,28 @@ func (h *History) Prune(now time.Time, days int) (int, error) {
 	return total, nil
 }
 
-// forgetPerson removes from r what names the person.
-func forgetPerson(r *events.Record) {
+// names reports a name of the person of q, or its hash.
+func (q *Query) names(name string) bool {
+	return slices.Contains(q.Hashes, name) || slices.ContainsFunc(q.Accounts, func(a string) bool { return strings.EqualFold(a, name) })
+}
+
+// by reports an event about somebody else that the person of q caused, such
+// as an action of an administrator.
+func (q *Query) by(r *events.Record) bool {
+	by, _ := r.Data["by"].(string) //nolint:errcheck // "" for another type
+	return by != "" && ResultOf(r.Event) == "" && q.names(by)
+}
+
+// forgetPerson removes from r what names the person of q.
+func (q *Query) forgetPerson(r *events.Record) {
+	if ResultOf(r.Event) == "" {
+		about := q.matchPerson(r)
+		if about {
+			r.Key = ""
+		}
+		events.TakeNames(r, q.names, about)
+		return
+	}
 	r.Account, r.AccountHash, r.Key = "", "", ""
 	for k := range r.Data {
 		// Records of former versions hold more than keptData.
@@ -691,7 +885,8 @@ func forgetPerson(r *events.Record) {
 }
 
 // Forget removes the account from the records of a person: the names,
-// their hashes and the key go, the rest of each record stays. It returns
+// their hashes and the key go, the rest of each record stays. In an event
+// about somebody else that the person caused only their name goes. It returns
 // how many records changed.
 func (h *History) Forget(q Query) (int, error) {
 	if !q.Person() {
@@ -702,13 +897,13 @@ func (h *History) Forget(q Query) (int, error) {
 	done := map[string]bool{}
 	h.mu.Lock()
 	for k, r := range h.pending {
-		if q.matchPerson(r) {
-			forgetPerson(r)
+		if q.matchPerson(r) || q.by(r) {
+			q.forgetPerson(r)
 			done[k] = true
 		}
 	}
 	for k, j := range h.joined {
-		if q.matchPerson(j.rec) {
+		if q.matchPerson(j.rec) || q.by(j.rec) || done[j.key] {
 			delete(h.joined, k)
 		}
 	}
@@ -719,7 +914,7 @@ func (h *History) Forget(q Query) (int, error) {
 		if err != nil {
 			return err
 		}
-		if q.matchPerson(&r) || q.namedInKey(&r) {
+		if q.matchPerson(&r) || q.namedInKey(&r) || q.by(&r) {
 			named = append(named, key)
 		}
 		return nil
@@ -728,7 +923,7 @@ func (h *History) Forget(q Query) (int, error) {
 		return len(done), err
 	}
 	if len(named) > 0 {
-		if err := h.forget(named); err != nil {
+		if err := h.forget(&q, named); err != nil {
 			return len(done), fmt.Errorf("sign-in history: %w", err)
 		}
 	}

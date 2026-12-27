@@ -37,14 +37,63 @@ func hideNames(r *Record, salt []byte) {
 		}
 		return HashAccount(salt, name)
 	}
-	text := func(k string) string {
-		s, _ := r.Data[k].(string) //nolint:errcheck // "" for another type
-		return s
-	}
-	own := []string{r.Account, text("account")}
+	own := []string{r.Account, dataText(r, "account")}
 	if r.Account != "" {
 		r.AccountHash, r.Account = hash(r.Account), ""
 	}
+	hideData(r, hash, func(by string) bool {
+		return slices.ContainsFunc(own, func(n string) bool { return strings.EqualFold(n, by) })
+	})
+}
+
+// dataText is a text of data; "" for another value.
+func dataText(r *Record, k string) string {
+	s, _ := r.Data[k].(string) //nolint:errcheck // "" for another type
+	return s
+}
+
+// subjectName is the name of the person the event r, no sign-in, is about.
+func subjectName(r *Record) string {
+	if r.Account != "" {
+		return r.Account
+	}
+	if names := People(r); len(names) > 0 {
+		return names[0]
+	}
+	return ""
+}
+
+// nameData are the fields of data that may name a person.
+var nameData = []string{"account", "key", "upstream_dn", "target", "by", "path", "base", "filter", "filter_norm", "observed", "added", "removed", "denied_terms"}
+
+// MayName reports a field of data that may name a person.
+func MayName(field string) bool { return slices.Contains(nameData, field) }
+
+// TakeNames takes the names of a person out of the record: with about the
+// person is the one it is about, and what names them goes or is masked;
+// else only their name as the one who acted goes. own reports a name of the
+// person, or its hash.
+func TakeNames(r *Record, own func(name string) bool, about bool) {
+	if by := dataText(r, "by"); by != "" && own(by) {
+		delete(r.Data, "by")
+	}
+	if !about {
+		return
+	}
+	r.Account, r.AccountHash, r.Subject = "", "", ""
+	hideData(r, func(string) string { return "" }, func(string) bool { return false })
+	for _, k := range nameData {
+		if v, ok := r.Data[k].(string); ok && (v == "" || k == "target" && v == accountTarget) {
+			delete(r.Data, k)
+		}
+	}
+}
+
+// hideData puts hash of a name in the place of the names of people in data
+// and masks the other values that may name one; own reports that the one who
+// acted is the person the record is about.
+func hideData(r *Record, hash func(string) string, own func(by string) bool) {
+	text := func(k string) string { return dataText(r, k) }
 	for k, v := range r.Data {
 		switch k {
 		case "account":
@@ -61,7 +110,7 @@ func hideNames(r *Record, salt []byte) {
 			}
 		case "by":
 			// A person who acts for themselves is not an administrator.
-			if by := text(k); by != "" && slices.ContainsFunc(own, func(n string) bool { return strings.EqualFold(n, by) }) {
+			if by := text(k); by != "" && own(by) {
 				r.Data[k] = hash(by)
 			}
 		case "path":
@@ -84,16 +133,13 @@ func hideNames(r *Record, salt []byte) {
 // person, as hideNames finds them: a name, or its hash with
 // events.hash_accounts.
 func People(r *Record) []string {
-	text := func(k string) string {
-		s, _ := r.Data[k].(string) //nolint:errcheck // "" for another type
-		return s
-	}
+	text := func(k string) string { return dataText(r, k) }
 	names := []string{text("account")}
 	if text("target") == "account" {
 		names = append(names, text("key"))
 	}
 	if t := text("target"); namesPerson(r.Event, r.Data) && !strings.HasPrefix(t, "ip:") && !strings.HasPrefix(t, "version ") {
-		names = append(names, strings.TrimPrefix(t, "account:"))
+		names = append(names, strings.TrimPrefix(t, accountTarget))
 	}
 	if m := namedPath.FindStringSubmatch(text("path")); m != nil {
 		if s, err := url.PathUnescape(m[2]); err == nil {
@@ -105,15 +151,23 @@ func People(r *Record) []string {
 
 // maskList masks each text of a list; another value stays.
 func maskList(v any, mask func(string) string) any {
-	list, ok := v.([]string)
-	if !ok {
-		return v
+	switch list := v.(type) {
+	case []string:
+		out := make([]string, len(list))
+		for i, s := range list {
+			out[i] = mask(s)
+		}
+		return out
+	case []any: // as a record of the store has it
+		out := slices.Clone(list)
+		for i, e := range out {
+			if s, ok := e.(string); ok {
+				out[i] = mask(s)
+			}
+		}
+		return out
 	}
-	out := make([]string, len(list))
-	for i, s := range list {
-		out[i] = mask(s)
-	}
-	return out
+	return v
 }
 
 // hideObserved masks what an anomaly observed: by its reason, a DN or a
@@ -150,15 +204,17 @@ func namesPerson(kind string, data map[string]any) bool {
 	return false
 }
 
+// accountTarget begins the target of an action on a lock of an account.
+const accountTarget = "account:"
+
 // hideTarget hides the name in the target of an action: a DN is masked, a
 // name hashed; ip:<address> and version <n> name nobody.
 func hideTarget(s string, hash func(string) string) string {
-	const account = "account:"
 	switch {
 	case strings.HasPrefix(s, "ip:"), strings.HasPrefix(s, "version "):
 		return s
-	case strings.HasPrefix(s, account):
-		return account + hash(strings.TrimPrefix(s, account))
+	case strings.HasPrefix(s, accountTarget):
+		return accountTarget + hash(strings.TrimPrefix(s, accountTarget))
 	case strings.Contains(s, "="):
 		return maskDN(s)
 	}

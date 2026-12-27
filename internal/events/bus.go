@@ -80,7 +80,7 @@ type Bus struct {
 	rules atomic.Pointer[rules]
 
 	mu sync.Mutex
-	// limit is the capacity of the ring in records, ringRoom bounds what
+	// limit is the capacity of the ring in records, RoomOf bounds what
 	// they take; ring grows up to limit as they come.
 	limit int
 	ring  []Record
@@ -156,7 +156,7 @@ func (b *Bus) resize(n int) {
 	for i := range ring {
 		b.bytes += ring[i].size
 	}
-	for b.n > 1 && b.bytes > ringRoom(n) {
+	for b.n > 1 && b.bytes > RoomOf(n) {
 		b.forget()
 	}
 }
@@ -191,6 +191,7 @@ func (b *Bus) Wrap(e Event) Record {
 	r := newRecord(e, ts, id, b.seq.Add(1), b.o.Host)
 	redactData(r.Data)
 	clipRecord(&r)
+	r.Subject = subjectName(&r)
 	if ru := b.rules.Load(); ru.hash {
 		hideNames(&r, ru.salt)
 	}
@@ -236,7 +237,11 @@ func (b *Bus) Emit(e Event) {
 	if !b.Accepts(e.Event) {
 		return
 	}
-	r := b.Wrap(e)
+	b.publish(b.Wrap(e))
+}
+
+// publish stores r and gives it to the subscribers and the sinks.
+func (b *Bus) publish(r Record) {
 	b.o.Metrics.Event(r.Event)
 	b.mu.Lock()
 	b.store(r)
@@ -250,14 +255,14 @@ func (b *Bus) Emit(e Event) {
 	}
 }
 
-// ringRoom is the room in memory of a ring of limit records: ordinary ones
-// all fit, and long ones push out more than one each (SPEC §9).
-func ringRoom(limit int) int { return max(limit, 1024) * 2 << 10 }
+// RoomOf is the room in memory of a ring or a queue of limit records:
+// ordinary ones all fit, and long ones push out more than one each (SPEC §9).
+func RoomOf(limit int) int { return max(limit, 1024) * 2 << 10 }
 
 // store appends r to the ring buffer and drops the oldest records there is
 // no room for; the caller holds mu.
 func (b *Bus) store(r Record) {
-	for b.n > 0 && (b.n >= b.limit || b.bytes+r.size > ringRoom(b.limit)) {
+	for b.n > 0 && (b.n >= b.limit || b.bytes+r.size > RoomOf(b.limit)) {
 		b.forget()
 	}
 	if b.n == len(b.ring) { // full, and below the limit
@@ -332,33 +337,61 @@ func (b *Bus) Last(n int) []Record {
 
 // Subscription delivers records to one consumer (API streams, notify).
 type Subscription struct {
-	C       chan Record
-	bus     *Bus
-	kinds   map[string]bool
+	C     chan Record
+	bus   *Bus
+	kinds map[string]bool
+	// sizes are what the records in C take in memory, the oldest first, and
+	// maybe those of some that left it; bytes is their sum. mu of the bus
+	// guards both.
+	sizes   []int
+	bytes   int
 	dropped atomic.Uint64
 	closed  atomic.Bool
 }
 
 // Subscribe registers a consumer of kinds (none: of every event) with a
-// queue of size n; records are dropped (and counted) when the consumer
-// lags.
+// queue of size n and of a bound in bytes (RoomOf); records are dropped (and
+// counted) when the consumer lags.
 func (b *Bus) Subscribe(n int, kinds ...string) *Subscription {
+	s, _ := b.Follow(n, kinds...)
+	return s
+}
+
+// Follow is Subscribe with the records of kinds the bus holds already, the
+// oldest first: none is in both, and none is missing.
+func (b *Bus) Follow(n int, kinds ...string) (*Subscription, []Record) {
 	if n <= 0 {
 		n = 256
 	}
 	s := &Subscription{C: make(chan Record, n), bus: b, kinds: set(kinds)}
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.subs[s] = struct{}{}
-	b.mu.Unlock()
-	return s
+	var before []Record
+	for i := range b.n {
+		if r := b.at(i); s.kinds == nil || s.kinds[r.Event] {
+			before = append(before, r)
+		}
+	}
+	return s, before
 }
 
 func (s *Subscription) offer(r Record) {
 	if s.closed.Load() || s.kinds != nil && !s.kinds[r.Event] {
 		return
 	}
+	// The reader takes records out at any time: what is gone is seen here.
+	for len(s.sizes) > len(s.C) {
+		s.bytes -= s.sizes[0]
+		s.sizes = s.sizes[1:]
+	}
+	if s.bytes > 0 && s.bytes+r.size > RoomOf(cap(s.C)) {
+		s.dropped.Add(1)
+		return
+	}
 	select {
 	case s.C <- r:
+		s.sizes, s.bytes = append(s.sizes, r.size), s.bytes+r.size
 	default:
 		s.dropped.Add(1)
 	}

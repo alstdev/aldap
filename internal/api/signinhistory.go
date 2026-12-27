@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -14,24 +15,26 @@ import (
 	"aldap/internal/signin"
 )
 
-// SigninHistory is the sign-in history of the core (SPEC §38.5).
+// SigninHistory is what the core keeps of the events in the store: the
+// sign-in history (SPEC §38.5) and every other event the page of events
+// shows (SPEC §47.6).
 type SigninHistory interface {
 	// PrepareSignins completes a selection by a person with the other
 	// names of the account and their hashes; it records the selection
 	// in the log of actions with personal data of the account.
 	PrepareSignins(ctx context.Context, q signin.Query) (signin.Query, error)
-	// FindSignins answers q from the history kept in the store; kept is
-	// false without one (no [store], the store locked,
+	// FindSignins answers q from the events kept in the store; kept is
+	// false without them (no [store], the store locked,
 	// privacy.signin_history_days = 0): the buffer of events answers
 	// then.
 	FindSignins(q signin.Query) (recs []events.Record, kept bool, err error)
 }
 
-// EventsSourceHeader names where the answer of a selection of sign-ins
-// comes from: EventsFromHistory or EventsFromBuffer.
+// EventsSourceHeader names where the events of an answer come from:
+// EventsFromHistory or EventsFromBuffer.
 const EventsSourceHeader = "ALDAP-Events-Source"
 
-// Sources of a selection of sign-ins.
+// Sources of events: the store and the memory.
 const (
 	EventsFromHistory = "history"
 	EventsFromBuffer  = "buffer"
@@ -43,13 +46,17 @@ const maxSigninText = 256
 // errSinceSeq is the answer to a sequence number in since.
 const errSinceSeq = "since takes a time (RFC 3339) or a duration back from now, such as 24h or 7d; the sequence number of an event is after"
 
-// eventQuery is a query of GET /v1/events: the records of the buffer
-// after a sequence number, or a selection of sign-ins.
+// eventQuery is a query of GET /v1/events: the newest events, the records
+// of the buffer after a sequence number, or a selection.
 type eventQuery struct {
-	after uint64
-	limit int
-	types map[string]bool
-	// signin is set for a selection of sign-ins.
+	// newest: without after the newest events are asked for, not those
+	// after a sequence number.
+	newest bool
+	after  uint64
+	limit  int
+	types  map[string]bool
+	// signin is set for a selection: of sign-ins, or of the events of
+	// types.
 	signin *signin.Query
 	// bundle: the records go into a diagnostic file.
 	bundle bool
@@ -86,14 +93,20 @@ func parseEventQuery(r *http.Request, now time.Time) (eventQuery, string) {
 		return q, "bundle does not go with account, address, app, result, since or until"
 	}
 	if !given {
+		q.newest = !v.Has("after") && !q.bundle
 		return q, ""
 	}
 	if v.Has("after") {
 		return q, "after takes the events of the buffer after a sequence number; it does not go with account, address, app, result, since or until"
 	}
 	for t := range q.types {
-		if !slices.Contains(signin.Kinds, t) {
-			return q, "types of a selection of sign-ins are " + strings.Join(signin.Kinds, ", ")
+		switch {
+		case !events.KnownKind(t):
+			return q, fmt.Sprintf("types: there is no event %q", t)
+		case signin.Unkept[t] != "":
+			return q, "types: " + t + " is not kept; without a selection the recent ones in memory are answered"
+		case sq.Result != "" && signin.ResultOf(t) == "":
+			return q, "result goes with the types " + strings.Join(signin.Kinds, ", ")
 		}
 		sq.Types = append(sq.Types, t)
 	}
@@ -207,8 +220,40 @@ func parseAddress(s string) (netip.Prefix, error) {
 	return netip.PrefixFrom(a, a.BitLen()), nil
 }
 
-// handleSignins answers a selection of sign-ins: from the history kept
-// in the store, else from the buffer of events.
+// newestEvents are the newest events of the types of q from the store, the
+// oldest of them first; false when the store has none to give. A record the
+// buffer holds too has its sequence number, so that a client goes on with
+// after from here.
+func (s *Server) newestEvents(q *eventQuery) ([]events.Record, bool, error) {
+	if s.o.SigninHistory == nil || !q.newest {
+		return nil, false, nil
+	}
+	types := slices.Sorted(maps.Keys(q.types))
+	sel, ok := signin.EventsOf(types)
+	if !ok {
+		return nil, false, nil
+	}
+	sel.Limit = q.limit
+	recs, kept, err := s.o.SigninHistory.FindSignins(sel)
+	if err != nil || !kept {
+		return nil, false, err
+	}
+	seqs := map[string]uint64{}
+	s.o.Bus.Each(0, func(r events.Record) bool {
+		seqs[r.ID] = r.Seq
+		return true
+	})
+	for i := range recs {
+		recs[i].Seq = seqs[recs[i].ID]
+	}
+	if recs == nil {
+		recs = []events.Record{}
+	}
+	return recs, true, nil
+}
+
+// handleSignins answers a selection: from the events kept in the store, else
+// from the buffer of events.
 func (s *Server) handleSignins(w http.ResponseWriter, r *http.Request, q *signin.Query) {
 	if s.o.SigninHistory != nil {
 		var err error

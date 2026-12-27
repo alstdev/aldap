@@ -1,5 +1,10 @@
 package events
 
+import (
+	"maps"
+	"slices"
+)
+
 // Subject tells what the events of a type are about (SPEC §42.1): it
 // decides which roles of the admin console see them.
 type Subject int
@@ -55,6 +60,12 @@ var subjects = map[string]Subject{
 	DeletionPostponed: AboutServer, DeletionHeld: AboutServer, DeletionPlanned: AboutServer,
 	BreachCreated: AboutServer, BreachUpdated: AboutServer, BreachClosed: AboutServer, BreachReminder: AboutServer,
 }
+
+// Kinds are the types of events, in the order of the alphabet.
+func Kinds() []string { return slices.Sorted(maps.Keys(subjects)) }
+
+// KnownKind reports a type of event.
+func KnownKind(kind string) bool { _, ok := subjects[kind]; return ok }
 
 // SubjectOf returns the subject of a type; known is false for a type the
 // list does not name, which then counts as one about the server.

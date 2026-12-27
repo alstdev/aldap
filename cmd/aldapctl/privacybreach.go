@@ -386,6 +386,13 @@ var complianceTitles = map[string]string{
 	"requests":      "requests whose term runs out",
 	"backup":        "the store is backed up (scheduled copies, or a mark of the administrator)",
 	"breaches":      "no open breach whose 72-hour countdown has ended",
+	"security_logs": "the events are kept for a year and copied to another system",
+}
+
+// logGaps are the reasons of the item security_logs in words.
+var logGaps = map[string]string{
+	"short_term":  "privacy.signin_history_days is less than 365: the events of an earlier incident may be gone",
+	"no_receiver": "neither [events.syslog] nor [[events.webhook]] is set: who takes over the server can change its logs",
 }
 
 // complianceStates are the states in words.
@@ -437,6 +444,12 @@ func complianceNote(it *complianceItem) string {
 		if it.Overdue > 0 {
 			return fmt.Sprintf("%d open; see «privacy breaches»", it.Overdue)
 		}
+	case "security_logs":
+		var out []string
+		for _, rs := range it.Reasons {
+			out = append(out, logGaps[rs])
+		}
+		return strings.Join(out, "; ")
 	}
 	return ""
 }

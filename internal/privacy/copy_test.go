@@ -16,6 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"aldap/internal/events"
+	"aldap/internal/signin"
 	"aldap/internal/store"
 )
 
@@ -217,6 +218,11 @@ func TestCopy_SignIns(t *testing.T) {
 		{"names", LangUK, CopyData{SigninDays: 90, Logins: []string{"jdoe"}}, []string{"теперішні й колишні, за якими знаходять ці записи: jdoe."}, nil},
 		{"cut", LangEN, CopyData{SigninDays: 365, SigninsCut: true, SignIns: []CopySignin{one}},
 			[]string{"kept for 1 year", "only the latest are listed", "10 Dec 2026, 10:00\nAdmin console\nSign-in refused\nThe account is locked\nAll applications"}, nil},
+		{"no other events", LangEN, CopyData{SigninDays: 90}, nil, []string{"Events of your account"}},
+		{"other events", LangUK, CopyData{SigninDays: 90, Events: []CopyEvent{
+			{First: at.Add(time.Hour), Last: at.Add(2 * time.Hour), Count: 3, Kind: events.AppPasswordSet, App: "Mail"}, {First: at, Last: at, Count: 1, Kind: "newer_kind"}}},
+			[]string{"Події з вашим обліковим записом\nЩо ще збережено про дії з вашим обліковим записом (строк зберігання — 90 днів)",
+				"10 груд. 2026, 10:00\nІнша подія", "10 груд. 2026, 11:00\nПароль застосунку встановлено\nMail\n3 рази, востаннє о 12:00"}, []string{"newer_kind"}},
 		{"unknown reason", LangEN, CopyData{SigninDays: 90, SignIns: []CopySignin{{First: at, Last: at, Count: 1, App: "Mail", Result: "fail", Reason: "newer_reason"}}},
 			[]string{"Mail\nFailed sign-in\nnewer_reason"}, []string{"only the latest"}},
 	} {
@@ -239,6 +245,29 @@ func TestCopy_SignIns(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Every kind of event about a person has its name in the copy.
+func TestCopy_EventNames(t *testing.T) {
+	t.Parallel()
+	all, err := catalogs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lang := range Langs {
+		c, n := all[lang], 0
+		for _, k := range events.Kinds() {
+			if s, _ := events.SubjectOf(k); s == events.AboutServer || signin.ResultOf(k) != "" {
+				continue
+			}
+			if n++; !c.has("copy.event." + k) {
+				t.Errorf("%s: %s has no name in the copy of data", lang, k)
+			}
+		}
+		if n < 30 {
+			t.Errorf("only %d kinds were checked", n)
+		}
 	}
 }
 

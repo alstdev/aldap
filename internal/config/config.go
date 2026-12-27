@@ -154,7 +154,7 @@ type Privacy struct {
 	PostponeMaxDays    int    `toml:"postpone_max_days" doc:"Days (1-90) an administrator may postpone a planned deletion at a time."`
 	MassGuard          int    `toml:"mass_guard" doc:"An action or a pass of deletion that disables, marks for deletion or deletes more accounts than this at once (1-1000) runs only after a separate confirmation of the list."`
 	ChangeNoticeDays   int    `toml:"change_notice_days" doc:"Days (1-90) the user page shows a line about a change of the person's data."`
-	SigninHistoryDays  int    `toml:"signin_history_days" doc:"Days (1-365) the store keeps the sign-in history: sign-ins, refusals, locks and their removal. 0: no history is kept and the history kept goes at the next pass of deletion. With change_values_days and seal_dir, the only key of [privacy] that proxy takes without such a profile; it needs [store] there, and without [store] only the buffer of events in memory exists."`
+	SigninHistoryDays  int    `toml:"signin_history_days" doc:"Days (1-365) the store keeps the events: the sign-in history (sign-ins, refusals, locks and their removal) and every other event the page of events shows. Less than 365 is a weaker setting. 0: no events are kept and those kept go at the next pass of deletion. With change_values_days and seal_dir, the only key of [privacy] that proxy takes without such a profile; it needs [store] there, and without [store] only the buffer of events in memory exists."`
 	ChangeValuesDays   int    `toml:"change_values_days" doc:"Days (0-3650, not more than anonymise_after_days) the store keeps the log of values: the value of a setting before and after a change in the console and, in standalone, the data of a user before and after a change, with who changed it and when; a secret is only named. Only administrators read it. The privacy notice of standalone names this term. 0: no log is kept and the log kept goes at the next pass of deletion. In proxy mode it needs [store]."`
 	SealDir            string `toml:"seal_dir" doc:"Directory of the seals of the logs and of the list of deleted, disabled and blocked people: its own mounted volume, not the store directory and not that of its copies; Insigno does not create it. Once an hour, when a log has a new record, and when it stops, the core adds a line to the file of the seals with the number and the hash of the last record of every log: the actions with personal data, the own directory, the sign-in history, the log of values and [events.file]; the list keeps the keys of the records of the people, without names, so that a store restored from an older backup lets none of them in again. Nothing is taken out of either file. Keep a copy of the volume away from the server. Empty (default) = neither, which is an alert for the administrators when there is a store. It needs [store] or [events.file]; without [store] there are only the seals of the file of events."`
 }
@@ -1131,7 +1131,7 @@ type Events struct {
 
 // StdoutSink holds stdout sink settings ([events.stdout]).
 type StdoutSink struct {
-	Enabled bool   `toml:"enabled" doc:"Enable the sink."`
+	Enabled bool   `toml:"enabled" doc:"Enable the sink. Events name people and their addresses, and the output usually goes to the log of the container: with [store], which keeps the events, the default is false."`
 	Format  string `toml:"format" doc:"Output format: json."`
 }
 

@@ -74,7 +74,7 @@ type Core interface {
 	AdminBlocks(ctx context.Context, who core.Caller) ([]core.Block, error)
 	Approvals(ctx context.Context, who core.Caller) ([]core.Approval, error)
 	CancelApproval(ctx context.Context, who core.Caller, id string) error
-	AdminEvents(ctx context.Context, who core.Caller, q core.EventQuery) ([]core.Event, error)
+	AdminEvents(ctx context.Context, who core.Caller, q core.EventQuery) (core.EventList, error)
 	AdminSignins(ctx context.Context, who core.Caller, q core.SigninQuery) (core.SigninList, error)
 	AdminSigninExport(ctx context.Context, who core.Caller, q core.SigninQuery, code string) (core.SigninList, error)
 	AdminApps(ctx context.Context, who core.Caller) ([]core.App, error)

@@ -268,6 +268,8 @@ func weakerText(cat *ui.Catalog, w core.SettingWarning, hosts map[string]string)
 		return weakerView{Code: "[web.portal] self_enroll_until", Text: cat.T("overview.weaker.self_enroll")}
 	case w.Key == "web.portal.username_hint_text":
 		return weakerView{Code: "[web.portal] username_hint_text", Text: cat.T("overview.weaker.username_hint_text")}
+	case w.Key == "privacy.signin_history_days", w.Key == "events.syslog":
+		return logsText(cat, w.Key)
 	case w.Key == "totp.tolerance":
 		return weakerView{Code: "[totp] tolerance = 1", Text: cat.T("overview.weaker.totp_tolerance")}
 	case w.Key == "directory.on_service_refusal":
@@ -288,6 +290,15 @@ func weakerText(cat *ui.Catalog, w core.SettingWarning, hosts map[string]string)
 		return weakerView{Code: w.Key, Text: cat.T("overview.weaker.unnamed")}
 	}
 	return weakerView{Code: w.Key, Text: w.Message, Lang: "en"}
+}
+
+// logsText is the line of a short term of the events, or of events no other
+// system receives (SPEC §47.6).
+func logsText(cat *ui.Catalog, key string) weakerView {
+	if key == "events.syslog" {
+		return weakerView{Code: "[events.syslog], [[events.webhook]]", Text: cat.T("overview.weaker.no_receiver")}
+	}
+	return weakerView{Code: "[privacy] signin_history_days", Text: cat.T("overview.weaker.short_history")}
 }
 
 // oldCiphersText is the line of accepted old cipher suites, of every

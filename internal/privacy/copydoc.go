@@ -190,6 +190,9 @@ func renderCopy(lang string, d *CopyData, r *Request, reqs []Request, acks []Ack
 		v.Lists = append(v.Lists, c.systemsTable(d))
 	}
 	v.Lists = append(v.Lists, c.signinsTable(d))
+	if len(d.Events) > 0 {
+		v.Lists = append(v.Lists, c.eventsTable(d))
+	}
 	if d.ValueDays > 0 || len(d.Values) > 0 {
 		v.Lists = append(v.Lists, c.valuesTable(d))
 	}
@@ -419,6 +422,33 @@ func (c *catalog) signinsTable(d *CopyData) copyTable {
 			app = c.t("copy.signin_page." + s.Page)
 		}
 		t.Rows = append(t.Rows, copyRow{Cells: []string{c.dayTime(s.First), app, s.Address, c.t("copy.signin_result." + s.Result), c.signinDetails(s), c.signinScope(s)}})
+	}
+	return t
+}
+
+// eventsTable lists the other events about the person within the same term,
+// the oldest first.
+func (c *catalog) eventsTable(d *CopyData) copyTable {
+	t := copyTable{Title: c.t("copy.events"), Note: c.t("copy.events_text", "period", c.period(d.SigninDays)), None: c.t("copy.none")}
+	if d.SigninsCut {
+		t.Note += " " + c.t("copy.signins_cut")
+	}
+	for _, k := range []string{"when", "event", "app", "details"} {
+		t.Cols = append(t.Cols, c.t("copy.col."+k))
+	}
+	sorted := slices.Clone(d.Events)
+	slices.SortStableFunc(sorted, func(a, b CopyEvent) int { return a.First.Compare(b.First) })
+	for i := range sorted {
+		e := &sorted[i]
+		key := "copy.event." + e.Kind
+		if !c.has(key) {
+			key = "copy.event_other"
+		}
+		details := ""
+		if e.Count > 1 {
+			details = c.n("copy.signins_count", e.Count, "time", clock(e.Last))
+		}
+		t.Rows = append(t.Rows, copyRow{Cells: []string{c.dayTime(e.First), c.t(key), e.App, details}})
 	}
 	return t
 }

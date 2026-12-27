@@ -117,7 +117,7 @@ func TestValidate_StandaloneValid(t *testing.T) {
 			t.Errorf("the term of the log of values: %v", rep)
 		}
 	}
-	if c.Privacy != DefaultPrivacy() || c.Privacy.ChangeValuesDays != 90 || c.Privacy.AnonymiseAfterDays != 1095 || c.Privacy.ChangeNoticeDays != 7 || c.Privacy.SigninHistoryDays != 90 {
+	if c.Privacy != DefaultPrivacy() || c.Privacy.ChangeValuesDays != 90 || c.Privacy.AnonymiseAfterDays != 1095 || c.Privacy.ChangeNoticeDays != 7 || c.Privacy.SigninHistoryDays != 365 {
 		t.Errorf("[privacy] defaults (SPEC §29.4): %+v", c.Privacy)
 	}
 	if err := (&Privacy{GraceDays: 30}).Validate(); err == nil || !strings.Contains(err.Error(), "privacy.mass_guard") {

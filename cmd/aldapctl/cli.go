@@ -316,7 +316,7 @@ func recordsText(a alertView, object string) string {
 	case recordsBlockGone:
 		return fmt.Sprintf("the directory has no entry with the DN these people were blocked with: %s; if an entry was renamed or moved, block the person again; if the person is gone, lift the block", object)
 	case recordsTwoDirs:
-		return fmt.Sprintf("people of two directories (%s) have the same value of id_attribute or the same DN, %d in all: none of them signs in with an Insigno password or 2FA, and the server log names them; set id_attribute to an attribute whose values never repeat in any of the directories, or give one person of each pair another value, then set the Insigno password of the one whose value changed and connect the 2FA again", object, a.Accounts)
+		return fmt.Sprintf("people of two directories (%s) have the same value of id_attribute or the same DN, %d in all, %s among them: none of them signs in with an Insigno password or 2FA; set id_attribute to an attribute whose values never repeat in any of the directories, or give one person of each pair another value, then set the Insigno password of the one whose value changed and connect the 2FA again", object, a.Accounts, dash(safeField(strings.Join(a.Names, ", "))))
 	}
 	return fmt.Sprintf("these people had the same value of id_attribute or the same DN, at one time or one after another: %s; their records belong to nobody now: set the Insigno passwords of those who have access and connect their 2FA again", object)
 }
@@ -643,8 +643,9 @@ func (s *session) eventsQuery(types []string) (q url.Values, sel bool, err error
 		sel = true
 	}
 	switch {
-	case !sel:
+	case !sel && slices.Contains(s.set, "after"):
 		q.Set("after", strconv.FormatUint(s.o.after, 10))
+	case !sel:
 	case s.o.follow:
 		return nil, false, usagef("events: --follow streams new events; it does not go with --%s", strings.Join(signinFlags, ", --"))
 	case slices.Contains(s.set, "after"):

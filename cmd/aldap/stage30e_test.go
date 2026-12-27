@@ -18,6 +18,7 @@ import (
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
 	"aldap/internal/privacy"
+	"aldap/internal/signin"
 	"aldap/internal/store"
 	"aldap/internal/useragent"
 )
@@ -376,8 +377,8 @@ mass_guard = 2
 		if err := v.history.h.Flush(); err != nil {
 			return false
 		}
-		keys, err := v.st.Keys(store.BucketSigninHistory)
-		return err == nil && len(keys) > 0
+		recs, err := v.history.h.Find(signin.Query{Limit: 10})
+		return err == nil && len(recs) > 0
 	})
 	// So is the log of values (SPEC §42.3).
 	v.logValues(tRescueUser, "", []changes.Change{valueChange("server.log_level", `"info"`, `"debug"`, changes.OriginConsole)})

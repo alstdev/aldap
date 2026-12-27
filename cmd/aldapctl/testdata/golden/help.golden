@@ -41,7 +41,7 @@ Commands:
   admins                         administrators of the admin console from the directory: role, access, console password, 2FA, last sign-in
   admins lost                    accounts that lost their role in the admin console and keep data here
   lockdown on|off                switch the global lockdown *
-  events                         buffered events, or the sign-ins selected by --account, --address, --app, --result, --since or --until; --follow streams new ones
+  events                         the newest events, or the sign-ins selected by --account, --address, --app, --result, --since or --until; --follow streams new ones
   indicators                     suspicious IPs and accounts with scores
   reload                         reload the configuration file *
   config get                     print the running configuration (secrets masked)

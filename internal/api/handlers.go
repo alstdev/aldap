@@ -349,7 +349,17 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, _ *call) {
 		s.handleSignins(w, r, q.signin)
 		return
 	}
-	out := []events.Record{}
+	out, kept, err := s.newestEvents(&q)
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	if kept {
+		w.Header().Set(EventsSourceHeader, EventsFromHistory)
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	out = []events.Record{}
 	// Walk the ring in place: only the records answered are copied.
 	s.o.Bus.Each(q.after, func(rec events.Record) bool {
 		if keep(q.types, rec) {
@@ -365,6 +375,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, _ *call) {
 			return
 		}
 	}
+	w.Header().Set(EventsSourceHeader, EventsFromBuffer)
 	writeJSON(w, http.StatusOK, out)
 }
 

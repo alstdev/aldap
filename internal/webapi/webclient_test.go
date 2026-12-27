@@ -155,9 +155,9 @@ func (p *richPanel) CheckUpstreams() error       { return nil }
 func (p *richPanel) Guard() Guard                { return p.guard }
 func (p *richPanel) Indicators() []Indicator     { return p.inds }
 func (p *richPanel) Settings() (Settings, error) { return p.settings, nil }
-func (p *richPanel) Events(q EventQuery) []events.Record {
+func (p *richPanel) Events(q EventQuery) ([]events.Record, string) {
 	p.eventQ = q
-	return p.events
+	return p.events, api.EventsFromHistory
 }
 
 func (p *richPanel) SignIns(context.Context, signin.Query, bool) (SigninList, error) {
@@ -312,7 +312,10 @@ func TestWebClient_AdminContract(t *testing.T) {
 	blocks, err := c.AdminBlocks(ctx, who)
 	same("blocks", blocks, panel.blocks, err)
 	evs, err := c.AdminEvents(ctx, who, core.EventQuery{Limit: 25, Types: []string{"lock", "unlock"}})
-	same("events", evs, panel.events, err)
+	same("events", evs.Records, panel.events, err)
+	if evs.Source != core.SourceHistory {
+		t.Fatalf("the events come from %q", evs.Source)
+	}
 	if q := panel.eventQ; !q.Tail || q.Limit != 25 || len(q.Types) != 2 || q.Types[1] != "unlock" {
 		t.Fatalf("query of the events: %+v", q)
 	}

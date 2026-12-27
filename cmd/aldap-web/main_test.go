@@ -246,6 +246,15 @@ func TestAdmin_ServesAndStops(t *testing.T) {
 			t.Errorf("the log lacks %q:\n%s", want, logs)
 		}
 	}
+	refused := ""
+	for line := range strings.Lines(logs) {
+		if strings.Contains(line, "Host outside allowed_hosts") {
+			refused = line
+		}
+	}
+	if refused == "" || strings.Contains(refused, "client") || strings.Contains(refused, "127.0.0.1") {
+		t.Errorf("the log names the address of a client, or not the refusal (SPEC §47.6): %q", refused)
+	}
 	if strings.Contains(logs, "hsts_include_subdomains") {
 		t.Errorf("a warning about the default:\n%s", logs)
 	}
@@ -604,7 +613,7 @@ func TestWebBinary_NoCorePackages(t *testing.T) {
 		"aldap/cmd/aldap-web": true, "aldap/internal/secret": true, "aldap/internal/web": true,
 		"aldap/internal/web/admin": true, "aldap/internal/web/core": true, "aldap/internal/web/portal": true,
 		"aldap/internal/web/ui": true, "aldap/internal/licenses": true, "aldap/internal/useragent": true,
-		"aldap/internal/ciphers": true, "aldap/internal/egress": true,
+		"aldap/internal/ciphers": true, "aldap/internal/egress": true, "aldap/internal/applog": true,
 	}
 	n := 0
 	for _, pkg := range strings.Fields(string(out)) {

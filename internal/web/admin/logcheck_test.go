@@ -200,7 +200,7 @@ func TestLogCheck_Access(t *testing.T) {
 	}{
 		{core.Alert{Object: "corp", Reason: "locks_left", Accounts: 3}, cat.T("overview.alert.records_locks_left", "directory", "corp", "count", "3")},
 		{core.Alert{Object: "bob.brown", Reason: "block_gone", Accounts: 1}, cat.T("overview.alert.records_block_gone", "accounts", "bob.brown")},
-		{core.Alert{Object: "corp, plant", Reason: "two_directories", Accounts: 4}, cat.T("overview.alert.records_two_directories", "directory", "corp, plant", "count", "4")},
+		{core.Alert{Object: "corp, plant", Names: []string{"ann", "bob"}, Reason: "two_directories", Accounts: 4}, cat.T("overview.alert.records_two_directories", "directory", "corp, plant", "names", "ann, bob", "count", "4")},
 	} {
 		c.alert.Cause, c.alert.Since = core.AlertRecords, testNow
 		e.core.set(func(f *fakeCore) { f.alerts = []core.Alert{c.alert} })

@@ -162,19 +162,24 @@ func rowLinks(p *panelPage, v *eventRow, e core.Event) {
 	}
 }
 
-// signinCount describes a record of joined sign-ins or refusals: how many
-// and the last; empty for one, unless it stands for names it does not have.
+// signinCount describes a record of joined events: how many and the last;
+// empty for one, unless it stands for others than it names.
 func signinCount(cat *ui.Catalog, e core.Event, now time.Time) string {
 	n, ok := e.Data["count"].(float64)
-	key := "signins.count"
-	if signinKinds[e.Event] == "blocked" {
+	key, result := "events.again", signinKinds[e.Event]
+	switch result {
+	case "ok":
+		key = "signins.count"
+	case "blocked":
 		key = "signins.refusals"
 	}
 	switch others, _ := e.Data["others"].(bool); { //nolint:errcheck // false for another type
-	case !ok:
+	case !ok, result == "" && e.Data["last"] == nil: // a count of the event itself
 		return ""
-	case others:
+	case others && result == "blocked" && e.ClientIP != "":
 		key = "signins.others"
+	case others:
+		key = "events.more"
 	case n < 2:
 		return ""
 	}

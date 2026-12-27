@@ -43,7 +43,7 @@ func TestRegister_FromSettings(t *testing.T) {
 			"**Передача за межі країни.**\n\nДо Example Cloud у ЄС.",
 			"14 днів усе зберігається", "Через 3 роки після того", "Підготовлена копія даних — 7 днів", "до кінця наступного року після року запису",
 			"Записи про інциденти з даними — 2 роки після закриття",
-			"слугує техпідтримці й розслідуванню інцидентів безпеки", "- Історія входів — 90 днів.", "Журнал змін налаштувань", "- Значення налаштувань до і після зміни — 90 днів.", "вибірка історії входів людини",
+			"слугують техпідтримці й розслідуванню інцидентів безпеки", "- Історія входів та інші події — 1 рік.", "Журнал змін налаштувань", "- Значення налаштувань до і після зміни — 90 днів.", "вибірка історії входів людини",
 			"## Журнал дій з персональними даними", "змінити чи видалити запис не можна", "без імені працівника",
 			"- anna\\_admin — Адміністратор\n- olena.koval — Оператор\n- rescue — Аварійний адміністратор із правами адміністратора\n- v.viewer — Переглядач",
 			"## Заходи захисту", "AES-256-GCM", "вимкнути 2FA не можна", "Організаційні заходи",
@@ -51,7 +51,7 @@ func TestRegister_FromSettings(t *testing.T) {
 		{LangEN, []string{
 			"# Register of personal data processing", "Made on 14 Dec 2026", "- Name: Example \\*Org\\*",
 			"**Transfer abroad.**\n\nTo Example Cloud\n\nin the EU.", "everything is kept for 14 days", "2 years after the breach is closed",
-			"serves support and the investigation of security incidents", "- The sign-in history: 90 days.", "- The login names of a person, former ones included,", "- The values of settings before and after a change: 90 days.",
+			"serve support and the investigation of security incidents", "- The sign-in history and the other events: 1 year.", "- The login names of a person, former ones included,", "- The values of settings before and after a change: 90 days.",
 			"- anna\\_admin: Administrator", "- rescue: Emergency administrator with the rights of an Administrator", "## Log of actions with personal data", "## Security measures",
 		}},
 	} {
@@ -148,7 +148,7 @@ func TestCompliance_Gaps(t *testing.T) {
 			out[it.ID] = it
 			order = append(order, it.ID)
 		}
-		want := []string{CheckController, CheckNotice, CheckTerms, CheckBreached, CheckRegister, CheckRequests, CheckBackup, CheckBreaches}
+		want := []string{CheckController, CheckNotice, CheckTerms, CheckBreached, CheckRegister, CheckRequests, CheckBackup, CheckBreaches, CheckLogs}
 		if strings.Join(order, ",") != strings.Join(want, ",") {
 			t.Fatalf("order = %v", order)
 		}
@@ -161,6 +161,7 @@ func TestCompliance_Gaps(t *testing.T) {
 	for id, state := range map[string]string{
 		CheckController: StateAction, CheckNotice: StateAction, CheckTerms: StateDone, CheckBreached: StateAction,
 		CheckRegister: StateAction, CheckRequests: StateDone, CheckBackup: StateUnmarked, CheckBreaches: StateDone,
+		CheckLogs: StateAction,
 	} {
 		if got[id].State != state {
 			t.Errorf("%s = %s, want %s", id, got[id].State, state)
@@ -181,7 +182,7 @@ func TestCompliance_Gaps(t *testing.T) {
 	if _, err := f.s.Publish(ctx, "anna", 1); err != nil {
 		t.Fatal(err)
 	}
-	cb := ComplianceBasis{RegisterBasis: sampleAdmins, BreachedCheck: true}
+	cb := ComplianceBasis{RegisterBasis: sampleAdmins, BreachedCheck: true, Forwarded: true}
 	if _, err := f.s.ExportRegister(ctx, LangEN, sampleAdmins, "anna"); err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +193,15 @@ func TestCompliance_Gaps(t *testing.T) {
 	for id, it := range got {
 		if it.State != StateDone {
 			t.Errorf("%s = %+v", id, it)
+		}
+	}
+	for _, c := range []struct {
+		short, forwarded bool
+		want             string
+	}{{true, true, "short_term"}, {true, false, "short_term,no_receiver"}, {false, false, "no_receiver"}} {
+		it := items(ComplianceBasis{RegisterBasis: sampleAdmins, ShortLogs: c.short, Forwarded: c.forwarded})[CheckLogs]
+		if it.State != StateAction || strings.Join(it.Reasons, ",") != c.want {
+			t.Errorf("short = %v, forwarded = %v: %+v, want %s", c.short, c.forwarded, it, c.want)
 		}
 	}
 	if m := got[CheckBackup].Marked; m == nil || m.By != "anna" || !m.At.Equal(f.now) {

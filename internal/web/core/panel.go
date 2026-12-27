@@ -257,7 +257,7 @@ type PasswordInfo struct {
 	PasswordMarks
 }
 
-// EventQuery selects records of the event buffer.
+// EventQuery selects events.
 type EventQuery struct {
 	Limit int
 	Types []string
@@ -584,9 +584,19 @@ func (c *Client) AdminBlocks(ctx context.Context, who Caller) ([]Block, error) {
 	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"blocks", nil, &out)
 }
 
-// AdminEvents returns the newest records of the event buffer, the oldest
-// of them first.
-func (c *Client) AdminEvents(ctx context.Context, who Caller, q EventQuery) ([]Event, error) {
+// EventList are events and where they come from: SourceHistory or
+// SourceBuffer.
+type EventList struct {
+	Source  string
+	Records []Event
+}
+
+// eventsSourceHeader names the source of the events of an answer.
+const eventsSourceHeader = "ALDAP-Events-Source"
+
+// AdminEvents returns the newest events, the oldest of them first: those
+// kept in the store, else the recent ones in the memory of the core.
+func (c *Client) AdminEvents(ctx context.Context, who Caller, q EventQuery) (EventList, error) {
 	v := url.Values{"tail": {"true"}}
 	if q.Limit > 0 {
 		v.Set("limit", strconv.Itoa(q.Limit))
@@ -594,9 +604,9 @@ func (c *Client) AdminEvents(ctx context.Context, who Caller, q EventQuery) ([]E
 	if len(q.Types) > 0 {
 		v.Set("types", strings.Join(q.Types, ","))
 	}
-	var out []Event
+	var out EventList
 	err := c.do(ctx, who, http.MethodGet, adminPrefix+"events"+query(v), nil, &out)
-	detailed(out)
+	detailed(out.Records)
 	return out, err
 }
 

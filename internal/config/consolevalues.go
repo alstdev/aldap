@@ -138,7 +138,6 @@ var harmlessKeys = []string{
 // only (besides the keys of the start).
 var restartKeys = []string{
 	"api.enabled", "api.listen", "api.metrics.listen", "api.tls.*", "api.client_auth", "api.client_ca",
-	"server.log_level", "server.log_format",
 }
 
 // matchKey reports whether the pattern is one of rules.

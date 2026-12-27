@@ -66,7 +66,7 @@ func TestAlertText(t *testing.T) {
 		{alertView{Cause: api.AlertRecords, Object: "corp", Reason: api.RecordsLocksLeft, Accounts: 3}, "directory corp: id_attribute changed, and nobody can tell whose 3 locks for inactivity are"},
 		{alertView{Cause: api.AlertRecords, Object: "bob.brown", Reason: api.RecordsBlockGone, Accounts: 1}, "the directory has no entry with the DN these people were blocked with: bob.brown"},
 		{alertView{Cause: api.AlertNames, Object: "ou=\uff53ales", Reason: api.NamesLookAlike, Accounts: 3}, "names of the own directory hold letters LDAP reads as others, 3 in all: ou="},
-		{alertView{Cause: api.AlertRecords, Object: "corp, plant", Reason: api.RecordsTwoDirectories, Accounts: 4}, "people of two directories (\"corp, plant\") have the same value of id_attribute or the same DN, 4 in all"},
+		{alertView{Cause: api.AlertRecords, Object: "corp, plant", Names: []string{"ann", "bob\x1b[2J"}, Reason: api.RecordsTwoDirectories, Accounts: 4}, "people of two directories (\"corp, plant\") have the same value of id_attribute or the same DN, 4 in all, \"ann, bob\\x1b[2J\" among them"},
 		{alertView{Cause: api.AlertTerms, Object: "2026-12-21T00:00:00Z", Reason: api.TermsBreaches, Accounts: 1}, "data breaches whose 72 hours end soon or are over: 1; the earliest end: 2026-12-21T00:00:00Z"},
 		{alertView{Cause: "newer", Object: "x\x1b[2J"}, "newer "},
 	} {

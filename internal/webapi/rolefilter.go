@@ -150,7 +150,7 @@ func (v *reader) technical(name string) bool {
 // Fields that several calls answer with.
 const (
 	recordFields = `ts id seq event level profile client_ip account account_hash reason failures
-		detail.app detail.count detail.last detail.scope detail.kind detail.by detail.decision detail.action`
+		detail.app detail.count detail.last detail.others detail.scope detail.kind detail.by detail.decision detail.action`
 	linkFields  = `purpose by created expires`
 	blockFields = `account key dn reason by source created until admin_only`
 	lockFields  = `target key until failures source reason profile scope admin_only`

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"aldap/internal/web/core"
@@ -162,7 +163,7 @@ var eventGroups = []struct {
 type eventRow struct {
 	eventView
 	App string
-	// Count describes joined successful sign-ins.
+	// Count describes joined events.
 	Count string
 	// PersonHref and AddressHref list the sign-ins of the person and of
 	// the address of the row; the labels name them for a screen reader.
@@ -179,6 +180,9 @@ type eventsPage struct {
 	Filters []filterView
 	Events  []eventRow
 	Note    string
+	// Buffer: the store does not hand events out, the list holds the
+	// recent ones in memory.
+	Buffer bool
 	// Signin is the selection of the sign-in history; nil for another
 	// filter.
 	Signin *signinView
@@ -214,12 +218,13 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cat := p.Catalog()
-	for i := len(list) - 1; i >= 0; i-- {
-		row := eventRow{eventView: eventOf(cat, list[i], p.Now), App: list[i].Profile}
-		rowLinks(base, &row, list[i])
+	p.Buffer = list.Source != core.SourceHistory
+	for _, e := range slices.Backward(list.Records) {
+		row := eventRow{eventView: eventOf(cat, e, p.Now), App: e.Profile, Count: signinCount(cat, e, p.Now)}
+		rowLinks(base, &row, e)
 		p.Events = append(p.Events, row)
 	}
-	if len(list) >= eventsShown {
+	if len(list.Records) >= eventsShown {
 		p.Note = p.N("events.newest", eventsShown)
 	}
 	h.render.Render(w, http.StatusOK, "events", p)

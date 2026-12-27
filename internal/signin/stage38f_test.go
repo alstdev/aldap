@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -137,9 +138,9 @@ func TestStage38f_RefusedNames(t *testing.T) {
 	}
 }
 
-// TestStage38f_RefusalsBounded: an hour keeps so many refusals of one
-// address and of all; the rest is counted as lost, and neither a success nor
-// a lock is among it.
+// TestStage38f_RefusalsBounded: an hour keeps so many wrong passwords of one
+// address and of all, and so many refusals of one and of all; the rest is one
+// record with their count, and neither a success nor a lock is among it.
 func TestStage38f_RefusalsBounded(t *testing.T) {
 	f := newFixture(t)
 	var logs bytes.Buffer
@@ -149,22 +150,47 @@ func TestStage38f_RefusalsBounded(t *testing.T) {
 			f.h.Note(rec(events.BindFail, fmt.Sprint("name", i), "mail", ip, at))
 		}
 	}
-	count := func(result string) int {
+	// count is how many records with a name there are, and how many
+	// attempts the record of the others counts.
+	count := func(result string) (named, others int) {
 		got, err := f.h.Find(Query{Result: result, Limit: 1 << 20})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return len(got)
+		for i := range got {
+			if got[i].Data[DataOthers] == nil {
+				named++
+				continue
+			}
+			if got[i].Account != "" || got[i].ClientIP != "" {
+				t.Errorf("the record of the others: %+v", got[i])
+			}
+			n, err := strconv.Atoi(fmt.Sprint(got[i].Data[DataCount]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			others += n
+		}
+		return named, others
 	}
-	fail("192.0.2.10", maxRefusedFrom+50, t0)
-	if n := count(ResultFail); n != maxRefusedFrom || f.h.Dropped() != 50 {
-		t.Errorf("of one address: %d kept, %d lost", n, f.h.Dropped())
+	fail("192.0.2.10", maxWrongFrom+50, t0)
+	if n, more := count(ResultFail); n != maxWrongFrom || more != 50 {
+		t.Errorf("of one address: %d kept, %d counted", n, more)
 	}
 	for i := range 10 {
-		fail(fmt.Sprint("198.51.100.", i), maxRefusedFrom, t0)
+		fail(fmt.Sprint("198.51.100.", i), maxWrongFrom, t0)
 	}
-	if n := count(ResultFail); n != maxRefused || f.h.Dropped() != 50+uint64(11*maxRefusedFrom-maxRefused) {
-		t.Errorf("of all addresses: %d kept, %d lost", n, f.h.Dropped())
+	if n, more := count(ResultFail); n != maxWrong || more != 50+11*maxWrongFrom-maxWrong {
+		t.Errorf("of all addresses: %d kept, %d counted", n, more)
+	}
+	for a := range 7 {
+		for i := range maxRefusedFrom + 10 {
+			r := rec(events.WebBlocked, fmt.Sprint("name", i), "", fmt.Sprint("203.0.113.", a), t0)
+			f.h.Note(r)
+		}
+	}
+	if n, more := count(ResultBlocked); n != maxRefused || more != 7*(maxRefusedFrom+10)-maxRefused {
+		t.Errorf("refusals before the password: %d kept, %d counted", n, more)
 	}
 	for i := range maxLocks + 10 {
 		f.h.Note(rec([]string{events.Lock, events.Unlock}[i%2], fmt.Sprint("name", i), "mail", "192.0.2.10", t0))
@@ -172,21 +198,23 @@ func TestStage38f_RefusalsBounded(t *testing.T) {
 			f.h.Note(rec(events.BindOK, fmt.Sprint("name", i), "mail", "192.0.2.10", t0))
 		}
 	}
-	if locks, ok := count(ResultLock)+count(ResultUnlock), count(ResultOK); locks != maxLocks || ok != 10 {
-		t.Errorf("%d locks and %d sign-ins", locks, ok)
+	locks, over := count(ResultLock)
+	unlocks, over2 := count(ResultUnlock)
+	if ok, _ := count(ResultOK); locks+unlocks != maxLocks || over+over2 != 10 || ok != 10 {
+		t.Errorf("%d locks, %d more and %d sign-ins", locks+unlocks, over+over2, ok)
 	}
-	if n := strings.Count(logs.String(), "more refused sign-ins in an hour"); n != 1 {
+	if n := strings.Count(logs.String(), "more of one kind in an hour"); n != 3 {
 		t.Errorf("told %d times:\n%.500s", n, logs.String())
 	}
 	// The next hour begins anew.
 	fail("192.0.2.10", 5, t0.Add(time.Hour))
-	if n := count(ResultFail); n != maxRefused+5 {
-		t.Errorf("the next hour: %d", n-maxRefused)
+	if n, _ := count(ResultFail); n != maxWrong+5 {
+		t.Errorf("the next hour: %d", n-maxWrong)
 	}
 	if err := f.h.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	if st := f.check(t, chain.CheckOptions{}); st.Bad != nil || st.Lost != f.h.Dropped() {
+	if st := f.check(t, chain.CheckOptions{}); st.Bad != nil || st.Lost != 0 || f.h.Dropped() != 0 {
 		t.Errorf("the check: %+v", st)
 	}
 }

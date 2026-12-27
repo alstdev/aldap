@@ -130,6 +130,8 @@ type fakeCore struct {
 	// userQuery and eventQuery are the last queries of the lists.
 	userQuery  core.UserQuery
 	eventQuery core.EventQuery
+	// eventsBuffer: the store hands no events out.
+	eventsBuffer bool
 	// signIns is the answer of a selection of sign-ins, signinQuery the
 	// last selection and signinExports the selections exported.
 	signIns       core.SigninList
@@ -772,14 +774,18 @@ func (f *fakeCore) AdminBlocks(_ context.Context, who core.Caller) ([]core.Block
 	return f.blocks, nil
 }
 
-func (f *fakeCore) AdminEvents(_ context.Context, who core.Caller, q core.EventQuery) ([]core.Event, error) {
+func (f *fakeCore) AdminEvents(_ context.Context, who core.Caller, q core.EventQuery) (core.EventList, error) {
 	if err := f.read(who, "events"); err != nil {
-		return nil, err
+		return core.EventList{}, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.eventQuery = q
-	return f.events, nil
+	source := core.SourceHistory
+	if f.eventsBuffer {
+		source = core.SourceBuffer
+	}
+	return core.EventList{Source: source, Records: f.events}, nil
 }
 
 func (f *fakeCore) AdminSignins(_ context.Context, who core.Caller, q core.SigninQuery) (core.SigninList, error) {

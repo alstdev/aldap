@@ -144,7 +144,10 @@ type Panel interface {
 	// refused (SPEC §36.3). Nothing here approves one.
 	Approvals() []api.Approval
 	ApprovalCancel(id string) (api.Approval, error)
-	Events(q EventQuery) []events.Record
+	// Events are the events q selects and where they come from:
+	// api.EventsFromHistory, those kept in the store, or
+	// api.EventsFromBuffer, the recent ones in memory.
+	Events(q EventQuery) (recs []events.Record, source string)
 	// SignIns answers a selection of sign-ins (SPEC §38.5): from the
 	// history kept in the store, else from the buffer of events. A
 	// selection by a person is an entry of the log of actions with
@@ -566,7 +569,7 @@ const (
 	ScopeDirectory = "directory"
 )
 
-// EventQuery selects records of the event buffer.
+// EventQuery selects events.
 type EventQuery struct {
 	// After is the sequence number the records come after.
 	After uint64
@@ -1146,10 +1149,11 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, c *call) {
 		}
 		eq.Keep = s.personEvent(weak)
 	}
-	out := p.Events(eq)
+	out, source := p.Events(eq)
 	if out == nil {
 		out = []events.Record{}
 	}
+	w.Header().Set(api.EventsSourceHeader, source)
 	writeJSON(w, out)
 }
 

@@ -1,9 +1,10 @@
 package main
 
-// This file: the sign-in history (SPEC §38.5). With [store] the core
-// keeps the sign-ins, their refusals, the locks and their removal for
-// privacy.signin_history_days days; the history reads the event bus
-// outside the path of a bind. The pass of deletion (planned.go) deletes
+// This file: the events in the store (SPEC §38.5, §47.6). With [store] the
+// core keeps the sign-in history, which is the sign-ins, their refusals, the
+// locks and their removal, and every other event the page of events shows,
+// for privacy.signin_history_days days; it reads the event bus outside the
+// path of a bind. The pass of deletion (planned.go) deletes
 // the records past the term, with data_deleted and a rewrite of the
 // files of the store; in proxy, without the section of personal data,
 // the same pass runs for the history alone. Anonymisation removes the
@@ -34,8 +35,13 @@ import (
 // The controller answers the selections of sign-ins of the API.
 var _ api.SigninHistory = (*controller)(nil)
 
-// signinQueue is the bus subscription size of the history.
-const signinQueue = 8192
+// signinQueue is the bus subscription size of the sign-in history,
+// eventQueue the one of the other events: a flood of one takes nothing of
+// the other.
+const (
+	signinQueue = 8192
+	eventQueue  = 2048
+)
 
 // signinState is the history of a store.
 type signinState struct {
@@ -46,18 +52,27 @@ type signinState struct {
 	passAt time.Time
 }
 
-// openSignins starts the history of the store over the records of bus.
-func (v *vaultState) openSignins(bus *events.Bus) {
+// openSignins starts the history of the store over the records of bus,
+// those it holds already included; keyOf finds the record key of the account
+// a name denotes.
+func (v *vaultState) openSignins(bus *events.Bus, keyOf func(profile, name string) string) {
 	s := &signinState{}
-	s.days.Store(-1) // unknown until the configuration is committed
-	sub := bus.Subscribe(signinQueue, signin.Kinds...)
-	s.h = signin.New(v.st, signin.Options{Now: v.now, Days: func() int { return int(max(s.days.Load(), 0)) }, Logger: v.log, Missed: sub.Dropped})
+	s.days.Store(-1) // unknown until the configuration is committed: the records wait
+	logins, before := bus.Follow(signinQueue, signin.Kinds...)
+	others, more := bus.Follow(eventQueue, slices.DeleteFunc(signin.Kept(), func(k string) bool { return signin.ResultOf(k) != "" })...)
+	s.h = signin.New(v.st, signin.Options{Now: v.now, Days: func() int { return int(s.days.Load()) }, Logger: v.log,
+		KeyOf:  func(r *events.Record) string { return keyOf(r.Profile, r.Subject) },
+		Missed: func() uint64 { return logins.Dropped() + others.Dropped() }})
 	v.history = s
 	v.wg.Add(1)
 	go func() {
 		defer v.wg.Done()
-		defer sub.Close()
-		s.h.Run(v.ctx, sub.C)
+		defer logins.Close()
+		defer others.Close()
+		for _, r := range append(before, more...) {
+			s.h.Note(r)
+		}
+		s.h.Run(v.ctx, logins.C, others.C)
 	}()
 }
 
@@ -184,6 +199,16 @@ func (v *vaultState) signinPass(now time.Time) {
 	}
 	if n+idle+values+logs > 0 {
 		v.compact()
+	}
+}
+
+// tidyEventsFile deletes the files of [events.file] past the term of the
+// events (SPEC §47.6): also with the store locked, for they are not in it.
+func (v *vaultState) tidyEventsFile() {
+	if err := v.seals.bus.TidyFile(v.now(), func(n int) events.Event {
+		return privacy.DeletedEvent(privacy.DeletedEventsFile, n, privacy.RuleSigninHistory)
+	}); err != nil {
+		v.logger().Error("files of events past their term not deleted", "err", err)
 	}
 }
 
@@ -473,13 +498,14 @@ func (c *controller) cardSignins(ca *copyAccount) ([]events.Record, string) {
 // personal data.
 const whatSigninHistory = "signin_history"
 
-// FindSignins implements api.SigninHistory: the records of the history
-// kept in the store; kept is false without one.
+// FindSignins implements api.SigninHistory: the events kept in the store
+// that q selects; kept is false without them.
 func (c *controller) FindSignins(q signin.Query) ([]events.Record, bool, error) {
 	v := c.daemon().state.vault
 	if v == nil || v.history == nil || !v.history.h.Kept() {
 		return nil, false, nil
 	}
+	v.history.h.CatchUp(v.ctx)
 	recs, err := v.history.h.Find(q)
 	if errors.Is(err, store.ErrLocked) {
 		return nil, false, nil

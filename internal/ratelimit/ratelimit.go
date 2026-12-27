@@ -25,6 +25,7 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 
+	"aldap/internal/applog"
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/metrics"
@@ -597,7 +598,7 @@ func (l *Limiter) lock(r lockReq) {
 		ev.Account = r.key
 	}
 	l.ev.Emit(ev)
-	l.log.Warn("lock", "target", r.target, "key", r.key, "scope", r.scope, "profile", r.profile, "until", r.until.UTC().Format(time.RFC3339), "source", r.source, "failures", r.failures)
+	l.log.Warn("lock", "target", r.target, "key", applog.Person(r.key), "scope", r.scope, "profile", r.profile, "until", r.until.UTC().Format(time.RFC3339), "source", r.source, "failures", r.failures)
 }
 
 // IPLocked reports whether an address is locked in any scope at now and

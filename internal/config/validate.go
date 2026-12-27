@@ -142,6 +142,7 @@ func (v Validator) Validate(c *Config) *Report {
 	validateApprovals(c, rep)
 	validateApproveBy(c, rep)
 	warnTrustedSystems(c, rep)
+	rep.Warnings = append(rep.Warnings, c.LogIssues(c.Privacy.SigninHistoryDays)...)
 	v.validateMigration("migration", &c.Migration, rep)
 	v.validateVault("vault", c, rep)
 	v.validateWeb("web", c, true, rep)

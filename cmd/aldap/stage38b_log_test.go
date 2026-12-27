@@ -98,7 +98,7 @@ func TestSealsFile_OneName(t *testing.T) {
 
 // sealForm is a line of the file of the seals: the time, and of each log its
 // name, the numbers of its first and last record, the hash and the term.
-var sealForm = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ( [a-z_]+(\.[0-9a-f]{16})?:(\d+-)?\d+:[0-9a-f]{64}(:[0-9x]+)?)+$`)
+var sealForm = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ( [a-z_]+(\.[0-9a-f]{16})?:(\d+-)?\d+:[0-9a-f]{64}(:[0-9]+(x[0-9]+d?)?)?)+$`)
 
 // TestStage38b_Seals is TESTING.md 453 and 482: one line with the ends of
 // all logs without a name, none when there is no new record; nothing in the

@@ -51,12 +51,12 @@ func TestClient_PanelCalls(t *testing.T) {
 		{"blocks", "/v1/web/admin/blocks", `[]`,
 			func(c *Client) (any, error) { return c.AdminBlocks(ctx, browser) }, []Block{}},
 		{"events, defaults", "/v1/web/admin/events?tail=true", `[]`,
-			func(c *Client) (any, error) { return c.AdminEvents(ctx, browser, EventQuery{}) }, []Event{}},
+			func(c *Client) (any, error) { return c.AdminEvents(ctx, browser, EventQuery{}) }, EventList{Source: SourceHistory, Records: []Event{}}},
 		{"events, a query", "/v1/web/admin/events?limit=200&tail=true&types=lock%2Cunlock", `[{"ts":"2026-12-10T10:46:00Z","event":"unlock","account":"o.koval"}]`,
 			func(c *Client) (any, error) {
 				return c.AdminEvents(ctx, browser, EventQuery{Limit: 200, Types: []string{"lock", "unlock"}})
 			},
-			[]Event{{TS: "2026-12-10T10:46:00Z", Event: "unlock", Account: "o.koval"}}},
+			EventList{Source: SourceHistory, Records: []Event{{TS: "2026-12-10T10:46:00Z", Event: "unlock", Account: "o.koval"}}}},
 		{"sign-ins, defaults", "/v1/web/admin/sign-ins", `{"source":"buffer","records":[]}`,
 			func(c *Client) (any, error) { return c.AdminSignins(ctx, browser, SigninQuery{}) },
 			SigninList{Source: SourceBuffer, Records: []Event{}}},
@@ -95,6 +95,7 @@ func TestClient_PanelCalls(t *testing.T) {
 			if r.URL.RawQuery != "" {
 				got += "?" + r.URL.RawQuery
 			}
+			w.Header().Set("ALDAP-Events-Source", SourceHistory)
 			_, _ = w.Write([]byte(tc.answer))
 		})
 		out, err := tc.call(c)

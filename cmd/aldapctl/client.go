@@ -376,6 +376,7 @@ type alertView struct {
 	Cause       string    `json:"cause"`
 	Since       time.Time `json:"since"`
 	Object      string    `json:"object,omitempty"`
+	Names       []string  `json:"names,omitempty"`
 	Reason      string    `json:"reason,omitempty"`
 	Accounts    int       `json:"accounts,omitempty"`
 	Addresses   int       `json:"addresses,omitempty"`

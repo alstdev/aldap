@@ -144,11 +144,11 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 - **`last_login` and the history of an account in the panel come from the event buffer**
   (`events.buffer_size`): older events are not shown, and a restart empties them. The buffer takes at
   most 2 KiB for each event of that number, so with longer ones it reaches less far back.
-- **The sign-in history keeps at most 5000 refusals an hour**, of them 1000 from one address: anyone who
-  reaches an address of the server can be refused as often as they like. Above that, refusals are
-  only counted (`docs/vault.md`, «Sign-in history»); the receivers of events still get each of them. A
-  refusal takes about 2 KiB on the disk, so an attack that goes on for the whole term of 90 days fills at
-  most about 20 GiB, and from one address about 4 GiB.
+- **The store keeps a bounded number of events an hour:** anyone who reaches an address of the server
+  can be refused as often as they like. Above the bound of its class (`docs/vault.md`, «Sign-in
+  history») an event is only counted; the receivers of events still get each of them. A refusal takes at
+  most about 2 KiB on the disk, so refusals that go on without a pause for the whole term of 365 days fill
+  at most about 84 GiB, and from one address about 17 GiB.
 - **The list of users of the panel holds the accounts of the directory copies** (`cache.mode =
   "replica"`): an account outside every copy is not listed and can be blocked by name only while
   the directory answers.

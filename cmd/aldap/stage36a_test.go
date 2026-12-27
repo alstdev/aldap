@@ -132,7 +132,7 @@ func TestStage36a_CopySignins(t *testing.T) {
 	waitFor(t, func() bool { return len(historyOf(t, ctl, signin.Query{})) == 3 })
 	v := r.d.state.vault
 	// A record past the term that the nightly pass has not removed yet.
-	old := events.Record{Event: events.BindOK, Account: alice, Profile: "app", ClientIP: "192.0.2.77", Time: time.Now().UTC().AddDate(0, 0, -91)}
+	old := events.Record{Event: events.BindOK, Account: alice, Profile: "app", ClientIP: "192.0.2.77", Time: time.Now().UTC().AddDate(0, 0, -366)}
 	v.history.h.Note(old)
 	waitFor(t, func() bool { return len(historyOf(t, ctl, signin.Query{})) == 4 })
 
@@ -165,7 +165,7 @@ func TestStage36a_CopySignins(t *testing.T) {
 	if len(rows) != 4 { // what stands before the head, the head and two entries
 		t.Errorf("rows: %d\n%s", len(rows), got)
 	}
-	for _, want := range []string{"kept for 90 days", "Signed in</td><td>2 times", "Failed sign-in</td><td>Wrong password", "127.0.0.1"} {
+	for _, want := range []string{"kept for 1 year", "Signed in</td><td>2 times", "Failed sign-in</td><td>Wrong password", "127.0.0.1"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in\n%s", want, got)
 		}
@@ -180,6 +180,52 @@ func TestStage36a_CopySignins(t *testing.T) {
 	}
 	if got := form(); !strings.Contains(got, "The sign-in history is not kept.") || strings.Contains(got, "<table") {
 		t.Errorf("without a history:\n%s", got)
+	}
+}
+
+// TestCopyEvents is TESTING.md 611 on a real core: the copy of data holds the
+// events about the person, equal ones of a day as one line, and neither the
+// events of another person nor the administrator and the address of an
+// event.
+func TestCopyEvents(t *testing.T) {
+	s := startStage35cWith(t, nil, replicaApp, "")
+	r := s.r
+	keys := map[string]string{}
+	for _, name := range []string{"alice.adams", "bob.brown"} {
+		ca, err := r.d.findCopyAccount(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys[name] = ca.acct.Key()
+	}
+	v := r.d.state.vault
+	at := time.Now().UTC().AddDate(0, 0, -3).Truncate(24 * time.Hour)
+	note := func(kind, who string, hour int, data map[string]any) {
+		v.history.h.Note(events.Record{Event: kind, Account: who, Key: keys[who], Profile: "app", ClientIP: "192.0.2.61", Time: at.Add(time.Duration(hour) * time.Hour), Data: data})
+	}
+	note(events.PasswordChanged, "alice.adams", 12, map[string]any{"by": "carol.clark"})
+	note(events.PasswordChanged, "alice.adams", 13, map[string]any{"by": "carol.clark"})
+	note(events.TOTPReset, "alice.adams", 12, map[string]any{"by": "carol.clark"})
+	note(events.TOTPReset, "bob.brown", 12, map[string]any{"by": "carol.clark"})
+	d, err := r.d.copyData(t.Context(), v, &privacy.Request{Key: keys["alice.adams"], Account: "alice.adams"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, e := range d.Events {
+		got[e.Kind] += e.Count
+	}
+	if len(d.Events) != 2 || got[events.PasswordChanged] != 2 || got[events.TOTPReset] != 1 {
+		t.Errorf("events of the copy: %+v", d.Events)
+	}
+	raw, err := json.Marshal(d.Events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, not := range []string{"carol", "192.0.2.61", "bob"} {
+		if strings.Contains(string(raw), not) {
+			t.Errorf("%q in the events of the copy: %s", not, raw)
+		}
 	}
 }
 
@@ -238,7 +284,7 @@ func TestCopySignins_Joined(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("entries:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if d.SigninDays != 90 || d.SigninsCut {
+	if d.SigninDays != 365 || d.SigninsCut {
 		t.Errorf("days %d, cut %v", d.SigninDays, d.SigninsCut)
 	}
 }

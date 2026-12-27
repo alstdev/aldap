@@ -74,14 +74,18 @@ func newStoreKeys(t *testing.T) *storeKeys {
 	return k
 }
 
+// stdoutTOML writes the events to the standard output, which is off by
+// default with [store]: many tests read them there.
+const stdoutTOML = "\n[events.stdout]\nenabled = true\n"
+
 // fileTOML is [store] with both halves in files.
 func (k *storeKeys) fileTOML() string {
-	return fmt.Sprintf("\n[store]\ndir = %q\n[store.key]\nhalf1_file = %q\nhalf2_file = %q\n", k.dir, k.half1, k.half2)
+	return stdoutTOML + fmt.Sprintf("\n[store]\ndir = %q\n[store.key]\nhalf1_file = %q\nhalf2_file = %q\n", k.dir, k.half1, k.half2)
 }
 
 // keyholderTOML is [store] with the second half in a Keyholder.
 func (k *storeKeys) keyholderTOML(srv *khtest.Server, timeout string) string {
-	return fmt.Sprintf("\n[store]\ndir = %q\n[store.key]\nhalf1_file = %q\n[store.key.keyholder]\nurl = %q\nid = \"slot-01\"\nkey_file = %q\nfingerprint = %q\ntimeout = %q\n",
+	return stdoutTOML + fmt.Sprintf("\n[store]\ndir = %q\n[store.key]\nhalf1_file = %q\n[store.key.keyholder]\nurl = %q\nid = \"slot-01\"\nkey_file = %q\nfingerprint = %q\ntimeout = %q\n",
 		k.dir, k.half1, srv.URL(), k.khKey, srv.FingerprintHex(), timeout)
 }
 

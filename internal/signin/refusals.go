@@ -1,8 +1,12 @@
 package signin
 
-// This file: what bounds the refused sign-ins in the history (SPEC §38.5).
-// Anyone who reaches an address of the server can be refused as often as
-// they like, and every record stays for privacy.signin_history_days.
+// This file: what bounds the records of an hour (SPEC §38.5, §47.6). Anyone
+// who reaches an address of the server can be refused as often as they like,
+// and every record stays for privacy.signin_history_days. So every class of
+// events has a bound of its own: the refusals before anything looks at the
+// password take no room of the wrong passwords, and the wrong passwords for
+// names nobody has take none of those for the accounts there are. What is
+// above a bound is one record of the hour with its count.
 
 import (
 	"time"
@@ -16,67 +20,172 @@ const (
 	// one application and from one address, have a record of their own in an
 	// hour. The refusals of the other names are one record without a name.
 	maxNames = 100
-	// maxRefused bounds the new records of refusals of an hour,
-	// maxRefusedFrom those from one address, maxLocks those of locks and
-	// their removal. What is above is counted as lost.
+	// maxRefused bounds the new records of an hour of the refusals before
+	// the password is looked at, maxRefusedFrom those from one address,
+	// maxLocks those of locks and their removal.
 	maxRefused     = 5000
 	maxRefusedFrom = 1000
 	maxLocks       = 5000
+	// maxWrong bounds the wrong passwords of an hour for names no copy of
+	// the directory knows, maxWrongFrom those from one address.
+	maxWrong     = 10000
+	maxWrongFrom = 2000
+	// maxWrongKnown bounds the wrong passwords of an hour for the accounts
+	// there are, maxWrongOf those for one: an application signs everybody
+	// in from its own address, so the address has no bound here.
+	maxWrongKnown = 20000
+	maxWrongOf    = 200
+	// maxJoined bounds the records of successful sign-ins of an hour.
+	maxJoined = 100000
+	// maxEach bounds the records of an hour of any other kind, maxOutside
+	// those of a kind that anyone who reaches an address of the server can
+	// cause.
+	maxEach    = 5000
+	maxOutside = 1000
 	// maxName bounds the bytes of a name in the JSON of a record: a control
 	// character takes six.
 	maxName = 512
 )
+
+// outside are the kinds anyone who reaches an address of the server can
+// cause, but for the sign-ins.
+var outside = map[string]bool{events.RateLimited: true, events.Tarpit: true, events.OpDenied: true, events.Recon: true, events.Anomaly: true,
+	events.Honeytoken: true, events.AttackStart: true, events.AttackSummary: true, events.AttackEnd: true, events.APIDenied: true}
 
 // limited are the reasons the limits refuse a bind for before anything
 // looks at the password (SPEC §3.4).
 var limited = map[string]bool{ratelimit.ReasonIPLocked: true, ratelimit.ReasonAccountLocked: true, ratelimit.ReasonNegativeCache: true,
 	ratelimit.ReasonLockdown: true, ratelimit.ReasonRateLimited: true}
 
+// taken counts the new records of a class in the hour: all of them, and
+// those of one address or account. It has an entry of its own only for a
+// record that was taken, so all addresses together have one bound.
+type taken struct {
+	n  int
+	by map[string]int
+	// told: the log says that the class is full.
+	told bool
+}
+
+// room takes one more record of who unless the class has limit of them, or
+// each of who (0: who has no bound of its own).
+func (t *taken) room(limit int, who string, each int) bool {
+	if t.n >= limit || each > 0 && t.by[who] >= each {
+		return false
+	}
+	t.n++
+	if each > 0 {
+		if t.by == nil {
+			t.by = map[string]int{}
+		}
+		t.by[who]++
+	}
+	return true
+}
+
+// class is the class of a kind with the counters of the hour; the caller
+// holds mu.
+func (h *History) class(name string) *taken {
+	t := h.taken[name]
+	if t == nil {
+		t = &taken{}
+		h.taken[name] = t
+	}
+	return t
+}
+
+// Classes of the sign-ins; every other kind is a class of its own.
+const (
+	classJoined  = "joined"
+	classRefused = "refused"
+	classUnknown = "wrong"
+	classKnown   = "wrong_known"
+	classLocks   = "locks"
+)
+
+// room reports whether the hour takes the new record r and counts it. The
+// caller holds mu.
+func (h *History) room(r *events.Record) bool {
+	class, limit, who, each := r.Event, maxEach, "", 0
+	switch ResultOf(r.Event) {
+	case ResultOK:
+		class, limit = classJoined, maxJoined
+	case ResultBlocked:
+		class, limit, who, each = classRefused, maxRefused, r.ClientIP, maxRefusedFrom
+	case ResultFail:
+		if class, limit, who, each = classUnknown, maxWrong, r.ClientIP, maxWrongFrom; r.Key != "" {
+			class, limit, who, each = classKnown, maxWrongKnown, r.Key, maxWrongOf
+		}
+	case ResultLock, ResultUnlock:
+		class, limit = classLocks, maxLocks
+	default:
+		if outside[r.Event] {
+			limit = maxOutside
+		}
+	}
+	t := h.class(class)
+	if t.room(limit, who, each) {
+		if named(r) {
+			t.by[namesKey(r)]++
+		}
+		return true
+	}
+	if !t.told {
+		t.told = true
+		h.log.Warn("events in the store: more of one kind in an hour than it keeps; the others are only counted", "kind", class, "hour", h.hour.Format(time.RFC3339), "limit", limit)
+	}
+	return false
+}
+
 // joins returns what joins r with other records of the hour; empty for a
 // record of its own, such as every wrong password. It takes the name out of
 // a refusal that joins those of the other names. The caller holds mu.
 func (h *History) joins(r *events.Record) string {
-	switch {
-	case ResultOf(r.Event) == ResultOK:
+	switch res := ResultOf(r.Event); {
+	case res == ResultOK:
 		return joinKey(r)
-	case r.Event != events.BindBlocked || !limited[r.Reason]:
+	case res == "":
+		if r.Data[DataCount] != nil || r.Data[DataLast] != nil {
+			return "" // it counts something itself
+		}
+		return h.again(joinKey(r))
+	case !named(r):
 		return ""
 	}
-	named := joinKey(r)
-	if _, ok := h.joined[named]; ok {
-		return named
-	}
-	o := *r
-	o.Account, o.AccountHash, o.Key = "", "", ""
-	names := "names\x00" + joinKey(&o)
-	if h.taken[names] < maxNames {
-		h.taken[names]++
-		return named
+	key := joinKey(r)
+	if _, ok := h.joined[key]; ok || h.class(classRefused).by[namesKey(r)] < maxNames {
+		return key
 	}
 	r.Account, r.AccountHash, r.Key = "", "", ""
 	r.Data[DataOthers] = true
 	return joinKey(r)
 }
 
-// room reports whether the hour takes the new record r of a refusal or a
-// lock, and counts it. The caller holds mu.
-func (h *History) room(r *events.Record) bool {
-	switch ResultOf(r.Event) {
-	case ResultFail, ResultBlocked:
-		from := "from\x00" + r.ClientIP
-		if h.taken["refused"] >= maxRefused || h.taken[from] >= maxRefusedFrom {
-			if h.taken["full"]++; h.taken["full"] == 1 {
-				h.log.Warn("sign-in history: more refused sign-ins in an hour than it keeps; the others are only counted", "hour", h.hour.Format(time.RFC3339), "limit", maxRefused, "limit_per_address", maxRefusedFrom)
-			}
-			return false
-		}
-		h.taken["refused"]++
-		h.taken[from]++
-	case ResultLock, ResultUnlock:
-		if h.taken["locks"] >= maxLocks {
-			return false
-		}
-		h.taken["locks"]++
+// named reports a refusal of the limits that has a name of its own.
+func named(r *events.Record) bool {
+	return r.Event == events.BindBlocked && limited[r.Reason] && r.Data[DataOthers] == nil
+}
+
+// namesKey is what the names of maxNames have in common.
+func namesKey(r *events.Record) string {
+	o := *r
+	o.Account, o.AccountHash, o.Key = "", "", ""
+	return "names\x00" + joinKey(&o)
+}
+
+// again is key when an event with it came in this hour already: the first
+// one is a record of its own, which has its link at once, and those like it
+// are one more record. The caller holds mu.
+func (h *History) again(key string) string {
+	if h.seen[key] {
+		return key
 	}
-	return true
+	return ""
+}
+
+// over is the record that counts the events of a kind above its bound, with
+// what joins them. It names nobody.
+func over(r *events.Record) (*events.Record, string) {
+	o := &events.Record{Schema: r.Schema, TS: r.TS, ID: r.ID, Event: r.Event, Level: r.Level, Host: r.Host, Time: r.Time, Data: map[string]any{DataOthers: true}}
+	return o, "over\x00" + r.Event
 }

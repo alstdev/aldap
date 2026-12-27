@@ -27,6 +27,7 @@ import (
 	// the pages show times in the zone of the TZ variable.
 	_ "time/tzdata"
 
+	"aldap/internal/applog"
 	"aldap/internal/ciphers"
 	"aldap/internal/egress"
 	"aldap/internal/secret"
@@ -177,7 +178,7 @@ func serve(ctx context.Context, role role, args, environ []string, stderr io.Wri
 	if !ok {
 		return 2
 	}
-	log := slog.New(slog.NewJSONHandler(stderr, nil))
+	log := applog.New(stderr, applog.Settings{JSON: true}, nil).Logger()
 	token, warns, err := secret.Default.Resolve(cfg.TokenSource())
 	for _, w := range warns {
 		log.Warn("token of the web client", "warning", w.Msg)

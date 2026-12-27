@@ -259,7 +259,7 @@ hash_accounts = false
 include       = []                 # empty = all
 exclude       = []
 
-[events.stdout]
+[events.stdout]                    # names of people and addresses of clients; with [store] the default is false
 enabled = true
 format  = "json"
 

@@ -348,6 +348,10 @@ func (c *Client) send(ctx context.Context, hc *http.Client, who Caller, method, 
 		*raw = data
 		return nil
 	}
+	if list, ok := out.(*EventList); ok {
+		list.Source = resp.Header.Get(eventsSourceHeader)
+		out = &list.Records
+	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if c.strict {
 		dec.DisallowUnknownFields()

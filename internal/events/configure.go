@@ -24,6 +24,9 @@ type ConfigureOptions struct {
 	UserAgent string
 	// Logger receives warnings about secret files (nil: discarded).
 	Logger *slog.Logger
+	// FileDays is the term of [events.file] (FileSink.KeepDays); nil: the
+	// files go by their size alone.
+	FileDays func() int
 }
 
 // maxSaltFile bounds the file of the salt.
@@ -177,6 +180,7 @@ func buildSinks(cfg config.Events, o ConfigureOptions, cur *FileSink) (specs []S
 		} else if file, err = NewFileSink(cfg.File.Path, cfg.File.MaxSizeMB, cfg.File.MaxFiles, cfg.File.Compress); err != nil {
 			return nil, nil, err
 		}
+		file.KeepDays(o.FileDays)
 	}
 	specs, err = sinksOf(cfg, o, file)
 	if err != nil && file != nil {

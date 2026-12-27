@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"aldap/internal/api"
+	"aldap/internal/applog"
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/ids"
@@ -44,6 +45,8 @@ const sweepInterval = time.Second
 // the rate-limit tables and the detector state. serve creates one per
 // process; tests may pass their own through daemonOptions.
 type runtimeState struct {
+	// log is the log of the process; its settings follow a reload.
+	log          *applog.Log
 	bus          *events.Bus
 	limiter      *ratelimit.Limiter
 	ids          *ids.Engine
@@ -105,13 +108,14 @@ func (r *runtimeState) ipLimiter(profile string) *listener.IPLimiter {
 const notifyQueue = 4096
 
 // newRuntimeState builds the process-wide state from the first configuration.
-func newRuntimeState(cfg *config.Config, log *slog.Logger, host string, secrets secret.Resolver) (*runtimeState, error) {
+func newRuntimeState(cfg *config.Config, root *applog.Log, host string, secrets secret.Resolver) (*runtimeState, error) {
+	log := root.Logger()
 	m := metrics.New(version, commit, date)
 	bus, err := events.BusFromConfig(cfg.Events, events.Options{Host: host, Logger: log, Metrics: m})
 	if err != nil {
 		return nil, err
 	}
-	rs := &runtimeState{bus: bus, metrics: m, global: listener.NewLimiter(0), perIP: map[string]*listener.IPLimiter{}, clientBinds: newClientBindLog(time.Now())}
+	rs := &runtimeState{log: root, bus: bus, metrics: m, global: listener.NewLimiter(0), perIP: map[string]*listener.IPLimiter{}, clientBinds: newClientBindLog(time.Now())}
 	rs.tech = newTechAddrs(rs, log)
 	rs.clientBinds.tech = rs.tech
 	rs.limiter = ratelimit.New(ratelimit.Options{Events: rs, Logger: log, Metrics: m})
@@ -129,7 +133,12 @@ func newRuntimeState(cfg *config.Config, log *slog.Logger, host string, secrets 
 		end := rs.endWebSessions
 		rs.vault.endWeb.Store(&end)
 		rs.tech.open(rs.vault.st)
-		rs.vault.openSignins(bus)
+		rs.vault.openSignins(bus, func(profile, name string) string {
+			if keyOf := rs.keyOf.Load(); keyOf != nil {
+				return (*keyOf)(profile, name)
+			}
+			return ""
+		})
 		rs.vault.openValues()
 	}
 	rs.seals = newSealState(rs.vault, bus, rs, log, cfg.Privacy.SealDir)
@@ -279,11 +288,17 @@ type servedProfile struct {
 	lcfg listener.Config
 }
 
-// newLogger builds the process logger from [server]; sys, when set, also
-// receives warnings and errors.
-func newLogger(s config.Server, out io.Writer, sys systemLogger) *slog.Logger {
+// newLog is the log of the process with the settings of cfg; sys, when set,
+// also receives warnings and errors.
+func newLog(cfg *config.Config, out io.Writer, sys systemLogger) *applog.Log {
+	return applog.New(out, logSettings(cfg), func(h slog.Handler) slog.Handler { return withSystemLog(h, sys) })
+}
+
+// logSettings are the settings of the log in force with cfg. With a store
+// the events are kept there, and the log names nobody (SPEC §47.6).
+func logSettings(cfg *config.Config) applog.Settings {
 	lvl := slog.LevelInfo
-	switch s.LogLevel {
+	switch cfg.Server.LogLevel {
 	case "debug":
 		lvl = slog.LevelDebug
 	case "warn":
@@ -291,12 +306,16 @@ func newLogger(s config.Server, out io.Writer, sys systemLogger) *slog.Logger {
 	case "error":
 		lvl = slog.LevelError
 	}
-	ho := &slog.HandlerOptions{Level: lvl}
-	var h slog.Handler = slog.NewTextHandler(out, ho)
-	if s.LogFormat == "json" {
-		h = slog.NewJSONHandler(out, ho)
+	return applog.Settings{Level: lvl, JSON: cfg.Server.LogFormat == "json", People: !cfg.Store.Enabled()}
+}
+
+// rootLog is the one log of the process: a reload changes its settings
+// (adopt).
+func rootLog(cfg *config.Config, o daemonOptions) *applog.Log {
+	if o.State != nil {
+		return o.State.log
 	}
-	return slog.New(withSystemLog(h, sys))
+	return newLog(cfg, o.LogOut, o.SystemLog)
 }
 
 // buildDaemon validates cfg (strict files) and constructs every component
@@ -310,7 +329,8 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 	if !rep.OK() {
 		return nil, fmt.Errorf("configuration invalid:\n%s", rep.Error())
 	}
-	log := newLogger(cfg.Server, o.LogOut, o.SystemLog)
+	root := rootLog(cfg, o)
+	log := root.Logger()
 	if msg := platformWarning(hostOS); msg != "" && o.State == nil {
 		log.Warn(msg)
 	}
@@ -325,7 +345,7 @@ func buildDaemon(cfg *config.Config, o daemonOptions) (d *daemon, err error) {
 	}
 	state := o.State
 	if state == nil {
-		if state, err = newRuntimeState(cfg, log, host, o.Secrets); err != nil {
+		if state, err = newRuntimeState(cfg, root, host, o.Secrets); err != nil {
 			return nil, err
 		}
 		defer func() {
@@ -381,7 +401,11 @@ func (d *daemon) prepare() (err error) {
 	if d.apiAuth, d.webAuth, err = prepareAuth(d.cfg, d.opts); err != nil {
 		return err
 	}
-	if d.sinks, err = d.state.bus.Prepare(d.cfg.Events, events.ConfigureOptions{Stdout: d.opts.EventsOut, Secrets: d.opts.Secrets, UserAgent: "aldap/" + version, Logger: d.log}); err != nil {
+	o := events.ConfigureOptions{Stdout: d.opts.EventsOut, Secrets: d.opts.Secrets, UserAgent: "aldap/" + version, Logger: d.log}
+	if v := d.state.vault; v != nil {
+		o.FileDays = v.signinDays
+	}
+	if d.sinks, err = d.state.bus.Prepare(d.cfg.Events, o); err != nil {
 		return err
 	}
 	if d.channels, err = d.state.notify.Prepare(d.cfg.Notify); err != nil {
@@ -401,11 +425,13 @@ func (d *daemon) discard() {
 	d.channels.Discard()
 }
 
-// adopt gives what the generations share the settings of this one: the
+// adopt gives what the generations share the settings of this one, with
+// the values of the console: the level and the form of the log, the
 // thresholds of the attack detectors, the receivers of events and the
 // channels of notifications. A reload does it once the new generation has
 // the listeners, so a refused configuration changes none of them.
 func (d *daemon) adopt() error {
+	d.state.log.Set(logSettings(d.cfg))
 	d.state.ids.Reconfigure(d.cfg.Intrusion)
 	d.state.lockdownAuto.Store(d.cfg.Ratelimit.Lockdown.Auto)
 	d.state.bus.Apply(d.sinks)

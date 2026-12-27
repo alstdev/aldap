@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.116.0]
+- **Before the update, run `aldap check` of the new version on the settings in force.**
+- **With `[store]` every event of the page «Events» is kept in the store and stays after a restart**: sign-ins, refusals, locks, changes of passwords and 2FA, attacks, actions of administrators, changes of settings, events of the server. `aldapctl events` and `GET /v1/events` without `after` read the same records. The copy of data of a person holds the events about the person; an anonymisation takes the names out of them.
+- **The term of the events and of the sign-in history is 365 days by default** (`privacy.signin_history_days`, 90 before). A value that is set does not change. A shorter term is a weaker setting: «Overview», «Compliance» and `aldap check` name it.
+- **With `[store]` the events are no longer written to the standard output by default** (`[events.stdout]`): the log of a container has no names of people, no DNs of theirs and no addresses of clients. The log of `aldap-web` has no addresses of browsers.
+- **`[events.file]` with `[store]` is a file for every day**, deleted after the same term; `max_size_mb` and `max_files` stay the upper bound.
+- **Every class of events has a bound of its own for an hour**, so refusals never hide a wrong password; what is above a bound is one record with its count. The queues of the receivers are bounded in bytes too.
+- The level and the form of the log set in the console are in force from the start on and without a restart.
+- Without a receiver of events (`[events.syslog]`, `[[events.webhook]]`) «Overview», «Compliance» and `aldap check` warn: no copy of the logs is on another system.
+- **What to check during the update:**
+  - a system that reads the events from the output of the container gets none after the update: set `[events.stdout] enabled = true`, or better `[events.syslog]` with `network = "tls"` or a webhook;
+  - whoever relies on 90 days sets `privacy.signin_history_days = 90`; then make the notice agree with the term in force;
+  - look at the free space of the volume of the store: the events of a year take more of it than the sign-ins of 90 days;
+  - a filter of the log of the server by a name or an address finds nothing: look for them in «Events» or with `aldapctl events`; `conn_id` joins a line of the log with its event;
+  - `aldapctl log verify` of files of events taken from the server needs the new version: the first line of a file may have `chain.old`.
+- `proxy` without `[store]` does not change.
+
 ## [0.115.0]
 - **Before the update, run `aldap check` of the new version on the settings in force.**
 - **The records of a person of one generic directory never open anything for a person of another one**, also after the values of `id_attribute` differ again, after the owner of the records left the directory, and while the copy of the other directory is not read. Records whose owner has another key now, or left, go to nobody; an Insigno block and a lock for inactivity stay with their person.

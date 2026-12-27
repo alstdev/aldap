@@ -14,12 +14,17 @@ import (
 // closeGrace is how long a sink has to notice that its time is over.
 const closeGrace = time.Second
 
-// runner feeds one sink from a bounded queue.
+// runner feeds one sink from a queue bounded in records and in bytes.
 type runner struct {
-	o       SinkOptions
-	sink    RecordSink
-	kinds   map[string]bool
-	ch      chan Record
+	o     SinkOptions
+	sink  RecordSink
+	kinds map[string]bool
+	ch    chan Record
+	// bytes is what the queued records take in memory, most its bound;
+	// freed tells a producer that waits that a record left the queue.
+	bytes   atomic.Int64
+	most    int64
+	freed   chan struct{}
 	dropped atomic.Uint64
 	log     *slog.Logger
 	// ctx ends when the sink may take no more time: a write in progress
@@ -51,7 +56,7 @@ func newRunner(sink RecordSink, o SinkOptions, log *slog.Logger, m *metrics.Metr
 	if o.OnOverflow == "" {
 		o.OnOverflow = "drop_oldest"
 	}
-	r := &runner{o: o, sink: sink, kinds: set(o.Kinds), ch: make(chan Record, o.QueueSize), log: log.With("sink", o.Name), done: make(chan struct{}), ending: ending, m: m}
+	r := &runner{o: o, sink: sink, kinds: set(o.Kinds), ch: make(chan Record, o.QueueSize), most: int64(RoomOf(o.QueueSize)), freed: make(chan struct{}, 1), log: log.With("sink", o.Name), done: make(chan struct{}), ending: ending, m: m}
 	r.ctx, r.cancel = context.WithCancel(context.Background())
 	go r.loop()
 	return r
@@ -70,17 +75,13 @@ func (r *runner) offer(rec Record) {
 	if r.o.OnOverflow == "block" && r.block(rec) {
 		return
 	}
-	for {
-		select {
-		case r.ch <- rec:
-			return
-		default:
-		}
+	for !r.put(rec) {
 		// Full: drop the oldest pending record and retry. A barrier is no
 		// record: what stood before it has left the queue by now, so it
 		// is due after the next write.
 		select {
 		case old := <-r.ch:
+			r.left(&old)
 			if old.flush != nil {
 				r.mark(old.flush)
 			} else {
@@ -91,21 +92,49 @@ func (r *runner) offer(rec Record) {
 	}
 }
 
-// block waits for room in the queue; false when there is none and the
-// process stops or the sink is out of time.
-func (r *runner) block(rec Record) bool {
+// put queues rec when there is room for it; a record alone always has room.
+func (r *runner) put(rec Record) bool {
+	size := int64(rec.size)
+	if now := r.bytes.Add(size); now > r.most && now > size {
+		r.bytes.Add(-size)
+		return false
+	}
 	select {
 	case r.ch <- rec:
 		return true
 	default:
+		r.bytes.Add(-size)
+		return false
 	}
+}
+
+// left counts a record that left the queue.
+func (r *runner) left(rec *Record) {
+	r.bytes.Add(-int64(rec.size))
 	select {
-	case r.ch <- rec:
-		return true
-	case <-r.ending:
-	case <-r.ctx.Done():
+	case r.freed <- struct{}{}:
+	default:
 	}
-	return false
+}
+
+// block waits for room in the queue; false when there is none and the
+// process stops or the sink is out of time.
+func (r *runner) block(rec Record) bool {
+	for !r.put(rec) {
+		select {
+		case <-r.freed:
+		case <-r.ending:
+			return false
+		case <-r.ctx.Done():
+			return false
+		}
+	}
+	// There may be room for another producer that waits.
+	select {
+	case r.freed <- struct{}{}:
+	default:
+	}
+	return true
 }
 
 func (r *runner) mark(c chan struct{}) {
@@ -155,6 +184,7 @@ func (r *runner) deliver() (late int) {
 	}
 	// take adds a queued record to the batch; false once the queue ended.
 	take := func(rec Record, ok bool) bool {
+		r.left(&rec)
 		switch {
 		case !ok:
 			flush()

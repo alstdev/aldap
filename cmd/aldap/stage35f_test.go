@@ -17,7 +17,6 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/privacy"
 	"aldap/internal/signin"
-	"aldap/internal/store"
 	"aldap/internal/webapi"
 )
 
@@ -118,8 +117,8 @@ func TestStage35f_ConsolePages(t *testing.T) {
 		if err := v.history.h.Flush(); err != nil {
 			return false
 		}
-		keys, err := v.st.Keys(store.BucketSigninHistory)
-		return err == nil && len(keys) >= 2
+		recs, err := v.history.h.Find(signin.Query{Limit: 10})
+		return err == nil && len(recs) >= 2
 	})
 
 	page := p.must("sign-ins", p.do(http.MethodGet, "/events?show=sign-ins&account="+tRescueUser, nil), http.StatusOK)

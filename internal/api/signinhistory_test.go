@@ -100,7 +100,7 @@ func TestEvents_SigninQuery(t *testing.T) {
 
 	// The records of the buffer without a selection keep their meaning.
 	w = e.do("GET", "/v1/events?after=0&types=lockdown", tokEvents, "")
-	if got := decode[[]events.Record](t, w); len(got) != 1 || w.Header().Get(EventsSourceHeader) != "" {
+	if got := decode[[]events.Record](t, w); len(got) != 1 || w.Header().Get(EventsSourceHeader) != EventsFromBuffer {
 		t.Errorf("the buffer after a number: %d records, source %q", len(got), w.Header().Get(EventsSourceHeader))
 	}
 
@@ -115,6 +115,58 @@ func TestEvents_SigninQuery(t *testing.T) {
 	e.s.o.SigninHistory = nil
 	if w := e.do("GET", "/v1/events?account=bob.brown", tokEvents, ""); w.Header().Get(EventsSourceHeader) != EventsFromBuffer || len(decode[[]events.Record](t, w)) != 1 {
 		t.Errorf("no history: %q", w.Header().Get(EventsSourceHeader))
+	}
+}
+
+// TestEvents_Newest: without after the newest events come from the store,
+// those the memory holds too with their numbers; after a number, for a
+// diagnostic file, for a kind that is not kept and without the store the
+// memory answers.
+func TestEvents_Newest(t *testing.T) {
+	e := newEnv(t, nil)
+	f := &fakeSignins{kept: true}
+	e.s.o.SigninHistory = f
+	for _, k := range []string{events.Startup, events.Search, events.UpstreamDown} {
+		e.bus.Emit(events.Event{Event: k})
+	}
+	var live events.Record
+	e.bus.Each(0, func(r events.Record) bool { live = r; return true })
+	f.recs = []events.Record{{ID: "before-the-restart", Event: events.Startup}, {ID: live.ID, Event: live.Event}}
+	get := func(q string) ([]events.Record, string) {
+		t.Helper()
+		f.found = nil
+		w := e.do("GET", "/v1/events"+q, tokEvents, "")
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", q, w.Code, w.Body.String())
+		}
+		return decode[[]events.Record](t, w), w.Header().Get(EventsSourceHeader)
+	}
+	if got, source := get("?limit=7"); source != EventsFromHistory || len(got) != 2 || got[0].Seq != 0 || got[1].Seq != live.Seq || live.Seq != 3 {
+		t.Errorf("the newest: %+v from %q", got, source)
+	}
+	if q := f.found[0]; !q.All || q.Limit != 7 || len(q.Types) != 0 {
+		t.Errorf("the selection: %+v", q)
+	}
+	if _, source := get("?types=startup,lock"); source != EventsFromHistory || f.found[0].All || !slices.Equal(f.found[0].Types, []string{"lock", "startup"}) {
+		t.Errorf("of two kinds: %+v from %q", f.found, source)
+	}
+	for q, want := range map[string]int{"?after=0": 3, "?after=2": 1, "?types=search": 1, "?types=search,startup": 2, "?bundle=true": 3} {
+		if got, source := get(q); source != EventsFromBuffer || len(got) != want || len(f.found) != 0 {
+			t.Errorf("%s: %d records from %q", q, len(got), source)
+		}
+	}
+	f.kept = false
+	if got, source := get(""); source != EventsFromBuffer || len(got) != 3 {
+		t.Errorf("a locked store: %d records from %q", len(got), source)
+	}
+	f.err = errors.Join(ErrUnavailable)
+	if w := e.do("GET", "/v1/events", tokEvents, ""); w.Code != http.StatusServiceUnavailable {
+		t.Errorf("an error of the store: %d", w.Code)
+	}
+	// A selection by time of the kinds that are no sign-ins.
+	f.err, f.kept, f.found = nil, true, nil
+	if w := e.do("GET", "/v1/events?since=24h&types=startup", tokEvents, ""); w.Code != http.StatusOK || len(f.found) != 1 || !slices.Equal(f.found[0].Types, []string{"startup"}) {
+		t.Errorf("by time: %d, %+v", w.Code, f.found)
 	}
 }
 
@@ -138,7 +190,9 @@ func TestEvents_SigninQueryRefused(t *testing.T) {
 		{"account=" + strings.Repeat("a", 257), "account is too long"},
 		{"app=" + strings.Repeat("a", 257), "app is too long"},
 		{"account=alice&after=3", "does not go with"},
-		{"account=alice&types=search", "types of a selection"},
+		{"account=alice&types=search", "search is not kept"},
+		{"since=1h&types=nothing", "there is no event"},
+		{"result=ok&types=lock,startup", "result goes with"},
 		{"after=x", "after must be"},
 	} {
 		w := e.do("GET", "/v1/events?"+tt.q, tokEvents, "")

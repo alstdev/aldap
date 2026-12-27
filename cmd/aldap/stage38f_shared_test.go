@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,7 +43,7 @@ func TestStage38f_SharedKeys_WithoutCopy(t *testing.T) {
 	a = petro()
 	s.mark("two", &a)
 	clk.add(20 * time.Hour)
-	if told := s.alerts(); len(told) != 1 || told[0].Object != "ad, two" || told[0].Reason != api.RecordsTwoDirectories || told[0].Accounts != 1 || !told[0].Since.Equal(since) {
+	if told := s.alerts(); len(told) != 1 || told[0].Object != "ad, two" || told[0].Reason != api.RecordsTwoDirectories || told[0].Accounts != 1 || !told[0].Since.Equal(since) || !slices.Equal(told[0].Names, []string{"petro.new"}) {
 		t.Errorf("alerts: %+v", told)
 	}
 	clk.add(5 * time.Hour)

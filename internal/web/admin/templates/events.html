@@ -8,7 +8,8 @@
 <span class="muted">{{if .Signin}}{{.T "events.signins.lead"}}{{else}}{{.T "events.lead"}}{{end}}</span>
 </div>
 {{template "pills" (.Pills (.T "users.show") .Filters)}}
-{{with .Signin}}<form class="tools" method="get" action="/events" role="search">
+{{if .Buffer}}<div class="alert alert-warn" role="status">{{template "icon-warning"}}<span>{{.T "events.buffer"}}</span></div>
+{{end}}{{with .Signin}}<form class="tools" method="get" action="/events" role="search">
 <input type="hidden" name="show" value="sign-ins">
 <div class="field">
 <label for="sf-account">{{$.T "events.signins.account"}}</label>

@@ -84,7 +84,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `GET/POST /v1/locks`, `DELETE /v1/locks/{target}/{key}` | `ratelimit.Limiter` (`source = api`, optional `reason`) |
 | `POST /v1/lockdown` | `Limiter.SetLockdown(…, "api")` |
 | `GET /v1/indicators` | `ids.Engine.Indicators` + active locks |
-| `GET /v1/events` | `Bus.Since(after)`, then `types` filter and `limit` (≤ 10000); a selection of sign-ins from `signin.History.Find` or `signin.Recent` |
+| `GET /v1/events` | with `after`: `Bus.Since(after)`, then `types` filter and `limit` (≤ 10000); without it the newest events from `signin.History.Find`, or the buffer from its start; a selection of sign-ins from `signin.History.Find` or `signin.Recent` |
 | `GET /v1/events/stream` | `Bus.Subscribe` + `Bus.Since(Last-Event-ID)` |
 | `GET/PUT /v1/config`, `POST /v1/reload` | the configuration file and the serve loop |
 | `POST /v1/profiles/{name}/test` | `vdir.Directory.Test` (same pipeline as `aldap check --as-client`) |
@@ -420,7 +420,13 @@ data is in `vault.db` (buckets `privacy`, `notice_acks`, `privacy_log`, `data_re
 ### Events and SSE
 
 `GET /v1/events?after=<seq>&limit=1000&types=a,b` returns the records with `seq > after` from the ring
-buffer (`[events].buffer_size`). With `bundle=true` the records are for a diagnostic file: everybody
+buffer (`[events].buffer_size`). Without `after` the answer holds the newest `limit` events, oldest
+first, from the store, so a restart changes nothing in it; the events of one hour joined in one record
+carry `data.count` and `data.last`. A record that is in the buffer too has its `seq`, so a client goes on
+with `after`; an older one has `0`. Without `[store]`, while the store is locked, with
+`privacy.signin_history_days = 0`, with `bundle=true` and when `types` names a kind that is not kept
+(`search`, `session_summary`, `shadow_diff`) the answer is the buffer from its start. The header `ALDAP-Events-Source` says
+`history` or `buffer`. With `bundle=true` the records are for a diagnostic file: everybody
 they are about or name, by a hash with `hash_accounts` too, gets an entry `export` of the log of
 actions with personal data first, and without those entries the answer is `503 unavailable`; not with
 a selection of sign-ins.

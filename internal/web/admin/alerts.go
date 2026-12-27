@@ -6,10 +6,12 @@ package admin
 // to tell.
 
 import (
+	"cmp"
 	"math"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"aldap/internal/web/core"
@@ -199,7 +201,7 @@ func (h *Handler) alertDetail(r *http.Request, p *overviewPage, ov core.Overview
 		}
 	case core.AlertRecords, core.AlertNames:
 		if key := countReasons[a.Cause][a.Reason]; key != "" {
-			v.Text = p.T(key, "accounts", a.Object, "directory", a.Object, "group", a.Object, "names", a.Object, "count", strconv.Itoa(a.Accounts))
+			v.Text = p.T(key, "accounts", a.Object, "directory", a.Object, "group", a.Object, "names", cmp.Or(strings.Join(a.Names, ", "), a.Object), "count", strconv.Itoa(a.Accounts))
 		}
 	case core.AlertTerms:
 		p.termDetail(a, v)

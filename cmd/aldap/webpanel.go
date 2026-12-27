@@ -23,6 +23,7 @@ import (
 	"aldap/internal/events"
 	"aldap/internal/privacy"
 	"aldap/internal/ratelimit"
+	"aldap/internal/signin"
 	"aldap/internal/vault"
 	"aldap/internal/vdir"
 	"aldap/internal/webapi"
@@ -86,7 +87,7 @@ func (c *controller) Overview(context.Context) (webapi.Overview, error) {
 		}
 	}
 	out.Events = d.state.bus.Last(overviewEvents)
-	for _, w := range d.warnings {
+	for _, w := range append(slices.DeleteFunc(slices.Clone(d.warnings), config.Issue.OfLogs), d.logIssues()...) {
 		if !d.warningHolds(w) {
 			continue
 		}
@@ -99,6 +100,18 @@ func (c *controller) Overview(context.Context) (webapi.Overview, error) {
 	out.KeyExchange.PostQuantum, out.KeyExchange.Classic = d.state.metrics.KeyExchangeDay()
 	out.CopyOnRefusal, out.WebContainers = d.copyOnRefusal(), d.webContainers()
 	return out, nil
+}
+
+// logIssues are the weaker settings of the logs with the term in force, which
+// the page of personal data may set (SPEC §47.6).
+func (d *daemon) logIssues() []config.Issue {
+	days := d.cfg.Privacy.SigninHistoryDays
+	if v := d.state.vault; v != nil {
+		if n := v.signinDays(); n >= 0 {
+			days = n
+		}
+	}
+	return d.cfg.LogIssues(days)
 }
 
 // copyOnRefusal reports whether every application with a copy whose
@@ -697,8 +710,21 @@ func (c *controller) Unlock(target, key, scope, profile, role string) error {
 	return nil
 }
 
-// Events implements webapi.Panel.
-func (c *controller) Events(q webapi.EventQuery) []events.Record {
+// Events implements webapi.Panel: the newest events come from the store
+// when it keeps them, the others from the memory.
+func (c *controller) Events(q webapi.EventQuery) ([]events.Record, string) {
+	if q.Tail && q.After == 0 {
+		if sel, ok := signin.EventsOf(q.Types); ok {
+			sel.Limit, sel.Keep = q.Limit, q.Keep
+			recs, kept, err := c.FindSignins(sel)
+			if err != nil {
+				c.daemon().log.Warn("the events in the store cannot be read; the recent ones in memory are shown", "err", err)
+			}
+			if kept && err == nil {
+				return recs, api.EventsFromHistory
+			}
+		}
+	}
 	var types map[string]bool
 	if len(q.Types) > 0 {
 		types = map[string]bool{}
@@ -716,7 +742,7 @@ func (c *controller) Events(q webapi.EventQuery) []events.Record {
 	if n := len(out); q.Tail && n > q.Limit {
 		out = out[n-q.Limit:]
 	}
-	return out
+	return out, api.EventsFromBuffer
 }
 
 // AppNames implements webapi.Panel.

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -120,12 +121,14 @@ var complianceTitles = map[string]string{
 	core.CheckTerms: "compliance.item.terms", core.CheckBreached: "compliance.item.breached_list",
 	core.CheckRegister: "compliance.item.register", core.CheckRequests: "compliance.item.requests",
 	core.CheckBackup: "compliance.item.backup", core.CheckBreaches: "compliance.item.breaches",
+	core.CheckLogs: "compliance.item.security_logs",
 }
 
 // complianceFix is the place of the fix of an item that needs an action.
 var complianceFix = map[string]string{
 	core.CheckController: pathSettings, core.CheckNotice: pathNotice,
 	core.CheckRequests: pathRequests, core.CheckBreaches: pathBreaches,
+	core.CheckLogs: pathSettings,
 }
 
 func (h *Handler) breachRoutes() {
@@ -481,6 +484,9 @@ func (h *Handler) compliancePage(w http.ResponseWriter, r *http.Request, base *p
 		}
 		row := complianceRow{N: len(p.Rows) + 1, Title: p.T(key), Note: p.complianceNote(it), State: p.complianceChip(it.State)}
 		if href, ok := complianceFix[it.ID]; ok && it.State == core.StateAction {
+			if it.ID == core.CheckLogs && !slices.Contains(it.Reasons, "short_term") {
+				href = editHref("events.syslog.enabled")
+			}
 			row.FixHref, row.FixLabel = href, p.T("compliance.fix_label", "item", row.Title)
 		}
 		row.Mark = it.ID == core.CheckBackup && it.Marked == nil && !it.Scheduled
@@ -570,6 +576,12 @@ func (p *panelPage) complianceNote(it *core.ComplianceItem) string {
 		if it.Overdue > 0 {
 			return p.N("compliance.note.overdue", it.Overdue)
 		}
+	case core.CheckLogs:
+		notes := make([]string, 0, len(it.Reasons))
+		for _, rs := range it.Reasons {
+			notes = append(notes, p.T("compliance.logs."+rs))
+		}
+		return strings.Join(notes, " ")
 	}
 	return ""
 }

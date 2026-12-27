@@ -75,7 +75,7 @@ From an **elevated** PowerShell:
       the cause is in the Event Log.
 - [ ] `Get-Service aldap` shows it; `aldap.exe service status` prints `stopped` (exit 3).
 - [ ] `aldap.exe service start` → `running`; the listeners answer; `aldapctl.exe status` works over the pipe.
-- [ ] `C:\ProgramData\ALDAP\aldap.log` receives the log and the stdout events; its ACL is the
+- [ ] `C:\ProgramData\ALDAP\aldap.log` receives the log, and the events with `[events.stdout]`; its ACL is the
       creating administrator's (the file is created 0600 on Unix, inherited ACL on Windows — check
       that `Users` cannot read it, tighten with `icacls` otherwise).
 - [ ] Warnings and errors also appear in the Event Log: `Get-WinEvent -LogName Application -MaxEvents 20 |

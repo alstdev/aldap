@@ -78,6 +78,8 @@ const (
 	DeletedNTHash   = "nt_hash"
 	// DeletedSigninHistory counts the records of the sign-in history.
 	DeletedSigninHistory = "signin_history"
+	// DeletedEventsFile counts the files of [events.file].
+	DeletedEventsFile = "events_file"
 	// DeletedChangeValues counts the records of the log of values.
 	DeletedChangeValues = "change_values"
 	// DeletedBrowsers counts the trusted browsers without sign-ins.
@@ -823,8 +825,13 @@ func (s *Service) logDeletion(key, what string) {
 }
 
 func (s *Service) reportDeleted(kind string, n int, rule string) {
-	s.ev.Emit(events.Event{Event: events.DataDeleted, Level: events.LevelMedium,
-		Data: map[string]any{"kind": kind, "count": n, "rule": rule}})
+	s.ev.Emit(DeletedEvent(kind, n, rule))
+}
+
+// DeletedEvent is data_deleted for n records of kind deleted by a rule.
+func DeletedEvent(kind string, n int, rule string) events.Event {
+	return events.Event{Event: events.DataDeleted, Level: events.LevelMedium,
+		Data: map[string]any{"kind": kind, "count": n, "rule": rule}}
 }
 
 // ReportDeleted sends data_deleted for records deleted outside the

@@ -59,7 +59,7 @@ func TestProxy_Texts(t *testing.T) {
 	for _, it := range list {
 		ids = append(ids, it.ID)
 	}
-	if want := []string{CheckController, CheckNotice, CheckTerms, CheckRegister, CheckRequests, CheckBackup, CheckBreaches}; !slices.Equal(ids, want) {
+	if want := []string{CheckController, CheckNotice, CheckTerms, CheckRegister, CheckRequests, CheckBackup, CheckBreaches, CheckLogs}; !slices.Equal(ids, want) {
 		t.Errorf("compliance: %v, want %v", ids, want)
 	}
 }

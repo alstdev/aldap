@@ -24,6 +24,16 @@ const (
 	CheckRequests   = "requests"
 	CheckBackup     = "backup"
 	CheckBreaches   = "breaches"
+	CheckLogs       = "security_logs"
+)
+
+// Reasons of the item CheckLogs (SPEC §47.6).
+const (
+	// ReasonShortTerm: the events are kept for less than a year, or not at
+	// all.
+	ReasonShortTerm = "short_term"
+	// ReasonNoReceiver: no copy of the events goes to another system.
+	ReasonNoReceiver = "no_receiver"
 )
 
 // States of an item.
@@ -70,7 +80,8 @@ type ComplianceItem struct {
 	// Missing names the values not set (CheckController).
 	Missing []string `json:"missing,omitempty"`
 	// Published tells whether a version of the notice is published and
-	// Reasons why it is out of date (CheckNotice).
+	// Reasons why it is out of date (CheckNotice); Reasons also tells what
+	// the logs lack (CheckLogs).
 	Published bool     `json:"published,omitempty"`
 	Reasons   []string `json:"reasons,omitempty"`
 	// Terms are the retention terms in force, in days (CheckTerms).
@@ -100,6 +111,9 @@ type ComplianceBasis struct {
 	BreachedCheck bool
 	// Backup is the state of the scheduled copies of the store.
 	Backup BackupState
+	// ShortLogs tells that the events are kept for less than a year,
+	// Forwarded that they go to another system too.
+	ShortLogs, Forwarded bool
 }
 
 // BackupState is what the compliance page takes of the scheduled copies
@@ -123,7 +137,7 @@ func (s *Service) Compliance(ctx context.Context, cb ComplianceBasis) ([]Complia
 	if err != nil {
 		return nil, err
 	}
-	out := make([]ComplianceItem, 0, 8)
+	out := make([]ComplianceItem, 0, 9)
 
 	it := ComplianceItem{ID: CheckController}
 	if notice.NoController {
@@ -196,7 +210,15 @@ func (s *Service) Compliance(ctx context.Context, cb ComplianceBasis) ([]Complia
 		}
 	}
 	out = append(out, gap(it, it.Overdue > 0))
-	return out, nil
+
+	it = ComplianceItem{ID: CheckLogs}
+	if cb.ShortLogs {
+		it.Reasons = append(it.Reasons, ReasonShortTerm)
+	}
+	if !cb.Forwarded {
+		it.Reasons = append(it.Reasons, ReasonNoReceiver)
+	}
+	return append(out, gap(it, len(it.Reasons) > 0)), nil
 }
 
 // gap sets the state of an item.

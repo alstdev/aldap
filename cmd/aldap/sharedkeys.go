@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	// sharedNames is how many accounts the log names at once.
+	// sharedNames is how many accounts the log and the alert name at once.
 	sharedNames = 20
 	// sharedSeen is how long the alert tells a common key that only a
 	// request of an application without a copy showed.
@@ -61,6 +61,8 @@ type sharedState struct {
 type sharedKey struct {
 	upstreams [2]string
 	since     time.Time
+	// name is the account of one of the two.
+	name string
 	// Of an account read outside a copy: its directory, the account and when
 	// it was seen last.
 	up   string
@@ -329,7 +331,7 @@ func (s *sharedKeys) mark(up string, a *dirstate.Account) {
 	if s.live == nil {
 		s.live = map[string]sharedKey{}
 	}
-	sk.acct, sk.at = *a, now
+	sk.acct, sk.at, sk.name = *a, now, a.Name()
 	s.live[key] = sk
 }
 
@@ -351,7 +353,7 @@ func (s *sharedKeys) note(w *keyView) {
 		other, ok := w.other(up, key, a)
 		switch pair := pairOf(up, other); {
 		case ok && (!known || old.upstreams != pair):
-			sk := sharedKey{upstreams: pair, since: now}
+			sk := sharedKey{upstreams: pair, since: now, name: a.Name()}
 			if o, noted := w.owners[key]; noted && o.Shared != nil {
 				sk.since = o.Shared.Since
 			}
@@ -377,7 +379,7 @@ func (s *sharedKeys) note(w *keyView) {
 	for pair, names := range fresh {
 		slices.Sort(names)
 		s.v.logger().Warn("people of two directories have the same record key: they have no Insigno password, 2FA or console until the keys differ",
-			"upstreams", strings.Join(pair[:], ", "), "keys", len(names), "accounts", strings.Join(names[:min(len(names), sharedNames)], ", "))
+			"upstreams", strings.Join(pair[:], ", "), "keys", len(names), "names", strings.Join(names[:min(len(names), sharedNames)], ", "))
 	}
 }
 
@@ -394,7 +396,8 @@ func (s *sharedKeys) holds(key string) bool {
 	return copied || live
 }
 
-// alerts names the pairs of directories with keys in common.
+// alerts names the pairs of directories with keys in common, and accounts of
+// theirs: the log of the server has no names of people (SPEC §47.6).
 func (s *sharedKeys) alerts() []api.Alert {
 	if s == nil {
 		return nil
@@ -410,6 +413,7 @@ func (s *sharedKeys) alerts() []api.Alert {
 			pairs[sk.upstreams] = a
 		}
 		a.Accounts++
+		a.Names = append(a.Names, sk.name)
 		if sk.since.Before(a.Since) {
 			a.Since = sk.since
 		}
@@ -426,6 +430,9 @@ func (s *sharedKeys) alerts() []api.Alert {
 	}
 	out := make([]api.Alert, 0, len(pairs))
 	for _, a := range pairs {
+		slices.Sort(a.Names)
+		a.Names = slices.Compact(a.Names)
+		a.Names = a.Names[:min(len(a.Names), sharedNames)]
 		out = append(out, *a)
 	}
 	slices.SortFunc(out, func(a, b api.Alert) int { return strings.Compare(a.Object, b.Object) })

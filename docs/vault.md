@@ -509,10 +509,13 @@ Store: bucket `inactivity` (schema 14).
 
 SPEC §38.5.
 
-- With `[store]`, in every mode, the core keeps the sign-ins and their refusals through LDAP, the
-  user page and the admin console, the locks and their removal (`bind_ok`, `bind_fail`,
-  `bind_blocked`, `web_login_ok`, `web_login_fail`, `web_blocked`, `lock`, `unlock`) for
-  `privacy.signin_history_days` days (default `90`, `1`–`365`). The history reads the event bus
+- With `[store]`, in every mode, the core keeps the events for `privacy.signin_history_days` days
+  (default `365`, `1`–`365`): attacks, actions of administrators, changes of passwords, 2FA and
+  settings, events of the server. The sign-in history is the part of them about sign-ins and their
+  refusals through LDAP, the user page and the admin console, the locks and their removal (`bind_ok`,
+  `bind_fail`, `bind_blocked`, `web_login_ok`, `web_login_fail`, `web_blocked`, `lock`, `unlock`).
+  Three kinds are not kept: `search` and `session_summary`, one for every request and every connection
+  of an application, and `shadow_diff`, the lists of DNs of a comparison. The history reads the event bus
   outside the path of a bind: `[events] include`, `exclude` and `hash_accounts` apply to it as to
   every receiver. Without `[store]` only the buffer of events in memory exists
   (`[events] buffer_size`); `proxy` without `[store]` does not change.
@@ -524,10 +527,24 @@ SPEC §38.5.
   refusals of the others are one record without a name and with `data.others` = `true`. Every wrong
   password, every other refusal, a lock and its removal are a record each. The records of the history
   have no sequence number (`seq` = `0`).
-- An hour adds at most 5000 records of refusals, of them 1000 from one address, and 5000 of locks and
-  their removal; successful sign-ins have no such bound. What is above is not kept: it is counted
-  as lost records of the log `signins` (event `log_records_lost`, a warning in the log of the core).
-  A name takes at most 512 bytes of a record and ends with `…` when it was cut.
+- Of any other events that are equal but for the time, the first of a clock hour is a record of its own,
+  and those after it are one more record with `data.count` and `data.last`.
+- Every class of events has a bound of its own for an hour, so a flood of one hides nothing of the
+  others:
+
+  | Class | Records an hour | Of one |
+  |---|---|---|
+  | refusals before the password is checked | 5000 | address: 1000 |
+  | wrong passwords for names that no copy of a directory has | 10 000 | address: 2000 |
+  | wrong passwords of the accounts there are | 20 000 | account: 200 |
+  | locks and their removal | 5000 | — |
+  | successful sign-ins, joined | 100 000 | — |
+  | any other kind that anyone who reaches an address of the server can cause (attacks, `rate_limited`, `op_denied`, `api_denied` and the like) | 1000 each | — |
+  | every other kind | 5000 each | — |
+
+  What is above a bound is one record of the hour without a name and an address, with `data.others` =
+  `true` and the count, and a warning in the log of the core. A name takes at most 512 bytes of a
+  record and ends with `…` when it was cut.
 - The pass of deletion (03:00 local time) deletes the records past the term, with
   `data_deleted{kind = signin_history, rule = signin_history_days}` and a rewrite of the files of the
   store. `0` keeps nothing: new records are not written and the next pass deletes the kept ones. In
@@ -535,8 +552,10 @@ SPEC §38.5.
   `privacy.change_values_days` are the only keys of `[privacy]`, and the pass runs for the history,
   the log of values and the log of actions with personal data alone; `privacy.seal_dir` works there
   too.
-- While the store is locked the records wait in memory (at most 10 000; the rest are lost) and a
-  selection answers from the buffer.
+- While the store is locked the records wait in memory (at most 10 000; the rest are lost: the event
+  `log_records_lost`) and a selection answers from the buffer.
+- **After a restart** the page of events of the console, `aldapctl events` and `GET /v1/events` without
+  `after` show the same events as before it.
 - **Selection.** `GET /v1/events` with `account`, `address` (an IP address or a network),
   `app` (the profile), `result` (`ok`, `fail`, `blocked`, `lock`, `unlock`), `since` and `until`
   (RFC 3339, or a duration back from now: `30m`, `24h`, `7d`), with `types` and `limit`;

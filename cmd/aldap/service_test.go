@@ -356,7 +356,7 @@ func (r *recordingSysLog) Warning(v ...any) error {
 func TestSystemLog_WarningsAndErrors(t *testing.T) {
 	sys := &recordingSysLog{}
 	var out bytes.Buffer
-	log := newLogger(config.Server{LogLevel: "debug", LogFormat: "json"}, &out, sys).With("profile", "app").WithGroup("g")
+	log := newLog(&config.Config{Server: config.Server{LogLevel: "debug", LogFormat: "json"}}, &out, sys).Logger().With("profile", "app").WithGroup("g")
 	log.Debug("debug line")
 	log.Info("info line")
 	log.Warn("warn line", "k", "v")
@@ -375,7 +375,7 @@ func TestSystemLog_WarningsAndErrors(t *testing.T) {
 	if !strings.Contains(out.String(), "second error") {
 		t.Error("a failing system log must not lose the main log line")
 	}
-	if newLogger(config.Server{LogLevel: "info"}, &out, nil).Handler().Enabled(t.Context(), slog.LevelDebug) {
+	if newLog(&config.Config{Server: config.Server{LogLevel: "info"}}, &out, nil).Logger().Handler().Enabled(t.Context(), slog.LevelDebug) {
 		t.Error("level without a system log")
 	}
 	if !(teeHandler{slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelError})}).Enabled(t.Context(), slog.LevelError) {

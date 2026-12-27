@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // WriterSink writes records as JSON lines to w (the stdout sink).
@@ -33,8 +34,9 @@ func (s *WriterSink) Write(_ context.Context, batch []Record) error {
 func (s *WriterSink) Close() error { return nil }
 
 // FileSink appends JSON lines to a file and rotates it by size
-// ([events.file]): path → path.1(.gz) … path.<max_files>(.gz). Every line
-// has its number and the hash of the line before (filechain.go).
+// ([events.file]): path → path.1(.gz) … path.<max_files>(.gz), and by day
+// with a term (filedays.go). Every line has its number and the hash of the
+// line before (filechain.go).
 type FileSink struct {
 	Path     string
 	MaxBytes int64
@@ -44,6 +46,15 @@ type FileSink struct {
 	mu   sync.Mutex
 	f    *os.File
 	size int64
+	// days is the term of the files (KeepDays), day the day of the first
+	// line of the file.
+	days func() int
+	day  string
+	// gone counts the files deleted because of their age that no event told
+	// of yet, noted is the ID of the last such event that is in the file
+	// already (Tidy).
+	gone  int
+	noted string
 	// uses counts the owners of the sink: across a reload the old and the
 	// new sinks of the bus are one while the file is the same.
 	uses int
@@ -112,22 +123,30 @@ func (s *FileSink) Write(_ context.Context, batch []Record) error {
 			return err
 		}
 	}
-	for i, r := range batch {
-		if err := s.write(r.JSON()); err != nil {
+	for i := range batch {
+		if s.noted != "" && batch[i].ID == s.noted {
+			continue
+		}
+		if err := s.write(batch[i].JSON(), batch[i].Time); err != nil {
 			return &PartialError{Written: i, Err: err}
 		}
 	}
 	return nil
 }
 
-// write adds the line of a record; the caller holds mu.
-func (s *FileSink) write(raw []byte) error {
+// write adds the line of a record of the time at; the caller holds mu.
+func (s *FileSink) write(raw []byte, at time.Time) error {
 	line := s.line(raw)
-	if s.MaxBytes > 0 && s.size > 0 && s.size+int64(len(line)) > s.MaxBytes && s.readers == 0 {
-		if err := s.rotate(); err != nil {
+	full := s.MaxBytes > 0 && s.size+int64(len(line)) > s.MaxBytes
+	over := s.days != nil && s.day != "" && dayOf(at) > s.day
+	if s.size > 0 && (full || over) && s.readers == 0 {
+		if err := s.rotate(at); err != nil {
 			return err
 		}
 		line = s.line(raw)
+	}
+	if s.size == 0 {
+		s.day = dayOf(at)
 	}
 	n, err := s.f.Write(line)
 	if err != nil {
@@ -163,8 +182,9 @@ func (s *FileSink) kept(i int) string {
 	return ""
 }
 
-// rotate closes the current file, shifts the older ones and reopens.
-func (s *FileSink) rotate() error {
+// rotate closes the current file, shifts the older ones, deletes those past
+// the term at now and reopens.
+func (s *FileSink) rotate(now time.Time) error {
 	if err := s.f.Close(); err != nil {
 		return fmt.Errorf("events: close %s: %w", s.Path, err)
 	}
@@ -193,9 +213,13 @@ func (s *FileSink) rotate() error {
 	} else if err := os.Rename(s.Path, s.rotated(1)); err != nil {
 		return fmt.Errorf("events: rotate: %w", err)
 	}
+	if err := s.expire(now); err != nil {
+		return err
+	}
 	if err := s.open(); err != nil {
 		return err
 	}
+	s.day = ""
 	return s.findFirst()
 }
 

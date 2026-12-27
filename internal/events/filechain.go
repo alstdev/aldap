@@ -37,6 +37,9 @@ type lineLink struct {
 	// First is the number of the oldest line kept; it stands in the first
 	// line of a file, after a rotation deleted an older one.
 	First uint64 `json:"first,omitempty"`
+	// Old is the number of the last line that was deleted because of its
+	// age; it stands in the first line of a file.
+	Old uint64 `json:"old,omitempty"`
 	// Lost counts the records before this line that were not written.
 	Lost uint64 `json:"lost,omitempty"`
 }
@@ -49,8 +52,11 @@ const linkField = `,"chain":`
 type fileChain struct {
 	// end is the number and the hash of the last line.
 	end chain.Head
-	// first is lineLink.First of the next line; 0: none.
-	first uint64
+	// first is lineLink.First of the next line; 0: none. old is
+	// lineLink.Old of the first line of the next file, begins tells that
+	// the next line is one.
+	first, old uint64
+	begins     bool
 	// tail tells that the last line has no end: its write broke off.
 	tail bool
 	// readers counts the checks that read the files, which are not rotated
@@ -85,6 +91,9 @@ func (c *fileChain) Losses() uint64 { return c.losses.Load() }
 // line is the line of the record raw with its link.
 func (c *fileChain) line(raw []byte) []byte {
 	l := lineLink{N: c.end.N + 1, Prev: hex.EncodeToString(c.end.Hash), First: c.first, Lost: c.lost.Load()}
+	if c.begins {
+		l.Old = c.old
+	}
 	link, err := json.Marshal(l)
 	if err != nil {
 		return nil // unreachable: numbers and a string
@@ -106,7 +115,7 @@ func (c *fileChain) written(line []byte) {
 	}
 	sum := sha256.Sum256(line)
 	c.end = chain.Head{N: c.end.N + 1, Hash: sum[:]}
-	c.first, c.tail = 0, false
+	c.first, c.tail, c.begins = 0, false, false
 }
 
 // linkOf reads the link of a line; false: the line has none.
@@ -129,6 +138,9 @@ func (s *FileSink) resume() error {
 	if err != nil {
 		return fmt.Errorf("events: %s: %w", s.Path, err)
 	}
+	if s.day, _, err = firstDay(s.Path); err != nil {
+		return fmt.Errorf("events: %s: %w", s.Path, err)
+	}
 	if tail {
 		// The record of that line is lost.
 		s.tail = true
@@ -136,11 +148,19 @@ func (s *FileSink) resume() error {
 	}
 	if head.N > 0 {
 		s.end = head
+		l, _, err := firstLink(s.Path)
+		if err != nil {
+			return fmt.Errorf("events: %s: %w", s.Path, err)
+		}
+		s.old = l.Old
 		return nil
 	}
 	if name := s.kept(1); name != "" {
 		if s.end, _, err = chainOf(name); err != nil {
 			return fmt.Errorf("events: %s: %w", name, err)
+		}
+		if l, ok, err := firstLink(name); err == nil && ok {
+			s.old = l.Old
 		}
 	}
 	return s.findFirst()
@@ -216,8 +236,12 @@ func (s *FileSink) findFirst() error {
 	for i := s.MaxFiles; i >= 1 && last == ""; i-- {
 		last = s.kept(i)
 	}
-	s.first = 0
+	s.first, s.begins = 0, true
 	if last == "" {
+		if s.old > 0 {
+			// Every older file went because of its age.
+			s.first = s.end.N + 1
+		}
 		return nil
 	}
 	l, ok, err := firstLink(last)
@@ -397,7 +421,17 @@ func (s *FileSink) SealName() string {
 func (s *FileSink) End() (head chain.Head, term string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.end, fmt.Sprintf("%dx%d", s.MaxFiles, s.MaxBytes>>20)
+	return s.end, fileTerm(s.MaxFiles, s.MaxBytes, s.days != nil)
+}
+
+// fileTerm is what a seal says of the files that are kept: their number, the
+// largest size in MB and a d with a file for every day.
+func fileTerm(files int, limit int64, daily bool) string {
+	t := fmt.Sprintf("%dx%d", files, limit>>20)
+	if daily {
+		t += "d"
+	}
+	return t
 }
 
 // unread notes the file name, which does not open or breaks off: what was in
@@ -422,7 +456,7 @@ func (c *fileCheck) unread(name string) {
 func (s *FileSink) Check(seals *chain.Seals, stopped func() bool) (FileState, error) {
 	s.mu.Lock()
 	s.readers++
-	end, size, files, limit := s.end, s.size, s.MaxFiles, s.MaxBytes
+	end, size, files, limit, daily := s.end, s.size, s.MaxFiles, s.MaxBytes, s.days != nil
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -441,6 +475,8 @@ func (s *FileSink) Check(seals *chain.Seals, stopped func() bool) (FileState, er
 	}
 	names := s.since(from, now.N)
 	sizes, firsts := make([]int64, len(names)), make([]int64, len(names))
+	// dates are the days of the first and the last line of every file.
+	dates := make([][2]string, len(names))
 	for i, name := range names {
 		most := int64(-1)
 		if name == s.Path {
@@ -448,8 +484,9 @@ func (s *FileSink) Check(seals *chain.Seals, stopped func() bool) (FileState, er
 		}
 		if _, err := eachLine(name, most, func(line []byte) error {
 			if sizes[i] == 0 {
-				firsts[i] = int64(len(line)) + 1
+				firsts[i], dates[i][0] = int64(len(line))+1, lineDay(line)
 			}
+			dates[i][1] = lineDay(line)
 			sizes[i] += int64(len(line)) + 1
 			return c.line(line)
 		}); errors.Is(err, chain.ErrStopped) {
@@ -468,7 +505,7 @@ func (s *FileSink) Check(seals *chain.Seals, stopped func() bool) (FileState, er
 			c.st.Fail(&chain.Mismatch{Reason: chain.Missing, Number: from, To: c.out.First - 1})
 		}
 		c.out.Bad = c.st.End()
-		if c.out.Bad == nil && seals != nil && from > 1 && !fullFiles(sizes, firsts, append(seals.Terms(s.SealName()), fmt.Sprintf("%dx%d", files, limit>>20))) {
+		if c.out.Bad == nil && seals != nil && from > 1 && now.Old < from-1 && !fullFiles(sizes, firsts, dates, append(seals.Terms(s.SealName()), fileTerm(files, limit, daily))) {
 			c.out.Bad = &chain.Mismatch{Reason: chain.Early, Number: 1, To: from - 1}
 		}
 	}
@@ -500,11 +537,14 @@ func (s *FileSink) since(from, low uint64) []string {
 
 // fullFiles reports whether lines may be gone by a rotation: only when as
 // many rotated files are there as are kept, each so large that the first
-// line of the next one did not fit. terms are the numbers and sizes the
-// seals have and the one in force: after a change the smallest counts.
-func fullFiles(sizes, firsts []int64, terms []string) bool {
-	files, limit := math.MaxInt, int64(math.MaxInt64)
+// line of the next one did not fit, or, with a file for every day, before one
+// of a later day (dates). terms are what the seals say of the files and what
+// is in force (fileTerm): after a change the smallest counts.
+func fullFiles(sizes, firsts []int64, dates [][2]string, terms []string) bool {
+	files, limit, daily := math.MaxInt, int64(math.MaxInt64), false
 	for _, t := range terms {
+		t, d := strings.CutSuffix(t, "d")
+		daily = daily || d
 		a, b, _ := strings.Cut(t, "x")
 		n, err := strconv.Atoi(a)
 		mb, err2 := strconv.ParseInt(b, 10, 32)
@@ -517,6 +557,9 @@ func fullFiles(sizes, firsts []int64, terms []string) bool {
 		return false
 	}
 	for i := range len(sizes) - 1 {
+		if daily && dates[i][1] != "" && dates[i+1][0] > dates[i][1] {
+			continue
+		}
 		if sizes[i]+firsts[i+1] <= limit {
 			return false
 		}

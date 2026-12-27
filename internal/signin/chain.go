@@ -1,6 +1,7 @@
 package signin
 
-// This file: the chain of the sign-in history (SPEC §43.6, internal/chain).
+// This file: the chain of the events in the store (SPEC §43.6, §47.6,
+// internal/chain); the sign-in history is a part of them.
 // A record gets its link in the transaction that writes it, outside the
 // path of a sign-in. A joined record still counts, so it gets its link when
 // its hour is over; until then the store keeps its key on a list, and a
@@ -8,22 +9,29 @@ package signin
 // account have a hash of their own, so an anonymised record keeps its link.
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"aldap/internal/chain"
+	"aldap/internal/events"
 	"aldap/internal/store"
 )
 
 // log is the history as its chain sees it.
 var log = chain.Log{
 	Records: store.BucketSigninHistory, Chain: store.BucketSigninChain, Read: readLinked, Marked: marked,
-	// Nothing stands in the place of the names.
-	Forgets: func(as string) bool { return as == "" },
+	// Nothing stands in the place of the names, or those of others stay.
+	Forgets: func(as string) bool { return as == "" || strings.HasPrefix(as, othersLeft) },
 }
+
+// othersLeft begins the hash of the names of others that stay in an event
+// when those of a person are taken out.
+const othersLeft = "others:"
 
 // beginBatch is how many records written before the chain get their link
 // in one transaction.
@@ -45,19 +53,9 @@ func readLinked(raw []byte) (chain.Record, error) {
 			return chain.Record{}, fmt.Errorf("sign-in history: %w", err)
 		}
 	}
-	names := map[string]json.RawMessage{}
-	for _, k := range []string{"account", "account_hash"} {
-		if v, ok := all[k]; ok {
-			names[k] = v
-		}
-	}
-	for k, v := range data {
-		if !keptData[k] && k != DataCount && k != DataLast {
-			names["data."+k] = v
-			delete(data, k)
-		}
-	}
-	for _, k := range []string{"account", "account_hash", "account_key", "data", "n", "z", "zn", "hn"} {
+	signIn := ResultOf(s.Event) != ""
+	names := takeNames(all, data, signIn)
+	for _, k := range []string{"account", "account_hash", "account_key", "data", "n", "z", "zn", "hn", "zl"} {
 		delete(all, k)
 	}
 	out := chain.Record{Mark: s.Mark, At: s.Time, Kind: s.Event, Account: s.AccountKey, Fields: struct {
@@ -76,7 +74,32 @@ func readLinked(raw []byte) (chain.Record, error) {
 		// Not a record the names were taken out of.
 		out.Left = "named"
 	}
+	if !signIn && len(names) > 0 && len(s.LeftSalt) > 0 {
+		sum, err := chain.Body(s.LeftSalt, names)
+		if err != nil {
+			return chain.Record{}, err
+		}
+		out.Left = othersLeft + hex.EncodeToString(sum)
+	}
 	return out, nil
+}
+
+// takeNames takes what may name a person out of the data of a stored record
+// and returns it with the names of the record.
+func takeNames(all, data map[string]json.RawMessage, signIn bool) map[string]json.RawMessage {
+	names := map[string]json.RawMessage{}
+	for _, k := range []string{"account", "account_hash"} {
+		if v, ok := all[k]; ok {
+			names[k] = v
+		}
+	}
+	for k, v := range data {
+		if signIn && !keptData[k] && k != DataCount && k != DataLast || !signIn && events.MayName(k) {
+			names["data."+k] = v
+			delete(data, k)
+		}
+	}
+	return names
 }
 
 func marked(raw []byte, m chain.Mark) ([]byte, error) {
@@ -187,7 +210,7 @@ func (h *History) pruneChain(before time.Time) error {
 }
 
 // forget takes the names out of the records keys; the caller has writing.
-func (h *History) forget(keys []string) error {
+func (h *History) forget(q *Query, keys []string) error {
 	return h.st.DataUpdate(func(tx *store.Tx) error {
 		w, err := log.Open(tx)
 		if err != nil {
@@ -198,8 +221,11 @@ func (h *History) forget(keys []string) error {
 			if err != nil {
 				return nil, err
 			}
-			forgetPerson(&s.Record)
-			s.AccountKey = ""
+			q.forgetPerson(&s.Record)
+			s.AccountKey = s.Key
+			if s.LeftSalt, err = chain.Salt(); err != nil {
+				return nil, err
+			}
 			return json.Marshal(s)
 		})
 		if err != nil || !w.Started() {

@@ -190,10 +190,10 @@ func (v *vaultState) copyValues(id string, out *privacy.CopyData) error {
 // that the page can hand the file over.
 const maxCopySignins = 5000
 
-// copySignins fills the section «Your sign-ins» of the copy (SPEC §27.3,
-// §38.5): the records of the history of this person only, within
-// privacy.signin_history_days; the records of a day that differ in the
-// time only are one entry.
+// copySignins fills the section «Your sign-ins» of the copy and the one of the
+// other events (SPEC §27.3, §38.5, §47.6): the records of the store about this
+// person only, within privacy.signin_history_days; the records of a day that
+// differ in the time only are one entry.
 func (d *daemon) copySignins(v *vaultState, p *person, out *privacy.CopyData) error {
 	if v.history == nil || !v.history.h.Kept() {
 		return nil
@@ -201,13 +201,17 @@ func (d *daemon) copySignins(v *vaultState, p *person, out *privacy.CopyData) er
 	out.SigninDays, out.Logins = v.signinDays(), v.logins.Of(p.key)
 	// A name alone does not tell whose a record is: the login may have
 	// been another person's.
-	q := signin.Query{Keys: []string{p.key}, Keyed: true, Since: v.now().Add(-time.Duration(out.SigninDays) * 24 * time.Hour)}
+	q := signin.Query{All: true, Keys: []string{p.key}, Keyed: true, Since: v.now().Add(-time.Duration(out.SigninDays) * 24 * time.Hour)}
 	type entryKey struct {
 		day string
 		privacy.CopySignin
 	}
 	seen := map[entryKey]int{}
+	others := map[eventOfDay]int{}
 	return v.history.h.Each(q, func(r *events.Record) bool {
+		if signin.ResultOf(r.Event) == "" {
+			return d.copyEvent(r, others, out)
+		}
 		s, first, last, n := d.copySignin(r)
 		k := entryKey{day: first.Local().Format(time.DateOnly), CopySignin: s}
 		// A lock is an entry of its own: its end tells it from another.
@@ -231,6 +235,39 @@ func (d *daemon) copySignins(v *vaultState, p *person, out *privacy.CopyData) er
 		out.SignIns = append(out.SignIns, s)
 		return true
 	})
+}
+
+// eventOfDay is what the records of one entry of the other events share.
+type eventOfDay struct{ day, kind, app string }
+
+// copyEvent adds a record that is no sign-in; false: there is no room. Who
+// did it, and from which address, belongs to an administrator and stays out.
+func (d *daemon) copyEvent(r *events.Record, seen map[eventOfDay]int, out *privacy.CopyData) bool {
+	first, last := signin.Span(r)
+	n := signin.CountOf(r)
+	app := r.Profile
+	if p := d.cfg.Profiles[r.Profile]; p != nil && p.Title != "" {
+		app = p.Title
+	}
+	k := eventOfDay{first.Local().Format(time.DateOnly), r.Event, app}
+	if i, ok := seen[k]; ok {
+		e := &out.Events[i]
+		e.Count += n
+		if first.Before(e.First) {
+			e.First = first
+		}
+		if last.After(e.Last) {
+			e.Last = last
+		}
+		return true
+	}
+	if len(out.Events) >= maxCopySignins {
+		out.SigninsCut = true
+		return false
+	}
+	seen[k] = len(out.Events)
+	out.Events = append(out.Events, privacy.CopyEvent{First: first, Last: last, Count: n, Kind: r.Event, App: app})
+	return true
 }
 
 // copySignin is the entry of a record of the history without its times
@@ -260,14 +297,7 @@ func (d *daemon) copySignin(r *events.Record) (s privacy.CopySignin, first, last
 		s.Scope = scope
 	}
 	first, last = signin.Span(r)
-	n = 1
-	switch c := r.Data[signin.DataCount].(type) {
-	case int:
-		n = c
-	case float64:
-		n = int(c)
-	}
-	return s, first, last, n
+	return s, first, last, signin.CountOf(r)
 }
 
 // copyAccountOf is the account of the copies of the directory with this

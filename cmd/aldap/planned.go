@@ -83,12 +83,13 @@ func (v *vaultState) plannedLoop(ctx context.Context) {
 
 // plannedTick is one turn of plannedLoop.
 func (v *vaultState) plannedTick(ctx context.Context) {
-	if v.st.Locked() {
-		return
-	}
 	h := v.planned.Load()
 	if h == nil {
 		return // the daemon is starting
+	}
+	v.tidyEventsFile()
+	if v.st.Locked() {
+		return
 	}
 	p := v.section()
 	if p == nil {

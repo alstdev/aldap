@@ -15,8 +15,9 @@ const DefaultADFilter = "(&(objectCategory=person)(objectClass=user)(!(userAccou
 const DefaultADPersonFilter = "(&(objectCategory=person)(objectClass=user))"
 
 // DefaultSigninHistoryDays is the default of privacy.signin_history_days
-// (SPEC §38.5).
-const DefaultSigninHistoryDays = 90
+// (SPEC §47.6). Security logs are usually kept for a year, and so are the
+// records of actions with personal data; a lower value is a weaker setting.
+const DefaultSigninHistoryDays = 365
 
 // DefaultChangeValuesDays is the default of privacy.change_values_days
 // (SPEC §42.3).

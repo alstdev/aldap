@@ -124,8 +124,8 @@ aldap service run       [--config FILE] [--name aldap] [--log-file FILE]
     running as LocalSystem until it is uninstalled and installed again.
 - `run` is what the SCM starts: the daemon starts, the start is reported only when it serves (a
   configuration that does not start fails the service start with the cause in the log); stop
-  drains as above. Log and stdout events go to `--log-file` (created `0600`); warnings and errors
-  also go to the Event Log. Interactively (`aldap service run` in a console) it behaves like
+  drains as above. The log, and the events with `[events.stdout]`, go to `--log-file` (created `0600`);
+  warnings and errors also go to the Event Log. Interactively (`aldap service run` in a console) it behaves like
   `aldap run` with `Ctrl+C`.
 - `status` prints `running` (exit 0), `stopped` or `not installed` (exit 3).
 - Exit codes: 0 done, 1 failed, 2 usage, 3 status not running.

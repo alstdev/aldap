@@ -98,8 +98,8 @@ func TestStage38f_RingBounded(t *testing.T) {
 		if len(got) < atLeast || len(got) > atMost {
 			t.Errorf("%s: %d records", when, len(got))
 		}
-		if sum != b.bytes || sum > ringRoom(b.limit) {
-			t.Errorf("%s: %d bytes, counted %d, room for %d", when, sum, b.bytes, ringRoom(b.limit))
+		if sum != b.bytes || sum > RoomOf(b.limit) {
+			t.Errorf("%s: %d bytes, counted %d, room for %d", when, sum, b.bytes, RoomOf(b.limit))
 		}
 		n := 0
 		b.Each(last-uint64(len(got)), func(Record) bool { n++; return true })
@@ -130,7 +130,7 @@ func TestStage38f_RingBounded(t *testing.T) {
 	b.resize(limit)
 	emit(limit*2, ordinary)
 	check(b, "a larger ring", seq, limit, limit)
-	if room := ringRoom(100000); room > 256<<20 {
+	if room := RoomOf(100000); room > 256<<20 {
 		t.Errorf("the default ring may take %d MiB", room>>20)
 	}
 }

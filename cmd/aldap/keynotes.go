@@ -394,7 +394,7 @@ func (k *keyMover) lookUp(name string, scheme dirstate.KeyScheme, lost map[strin
 	}
 	k.mu.Unlock()
 	if len(told) > 0 {
-		k.v.logger().Warn("blocked accounts have no entry in the directory under the DN of the block: if the entry was renamed, the block does not hold", "upstream", name, "accounts", told)
+		k.v.logger().Warn("blocked accounts have no entry in the directory under the DN of the block: if the entry was renamed, the block does not hold", "upstream", name, "count", len(told), "names", told)
 	}
 	return add
 }

@@ -80,6 +80,7 @@ const (
 	CheckRequests   = "requests"
 	CheckBackup     = "backup"
 	CheckBreaches   = "breaches"
+	CheckLogs       = "security_logs"
 )
 
 // States of an item of the compliance page.

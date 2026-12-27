@@ -83,6 +83,9 @@ type CopyData struct {
 	SigninDays int
 	SignIns    []CopySignin
 	SigninsCut bool
+	// Events are the other records about the person within the same term
+	// (SPEC §47.6).
+	Events []CopyEvent
 	// Logins are the names the person signs in with and signed in with
 	// before, by which the history finds the entries of the person.
 	Logins []string
@@ -110,6 +113,17 @@ type CopyField struct {
 	// Labels names a custom field.
 	Labels Lang
 	Values []string
+}
+
+// CopyEvent is an event about the person: never which administrator did it,
+// nor from where.
+type CopyEvent struct {
+	// First and Last are the times of the equal records of a day the entry
+	// joins, Count their number.
+	First, Last time.Time
+	Count       int
+	// Kind is the type of the event, App the application it is about.
+	Kind, App string
 }
 
 // CopyValue is a change of the data of the person: never who made it.

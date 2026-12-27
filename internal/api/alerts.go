@@ -105,6 +105,8 @@ type Alert struct {
 	// AlertNames, or the earliest term of AlertTerms: a date of requests, a
 	// time of breaches (RFC 3339).
 	Object string `json:"object,omitempty"`
+	// Names are accounts of RecordsTwoDirectories, the first of them.
+	Names []string `json:"names,omitempty"`
 	// Reason says why: refused for a directory that refuses the service
 	// account, the reason of store_locked or of store_backup_failed,
 	// SealNotSet, SealUnavailable or SealMismatch, or EndedUnavailable,
