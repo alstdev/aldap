@@ -59,7 +59,7 @@ func TestImported_BcryptTime(t *testing.T) {
 		}
 	}
 	for name, key := range map[string]string{"imported": "ann", "own": bob.Key} {
-		known, unknown := fastestOfPairs(wrong(key), unknownName)
+		known, unknown := medianOfPairs(wrong(key), unknownName)
 		if known > unknown*3/2 || unknown > known*3/2 {
 			t.Errorf("%s: a wrong password took %v, an unknown name %v", name, known.Round(time.Millisecond), unknown.Round(time.Millisecond))
 		}
@@ -83,7 +83,7 @@ func TestImported_ShaCryptTime(t *testing.T) {
 	}
 	ctx := context.Background()
 	for _, wrong := range []string{"wrong", strings.Repeat("wrong", 80), right} {
-		known, unknown := fastestOfPairs(func() {
+		known, unknown := medianOfPairs(func() {
 			if out, err := f.v.Check(ctx, "ann", []byte(wrong)); err != nil || out != Wrong {
 				t.Fatal(out, err)
 			}

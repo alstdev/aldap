@@ -163,7 +163,13 @@ func TestStage38f_OlderList(t *testing.T) {
 	blockUser(t, r, "bob")
 	v.ended.pass()
 	clk.add(400 * 24 * time.Hour)
-	if err := os.WriteFile(file, old, 0o600); err != nil {
+	// The older list takes the place of the file in one step: the loop of the
+	// core may read it at any moment, and must not find it empty.
+	copied := filepath.Join(t.TempDir(), "list")
+	if err := os.WriteFile(copied, old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(copied, file); err != nil {
 		t.Fatal(err)
 	}
 	v.ended.pass()

@@ -221,7 +221,7 @@ func TestDummy_CostsLikeVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Timed in turns, so a change of the machine's load falls on both.
-	wrong, dummy := fastestOfPairs(
+	wrong, dummy := medianOfPairs(
 		func() { _, _, _ = h.verify(ctx, stored, []byte("not the password")) },
 		func() { _ = h.dummy(ctx, []byte("not the password")) })
 	if r := float64(dummy) / float64(wrong); r < 0.5 || r > 2 {

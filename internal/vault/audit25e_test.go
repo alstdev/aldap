@@ -250,7 +250,7 @@ func TestAudit25e_ReuseWindow_Shortened(t *testing.T) {
 // longer than an unknown name (finding E-7; SPEC §18.1: the same costs,
 // §22.2). After every hash was recomputed, a reload brings the
 // placeholder back to the costs in force. The two are timed in turns
-// (fastestOfPairs), so that a change of the load of the machine weighs on
+// (medianOfPairs), so that a change of the load of the machine weighs on
 // both alike.
 func TestAudit25e_LoweredCosts_PlaceholderNotFaster(t *testing.T) {
 	f := newFixture(t)
@@ -279,7 +279,7 @@ func TestAudit25e_LoweredCosts_PlaceholderNotFaster(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	known, unknown := fastestOfPairs(checkWrong, dummy)
+	known, unknown := medianOfPairs(checkWrong, dummy)
 	if known > unknown*3/2 {
 		t.Fatalf("a wrong password of an account takes %v, the placeholder of an unknown name %v", known, unknown)
 	}
@@ -290,7 +290,7 @@ func TestAudit25e_LoweredCosts_PlaceholderNotFaster(t *testing.T) {
 	if err := f.v.Configure(c); err != nil { // a reload
 		t.Fatal(err)
 	}
-	known, unknown = fastestOfPairs(checkWrong, dummy)
+	known, unknown = medianOfPairs(checkWrong, dummy)
 	if unknown > known*3/2 {
 		t.Fatalf("after the reload: a wrong password of an account takes %v, the placeholder %v", known, unknown)
 	}

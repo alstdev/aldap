@@ -2,6 +2,7 @@ package vault
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -22,6 +23,25 @@ func fastestOfPairs(a, b func()) (time.Duration, time.Duration) {
 		bestB = min(bestB, time.Since(t0))
 	}
 	return bestA, bestB
+}
+
+// medianOfPairs times a and b in turns and returns the median time of each.
+// On a busy machine every run of a long computation is interrupted, and the
+// fastest of a few of one side may be half that of the other; what
+// interrupts them is the same for both sides, so the medians stay together.
+func medianOfPairs(a, b func()) (time.Duration, time.Duration) {
+	const turns = 15
+	timesA, timesB := make([]time.Duration, 0, turns), make([]time.Duration, 0, turns)
+	for range turns {
+		t0 := time.Now()
+		a()
+		t1 := time.Now()
+		b()
+		timesA, timesB = append(timesA, t1.Sub(t0)), append(timesB, time.Since(t1))
+	}
+	slices.Sort(timesA)
+	slices.Sort(timesB)
+	return timesA[turns/2], timesB[turns/2]
 }
 
 // waits records the waits of a vault instead of waiting.
