@@ -1,7 +1,7 @@
 # Changelog
 
 ## [0.118.0]
-- **Before the update, run `aldap check` of the new version on the settings in force: it names every application, receiver of events and token that gets no data after the update.**
+- **Before the update, run `aldap check` of the new version on the settings in force: it names every application, receiver of events and token that gets no data after the update.** The command that reaches the running core is step 3 of `docs/install.md` «Update».
 - **A version of the data processing notice needs the name of the controller, its registered address and the contact.** The address is a new setting, `privacy.controller_address`, in the file, in the console and in the CLI. The console, the CLI and the API name what is missing. The version published before stays in force and people sign in as before.
 - **The notice opens only after the sign-in to the user page**: `/notice` without it answers like a page that does not exist, and the link at the bottom is on the pages after the sign-in. The flow of a link for a password shows the notice as before.
 - The console prints or saves the version in force in Ukrainian and English for people who cannot sign in; `aldapctl privacy notice file` does the same.
@@ -17,7 +17,7 @@
 - `proxy` where the personal data section does not work does not change.
 
 ## [0.117.0]
-- **Before the update, run `aldap check` of the new version on the settings in force: it names every application, receiver of events and token that gets no data after the update.**
+- **Before the update, run `aldap check` of the new version on the settings in force: it names every application, receiver of events and token that gets no data after the update.** The command that reaches the running core is step 3 of `docs/install.md` «Update».
 - **Whoever gets data of people needs a place** where the personal data section works (`vault`, `standalone`, and `proxy` with 2FA of people): `data_location = "own"` for the servers of the organization, or the code of a country such as `"DE"`. A country outside the European Economic Area that is not a party to Convention No. 108 needs `transfer_basis`, the ground of the transfer. Data never goes to the Russian Federation or the Republic of Belarus.
 - **A recipient without a place gets nothing**: nobody signs in to the application, no event is sent to the receiver, every call of the token answers `403`. The core starts and serves the others.
 - The administrator sees it in an alert, on «Overview», at the application, on the new tab «Data recipients» of «Personal data», in `aldap check`, in `aldapctl privacy recipients`, in the log of the server and as the event `recipient_blocked`. When the place is set, the recipient works without a restart.

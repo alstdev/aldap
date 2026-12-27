@@ -187,6 +187,32 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 - **Store backups follow the key in force when they were taken:** after `aldapctl store rekey` an
   older backup needs the previous halves.
 
+### Recipients of data, the notice and the logs (Stage 38h)
+
+- **The place of a recipient is a statement of the administrator.** Insigno shows it in the notice, in the
+  register and in the log of values, and does not check where the recipient really is or where it sends the
+  data on.
+- **The list of countries that need no ground was put together from a web search**, not from the chart of
+  signatures of the Council of Europe (`docs/legal.md` «Data sent abroad»). A country that joined Convention No. 108
+  later asks for a ground.
+- **An application created in the console before 0.117.0 is closed after the update until its place is set:** the old
+  version has no field for the place, so it cannot be set ahead (`docs/operations.md` «The order of an update»).
+- **`aldap check` reads the recipients of the console from the running core only.** Without its socket, or with
+  the store locked, it warns that they were not checked. The Quadlet units of Podman keep the socket in the memory
+  of the container, where another container does not reach it.
+- **In `proxy` where the personal data section does not work, a recipient without a place works as before;**
+  `aldap check` warns.
+- **Searches and connections of applications are not kept in the store**, nor are the lists of DNs of a comparison
+  (`shadow_diff`): after a restart they are gone. A receiver of events gets them.
+- **Above its bound for an hour a class of events keeps the count only** (`docs/vault.md` «Sign-in history»): the
+  names and the addresses of the rest are not in the store. A receiver of events gets each event.
+- **In `proxy` without `[store]` the log of the process has names and addresses, as before:** there is no other
+  place for them.
+- **A name in a foreign error text may stay in the log of the process** when nothing marks it as a name: DNs, logins
+  with a domain, names in quotes and the other end of a connection are taken out.
+- **People who cannot sign in to the user page are counted, not listed,** among those who have not read the
+  notice: nobody can record in Insigno that such a person read the printed version.
+
 ### Found by the audit of Stage 25e
 
 The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».

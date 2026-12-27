@@ -175,6 +175,35 @@ Each has a bound, so that one caller cannot take the server from the others.
 The process as a whole is bounded by `mem_limit` of a container, `MemoryMax=` of systemd and
 `GOMEMLIMIT` below them ([service.md](service.md), [podman.md](podman.md)).
 
+## The order of an update
+
+The steps with their commands are in [install.md](install.md) «Update». Their order matters: whoever gets data
+of people without a place gets nothing after an update from a version before 0.117.0
+([privacy.md](privacy.md) «Recipients and countries»), so what will close is known before the restart.
+
+1. A copy of the store and the halves of its key.
+2. The new images beside the old ones; the section of the new version in `CHANGELOG.md`.
+3. **`aldap check` of the new version on the settings in force, while the old version runs.** It exits with 1
+   and names every application, receiver of events and token that gets no data after the update.
+4. The new keys in the configuration file, then the check again, until it names no recipient but the
+   applications created in the console (step 6). The old version does not
+   know these keys: it goes on with the settings it has, but refuses a reload and would not start again, so the
+   restart follows at once.
+5. The restart with the new images.
+6. The places of the applications created in the console, which the old version has no field for: in the form
+   of the application, or `aldapctl app set <name> --data-location own`. Until then nobody signs in to them, so do
+   the update when nobody needs them.
+7. `aldap check` exits with 0; «Overview», «Compliance» and `aldapctl privacy recipients` show no closed
+   recipient.
+
+**What the check reads.** The configuration file and its secret files, and over the socket `server.ipc_socket` of
+the core that runs: the applications created in the console and the values set there. It changes nothing. Only the
+running core can open its store, so the check has to reach that socket: in containers it runs with the volumes of
+the container of the core, by the same account. When it cannot reach the socket, or the store is locked, it
+warns «the recipients of data set in the console were not checked», and the exit code speaks of the file alone:
+then look the applications up in the console. `aldap check --quick`, the health
+check of the containers, does not ask the core.
+
 ## Updates and known vulnerabilities
 
 - CI looks for known vulnerabilities of the Go modules every night (`govulncheck`) and before every

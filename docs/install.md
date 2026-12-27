@@ -89,7 +89,24 @@ Podman with Quadlet: `docs/podman.md`.
 
 2. Check and unpack the new archive into a new folder and build it, as in the first
    installation. The images of the previous version stay under their version tag.
-3. Read the `CHANGELOG.md` section of the new version. Compare the Compose example of the new
+3. Check the settings in force with the new image while the old version runs: the check asks the running core
+   for what is set in the console, so it needs the socket of the core, which is in a volume of its container.
+
+   ```sh
+   cd /opt/aldap/run
+   docker run --rm --network none --read-only --cap-drop ALL \
+     --volumes-from "$(docker compose -f vault.yml ps -q aldap)" \
+     -e ALDAP_CONFIG=/etc/aldap/aldap.toml \
+     --entrypoint /usr/local/bin/aldap aldap/aldap:v<new> check
+   ```
+
+   The exit code 1 names every application, receiver of events and token that gets no data after the update,
+   with the key to set ([operations.md](operations.md) «The order of an update»).
+   The command was tried with Docker; `podman run` has the same options (`--volumes-from`). The Quadlet units keep the socket in the memory
+   of the container, so there the check warns that the recipients of the console were not checked: look the
+   applications up in the console.
+
+4. Read the `CHANGELOG.md` section of the new version. Compare the Compose example of the new
    source with the one in use and carry over the changes:
 
    ```sh
@@ -100,7 +117,7 @@ Podman with Quadlet: `docs/podman.md`.
    **An update from a version before 0.98.0:** does a system without HTTPS stand below the name of the
    user page or of the console, such as a printer at `http://printer.intranet.example.org` for a page at
    `https://intranet.example.org`? Then set `hsts_include_subdomains = false` in the `web.toml` of that
-   page before step 4. Otherwise the browsers of the people stop opening that system for up to a year
+   page before step 6. Otherwise the browsers of the people stop opening that system for up to a year
    (`docs/web.md` «HTTPS for the names below the page»).
 
    **An update from a version before 0.99.0** with a directory of `kind = "generic"` and
@@ -175,10 +192,26 @@ Podman with Quadlet: `docs/podman.md`.
    - after the update look at «Overview»: «Not limited» beside a web container means that the Linux kernel
      of the server is older than 6.7 or has no Landlock (`docs/web.md` «Outgoing connections»).
 
-4. Check the configuration with the new image, then restart:
+   **An update from a version before 0.117.0** in `vault`, `standalone`, and `proxy` with 2FA of people:
+   - whoever gets data of people needs a place: `data_location = "own"` or the code of a country in every
+     `[profile.<name>]` with `mode = "proxy"`, in `[events.stdout]`, `[events.syslog]` and `[[events.webhook]]` that
+     are on, and in every `[[api.token]]` with a scope besides `status:read` (`docs/privacy.md` «Recipients and
+     countries»). Without it nobody signs in to the application, no event is sent and the token answers `403`;
+   - an application created in the console is closed after the update until its place is set, in its form or with
+     `aldapctl app set <name> --data-location own`. Set it right after step 6;
+   - the old version refuses the new keys: add them right before the restart.
+
+   **An update from a version before 0.118.0:**
+   - set `controller_address` and `contact` in `[privacy]`: without them no version of the notice is published. The
+     version published before stays in force and people sign in as before;
+   - publish the next version: everyone reads it at the next sign-in to the user page. Print it for the people who
+     cannot sign in there (`docs/legal.md` «The contact and the printed notice»).
+
+5. Check the changed configuration with the command of step 3 until no error is left but those of applications
+   created in the console: their place is set after the restart. Without such applications the exit code is 0.
+6. Restart:
 
    ```sh
-   docker compose -f vault.yml run --rm --no-deps --entrypoint /usr/local/bin/aldap aldapctl check
    docker compose -f vault.yml up -d --wait
    ```
 
