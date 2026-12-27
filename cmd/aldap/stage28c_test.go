@@ -395,6 +395,8 @@ func TestStage28c_NTHash(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = runOwn(t, r.path, r.ldapsAddr, r.caDir)
+	ctl = r.controller()
+	waitFor(t, func() bool { return copySynced(ctl, "app") }) // binds get «unavailable» until then
 	eventually(t, "every NT hash goes", func() bool { return ntCount(t, r) == 0 })
 	if err := r.userBind(t, "bob", bobNT2); err != nil {
 		t.Fatalf("the password went with the NT hash: %v", err)

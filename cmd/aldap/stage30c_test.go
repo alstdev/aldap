@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -264,10 +265,16 @@ func TestStage30c_Vault(t *testing.T) {
 	p := startPanel(t, "vault", "")
 	sess := p.rescue(t)
 	// The copy becomes current before its collection is logged: wait for
-	// the record.
-	eventually(t, "log of the collection of the copy for kate.king", func() bool { return len(entriesOf(t, p.r, "kate.king")) > 0 })
+	// the record. Reading the log is an entry of its own.
 	entries := entriesOf(t, p.r, "kate.king")
-	if n := countEntries(entries, privacy.ActCollect, ""); n != 1 || entries[len(entries)-1].What[0] != privacy.CollectCopy {
+	collected := func() int {
+		return slices.IndexFunc(entries, func(e privacy.LogEntry) bool { return e.Action == privacy.ActCollect })
+	}
+	eventually(t, "log of the collection of the copy for kate.king", func() bool {
+		entries = entriesOf(t, p.r, "kate.king")
+		return collected() >= 0
+	})
+	if n := countEntries(entries, privacy.ActCollect, ""); n != 1 || !slices.Equal(entries[collected()].What, []string{privacy.CollectCopy}) {
 		t.Fatalf("the collection from the copy: %+v", entries)
 	}
 	status, raw := p.do(t, http.MethodPost, "users/kate.king/block", sess, webapi.BlockRequest{Reason: "test"}, nil)

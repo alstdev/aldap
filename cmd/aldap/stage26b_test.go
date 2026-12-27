@@ -258,6 +258,8 @@ func TestStage26b_OwnDirectoryProfile(t *testing.T) {
 	first := r.logs.String()
 	stopStandalone(r)
 	r = runOwn(t, r.path, r.ldapsAddr, r.caDir)
+	ctl := r.controller()
+	waitFor(t, func() bool { return copySynced(ctl, "app") }) // searches get «unavailable» until then
 	c = r.ldaps(t)
 	if err := c.Bind(tClientDN, clientPassword); err != nil {
 		t.Fatalf("client bind after a restart: %v", err)
