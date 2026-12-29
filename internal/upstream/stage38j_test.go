@@ -88,6 +88,24 @@ func TestRequestTime(t *testing.T) {
 			if got := open("ad").RequestTime(); got != s.bind {
 				t.Errorf("%s after a reload, want %s", got, s.bind)
 			}
+			// The searches for the names count too, and neither kind hides the
+			// other, however many there are of it.
+			lookup := func(took time.Duration) {
+				s.search = took
+				for range 2 * latencyWindow {
+					if _, err := u.Search(ctx, SearchRequest{Base: "dc=x", Scope: ScopeSub, Filter: ldapfilter.True(), OfBind: true}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			lookup(5 * time.Millisecond)
+			if got := u.RequestTime(); got != s.bind {
+				t.Errorf("%s after many names nobody has, want %s", got, s.bind)
+			}
+			lookup(40 * time.Millisecond)
+			if got := u.RequestTime(); got != s.search {
+				t.Errorf("%s with searches slower than the checks of passwords, want %s", got, s.search)
+			}
 			if got := open("another").RequestTime(); got != 0 {
 				t.Errorf("another directory takes the time of this one: %s", got)
 			}

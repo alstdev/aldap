@@ -58,7 +58,7 @@ func TestRefusal_OneTime(t *testing.T) {
 					f.d.rules.Disabled = disabled
 				}
 				_, sl := localGuard(t, f)
-				f.d.up = slowDirectory{Searcher: f.up, clock: sl, each: slowRequest}
+				f.d.up = slowDirectory{Searcher: f.up, clock: sl, each: slowRequest, t: t}
 				f.d.o.RequestTime = func() time.Duration { return slowRequest }
 				binds := f.userBinds()
 				person := f.refusedAfter(t, sl, "198.51.100.1", who[0], "wrong-1")
@@ -132,6 +132,31 @@ func TestRefusal_OneTimeLocal(t *testing.T) {
 				t.Errorf("the closed application answers after %s, an open one after %s", got, want)
 			}
 		})
+	}
+}
+
+// TestRefusal_OneTimeCapture is TESTING.md 648 for an application: while
+// passwords are kept from the server the people were moved from, a person whom
+// that server checks is answered with everybody else.
+func TestRefusal_OneTimeCapture(t *testing.T) {
+	t.Parallel()
+	const server = 3 * slowHash // slower than the hash beside the check
+	f, fl := ownFixture(t, nil)
+	fl.cost = slowHash
+	_, sl := localGuard(t, f)
+	c := &fakeCapture{fl: fl, applies: map[string]bool{annID: true}, srcPW: map[string]string{annID: "ann-source-pass"}, took: server}
+	f.d.o.Local.Capture = c
+	want := f.refusedAfter(t, sl, "198.51.100.1", "ann", "wrong-1")
+	if c.count() != 1 {
+		t.Fatalf("the server was asked %d times, want once", c.count())
+	}
+	if want < firstPause+server {
+		t.Errorf("a wrong password is answered after %s: the pause is shorter than %s", want, firstPause)
+	}
+	for i, name := range []string{"nobody", "bob"} {
+		if got := f.refusedAfter(t, sl, fmt.Sprintf("198.51.100.%d", 2+i), name, "wrong-2"); got != want {
+			t.Errorf("%s is answered after %s, a person the server checks after %s", name, got, want)
+		}
 	}
 }
 

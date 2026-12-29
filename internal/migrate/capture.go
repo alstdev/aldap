@@ -86,6 +86,10 @@ func (c *Capture) Applies(id string) bool {
 	return c.Running() && id != "" && c.SourceOf != nil && c.SourceOf(id) != ""
 }
 
+// CaptureRequests is how many requests Check makes to the server: the search
+// for the user and the bind.
+const CaptureRequests = 2
+
 // Check checks password for the user with this entryUUID on the server
 // and keeps it as the own password of a. via and profile name the
 // sign-in for password_captured. A refusal of the server is its
@@ -126,7 +130,7 @@ func (c *Capture) find(ctx context.Context, src string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("migrate: base DN: %w", err)
 	}
-	req := upstream.SearchRequest{Base: c.BaseDN, Scope: upstream.ScopeSub, Filter: c.Users, Attrs: []string{"1.1"}, SizeLimit: 2}
+	req := upstream.SearchRequest{Base: c.BaseDN, Scope: upstream.ScopeSub, Filter: c.Users, Attrs: []string{"1.1"}, SizeLimit: 2, OfBind: true}
 	if c.Kind == "ad" {
 		if !guidForm(src) {
 			return "", ErrNotInSource

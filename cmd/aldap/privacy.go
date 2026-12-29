@@ -225,6 +225,21 @@ func failureLocks(cfg *config.Config) bool {
 	return false
 }
 
+// lockdownAuto reports whether an attack closes the sign-in to an
+// application by itself (SPEC §9): the lockdown is one for all of them, and
+// only an application with the limits on heeds it.
+func lockdownAuto(cfg *config.Config) bool {
+	if !cfg.Ratelimit.Lockdown.Auto {
+		return false
+	}
+	for _, p := range cfg.Profiles {
+		if cfg.Ratelimit.With(p.Ratelimit).Enabled {
+			return true
+		}
+	}
+	return false
+}
+
 // noticeReaders are the people with access who can read the notice on the
 // user page, whether or not they read it: an account of the copies, or of the
 // own directory, that signs in there now (SPEC §47.7). outside counts the
@@ -413,7 +428,7 @@ func (c *controller) privacyBasis(_ context.Context) (privacy.Basis, error) {
 	b.AppPasswords = appPasswordsUsed(d.cfg)
 	b.Notifiers = notifiersOf(d.cfg)
 	b.InactivityNotifiers = inactivityNotifiersOf(d.cfg)
-	b.InactivityLock, b.FailureLocks = v.inactive.On(), failureLocks(d.cfg)
+	b.InactivityLock, b.FailureLocks, b.Lockdown = v.inactive.On(), failureLocks(d.cfg), lockdownAuto(d.cfg)
 	if b.Approvals = d.asksApproval(); b.Approvals {
 		b.Systems = systemsOf(d.cfg)
 	}
@@ -477,7 +492,8 @@ func receiverName(r *config.Recipient) string {
 }
 
 // placesOf lists the recipients that get data and keep it outside the
-// servers of the organization.
+// servers of the organization, each with its country; which of them are
+// abroad the notice tells itself.
 func placesOf(cfg *config.Config) []privacy.Place {
 	var out []privacy.Place
 	for _, r := range cfg.Recipients() {

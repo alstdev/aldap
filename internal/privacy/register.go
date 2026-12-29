@@ -210,13 +210,16 @@ func registerRecipients(c *catalog, n *Inputs) []string {
 	for i := range n.Receivers {
 		out = append(out, c.t("register.recipient_"+n.Receivers[i].Kind, "name", md(n.Receivers[i].Name)))
 	}
+	if n.hosted() {
+		out = append(out, c.t("register.recipient_hosting"))
+	}
 	return out
 }
 
-// registerAbroad is the transfer abroad: the recipients outside the servers
-// of the organization, then the text of the administrator.
+// registerAbroad is the transfer abroad: the recipients outside the country
+// of the law, then the text of the administrator.
 func (c *catalog) registerAbroad(in *registerInputs) string {
-	places, abroad := in.Notice.Places, mdBlock(in.Abroad.In(c.lang))
+	places, abroad := in.Notice.abroad(), mdBlock(in.Abroad.In(c.lang))
 	head := "\n" + c.t("register.abroad")
 	if len(places) == 0 && abroad == "" {
 		return head + " " + c.t("notice.abroad_default") + "\n"
@@ -234,8 +237,8 @@ func (c *catalog) registerAbroad(in *registerInputs) string {
 	return head
 }
 
-// registerPlace is the line of a recipient outside the servers of the
-// organization, with the ground of the transfer.
+// registerPlace is the line of a recipient abroad, with the ground of the
+// transfer.
 func (c *catalog) registerPlace(p *Place) string {
 	key := "register.place"
 	if p.Basis != "" {

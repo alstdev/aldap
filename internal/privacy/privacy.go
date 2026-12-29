@@ -92,6 +92,9 @@ type Basis struct {
 	// FailureLocks tells that wrong passwords and codes close the sign-in
 	// for a time ([ratelimit] enabled).
 	FailureLocks bool
+	// Lockdown tells that an attack closes the sign-in to the applications
+	// by itself ([ratelimit.lockdown] auto).
+	Lockdown bool
 	// People counts the people who can read the notice; -1 = unknown.
 	People int
 	// BackupDays is how long the data of a deleted person stays in the

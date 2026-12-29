@@ -204,7 +204,23 @@ func (d *daemon) captureOf() *migrate.Capture {
 }
 
 // ldapCapture keeps passwords at the binds of applications.
-type ldapCapture struct{ c *migrate.Capture }
+type ldapCapture struct {
+	c  *migrate.Capture
+	up *upstream.Upstream
+}
+
+// Time implements vdir.Capturer.
+func (x ldapCapture) Time() time.Duration { return captureTime(x.c, x.up) }
+
+// captureTime is how long the server the people were moved from takes to
+// check a password at most, as a rule: the requests of a check and one to
+// spare; 0 while no password is kept.
+func captureTime(c *migrate.Capture, up *upstream.Upstream) time.Duration {
+	if !c.Running() {
+		return 0
+	}
+	return requestsTime(up, migrate.CaptureRequests+1)
+}
 
 // Applies implements vdir.Capturer.
 func (x ldapCapture) Applies(a *dirstate.Account) bool { return x.c.Applies(a.ID) }
@@ -221,7 +237,7 @@ func (x ldapCapture) Capture(ctx context.Context, a *dirstate.Account, password 
 // capturer is the vdir.Capturer of the generation, nil without one.
 func (d *daemon) capturer() vdir.Capturer {
 	if c := d.captureOf(); c != nil {
-		return ldapCapture{c: c}
+		return ldapCapture{c: c, up: d.migration.up}
 	}
 	return nil
 }

@@ -539,6 +539,9 @@ type SearchRequest struct {
 	NameOnly []string
 	// TimeLimit is sent to the server (0 = none).
 	TimeLimit time.Duration
+	// OfBind marks a search a bind makes before it is answered, such as that
+	// for the name: how long it takes counts for RequestTime.
+	OfBind bool
 }
 
 // Entry is one result entry. Attribute names are lower-cased keys.
@@ -588,9 +591,13 @@ func (u *Upstream) Search(ctx context.Context, req SearchRequest) (*Result, erro
 	}
 	var res *Result
 	err = u.do(ctx, "search", true, func(ctx context.Context, s *server) error {
+		start := u.now()
 		r, err := u.searchOn(ctx, s, req, filter)
 		if err != nil {
 			return err
+		}
+		if req.OfBind {
+			s.times.searched(u.now().Sub(start))
 		}
 		res = r
 		return nil

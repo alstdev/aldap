@@ -46,14 +46,17 @@ func Load() (*Schema, error) {
 			loadErr = err
 			return
 		}
-		var root map[string]any
-		if err := json.Unmarshal(raw, &root); err != nil {
-			loadErr = fmt.Errorf("decode schema: %w", err)
-			return
-		}
-		loaded = &Schema{root: root}
+		loaded, loadErr = parse(raw)
 	})
 	return loaded, loadErr
+}
+
+func parse(raw []byte) (*Schema, error) {
+	var root map[string]any
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return nil, fmt.Errorf("decode schema: %w", err)
+	}
+	return &Schema{root: root}, nil
 }
 
 // EventKinds returns the event enum of the schema.
@@ -64,6 +67,39 @@ func (s *Schema) EventKinds() []string {
 	out := make([]string, 0, len(enum))
 	for _, e := range enum {
 		out = append(out, e.(string))
+	}
+	return out
+}
+
+// Reasons returns the reasons the schema raw lists for the events of a kind:
+// a test goes through them, so a new one is never left out. The test reads
+// the file itself, so that scripts/changes.sh can list it.
+func Reasons(tb testing.TB, raw []byte, kind string) []string {
+	tb.Helper()
+	s, err := parse(raw)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	of := func(rule any, part, prop string) map[string]any {
+		m, _ := rule.(map[string]any)
+		m, _ = m[part].(map[string]any)
+		m, _ = m["properties"].(map[string]any)
+		m, _ = m[prop].(map[string]any)
+		return m
+	}
+	rules, _ := s.root["allOf"].([]any)
+	var out []string
+	for _, rule := range rules {
+		if of(rule, "if", "event")["const"] != kind {
+			continue
+		}
+		enum, _ := of(rule, "then", "reason")["enum"].([]any)
+		for _, reason := range enum {
+			out = append(out, fmt.Sprint(reason))
+		}
+	}
+	if len(out) == 0 {
+		tb.Fatalf("the schema lists no reason of %s", kind)
 	}
 	return out
 }

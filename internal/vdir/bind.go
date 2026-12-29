@@ -188,8 +188,11 @@ func (d *Directory) formTime(form profile.BindForm, password []byte) time.Durati
 			return 0
 		}
 		usual := time.Duration(d.refusalHashes(password)) * d.o.Local.Passwords.DummyCost(len(password))
-		if d.fromDirectory(d.asksSecond()) || d.o.Local.Capture != nil {
+		if d.fromDirectory(d.asksSecond()) {
 			usual += 2 * d.requestTime() // the bind and one request to spare
+		}
+		if d.o.Local.Capture != nil && !d.asksSecond() {
+			usual += d.o.Local.Capture.Time()
 		}
 		return usual
 	}
@@ -372,7 +375,7 @@ func (d *Directory) resolveIdentity(ctx context.Context, b *bindCtx, bn profile.
 func (d *Directory) identityIn(ctx context.Context, b *bindCtx, bases []string, f *ldapfilter.Filter, id string) (*upstream.Entry, bool) {
 	var found *upstream.Entry
 	for _, bs := range bases {
-		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: bs, Scope: upstream.ScopeSub, Filter: f, Attrs: d.accountAttrs(id), SizeLimit: 2})
+		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: bs, Scope: upstream.ScopeSub, Filter: f, Attrs: d.accountAttrs(id), SizeLimit: 2, OfBind: true})
 		if err != nil {
 			d.log.Debug("identity lookup failed", "conn_id", b.conn.ID(), "err", err)
 			b.lookupErr = err
@@ -728,7 +731,7 @@ func (d *Directory) pinAccount(ctx context.Context, b *bindCtx, bn *profile.Bind
 	seen := map[string]bool{}
 	var found []upstream.Entry
 	for _, base := range d.rules.AccountBases() {
-		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: base, Scope: upstream.ScopeSub, Filter: f, Attrs: d.accountAttrs(id), SizeLimit: 2})
+		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: base, Scope: upstream.ScopeSub, Filter: f, Attrs: d.accountAttrs(id), SizeLimit: 2, OfBind: true})
 		if err != nil {
 			res := d.bindError(b, fmt.Errorf("account lookup: %w", err))
 			return "", &res
@@ -873,7 +876,7 @@ func (d *Directory) disabledCheck(ctx context.Context, b *bindCtx) *listener.Res
 		b.reason = upstream.ReasonUnknownAccount
 		return refusal()
 	}
-	r, err := d.up.Search(ctx, upstream.SearchRequest{Base: b.target, Scope: upstream.ScopeBase, Filter: d.rules.Disabled, Attrs: []string{"1.1"}, SizeLimit: 1})
+	r, err := d.up.Search(ctx, upstream.SearchRequest{Base: b.target, Scope: upstream.ScopeBase, Filter: d.rules.Disabled, Attrs: []string{"1.1"}, SizeLimit: 1, OfBind: true})
 	switch {
 	case err != nil && ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject):
 		b.reason = upstream.ReasonUnknownAccount
@@ -947,7 +950,7 @@ func (d *Directory) lookupUser(ctx context.Context, b *bindCtx, f *ldapfilter.Fi
 		limit = d.rules.Limits.MaxResultSize
 	}
 	for _, rq := range reqs {
-		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: rq.base, Scope: rq.scope, Filter: rq.filter, Attrs: d.withKeyAttrs([]string{d.rules.RDNAttr, attrObjectGUID, d.identityAttr()}), SizeLimit: limit})
+		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: rq.base, Scope: rq.scope, Filter: rq.filter, Attrs: d.withKeyAttrs([]string{d.rules.RDNAttr, attrObjectGUID, d.identityAttr()}), SizeLimit: limit, OfBind: true})
 		if err != nil {
 			res := d.bindError(b, fmt.Errorf("lookup: %w", err))
 			return nil, &res

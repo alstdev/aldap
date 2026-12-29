@@ -33,7 +33,7 @@ func sectionOf(t *testing.T, d Doc, id string) string {
 }
 
 // TestNotice_Places: «Who receives the data» names every recipient, «Transfer
-// abroad» every one outside the servers of the organization with its country.
+// abroad» every one outside the country of the law with its country.
 // A person learns that there is a ground, not its text.
 func TestNotice_Places(t *testing.T) {
 	t.Parallel()
@@ -43,12 +43,12 @@ func TestNotice_Places(t *testing.T) {
 		names, countries []string
 	}{
 		{LangEN,
-			[]string{"The log system of the server receives the events about you", "The log server receives the events about you", "The system «siem» receives the events about you", "The system «panel*» has access to the data about you"},
-			[]string{"Mail: Germany", "The log system of the server: Ukraine", "The log server: France", "siem: United States", "panel*: United States", "The company that hosts the servers or the backup copies: Japan",
+			[]string{"The log system of the server receives the events about you", "The log server receives the events about you", "The system «siem» receives the events about you", "The system «panel*» has access to the data about you", "The company that hosts the servers or the backup copies keeps the data about you."},
+			[]string{"Mail: Germany", "The log server: France", "siem: United States", "panel*: United States", "The company that hosts the servers or the backup copies: Japan",
 				"The " + "organi" + "sation tells the ground of the transfer on request. Countries that need one: United States", ", Japan."}},
 		{LangUK,
-			[]string{"Система журналів сервера отримує події про вас", "Сервер журналів отримує події про вас", "Система «siem» отримує події про вас", "Система «panel*» має доступ до даних про вас"},
-			[]string{"Mail: Німеччина", "Система журналів сервера: Україна", "Сервер журналів: Франція", "siem: ", "Компанія, що розміщує сервери або резервні копії: Японія", "Підставу передачі організація повідомляє на запит."}},
+			[]string{"Система журналів сервера отримує події про вас", "Сервер журналів отримує події про вас", "Система «siem» отримує події про вас", "Система «panel*» має доступ до даних про вас", "Компанія, що розміщує сервери або резервні копії, зберігає дані про вас."},
+			[]string{"Mail: Німеччина", "Сервер журналів: Франція", "siem: ", "Компанія, що розміщує сервери або резервні копії: Японія", "Підставу передачі організація повідомляє на запит."}},
 	} {
 		doc, err := render(c.lang, in, Texts{Abroad: Lang{EN: "More of the administrator.", UK: "Ще від адміністратора."}})
 		if err != nil {
@@ -110,12 +110,12 @@ func TestRegister_Places(t *testing.T) {
 	}{
 		{LangEN, []string{
 			"- The log system of the server: the events about people", "- The log server: the events about people", "- System «siem»: the events about people", "- System «panel\\*»: access to the data of people through the API",
-			"**Transfer abroad.**\n\n- Mail: Germany\n- The log system of the server: Ukraine\n- The log server: France\n- siem: United States", "ground of the transfer: contract \\*12\\*\n",
+			"**Transfer abroad.**\n\n- Mail: Germany\n- The log server: France\n- siem: United States", "ground of the transfer: contract \\*12\\*\n",
 			"- panel\\*: ", "ground of the transfer: contract 13\n", "- The company that hosts the servers or the backup copies: Japan; ground of the transfer: clauses 14\n\nMore of the administrator.\n",
 		}},
 		{LangUK, []string{
 			"- Система журналів сервера: події про людей", "- Сервер журналів: події про людей", "- Система «siem»: події про людей", "- Система «panel\\*»: доступ до даних людей через API",
-			"**Передача за межі країни.**\n\n- Mail: Німеччина\n", "підстава передачі: contract \\*12\\*\n",
+			"**Передача за межі країни.**\n\n- Mail: Німеччина\n- Сервер журналів: Франція\n", "підстава передачі: contract \\*12\\*\n",
 		}},
 	} {
 		draft := Texts{Abroad: Lang{EN: "More of the administrator.", UK: "Ще від адміністратора."}}

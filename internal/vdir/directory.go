@@ -958,7 +958,7 @@ func named(all []upstream.Entry, traps int, leaf profile.Leaf) (one []upstream.E
 // nobody answers a search under a DN that names no user.
 func (d *Directory) nobody(sc *searchCtx) ([]listener.Entry, listener.Result) {
 	if sc.leaf.ID == "" {
-		d.log.Warn("a DN that several people of one name have names none of them; set a rdn_attr that does not repeat", "conn_id", sc.conn.ID(), "rdn", sc.leaf.Name)
+		d.log.Warn("a DN that several people of one name have names none of them; set a rdn_attr that does not repeat", "conn_id", sc.conn.ID(), "rdn_attr", d.rules.RDNAttr, "rdn", sc.leaf.Name)
 	}
 	return nil, listener.Result{Code: ldap.LDAPResultNoSuchObject}
 }
@@ -978,7 +978,7 @@ func (d *Directory) renderUsers(sc *searchCtx, merged []upstream.Entry, traps in
 		}
 		collision := rdns[strings.ToLower(d.virtualRDN(e))] > 1
 		if collision {
-			d.log.Warn("virtual RDN collision", "rdn", d.virtualRDN(e), "upstream_dn", e.DN)
+			d.log.Warn("virtual RDN collision", "conn_id", sc.conn.ID(), "rdn_attr", d.rules.RDNAttr, "rdn", d.virtualRDN(e), "upstream_dn", e.DN)
 		}
 		full := d.transform(e, mem, collision || sc.leaf.ID != "")
 		// Upstream entries were selected by the directory and need only the

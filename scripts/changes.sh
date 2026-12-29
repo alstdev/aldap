@@ -34,6 +34,7 @@ read_by_code=(
   'docs/events.schema.json ./internal/events   Test(EventKinds_InSchema|EventKindsInSync|HideNames_EveryField)'
   'docs/events.schema.json ./internal/web/admin TestEventTexts_CoverSchema'
   'docs/events.schema.json ./internal/webapi   TestStage38d_ReasonClasses'
+  'docs/events.schema.json ./internal/privacy  TestAutomated_EveryRefusal'
   'docs/events.schema.json ./internal/signin   TestRefusals_(EveryReasonHasAClass|LeaveRoomForWrongPasswords)'
   'docs/limitations.md     ./cmd/aldap         TestStage38d_AcceptedDeviations'
   'docs/openapi.yaml       ./internal/api      Test(OpenAPI.*|TrustedSystemDoc)'

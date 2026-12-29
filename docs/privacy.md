@@ -64,7 +64,8 @@ receives when access ends for inactivity, `docs/vault.md`; the notification chan
 receive no personal data, see `docs/notify.md`), the countries of the recipients outside the servers of the
 organization, the terms (with scheduled copies of the store, also how long data stays in them:
 `keep` × `every` of `[store.backup]`), the automated decisions (the locks after wrong attempts and for
-inactivity: what is taken for them and how a lock is lifted) and the rights. The administrator writes the
+inactivity, the pause of the requests to approve a sign-in, and the closing of the sign-in to applications
+during an attack, each only where it is on: what is taken for it and how it is lifted) and the rights. The administrator writes the
 introduction, «Where the data are kept» and «Transfer abroad» in Ukrainian and English.
 
 **A version is published only with the name of the controller, its registered address and the contact.**
@@ -101,7 +102,8 @@ The channels of `[notify]` get no personal data and `[events.file]` is a file on
 not recipients.
 
 - `data_location` is `"own"` (the servers of the organization, in its own country) or the code of a country
-  of ISO 3166-1, two capital letters, such as `"DE"`.
+  of ISO 3166-1, two capital letters, such as `"DE"`. The country of the law the notice refers to is Ukraine:
+  a recipient with `"UA"` is named among the recipients like one with `"own"` and is no transfer abroad.
 - A State of the European Economic Area and a party to Convention No. 108 of the Council of Europe need
   nothing else. Every other country needs `transfer_basis`, the ground of the transfer, such as the
   number of the contract. The list is in the code (`internal/country`).

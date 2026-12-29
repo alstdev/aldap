@@ -59,9 +59,15 @@ type slowDirectory struct {
 	Searcher
 	clock *sleeps
 	each  time.Duration
+	// t, when set, fails for a search that is not marked as one of a bind:
+	// its time would not count for RequestTime.
+	t *testing.T
 }
 
 func (s slowDirectory) Search(ctx context.Context, req upstream.SearchRequest) (*upstream.Result, error) {
+	if s.t != nil && !req.OfBind {
+		s.t.Errorf("a bind searches %s for %v and does not say so", req.Base, req.Filter)
+	}
 	s.clock.sleep(ctx, s.each)
 	return s.Searcher.Search(ctx, req)
 }

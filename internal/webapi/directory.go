@@ -10,8 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"aldap/internal/api"
@@ -155,6 +156,11 @@ type Directory interface {
 	// password, the code (SPEC §19.2). An error means the check could not
 	// be made (the directory or the store is not available).
 	AdminSignIn(ctx context.Context, name, password, code string) (SignIn, error)
+	// AdminDirectoryTime is how long the directory takes to check the
+	// password of an administrator at most, as a rule, now; 0 where the
+	// console asks no directory. Every refusal of an account of the
+	// directory takes at least as long.
+	AdminDirectoryTime() time.Duration
 	// AdminCode checks a fresh 2FA code of a signed-in administrator: nil,
 	// ErrCode or ErrCodeNeighbor.
 	AdminCode(key, code string) error
@@ -251,18 +257,52 @@ func (s *Server) adminName(typed string) string {
 	return countName(s.o.Directory.AdminName, typed)
 }
 
-// feed moves the average duration of a check towards d.
-func feed(floor *atomic.Int64, d time.Duration) {
-	for {
-		old := floor.Load()
-		next := int64(d)
-		if old != 0 {
-			next = old + (int64(d)-old)/4
-		}
-		if floor.CompareAndSwap(old, next) {
-			return
-		}
+// adminDirectoryTime is AdminDirectoryTime, 0 without a directory.
+func (s *Server) adminDirectoryTime() time.Duration {
+	if s.o.Directory == nil {
+		return 0
 	}
+	return s.o.Directory.AdminDirectoryTime()
+}
+
+// portalDirectoryTime is PortalDirectoryTime, 0 without a user page.
+func (s *Server) portalDirectoryTime() time.Duration {
+	if s.o.Portal == nil {
+		return 0
+	}
+	return s.o.Portal.PortalDirectoryTime()
+}
+
+// checkTimes are the durations of the last password checks of a page. A
+// refusal waits for the usual longest of them and not for their average: half
+// of the checks take longer than that, and a name whose password is checked
+// would be refused later than one that is not.
+type checkTimes struct {
+	mu   sync.Mutex
+	last [32]time.Duration
+	n    int // checks so far
+}
+
+// took records one more check.
+func (c *checkTimes) took(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.last[c.n%len(c.last)] = d
+	c.n++
+}
+
+// usual is how long a check takes at most, as a rule: p95 of the last ones, 0
+// before the first. The longest one of a few does not count, so a single slow
+// check does not hold every refusal after it.
+func (c *checkTimes) usual() time.Duration {
+	c.mu.Lock()
+	s := slices.Clone(c.last[:min(c.n, len(c.last))])
+	c.mu.Unlock()
+	if len(s) == 0 {
+		return 0
+	}
+	slices.Sort(s)
+	return s[(len(s)-1)*95/100]
 }
 
 // directoryEnabled reports whether accounts of the directory can sign in.
@@ -270,17 +310,16 @@ func (s *Server) directoryEnabled() bool {
 	return s.o.Directory != nil && s.o.Directory.AdminsEnabled()
 }
 
-// signInDirectory runs the check of an account of the directory and
-// feeds the floor of refusals.
-func (s *Server) signInDirectory(ctx context.Context, req *LoginRequest) (SignIn, error) {
+// signInDirectory runs the check of an account of the directory for a request
+// that started then, and feeds the floor of refusals.
+func (s *Server) signInDirectory(ctx context.Context, req *LoginRequest, started time.Time) (SignIn, error) {
 	password := req.Password
 	if len(password) > maxPasswordBytes {
 		password = ""
 	}
-	t0 := time.Now()
 	res, err := s.o.Directory.AdminSignIn(ctx, strings.TrimSpace(req.Username), password, req.Code)
 	if res.Checked {
-		feed(&s.dirFloor, time.Since(t0))
+		s.dirFloor.took(time.Since(started))
 	}
 	return res, err
 }

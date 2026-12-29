@@ -58,6 +58,10 @@ type OwnPasswords interface {
 // without an own password on that server and keeps a password it accepts
 // as the own password (server.mode = standalone, SPEC §26.3).
 type Capturer interface {
+	// Time is how long the requests of Capture to that server take at most,
+	// as a rule, now; 0 once no password is kept any more. A refusal of
+	// every name is counted from it (usualTime).
+	Time() time.Duration
 	// Applies reports whether the capture period runs and the account
 	// was moved from the server. It reads memory only.
 	Applies(a *dirstate.Account) bool

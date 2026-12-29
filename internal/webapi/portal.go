@@ -325,6 +325,10 @@ type Portal interface {
 	// the directory with a 2FA code from every person without an own
 	// password ([web.portal] password = "directory", SPEC §35.7).
 	PortalDirectoryPage() bool
+	// PortalDirectoryTime is how long the directory takes to check a
+	// password typed on the page at most, as a rule, now; 0 while the page
+	// asks no directory. Every refusal of the page takes at least as long.
+	PortalDirectoryTime() time.Duration
 	// PortalCode checks a 2FA code of the account: nil, ErrCode,
 	// ErrCodeNeighbor, or another error when it could not be checked.
 	PortalCode(key, code string) error
@@ -684,7 +688,7 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		}
 		end() // counted: the padding below no longer holds the attempt
 		s.userEvent(c, req.Username, reason)
-		s.pad(r.Context(), started, &s.userFloor)
+		s.pad(r.Context(), started, max(s.userFloor.usual(), s.portalDirectoryTime()))
 		if reason == ReasonServiceRefused {
 			refuseStopped(w)
 			return
@@ -710,10 +714,9 @@ func (s *Server) handlePortalLogin(w http.ResponseWriter, r *http.Request, c *ca
 		return
 	}
 	mark := s.sessions.mark()
-	t0 := time.Now()
 	res, err := s.o.Portal.PortalSignIn(r.Context(), UserCredentials{Name: strings.TrimSpace(req.Username), Password: bounded(req.Password), Code: req.Code, Addr: c.person()})
 	if res.Checked {
-		feed(&s.userFloor, time.Since(t0))
+		s.userFloor.took(time.Since(started))
 	}
 	if errors.Is(err, api.ErrServiceRefused) {
 		// The same for every name: checked before the name is looked up.

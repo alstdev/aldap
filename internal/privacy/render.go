@@ -230,8 +230,12 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 		last := &d.Sections[len(d.Sections)-1]
 		last.Blocks = append(last.Blocks, para(plain(c.t("notice.recipients_"+in.Receivers[i].Kind, "name", in.Receivers[i].Name))...))
 	}
+	if in.hosted() {
+		last := &d.Sections[len(d.Sections)-1]
+		last.Blocks = append(last.Blocks, para(plain(c.t("notice.recipients_hosting"))...))
+	}
 
-	if abroad := append(c.abroad(in.Places), adminText(t.Abroad.In(c.lang))...); len(abroad) > 0 {
+	if abroad := append(c.abroad(in.abroad()), adminText(t.Abroad.In(c.lang))...); len(abroad) > 0 {
 		sec("abroad", abroad...)
 	} else {
 		sec("abroad", para(plain(c.t("notice.abroad_default"))...))
@@ -282,6 +286,12 @@ func (c *catalog) automated(in *Inputs, contact map[string]string) []Block {
 	if in.Inactivity {
 		items = append(items, plain(c.t("notice.automated_inactivity")))
 	}
+	if in.Approvals {
+		items = append(items, plain(c.t("notice.automated_pause")))
+	}
+	if in.Lockdown {
+		items = append(items, plain(c.t("notice.automated_lockdown")))
+	}
 	if len(items) == 0 {
 		return []Block{para(plain(c.t("notice.automated_none"))...)}
 	}
@@ -292,8 +302,7 @@ func (c *catalog) automated(in *Inputs, contact map[string]string) []Block {
 	return out
 }
 
-// abroad says which recipients keep data outside the servers of the
-// organization, and in which country each.
+// abroad says which recipients keep data abroad, and in which country each.
 func (c *catalog) abroad(places []Place) []Block {
 	if len(places) == 0 {
 		return nil

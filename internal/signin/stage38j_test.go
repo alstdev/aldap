@@ -1,49 +1,24 @@
 package signin
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"aldap/internal/events"
+	"aldap/internal/events/schematest"
 	"aldap/internal/ratelimit"
 )
 
-// schemaReasons are the reasons the schema of the events lists for a kind.
-func schemaReasons(t *testing.T, kind string) []string {
+// eventReasons are the reasons the schema of the events lists for a kind.
+func eventReasons(t *testing.T, kind string) []string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "events.schema.json"))
+	schema, err := os.ReadFile("../../docs/events.schema.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	type props struct {
-		Properties map[string]struct {
-			Const string   `json:"const"`
-			Enum  []string `json:"enum"`
-		} `json:"properties"`
-	}
-	var schema struct {
-		AllOf []struct {
-			If   props `json:"if"`
-			Then props `json:"then"`
-		} `json:"allOf"`
-	}
-	if err := json.Unmarshal(raw, &schema); err != nil {
-		t.Fatal(err)
-	}
-	var out []string
-	for _, rule := range schema.AllOf {
-		if rule.If.Properties["event"].Const == kind {
-			out = append(out, rule.Then.Properties["reason"].Enum...)
-		}
-	}
-	if len(out) == 0 {
-		t.Fatalf("the schema lists no reason of %s", kind)
-	}
-	return out
+	return schematest.Reasons(t, schema, kind)
 }
 
 // TestRefusals_EveryReasonHasAClass: every reason of a refused sign-in says
@@ -52,7 +27,7 @@ func schemaReasons(t *testing.T, kind string) []string {
 func TestRefusals_EveryReasonHasAClass(t *testing.T) {
 	for kind, reasons := range looked {
 		listed := map[string]bool{}
-		for _, reason := range schemaReasons(t, kind) {
+		for _, reason := range eventReasons(t, kind) {
 			listed[reason] = true
 			if _, ok := reasons[reason]; !ok {
 				t.Errorf("%s: the reason %q has no class", kind, reason)
@@ -78,7 +53,7 @@ func TestRefusals_LeaveRoomForWrongPasswords(t *testing.T) {
 	t.Parallel()
 	const own, other = "198.51.100.1", "203.0.113.77"
 	for _, kind := range []string{events.BindFail, events.WebLoginFail} {
-		for _, reason := range schemaReasons(t, kind) {
+		for _, reason := range eventReasons(t, kind) {
 			if looked[kind][reason] {
 				continue
 			}

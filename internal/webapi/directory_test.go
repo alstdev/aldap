@@ -113,13 +113,13 @@ func TestDirectoryLogin(t *testing.T) {
 	}
 
 	// A refusal takes at least as long as a password check of the directory.
-	e.s.dirFloor.Store(int64(time.Hour))
+	slowChecks(&e.s.dirFloor, time.Hour)
 	e.slept = nil
 	e.dirLogin("bob", bobPass, "000000")
 	if len(e.slept) != 1 || e.slept[0] < 59*time.Minute {
 		t.Errorf("refusal not padded to the directory check: %v", e.slept)
 	}
-	e.s.dirFloor.Store(0)
+	slowChecks(&e.s.dirFloor, 0)
 
 	// Without role groups or a store only the emergency administrator signs in.
 	dir.disabled = true

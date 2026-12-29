@@ -213,6 +213,49 @@ func (v *vaultState) directoryPage() bool {
 	return err == nil && p.Password == config.PortalPasswordDirectory
 }
 
+// PortalDirectoryTime implements webapi.Portal: the longest of the
+// directories the page may ask to check a password. A name that no directory
+// is asked about is refused after as long (SPEC §3.4, §22.2).
+func (c *controller) PortalDirectoryTime() time.Duration {
+	d := c.daemon()
+	if d == nil || d.state.vault == nil {
+		return 0
+	}
+	v, longest := d.state.vault, time.Duration(0)
+	for _, sp := range d.profiles {
+		if v.pageAsksDirectory(sp) {
+			longest = max(longest, requestsTime(d.upstreams[sp.cfg.Upstream], bindRequests))
+		}
+	}
+	if c := d.captureOf(); c != nil {
+		longest = max(longest, captureTime(c, d.migration.up))
+	}
+	return longest
+}
+
+// pageAsksDirectory reports whether the page may check the password of a
+// person of the profile in the directory now: with a code (SPEC §35.4,
+// §35.7) or in the transition period (SPEC §18.2).
+func (v *vaultState) pageAsksDirectory(sp *servedProfile) bool {
+	if sp.cfg.DirectoryCode() || v.directoryPage() {
+		return true
+	}
+	return sp.cfg.Auth == authLocal && v.pw != nil && v.now().Before(v.transitionUntil(sp.name, sp.cfg))
+}
+
+// bindRequests is what one check of a password in the directory counts for:
+// the bind and one request to spare, as for a bind of an application (vdir).
+const bindRequests = 2
+
+// requestsTime is how long a directory takes to answer n requests at most, as
+// a rule; 0 without a directory.
+func requestsTime(up *upstream.Upstream, n int) time.Duration {
+	if up == nil {
+		return 0
+	}
+	return time.Duration(n) * up.RequestTime()
+}
+
 // transitionUntil returns the end of the transition period in which the
 // application of a profile takes the password of the directory (SPEC
 // §18.2); the zero time: none.

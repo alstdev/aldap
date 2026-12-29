@@ -245,6 +245,17 @@ func (c *controller) AdminSignIn(ctx context.Context, name, password, code strin
 	return v.adminSignedIn(acct, adm.Role, password), nil
 }
 
+// AdminDirectoryTime implements webapi.Directory: the directory of
+// [web.admin] checks the passwords in proxy mode alone; with console
+// passwords every refusal costs a hash instead (adminUnseen).
+func (c *controller) AdminDirectoryTime() time.Duration {
+	d := c.daemon()
+	if d == nil || d.state.vault == nil || d.state.vault.pw != nil {
+		return 0
+	}
+	return requestsTime(d.upstreams[d.cfg.Web.Admin.UpstreamName(d.cfg)], bindRequests)
+}
+
 // adminUnseen is the refusal of a sign-in whose password is not looked at.
 // With a store of passwords it costs the same hash as a wrong password, so
 // its time does not tell the name of an administrator from an unknown one.

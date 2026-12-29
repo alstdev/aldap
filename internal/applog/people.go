@@ -14,7 +14,7 @@ import (
 
 // Personal are the attributes that name a person or the address of a
 // client. A line keeps neither the value nor the name of the attribute.
-var Personal = []string{"account", "by", "client", "client_ip", "ip", "names", "peer", "source_ip", "upstream_dn"}
+var Personal = []string{"account", "by", "client", "client_ip", "ip", "names", "peer", "rdn", "source_ip", "upstream_dn"}
 
 // whole are the attributes with the DN of a service account, of a group or
 // of a certificate, which stay as they are.
@@ -122,9 +122,11 @@ var (
 	// login is a name with a domain, an address of mail too.
 	login = regexp.MustCompile(`[^\s"'<>(),;:=@\\/]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)`)
 	// called is a name in quotes after what it is the name of.
-	called = regexp.MustCompile(`(?i)\b(accounts?|users?|logins?|administrators?|person|people|entry|entries|of) "(?:\\.|[^"\\])*"`)
+	called = regexp.MustCompile(`(?i)\b(accounts?|users?|logins?|administrators?|person|people|entry|entries|of|blocks?|after|attribute type) "(?:\\.|[^"\\])*"`)
 	// link is an address of the web or of the API.
 	link = regexp.MustCompile(`(https?://[^\s"/]+)(/[^\s"]*)`)
+	// call is a call of the API in the errors of its client.
+	call = regexp.MustCompile(`\b(GET|HEAD|POST|PUT|PATCH|DELETE) (/[^\s"]*)`)
 	// end is the other end of a connection in the errors of net and net/http.
 	end = regexp.MustCompile(`(->| from )(\S+)`)
 )
@@ -154,6 +156,13 @@ func Text(s string) string {
 		s = link.ReplaceAllStringFunc(s, func(u string) string {
 			m := link.FindStringSubmatch(u)
 			return m[1] + shortPath(m[2])
+		})
+	}
+	if strings.Contains(s, " /") {
+		s = call.ReplaceAllStringFunc(s, func(c string) string {
+			method, path, _ := strings.Cut(c, " ")
+			short := strings.TrimRight(path, ":,;")
+			return method + " " + shortPath(short) + path[len(short):]
 		})
 	}
 	if strings.Contains(s, "->") || strings.Contains(s, " from ") {

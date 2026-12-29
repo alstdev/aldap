@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.119.2]
+- **Open «Notice» in the console after the update. When it is marked as out of date, publish a new version.** This happens where a recipient of data or the company that hosts the server has the place `UA`, where sign-ins are approved by the person, and where `[ratelimit.lockdown] auto` is on. Until then the version in force stays, and people sign in as before.
+- N112: the log of the server names nobody at the level `debug` either: relative names of entries and names inside the texts of errors are left out like the logins and the DNs.
+- N119: a recipient of data in Ukraine is named among the recipients and no longer under «Transfer abroad», in the notice and in the register of processing.
+- N120: «Automated decisions» of the notice tells the pause of the requests to approve a sign-in and the closing of the sign-in to applications during an attack, each where it is on.
+- N122: `/notice` without a confirmed session answers like a page that does not exist also while the core does not answer.
+- N126: the user page and the console refuse a wrong password of a person and a name nobody has after the same time with a slow directory too, from the first sign-in after the start; the same for an application while passwords are taken over from another directory server. A refusal comes later by the usual time of the check in the directory. A refused bind of an application counts the searches for the name as well, so a name nobody has does not show where they take longer than the check of a password.
+
 ## [0.119.1]
 - N109: a place of a recipient of data that is set in the console or with `aldapctl` counts like one of the configuration file, so applications can be created, changed and deleted beside it. Turning the personal data section on in `proxy` names every recipient without a place first.
 - N116: a receiver of events that is closed gets no event of its queue either. The event `recipient_blocked` and the log of the server tell how many were not sent.

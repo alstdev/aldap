@@ -84,6 +84,8 @@ type fakeDir struct {
 	admins map[string]*fakeAdmin
 	// passwordChecks counts the password checks that ran.
 	passwordChecks int
+	// directoryTime is AdminDirectoryTime.
+	directoryTime time.Duration
 }
 
 func newFakeDir() *fakeDir {
@@ -130,6 +132,12 @@ func (d *fakeDir) AdminsEnabled() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return !d.disabled
+}
+
+func (d *fakeDir) AdminDirectoryTime() time.Duration {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.directoryTime
 }
 
 func (d *fakeDir) AdminSignIn(_ context.Context, name, password, code string) (SignIn, error) {
@@ -848,6 +856,8 @@ type fakePortal struct {
 	addr   netip.Addr
 	// directoryPage is [web.portal] password = "directory".
 	directoryPage bool
+	// directoryTime is PortalDirectoryTime.
+	directoryTime time.Duration
 	// queue holds the requests to confirm a sign-in (nil: no application
 	// asks for approval); connected is when the 2FA of every account was
 	// connected.
@@ -1116,6 +1126,12 @@ func (p *fakePortal) PortalDirectoryPage() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.directoryPage
+}
+
+func (p *fakePortal) PortalDirectoryTime() time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.directoryTime
 }
 
 func (p *fakePortal) PortalCode(key, code string) error {

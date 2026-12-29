@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"aldap/internal/api"
@@ -191,8 +190,8 @@ func refuseLogin(w http.ResponseWriter) {
 // directoryLogin checks the sign-in of an administrator from the
 // directory. A non-empty reason refuses it; counted tells whether the
 // refusal counts against the account.
-func (s *Server) directoryLogin(r *http.Request, c *call, req *LoginRequest) (sess *session, reason string, counted bool) {
-	res, err := s.signInDirectory(r.Context(), req)
+func (s *Server) directoryLogin(r *http.Request, c *call, req *LoginRequest, started time.Time) (sess *session, reason string, counted bool) {
+	res, err := s.signInDirectory(r.Context(), req, started)
 	if errors.Is(err, api.ErrServiceRefused) {
 		// The console password and the code were right (vault,
 		// standalone): not a failure of the account.
@@ -252,11 +251,11 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 	}
 	started := time.Now()
 	now := s.o.Now()
-	name, floor := normalizeName(req.Username), &s.floor
+	name, floor := normalizeName(req.Username), s.floor.usual
 	if req.Kind == KindDirectory {
 		// A blocked address does not reach the directory, not even to
 		// look the name up.
-		floor = &s.dirFloor
+		floor = func() time.Duration { return max(s.dirFloor.usual(), s.adminDirectoryTime()) }
 		if !s.counters.blocked(c.app, c.ip, "", c.st.lim, now) {
 			name = s.adminName(req.Username)
 		}
@@ -271,7 +270,7 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 		end() // counted: the padding below no longer holds the attempt
 		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: cleanName(req.Username), Key: owner, Reason: reason,
 			Data: map[string]any{"app": c.app, "kind": req.Kind}})
-		s.pad(r.Context(), started, floor)
+		s.pad(r.Context(), started, floor())
 		if reason == ReasonServiceRefused {
 			refuseStopped(w)
 			return
@@ -300,7 +299,7 @@ func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request, c *cal
 	case req.Kind == KindDirectory && s.directoryEnabled():
 		var reason string
 		var counted bool
-		if sess, reason, counted = s.directoryLogin(r, c, &req); reason != "" {
+		if sess, reason, counted = s.directoryLogin(r, c, &req, started); reason != "" {
 			fail(reason, counted)
 			return
 		}
@@ -429,15 +428,16 @@ func (s *Server) verifyPassword(ctx context.Context, h *profile.PasswordHash, pa
 	t0 := time.Now()
 	ok := h.Verify(password)
 	<-s.slots
-	feed(&s.floor, time.Since(t0))
+	s.floor.took(time.Since(t0))
 	return ok, nil
 }
 
-// pad makes a refusal take at least as long as one password check, so the
-// time does not tell a locked target or an unknown kind from a wrong
-// password.
-func (s *Server) pad(ctx context.Context, started time.Time, floor *atomic.Int64) {
-	if rest := time.Duration(floor.Load()) - time.Since(started); rest > 0 {
+// pad makes a refusal take at least floor: as long as one password check,
+// the longest of those the page may make. So the time tells neither a locked
+// target nor an unknown kind from a wrong password, nor a name that the
+// directory is asked about from one that does not exist.
+func (s *Server) pad(ctx context.Context, started time.Time, floor time.Duration) {
+	if rest := floor - time.Since(started); rest > 0 {
 		s.o.Sleep(ctx, rest)
 	}
 }

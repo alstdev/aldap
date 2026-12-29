@@ -33,23 +33,47 @@ func (t *Times) of(upstream, server string) *requestTimes {
 	return r
 }
 
-// requestTimes are the last requests of binds of people to one server.
+// requestTimes are the last requests of binds of people to one server: the
+// checks of their passwords, and the searches for their names apart. A name
+// nobody has costs searches alone, so many of them must not hide how long a
+// check of a password takes, nor the other way round.
 type requestTimes struct {
-	mu      sync.Mutex
-	last    [latencyWindow]time.Duration
-	n, next int
+	mu              sync.Mutex
+	binds, searches lastTimes
 	// checked is the longest request of the last health check, the connection
 	// it opens left out: it tells the time until somebody signs in.
 	checked time.Duration
 }
 
-// asked records the time of a request of a bind.
+// lastTimes are the times of the last requests of one kind.
+type lastTimes struct {
+	last    [latencyWindow]time.Duration
+	n, next int
+}
+
+func (l *lastTimes) add(d time.Duration) {
+	l.last[l.next] = d
+	l.next = (l.next + 1) % latencyWindow
+	l.n = min(l.n+1, latencyWindow)
+}
+
+func (l *lastTimes) p95() time.Duration {
+	_, p95 := percentilesOf(l.last[:l.n])
+	return p95
+}
+
+// asked records the time of a check of a password.
 func (r *requestTimes) asked(d time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.last[r.next] = d
-	r.next = (r.next + 1) % latencyWindow
-	r.n = min(r.n+1, latencyWindow)
+	r.binds.add(d)
+}
+
+// searched records the time of a search of a bind.
+func (r *requestTimes) searched(d time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.searches.add(d)
 }
 
 // check records the longest request of a health check.
@@ -60,15 +84,15 @@ func (r *requestTimes) check(d time.Duration) {
 }
 
 // usual is how long one request takes at most, as a rule: p95 of the last
-// ones.
+// ones of the slower kind.
 func (r *requestTimes) usual() time.Duration {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.n == 0 {
-		return r.checked
+	bind := r.checked
+	if r.binds.n > 0 {
+		bind = r.binds.p95()
 	}
-	_, p95 := percentilesOf(r.last[:r.n])
-	return p95
+	return max(bind, r.searches.p95())
 }
 
 // RequestTime is how long the server that answers the requests, the first

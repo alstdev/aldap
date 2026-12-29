@@ -70,8 +70,9 @@ func (h *Handler) newNotice(w http.ResponseWriter, r *http.Request, kind string)
 }
 
 // noticeAgainPage shows the notice in force to a person who signed in.
-// Anyone else gets the answer to an unknown address, cookie or not: nothing
-// tells that the page exists (SPEC §47.4).
+// Anyone else gets the answer to an unknown address, cookie or not, also
+// while the core cannot say whose session it is: nothing tells that the page
+// exists (SPEC §47.4).
 func (h *Handler) noticeAgainPage(w http.ResponseWriter, r *http.Request) {
 	who := h.caller(r)
 	if who.Session == "" {
@@ -79,12 +80,11 @@ func (h *Handler) noticeAgainPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess, err := h.core.PortalSession(r.Context(), who)
-	switch {
-	case errors.Is(err, core.ErrSession), err == nil && sess.Step != "" && sess.Step != core.StepNotice:
+	if err != nil && !errors.Is(err, core.ErrSession) {
+		h.log.Warn("the core did not serve a call", "path", r.URL.Path, "err", err)
+	}
+	if err != nil || sess.Step != "" && sess.Step != core.StepNotice {
 		h.Fail(w, r, http.StatusNotFound)
-		return
-	case err != nil:
-		h.refused(w, r, err)
 		return
 	}
 	h.replace(w, sess)
@@ -94,7 +94,11 @@ func (h *Handler) noticeAgainPage(w http.ResponseWriter, r *http.Request) {
 	}
 	p := h.newNotice(w, r, noticeAgain)
 	p.CSRF = who.CSRF
-	if err := h.loadNotice(r, who, &p); err != nil {
+	switch err := h.loadNotice(r, who, &p); {
+	case errors.Is(err, core.ErrSession): // it ended between the two calls
+		h.Fail(w, r, http.StatusNotFound)
+		return
+	case err != nil:
 		h.refused(w, r, err)
 		return
 	}

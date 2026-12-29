@@ -117,15 +117,14 @@ func TestPortal_SignIn(t *testing.T) {
 		t.Fatal("a refused sign-in left a session")
 	}
 
-	// A refusal takes at least as long as a password check of the page
-	// (the check of this very call moved the average a quarter down).
-	e.s.userFloor.Store(int64(time.Hour))
+	// A refusal takes at least as long as a password check of the page.
+	slowChecks(&e.s.userFloor, time.Hour)
 	e.slept = nil
 	e.pageLogin("uma", "Not-the-Password-0")
-	if len(e.slept) != 1 || e.slept[0] < 44*time.Minute {
+	if len(e.slept) != 1 || e.slept[0] < 59*time.Minute {
 		t.Errorf("refusal not padded to the password check: %v", e.slept)
 	}
-	e.s.userFloor.Store(0)
+	slowChecks(&e.s.userFloor, 0)
 	e.s.counters = newCounters("", nil, e.s.log)
 
 	// The right password of an account without 2FA signs in at once.

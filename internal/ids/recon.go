@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"aldap/internal/applog"
 	"aldap/internal/events"
 	"aldap/internal/ldapfilter"
 )
@@ -30,7 +31,7 @@ func (e *Engine) Search(o SearchObs) {
 			base := clip(o.Base, maxObserved)
 			e.ev.Emit(events.Event{Event: events.Recon, Level: events.LevelMedium, Profile: o.Profile, ConnID: o.ConnID, ClientIP: o.IP, Account: o.Account,
 				Data: map[string]any{"signature": sig, "filter_norm": o.FilterNorm, "base": base, "attrs": attrs}})
-			e.log.Warn("recon signature", "signature", sig, "ip", o.IP, "profile", o.Profile, "base", base)
+			e.log.Warn("recon signature", "signature", sig, "ip", o.IP, "profile", o.Profile, "conn_id", o.ConnID, "base", applog.Person(base))
 			e.score(keyIP(o.IP), weightRecon, now)
 		}
 	}

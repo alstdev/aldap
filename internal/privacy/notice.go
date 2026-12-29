@@ -133,7 +133,7 @@ const (
 )
 
 // Place is a recipient that keeps data of people outside the servers of the
-// organization (SPEC §47.5).
+// organization (SPEC §47.5), in the country of the law or abroad.
 type Place struct {
 	Kind    string `json:"kind"`
 	Name    string `json:"name,omitempty"`
@@ -200,15 +200,41 @@ type Inputs struct {
 	// decisions (SPEC §47.3).
 	Failures   bool `json:"failure_locks,omitempty"`
 	Inactivity bool `json:"inactivity_locks,omitempty"`
+	// Lockdown: an attack closes the sign-in to the applications by itself
+	// (SPEC §9), which the notice explains too.
+	Lockdown bool `json:"lockdown,omitempty"`
 	// Approvals: an application asks people to confirm their sign-ins
 	// (SPEC §36.4).
 	Approvals bool `json:"approvals,omitempty"`
+	// Pause: the notice explains the pause of the approvals (SPEC §36.2) as
+	// an automated decision; false in a version with Approvals from before
+	// that.
+	Pause bool `json:"approval_pause,omitempty"`
 	// Systems get the requests to confirm a sign-in (SPEC §36.7).
 	Systems []System `json:"systems,omitempty"`
 	// Receivers are the other systems that get data; Places are the
 	// recipients outside the servers of the organization (SPEC §47.5).
 	Receivers []Receiver `json:"receivers,omitempty"`
 	Places    []Place    `json:"places,omitempty"`
+	// Law is the country whose law the notice follows (LawCountry): a
+	// recipient there is no transfer abroad. "" in a version from before
+	// the notice told them apart.
+	Law string `json:"law,omitempty"`
+}
+
+// LawCountry is the country of the law the notice, the register and the
+// list of country.Adequate follow: every one of their texts names the Law
+// of Ukraine «On Personal Data Protection», and no setting changes it.
+const LawCountry = "UA"
+
+// abroad are the places outside the country of the law.
+func (in *Inputs) abroad() []Place {
+	return slices.DeleteFunc(slices.Clone(in.Places), func(p Place) bool { return p.Country == LawCountry })
+}
+
+// hosted reports whether a company hosts the servers or the backup copies.
+func (in *Inputs) hosted() bool {
+	return slices.ContainsFunc(in.Places, func(p Place) bool { return p.Kind == PlaceHosting })
 }
 
 // Reasons a notice is out of date (NoticeState.Reasons), in this order.
@@ -289,14 +315,7 @@ func changed(a, b Inputs) []string {
 	add(a.Contact != b.Contact, ReasonContact)
 	add(!slices.Equal(a.Fields, b.Fields) || a.Linux != b.Linux || a.AppPasswords != b.AppPasswords, ReasonFields)
 	add(a.Mode != b.Mode, ReasonSource)
-	add(!slices.EqualFunc(a.Recipients, b.Recipients, func(x, y Recipient) bool {
-		return x.Name == y.Name && slices.Equal(x.Fields, y.Fields)
-	}) || !slices.Equal(a.Notifiers, b.Notifiers) || !slices.Equal(a.InactivityNotifiers, b.InactivityNotifiers) ||
-		!slices.EqualFunc(a.Systems, b.Systems, func(x, y System) bool {
-			return x.Name == y.Name && x.Paired == y.Paired && slices.Equal(x.Fields, y.Fields)
-		}) || !slices.Equal(a.Receivers, b.Receivers) || !slices.EqualFunc(a.Places, b.Places, func(x, y Place) bool {
-		return x.Kind == y.Kind && x.Name == y.Name && x.Country == y.Country && x.Ground == y.Ground
-	}), ReasonRecipients)
+	add(recipientsChanged(a, b), ReasonRecipients)
 	add(a.GraceDays != b.GraceDays, ReasonGrace)
 	add(a.AnonymiseAfterDays != b.AnonymiseAfterDays, ReasonAnonymise)
 	add(a.ChangeNoticeDays != b.ChangeNoticeDays, ReasonChanges)
@@ -304,9 +323,26 @@ func changed(a, b Inputs) []string {
 	add(a.BrowserDays != b.BrowserDays, ReasonBrowsers)
 	add(a.ValueDays != b.ValueDays, ReasonValues)
 	add(a.EventDays != b.EventDays, ReasonEvents)
-	add(a.Failures != b.Failures || a.Inactivity != b.Inactivity, ReasonLocks)
+	add(a.Failures != b.Failures || a.Inactivity != b.Inactivity || a.Lockdown != b.Lockdown ||
+		a.Approvals == b.Approvals && a.Pause != b.Pause, ReasonLocks)
 	add(a.Approvals != b.Approvals, ReasonApprovals)
 	return out
+}
+
+// recipientsChanged reports whether b names other recipients of data than a,
+// or puts one of them in another section.
+func recipientsChanged(a, b Inputs) bool {
+	if a.Law != b.Law && (a.hosted() || len(a.abroad()) != len(a.Places)) {
+		return true
+	}
+	return !slices.EqualFunc(a.Recipients, b.Recipients, func(x, y Recipient) bool {
+		return x.Name == y.Name && slices.Equal(x.Fields, y.Fields)
+	}) || !slices.Equal(a.Notifiers, b.Notifiers) || !slices.Equal(a.InactivityNotifiers, b.InactivityNotifiers) ||
+		!slices.EqualFunc(a.Systems, b.Systems, func(x, y System) bool {
+			return x.Name == y.Name && x.Paired == y.Paired && slices.Equal(x.Fields, y.Fields)
+		}) || !slices.Equal(a.Receivers, b.Receivers) || !slices.EqualFunc(a.Places, b.Places, func(x, y Place) bool {
+		return x.Kind == y.Kind && x.Name == y.Name && x.Country == y.Country && x.Ground == y.Ground
+	})
 }
 
 // Version is a published version of the notice. It does not change: the
@@ -533,7 +569,7 @@ func (s *Service) inputs(ctx context.Context) (Inputs, Basis, error) {
 		InactivityNotifiers: b.InactivityNotifiers,
 		GraceDays:           t.GraceDays, AnonymiseAfterDays: t.AnonymiseAfterDays, ChangeNoticeDays: t.ChangeNoticeDays,
 		BackupDays: b.BackupDays, BrowserDays: b.BrowserDays, Approvals: b.Approvals, Systems: b.Systems,
-		Receivers: b.Receivers, Places: b.Places,
+		Receivers: b.Receivers, Places: b.Places, Law: LawCountry, Lockdown: b.Lockdown, Pause: b.Approvals,
 		EventDays: t.SigninHistoryDays, Failures: b.FailureLocks, Inactivity: b.InactivityLock,
 	}
 	if in.Mode == ModeStandalone { // elsewhere the log has no data of people

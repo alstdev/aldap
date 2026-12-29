@@ -25,6 +25,10 @@ func TestText_Cases(t *testing.T) {
 		{"http", "http: TLS handshake error from 198.51.100.7:51234: EOF", "http: TLS handshake error from ?: EOF"},
 		{"from_word", "moved 5 records from 3 accounts", "moved 5 records from 3 accounts"},
 		{"call", `Get "https://aldap.example.org:8637/v1/web/admin/users/ivan/totp?x=ivan": EOF`, `Get "https://aldap.example.org:8637/v1/web/admin/users/…": EOF`},
+		{"call_of_the_client", "core: not available: GET /v1/web/admin/dir/users/ivan/changes?limit=5: EOF", "core: not available: GET /v1/web/admin/dir/…: EOF"},
+		{"call_with_search", "core: not available: GET /v1/web/admin/users?q=petrenko: status 502", "core: not available: GET /v1/web/admin/users: status 502"},
+		{"block", `block "ivan": not found`, `block "?": not found`},
+		{"not_a_dn", `dn: at 13: expected '=' after "Ivan Petrenko": syntax error`, `dn: at 13: expected '=' after "?": syntax error`},
 		{"page", "https://aldap.example.org/login", "https://aldap.example.org/login"},
 		{"server", "dial tcp 192.0.2.1:636: connect: connection refused", "dial tcp 192.0.2.1:636: connect: connection refused"},
 	} {

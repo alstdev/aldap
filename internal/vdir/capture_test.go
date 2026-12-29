@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/go-ldap/ldap/v3"
 
@@ -24,6 +25,14 @@ type fakeCapture struct {
 	err     error
 	calls   int
 	profile string
+	// took is how long the server takes to check a password.
+	took time.Duration
+}
+
+func (c *fakeCapture) Time() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.took
 }
 
 func (c *fakeCapture) Applies(a *dirstate.Account) bool {
@@ -32,11 +41,14 @@ func (c *fakeCapture) Applies(a *dirstate.Account) bool {
 	return c.applies[a.ID]
 }
 
-func (c *fakeCapture) Capture(_ context.Context, a *dirstate.Account, password []byte, profile string) error {
+func (c *fakeCapture) Capture(ctx context.Context, a *dirstate.Account, password []byte, profile string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.calls++
 	c.profile = profile
+	if c.fl.clock != nil {
+		c.fl.clock.sleep(ctx, c.took)
+	}
 	if c.err != nil {
 		return c.err
 	}

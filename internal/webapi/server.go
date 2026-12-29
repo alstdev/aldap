@@ -520,14 +520,17 @@ type Server struct {
 	// imports keeps the checks of the Import page.
 	imports imports
 
-	// slots bounds the password checks in progress; floor is the moving
-	// average of their duration, the least time a failed sign-in takes.
+	// slots bounds the password checks in progress; floor has their
+	// durations: the usual one is the least time a failed sign-in takes. The
+	// checks so far say little of those the directory makes, and nothing
+	// right after the start: AdminDirectoryTime and PortalDirectoryTime tell
+	// them.
 	slots chan struct{}
-	floor atomic.Int64
+	floor checkTimes
 	// dirFloor is the same for the checks of directory accounts, userFloor
-	// for the sign-ins of the user page.
-	dirFloor  atomic.Int64
-	userFloor atomic.Int64
+	// for the sign-ins of the user page, both from the start of the request.
+	dirFloor  checkTimes
+	userFloor checkTimes
 
 	// emu guards the last accepted 2FA step of the emergency administrator.
 	emu      sync.Mutex
@@ -667,7 +670,7 @@ func (s *Server) Apply(set *AuthSettings) {
 			s.log.Info("emergency administrator changed, its sessions ended", "sessions", n)
 		}
 	}
-	if st.emergency != nil && s.floor.Load() == 0 {
+	if st.emergency != nil && s.floor.usual() == 0 {
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
