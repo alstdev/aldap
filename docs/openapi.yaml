@@ -729,6 +729,23 @@ components:
       properties:
         keys: { type: array, items: { type: string }, description: the keys the draft changed }
         restart: { type: array, items: { type: string }, description: the keys that take effect after a restart }
+    ConsoleReset:
+      type: object
+      required: [keys]
+      properties:
+        keys: { type: array, items: { type: string }, description: the keys that go back to the values of the file }
+        closes:
+          type: array
+          description: the recipients of data that get none after the reset
+          items:
+            type: object
+            required: [kind, name, problem, key]
+            properties:
+              kind: { type: string, enum: [app, events, token] }
+              name: { type: string }
+              problem: { type: string, enum: [no_place, unknown_place, refused_country, no_basis] }
+              key: { type: string, description: the key to set in the file }
+        confirm: { type: string, description: confirms exactly this reset }
     ConsoleValue:
       type: object
       required: [key, changed, by, applies]
@@ -3296,7 +3313,9 @@ paths:
         it cannot name is not in the list. With wait the answer comes as soon as the list
         differs from the one of If-None-Match, or, without that header, as soon as it is not
         empty. 404 no_store without a store, 503 store_locked while the store is locked, 503
-        too_many_streams over api.max_streams.
+        too_many_streams over api.max_streams. The token is checked again before every answer: a
+        wait ends with 401 or 403 as soon as the token is gone or lost its place, its scope or
+        its address.
       parameters:
         - { name: wait, in: query, required: false, schema: { type: integer, minimum: 0, maximum: 30, default: 0 }, description: for how many seconds the answer may wait for a change }
         - { name: If-None-Match, in: header, required: false, schema: { type: string }, description: the ETag of the list the client already has }
@@ -3804,7 +3823,8 @@ paths:
         comment every 15 s. Resumes after Last-Event-ID (= seq) or ?after=, from the ring buffer;
         without either the stream starts with the last 1000 buffered records. At most
         api.max_streams (default 64) streams are open at once; further requests get 503
-        too_many_streams.
+        too_many_streams. The stream ends as soon as its token is gone or lost its place, its scope
+        or its address.
       parameters:
         - { name: Last-Event-ID, in: header, schema: { type: integer } }
         - { name: after, in: query, schema: { type: integer } }
@@ -4095,7 +4115,8 @@ paths:
         with the same key: useless without both key halves. The copy is collected in the store
         directory first, so its disk needs room for one more copy of the files. One copy is
         downloaded at a time (409 backup_running) and within an hour; 503 when it failed before its
-        first byte.
+        first byte. A token that is gone or lost its place or its scope meanwhile gets nothing
+        more: 401 or 403 before the first byte, a cut transfer after it.
       responses:
         "200": { description: tar archive, content: { application/x-tar: {} } }
         "404": { $ref: "#/components/responses/Err" }
@@ -4219,7 +4240,11 @@ paths:
       description: |
         Returns the keys, or every key with all, to the values of the file and reloads; for
         aldapctl console reset. IPC socket only; event config_changed with origin file. 400 for
-        both keys and all or neither; 404 when no key has a value of the console.
+        both keys and all or neither; 404 when no key has a value of the console. With check
+        nothing is reset: the answer names the keys and, in closes, the recipients of data that
+        would get none after it, for the configuration file does not say where they keep it (SPEC
+        §47.5), and confirm confirms exactly that. A reset that closes recipients without that
+        confirm changes nothing: 409 with the code confirm and the same fields.
       requestBody:
         required: true
         content:
@@ -4229,13 +4254,23 @@ paths:
               properties:
                 keys: { type: array, items: { type: string } }
                 all: { type: boolean }
+                check: { type: boolean, description: only tell what the reset would do }
+                confirm: { type: string, description: confirm of a check of the same reset }
       responses:
         "200":
-          description: reset
-          content: { application/json: { schema: { type: object, required: [keys], properties: { keys: { type: array, items: { type: string } } } } } }
+          description: reset, or what it would do for a check
+          content: { application/json: { schema: { $ref: "#/components/schemas/ConsoleReset" } } }
         "400": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
+        "409":
+          description: the reset closes recipients of data and is not confirmed
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Error" }
+                  - { $ref: "#/components/schemas/ConsoleReset" }
   /v1/requests:
     get:
       x-scope: ipc
@@ -4519,7 +4554,8 @@ paths:
         and the seals of privacy.seal_dir. The answer is 200 also when a record does not match: ok
         is false and mismatches names the first one of each log. A mismatch emits log_mismatch and
         holds the alert log_seal until a check finds none. Nothing is changed in the logs. The
-        check reads every record: the answer may take up to ten minutes.
+        check reads every record: the answer may take up to ten minutes. A token that is gone or
+        lost its place or its scope meanwhile gets 401 or 403 instead of the answer.
       responses:
         "200": { description: checked, content: { application/json: { schema: { $ref: "#/components/schemas/LogCheck" } } } }
         "409": { $ref: "#/components/responses/Err" }

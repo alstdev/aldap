@@ -44,8 +44,9 @@ func (d *Directory) nameClosed(b *bindCtx, u *replicaUser) {
 }
 
 // closedUpstream refuses a bind of an auth = "upstream" profile. A person
-// without access costs a search in the directory: the bind waits as long as
-// one takes in place of making it.
+// without access costs searches in the directory: the bind waits as long as
+// they take in place of making them. The answer comes at the time of every
+// other refusal (usualTime).
 func (d *Directory) closedUpstream(ctx context.Context, b *bindCtx, bn profile.BindName) listener.Result {
 	var u *replicaUser
 	if d.o.Replica != nil {
@@ -54,30 +55,14 @@ func (d *Directory) closedUpstream(ctx context.Context, b *bindCtx, bn profile.B
 		}
 	}
 	d.nameClosed(b, u)
-	if wait := d.lookupTime(bn); wait > 0 {
+	n := d.lookups(bn.Form)
+	if bn.Form == profile.FormUPN && !d.pinsUPN() {
+		n++ // the directory is asked to bind a name nobody has
+	}
+	if wait := time.Duration(n) * d.requestTime(); wait > 0 {
 		d.o.Sleep(ctx, wait)
 	}
 	return invalidCredentials
-}
-
-// lookupTime is how long the directory takes to look up a bind name of this
-// form that it does not know (bindTarget): one search for each subtree it
-// looks in.
-func (d *Directory) lookupTime(bn profile.BindName) time.Duration {
-	if d.o.LookupTime == nil {
-		return 0
-	}
-	n := 0
-	switch bn.Form {
-	case profile.FormVirtualDN:
-		n = len(d.rules.Sources())
-	case profile.FormDomain, profile.FormAccount:
-		n = len(d.rules.AccountBases())
-	case profile.FormUPN:
-		n = len(d.rules.Bases()) + len(d.identityFallback())
-	case profile.FormOtherDN: // refused without a search
-	}
-	return time.Duration(n) * d.o.LookupTime()
 }
 
 // closedSearch answers a search of the virtual tree without a bind

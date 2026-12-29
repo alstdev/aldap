@@ -151,13 +151,16 @@ func (s *Server) logs(w http.ResponseWriter) (LogVerifier, bool) {
 }
 
 // handleLogVerify checks the logs now.
-func (s *Server) handleLogVerify(w http.ResponseWriter, r *http.Request, _ *call) {
+func (s *Server) handleLogVerify(w http.ResponseWriter, r *http.Request, c *call) {
 	v, ok := s.logs(w)
 	if !ok {
 		return
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(VerifyTimeout)) //nolint:errcheck // without it the listener deadline applies
 	out, err := v.VerifyPrivacyLog(r.Context())
+	if !s.stillOpens(w, r, c) {
+		return
+	}
 	if err != nil {
 		vaultError(w, err)
 		return

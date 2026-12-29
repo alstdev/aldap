@@ -84,6 +84,8 @@ type runtimeState struct {
 	checked sync.Map
 	// clientBinds records the binds of the technical logins (SPEC §32.9).
 	clientBinds *clientBindLog
+	// times are how long the directories take to answer a bind.
+	times upstream.Times
 	// tech knows the addresses the technical logins signed in from.
 	tech *techAddrs
 	// disks watches the free space of the volumes (SPEC §42.2).
@@ -466,7 +468,7 @@ func (d *daemon) buildUpstreams() error {
 		for _, w := range warns {
 			d.log.Warn("secret warning", "key", "upstream."+name+".bind_password", "msg", w.Msg)
 		}
-		u, err := upstream.New(name, ucfg, pw.Reveal(), upstream.Options{Logger: d.log, Events: upstream.EventFunc(d.upstreamEvent), Metrics: d.state.metrics})
+		u, err := upstream.New(name, ucfg, pw.Reveal(), upstream.Options{Logger: d.log, Events: upstream.EventFunc(d.upstreamEvent), Metrics: d.state.metrics, Times: &d.state.times})
 		if err != nil {
 			return err
 		}
@@ -579,8 +581,9 @@ func (d *daemon) buildProfile(name string, pcfg *config.Profile) (*servedProfile
 	if u, ok := up.(*upstream.Upstream); ok {
 		// A refusal of the service account by the directory (SPEC §32.4).
 		dopts.Service, dopts.UseCopy = u, d.cfg.UseCopyOnRefusal(pcfg)
+		dopts.RequestTime = u.RequestTime
 	}
-	d.closeApp(name, up, &dopts)
+	d.closeApp(name, &dopts)
 	if sp.cache = d.state.caches.get(name, pcfg, ucfg, d.state.vault, d.events, d.log); sp.cache != nil {
 		switch {
 		case sp.cache.ttl != nil:

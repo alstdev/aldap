@@ -112,6 +112,11 @@ type Outcome struct {
 	// Elapsed is how long the bind already took, without the time it
 	// waited for a person (Policy.Release).
 	Elapsed time.Duration
+	// Usual is how long a refusal in this application takes at most, as a
+	// rule, before the pause, whatever the name is: the pause of every
+	// refusal ends as if it had taken that long (SPEC §3.4,
+	// constant_time_bind_fail).
+	Usual time.Duration
 	// Released marks a bind whose reservation Release gave back already.
 	Released bool
 }
@@ -1687,7 +1692,7 @@ func (p *Policy) Record(o Outcome) time.Duration {
 		}
 		p.l.lock(lockReq{target: TargetAccount, scope: sc, profile: prof, key: acct, until: now.Add(p.accountLockDuration(sc, acct, now)), source: SourceRatelimit, failures: n})
 	}
-	return p.failureDelay(f.delayN, f.p95, o.Elapsed)
+	return p.failureDelay(f.delayN, f.p95, o)
 }
 
 // Release gives back the reservation of an admitted bind before its
@@ -1858,8 +1863,11 @@ func addFailure(m map[string]*window, key, scope string, now time.Time, span tim
 	return w.count(scope)
 }
 
-// failureDelay combines the progressive delay with the constant-time pad.
-func (p *Policy) failureDelay(delayN int, p95, elapsed time.Duration) time.Duration {
+// failureDelay combines the progressive delay with the constant-time pad: the
+// answer comes a pause after the usual time of a refusal, not after the time
+// this one took, which tells a known name from an unknown one, and not before
+// the p95 of the successful binds. The pause itself is never shorter.
+func (p *Policy) failureDelay(delayN int, p95 time.Duration, o Outcome) time.Duration {
 	var wait time.Duration
 	if delayN > 0 && p.cfg.Delay.Base > 0 {
 		wait = p.cfg.Delay.Base.D() << uint(min(delayN-1, 20))
@@ -1867,8 +1875,8 @@ func (p *Policy) failureDelay(delayN int, p95, elapsed time.Duration) time.Durat
 			wait = p.cfg.Delay.Max.D()
 		}
 	}
-	if p.cfg.ConstantTimeBindFail && p95 > elapsed && p95-elapsed > wait {
-		wait = p95 - elapsed
+	if p.cfg.ConstantTimeBindFail {
+		wait = max(wait, max(o.Usual+wait, p95)-o.Elapsed)
 	}
 	return wait
 }

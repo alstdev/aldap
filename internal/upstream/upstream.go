@@ -28,6 +28,9 @@ type Options struct {
 	Now func() time.Time
 	// Metrics receives upstream counters (nil = none).
 	Metrics *metrics.Metrics
+	// Times keeps how long the servers take to answer a bind over a reload
+	// (nil = this Upstream alone).
+	Times *Times
 
 	dial dialFunc
 }
@@ -78,6 +81,9 @@ func New(name string, cfg *config.Upstream, bindPassword string, opts Options) (
 	if u.log == nil {
 		u.log = slog.Default()
 	}
+	if opts.Times == nil {
+		opts.Times = &Times{}
+	}
 	u.log = u.log.With("upstream", name)
 	if u.now == nil {
 		u.now = time.Now
@@ -95,7 +101,7 @@ func New(name string, cfg *config.Upstream, bindPassword string, opts Options) (
 		if err != nil {
 			return nil, fmt.Errorf("upstream %s: %w", name, err)
 		}
-		s := &server{url: su, index: i, kick: make(chan struct{}, 1)}
+		s := &server{url: su, index: i, kick: make(chan struct{}, 1), times: opts.Times.of(name, su.String())}
 		s.svc = newPool(cfg.Pool.Size, time.Duration(cfg.Pool.MaxIdle), u.now, u.log, u.serviceDialer(s))
 		s.bind = newPool(cfg.Pool.Size, time.Duration(cfg.Pool.MaxIdle), u.now, u.log, u.plainDialer(s))
 		u.servers = append(u.servers, s)
@@ -741,11 +747,15 @@ func (u *Upstream) UserBind(ctx context.Context, dn, password string) error {
 		return &BindError{Reason: ReasonUnknownAccount, Err: errors.New("empty bind name")}
 	}
 	return u.do(ctx, "bind", true, func(ctx context.Context, s *server) error {
+		start := u.now()
 		c, err := s.bind.get(ctx)
 		if err != nil {
 			return err
 		}
 		err = c.Bind(dn, password)
+		if !isConnError(err) {
+			s.times.asked(u.now().Sub(start))
+		}
 		switch {
 		case err == nil:
 			s.bind.put(c, true)

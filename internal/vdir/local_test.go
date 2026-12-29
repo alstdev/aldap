@@ -33,10 +33,18 @@ type fakeLocal struct {
 	err     error             // answers every call when set
 	checks  int               // hash computations for a stored password
 	dummies int               // placeholder hash computations
-	cost    time.Duration     // what DummyCost answers
+	cost    time.Duration     // what DummyCost answers and a hash takes
+	clock   *sleeps           // the clock a hash moves; nil: none
 	scope   string            // arguments of the last code check
 	bound   string
 	window  time.Duration
+}
+
+// spend moves the clock by one hash. l.mu must be held.
+func (l *fakeLocal) spend() {
+	if l.clock != nil {
+		l.clock.sleep(context.Background(), l.cost)
+	}
 }
 
 func (l *fakeLocal) Check(_ context.Context, key string, password []byte) (vault.Outcome, error) {
@@ -50,6 +58,7 @@ func (l *fakeLocal) Check(_ context.Context, key string, password []byte) (vault
 		return vault.NoPassword, nil
 	}
 	l.checks++
+	l.spend()
 	if want != string(password) {
 		return vault.Wrong, nil
 	}
@@ -63,6 +72,7 @@ func (l *fakeLocal) Dummy(context.Context, []byte) error {
 		return l.err
 	}
 	l.dummies++
+	l.spend()
 	return nil
 }
 
@@ -121,6 +131,7 @@ func (l *fakeLocal) CheckApp(_ context.Context, key, profile string, password []
 		return vault.NoPassword, nil
 	}
 	l.checks++
+	l.spend()
 	if want != string(password) {
 		return vault.Wrong, nil
 	}

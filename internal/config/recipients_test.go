@@ -201,6 +201,7 @@ func TestNewlyUnplaced(t *testing.T) {
 		return "\n[[events.webhook]]\nname = \"" + name + "\"\nurl = \"https://siem.example.org/in\"\n" + place
 	}
 	const own = "data_location = \"own\"\n"
+	withTOTP := strings.Replace(minimalTOML, "[profile.app]\n", "[profile.app]\nsecond_factor = \"totp\"\n", 1) + "\n" + testStore
 	for name, tc := range map[string]struct {
 		before, after string
 		want          []string
@@ -214,6 +215,10 @@ func TestNewlyUnplaced(t *testing.T) {
 		"another number in the array": {placed("") + hook("siem", "") + hook("other", own), placed("") + hook("other", own) + hook("siem", ""),
 			nil},
 		"in proxy": {minimalTOML, minimalTOML + hook("siem", ""), nil},
+		// Until now a place did not count: this change closes everybody
+		// without one, also those it does not touch.
+		"the personal data section turned on in proxy": {minimalTOML + hook("siem", "") + hook("other", own), withTOTP + hook("siem", "") + hook("other", own),
+			[]string{"profile.app.data_location", "events.webhook[0].data_location"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

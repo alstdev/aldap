@@ -531,8 +531,10 @@ type call struct {
 	kind  kind
 	ip    string
 	token string
-	// sum is the hash of the token, for a call that stays open.
-	sum [sha256.Size]byte
+	// sum is the hash of the token and auth are the settings that admitted
+	// the call last, for a call that stays open.
+	sum  [sha256.Size]byte
+	auth *authState
 	// admin marks a call on the IPC socket or with a token of the scope
 	// admin.
 	admin bool
@@ -604,6 +606,7 @@ func (s *Server) wrap(k kind, rt route) http.Handler {
 // authorize decides a request; it writes the refusal and returns false.
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, scope string) bool {
 	st := s.auth.Load()
+	c.auth = st
 	if c.kind == kindIPC {
 		if scope == ScopeMetrics && !st.metricsEnabled {
 			writeError(w, http.StatusNotFound, "not_found", "metrics are disabled")
@@ -632,7 +635,25 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, scop
 	if scope == ScopePublic {
 		return true
 	}
-	t := st.match(bearer(r))
+	return s.opens(w, r, c, scope)
+}
+
+// stillOpens decides again a call that waited, before it answers: what was
+// taken from its token meanwhile refuses it as it refuses a new call. It
+// writes the refusal and returns false.
+func (s *Server) stillOpens(w http.ResponseWriter, r *http.Request, c *call) bool {
+	now := s.auth.Load()
+	if now == c.auth {
+		return true
+	}
+	c.auth = now
+	return c.kind == kindIPC || s.opens(w, r, c, c.route.Scope)
+}
+
+// opens decides a call by its token; it writes the refusal and returns
+// false.
+func (s *Server) opens(w http.ResponseWriter, r *http.Request, c *call, scope string) bool {
+	t := c.auth.match(bearer(r))
 	if t == nil {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="aldap"`)
 		return s.deny(w, r, c, http.StatusUnauthorized, DeniedUnauthorized, "a valid bearer token is required")
@@ -652,6 +673,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, c *call, scop
 	if !t.has(scope) {
 		return s.deny(w, r, c, http.StatusForbidden, DeniedScope, "the token lacks scope "+scope)
 	}
+	c.system = ""
 	if (scope == ScopeApprovalsRead || scope == ScopeApprovalsDecide) && !t.scopes[ScopeAdmin] {
 		c.system = t.name
 	}

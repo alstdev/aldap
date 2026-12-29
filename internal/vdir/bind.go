@@ -62,7 +62,7 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 		if b.blocked.Scope == ratelimit.ScopeDirectory {
 			reason = upstream.Reason(ratelimit.ReasonAccountLocked)
 		}
-		wait := d.failWait(ratelimit.Outcome{IP: ip, Account: b.key, PwHash: pwHash, Reason: string(reason), Elapsed: d.now().Sub(start)})
+		wait := d.failWait(ratelimit.Outcome{IP: ip, Account: b.key, PwHash: pwHash, Reason: string(reason), Elapsed: d.now().Sub(start), Usual: d.usualTime(b, password)})
 		if wait > 0 {
 			d.o.Sleep(ctx, wait)
 		}
@@ -88,7 +88,7 @@ func (d *Directory) Bind(ctx context.Context, c *listener.Conn, name string, pas
 		guardReason = b.guardReason
 	}
 	wait := d.failWait(ratelimit.Outcome{IP: ip, Account: b.key, PwHash: pwHash, OK: ok, Reason: string(guardReason), Directory: b.directory,
-		Forget: b.directory && d.asksSecond(), Elapsed: elapsed, Released: b.released})
+		Forget: b.directory && d.asksSecond(), Elapsed: elapsed, Usual: d.usualTime(b, password), Released: b.released})
 	if ok {
 		d.o.Metrics.Bind(d.rules.Name, "ok", elapsed)
 	} else {
@@ -163,10 +163,80 @@ func (d *Directory) bindOK(b *bindCtx, start time.Time) {
 	d.log.Info("bind ok", "conn_id", c.ID(), "client_ip", c.ClientIP(), "account", b.account, "bind_kind", string(b.kind))
 }
 
+// usualTime is how long a refusal of this bind takes at most, as a rule,
+// before the pause, whatever the name and its account are: as many requests
+// to the directory as the longest path of a name of this form makes, or the
+// hashes of a refusal, and never less than one check of the password of the
+// technical login. The answer to every refusal is counted from it, so its
+// time tells neither whether the name exists nor why it was refused (SPEC
+// §3.4, §9, §18.1, §47.5).
+func (d *Directory) usualTime(b *bindCtx, password []byte) time.Duration {
+	if b.kind == listener.BindAnonymous {
+		return 0
+	}
+	usual := time.Duration(0)
+	if b.form != "" {
+		usual = d.formTime(b.form, password)
+	}
+	return max(usual, d.rules.ClientVerifyCost())
+}
+
+// formTime is usualTime for a user bind with a name of the form.
+func (d *Directory) formTime(form profile.BindForm, password []byte) time.Duration {
+	if d.rules.Auth == "local" {
+		if d.o.Local == nil {
+			return 0
+		}
+		usual := time.Duration(d.refusalHashes(password)) * d.o.Local.Passwords.DummyCost(len(password))
+		if d.fromDirectory(d.asksSecond()) || d.o.Local.Capture != nil {
+			usual += 2 * d.requestTime() // the bind and one request to spare
+		}
+		return usual
+	}
+	n := d.lookups(form)
+	if n == 0 {
+		return 0
+	}
+	n += 2 // the bind and one request to spare
+	if d.rules.Disabled != nil {
+		n++
+	}
+	if d.rules.UserBind.RequireMembership {
+		n += len(d.rules.Sources())
+	}
+	return time.Duration(n) * d.requestTime()
+}
+
+// lookups is how many searches it takes to look up a bind name of this form
+// that the directory does not know (bindTarget): one for each subtree it
+// looks in.
+func (d *Directory) lookups(form profile.BindForm) int {
+	switch form {
+	case profile.FormVirtualDN:
+		return len(d.rules.Sources())
+	case profile.FormDomain, profile.FormAccount:
+		return len(d.rules.AccountBases())
+	case profile.FormUPN:
+		return len(d.rules.Bases()) + len(d.identityFallback())
+	default: // FormOtherDN is refused without a search
+		return 0
+	}
+}
+
+// requestTime is how long the directory takes to answer one request of a
+// bind; 0 when it is not known.
+func (d *Directory) requestTime() time.Duration {
+	if d.o.RequestTime == nil {
+		return 0
+	}
+	return d.o.RequestTime()
+}
+
 // failWait records the outcome of an admitted bind with the guard and
 // returns how long to delay the answer. A failed bind on client_bind.dn
 // costs one argon2id verification; every other failure is padded to it so
-// timing does not tell the service DN from an unknown one (SPEC §9).
+// timing does not tell the service DN from an unknown one (SPEC §9), without
+// constant_time_bind_fail too.
 func (d *Directory) failWait(o ratelimit.Outcome) time.Duration {
 	wait := d.o.Guard.Record(o)
 	if !o.OK {
@@ -607,7 +677,7 @@ func (d *Directory) bindTarget(ctx context.Context, b *bindCtx, bn *profile.Bind
 		if !d.rekey(b, e) {
 			return "", refusal()
 		}
-		if !d.blocksActive() && !d.accessActive() && !d.inactiveActive() && d.rules.Disabled == nil && !d.secondFirst() {
+		if !d.pinsUPN() {
 			return "", nil
 		}
 		// With ALDAP blocks, the access state, the lock for inactivity,
@@ -630,6 +700,12 @@ func (d *Directory) bindTarget(ctx context.Context, b *bindCtx, bn *profile.Bind
 		b.reason = upstream.ReasonUnknownAccount
 		return "", refusal()
 	}
+}
+
+// pinsUPN reports whether a user@domain name is resolved to one account
+// before its password goes to the directory (bindTarget).
+func (d *Directory) pinsUPN() bool {
+	return d.blocksActive() || d.accessActive() || d.inactiveActive() || d.rules.Disabled != nil || d.secondFirst()
 }
 
 // pinAccount resolves a DOMAIN\user or bare bind name to the one account

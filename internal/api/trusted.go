@@ -277,26 +277,36 @@ func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request, c *call
 	over := time.NewTimer(wait)
 	defer over.Stop()
 	for ended := wait == 0; ; {
+		// The token is asked before every list: while the call waits, its
+		// place, its scope or the token itself may be taken away.
+		if !s.stillOpens(w, r, c) {
+			return
+		}
 		changed := a.ApprovalsChanged()
 		body, n, err := approvalList(a, c.system)
 		if err != nil {
 			systemError(w, err)
 			return
 		}
+		if s.auth.Load() != c.auth {
+			continue
+		}
 		sum := sha256.Sum256(body)
 		tag := `"` + hex.EncodeToString(sum[:16]) + `"`
-		w.Header().Set("ETag", tag)
 		switch {
 		case known == tag && ended:
+			w.Header().Set("ETag", tag)
 			w.WriteHeader(http.StatusNotModified)
 			return
 		case known != tag && (known != "" || n > 0) || ended:
+			w.Header().Set("ETag", tag)
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write(body) //nolint:errcheck // the client is gone
 			return
 		}
 		select {
 		case <-changed:
+		case <-c.auth.replaced:
 		case <-over.C:
 			ended = true
 		case <-s.ctx.Done():

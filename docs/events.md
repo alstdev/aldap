@@ -355,12 +355,13 @@ browser did not make. Both mean that somebody else may have had the cookie.
 | `event` | level | `data` |
 |---|---|---|
 | `config_changed` | medium | `origin` (`console`: the console applied values; `file`: values of the console were removed and the value of the file applies again), `keys` (the keys; the values before and after are in the log of values only: «Changes of settings» of the console, `aldapctl config changes`), `by` (the administrator, `ipc` on the IPC socket) |
-| `recipient_blocked` | high | `kind` (`app`, `events`, `token`), `name` (the profile, the receiver of events, the token), `reason` (`no_place`: `data_location` is not set; `unknown_place`: it is neither `own` nor the code of a country; `refused_country`: data goes to the country on no ground; `no_basis`: the country needs `transfer_basis`), `key` (the key to set), `refused` (what was refused since the event before). The recipient gets no data of people until the key is set (SPEC §47.5) |
+| `recipient_blocked` | high | `kind` (`app`, `events`, `token`), `name` (the profile, the receiver of events, the token), `reason` (`no_place`: `data_location` is not set; `unknown_place`: it is neither `own` nor the code of a country; `refused_country`: data goes to the country on no ground; `no_basis`: the country needs `transfer_basis`), `key` (the key to set), `refused` (what was refused since the event before; for a receiver of events also those of its queue, which are not sent). The recipient gets no data of people until the key is set (SPEC §47.5) |
 | `recipient_changed` | medium | `kind` (also `hosting`: the provider of the servers), `name`, `by` (the administrator or the token; absent for a change of the configuration file). The place or the ground of the recipient changed; the values are in the log of values only |
 | `server_request` | high for `approved`; low for `expired`; medium otherwise | `action` (`created`, `approved`, `rejected`, `revoked`, `expired`, `invalidated`), `kind` (`session`, `change`), `by` (the administrator who asked for `created`, `ipc` for an answer on the IPC socket; absent for `expired` and for a request of the kind `change` that a change of its draft made invalid). `invalidated`: the draft of a request of the kind `change` changed, or applying it was refused |
 
 `recipient_blocked` comes at a start and after a reload for every recipient that was not closed for this
-cause before, then once an hour for those that were refused something in that hour. The log of the
+cause before, then once an hour for those that were refused something in that hour. A receiver that is
+closed gets no event of its queue either; a receiver taken out of the settings gets its queue. The log of the
 server repeats every hour all closed recipients with the number of refusals.
 
 `config_changed` follows a draft of the admin console that was applied (`origin` `console`) and

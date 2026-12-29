@@ -242,7 +242,7 @@ func TestAppPassword_MainOrProfileLockedOtherName(t *testing.T) {
 	if c, d := fl.hashes(); c != 0 || d != 2 {
 		t.Fatalf("unknown name: %d checks, %d placeholders; want 2", c, d)
 	}
-	if unknown := sl.take() + 2*fl.cost; locked != unknown {
+	if unknown := sl.take(); locked != unknown || locked < 2*fl.cost {
 		t.Fatalf("waits: locked account %s, unknown name %s", locked, unknown)
 	}
 }

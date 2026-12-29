@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"aldap/internal/config"
@@ -52,7 +53,8 @@ func (o *ConfigureOptions) refused(path, name string, kinds []string) (SinkSpec,
 	if f == nil {
 		return SinkSpec{}, false
 	}
-	return SinkSpec{Sink: nowhere{}, Options: SinkOptions{Name: name, Kinds: kinds, QueueSize: 1, Refused: f}}, true
+	table, _, _ := strings.Cut(path, "[")
+	return SinkSpec{Sink: nowhere{}, Options: SinkOptions{Name: name, Table: table, Kinds: kinds, QueueSize: 1, Refused: f}}, true
 }
 
 // maxSaltFile bounds the file of the salt.
@@ -223,10 +225,10 @@ func sinksOf(cfg config.Events, o ConfigureOptions, file *FileSink) ([]SinkSpec,
 	if s, no := o.refused("events.stdout", "stdout", nil); cfg.Stdout.Enabled && no {
 		specs = append(specs, s)
 	} else if cfg.Stdout.Enabled {
-		specs = append(specs, SinkSpec{Sink: &WriterSink{W: o.Stdout}, Options: SinkOptions{Name: "stdout", QueueSize: 10000, BatchSize: 256}})
+		specs = append(specs, SinkSpec{Sink: &WriterSink{W: o.Stdout}, Options: SinkOptions{Name: "stdout", Table: "events.stdout", QueueSize: 10000, BatchSize: 256}})
 	}
 	if file != nil {
-		specs = append(specs, SinkSpec{Sink: file, Options: SinkOptions{Name: "file", QueueSize: 10000, BatchSize: 256}})
+		specs = append(specs, SinkSpec{Sink: file, Options: SinkOptions{Name: "file", Table: "events.file", QueueSize: 10000, BatchSize: 256}})
 	}
 	if s, no := o.refused("events.syslog", "syslog", nil); cfg.Syslog.Enabled && no {
 		specs = append(specs, s)
@@ -235,7 +237,7 @@ func sinksOf(cfg config.Events, o ConfigureOptions, file *FileSink) ([]SinkSpec,
 		if err != nil {
 			return nil, err
 		}
-		specs = append(specs, SinkSpec{Sink: ss, Options: SinkOptions{Name: "syslog", QueueSize: 10000, BatchSize: 64, Remote: true}})
+		specs = append(specs, SinkSpec{Sink: ss, Options: SinkOptions{Name: "syslog", Table: "events.syslog", QueueSize: 10000, BatchSize: 64, Remote: true}})
 	}
 	for i, w := range cfg.Webhooks {
 		name := w.Name
@@ -287,6 +289,6 @@ func webhookSpec(w config.Webhook, name string, o *ConfigureOptions) (SinkSpec, 
 	if interval <= 0 {
 		interval = 2 * time.Second
 	}
-	return SinkSpec{Sink: ws, Options: SinkOptions{Name: name, Kinds: w.Events, QueueSize: w.QueueSize,
+	return SinkSpec{Sink: ws, Options: SinkOptions{Name: name, Table: "events.webhook", Kinds: w.Events, QueueSize: w.QueueSize,
 		OnOverflow: w.OnOverflow, BatchSize: batch, BatchInterval: interval, Remote: true}}, nil
 }

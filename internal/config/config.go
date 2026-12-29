@@ -685,7 +685,7 @@ type Timeouts struct {
 type Ratelimit struct {
 	Enabled              bool            `toml:"enabled" doc:"Enable rate limiting and locks."`
 	NegativeCacheTTL     Duration        `toml:"negative_cache_ttl" doc:"Remember a failed (account, password hash) pair this long and do not retry it upstream."`
-	ConstantTimeBindFail bool            `toml:"constant_time_bind_fail" doc:"Pad every failed bind to the p95 latency of successful binds (anti-enumeration)."`
+	ConstantTimeBindFail bool            `toml:"constant_time_bind_fail" doc:"Answer every failed bind at one moment, whatever the name is (anti-enumeration): the pause is counted from the usual time of a refusal, and the answer comes no sooner than the p95 latency of successful binds."`
 	LockResponse         string          `toml:"lock_response" doc:"LDAP result for locked clients: invalidCredentials or busy."`
 	AllowCIDRs           []string        `toml:"allow_cidrs" doc:"Source networks exempt from limits."`
 	AllowAccounts        []string        `toml:"allow_accounts" doc:"Accounts exempt from locking."`

@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -749,30 +750,74 @@ func (c *controller) ResetValue(ctx context.Context, key, by, ip string) error {
 			return api.ErrChangeRequired
 		}
 	}
-	_, err := c.resetValues(ctx, []string{key}, false, by, ip)
+	_, err := c.resetValues(ctx, api.ResetRequest{Keys: []string{key}}, by, ip)
 	return err
 }
 
-// resetValues removes values of the console, reloads and reports them.
-func (c *controller) resetValues(ctx context.Context, keys []string, all bool, by, ip string) ([]string, error) {
+// checkReset tells what a reset would do: the keys it returns to the file
+// and the recipients of data that are closed after it and are not now.
+func (c *controller) checkReset(d *daemon, v *vaultState, req api.ResetRequest) (api.ResetResult, error) {
+	vals, err := storedValues(v)
+	if err != nil {
+		return api.ResetResult{}, err
+	}
+	keys := sortedKeys(vals)
+	if !req.All {
+		keys = slices.DeleteFunc(keys, func(k string) bool { return !slices.Contains(req.Keys, k) })
+		if len(keys) == 0 {
+			return api.ResetResult{}, fmt.Errorf("%w: no value of the console for %s", api.ErrNotFound, strings.Join(req.Keys, ", "))
+		}
+	}
+	out := api.ResetResult{Keys: keys}
+	// The reload after the reset reads the file again. One that does not load
+	// changes nothing then: the configuration in force stays.
+	file, err := config.LoadFile(c.path, true)
+	if err != nil {
+		file = d.fileConfig()
+	}
+	after, _ := applyConsole(file, v, c.o.Secrets, slog.New(slog.DiscardHandler), []leftOut{{keys: func(k string) bool { return slices.Contains(keys, k) }}})
+	was := d.cfg.ClosedRecipients()
+	sum := sha256.New()
+	fmt.Fprintf(sum, "%q\n", keys)
+	for _, r := range after.ClosedRecipients() {
+		if slices.ContainsFunc(was, func(o config.Recipient) bool { return r.Same(&o) }) {
+			continue
+		}
+		x := api.ResetCloses{Kind: r.Kind, Name: r.Name, Problem: r.Problem, Key: r.ProblemKey()}
+		out.Closes = append(out.Closes, x)
+		fmt.Fprintf(sum, "%q\n", []string{x.Kind, x.Name, x.Problem, x.Key})
+	}
+	out.Confirm = hex.EncodeToString(sum.Sum(nil))
+	return out, nil
+}
+
+// resetValues removes values of the console, reloads and reports them. A
+// reset that closes recipients of data is refused without the confirmation
+// of exactly these.
+func (c *controller) resetValues(ctx context.Context, req api.ResetRequest, by, ip string) (api.ResetResult, error) {
 	c.cfgMu.Lock()
 	defer c.cfgMu.Unlock()
 	v, err := c.draftVault(c.daemon())
 	if err != nil {
-		return nil, err
+		return api.ResetResult{}, err
+	}
+	check, err := c.checkReset(c.daemon(), v, req)
+	if err != nil || req.Check || len(check.Keys) == 0 {
+		return check, err
+	}
+	if len(check.Closes) > 0 && req.Confirm != check.Confirm {
+		return api.ResetResult{}, &api.ResetConfirmError{Check: check}
 	}
 	var had []string
-	if all {
+	if req.All {
 		had, err = v.cfgs.ResetAll()
 	} else {
-		had, err = v.cfgs.Reset(keys)
+		had, err = v.cfgs.Reset(check.Keys)
 	}
-	if errors.Is(err, cfgstore.ErrNotFound) {
-		return nil, fmt.Errorf("%w: no value of the console for %s", api.ErrNotFound, strings.Join(keys, ", "))
+	if err != nil {
+		return api.ResetResult{}, err
 	}
-	if err != nil || len(had) == 0 {
-		return had, err
-	}
+	out := api.ResetResult{Keys: had}
 	d := c.daemon()
 	before := make(map[string]string, len(had))
 	secret := map[string]bool{}
@@ -787,9 +832,9 @@ func (c *controller) resetValues(ctx context.Context, keys []string, all bool, b
 	err = c.reloadAs(ctx, by, ip)
 	c.configChanged(v, changedToFile, had, before, secret, err == nil, by, ip)
 	if err != nil {
-		return had, fmt.Errorf("%w: the values were removed, the configuration did not reload: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
+		return out, fmt.Errorf("%w: the values were removed, the configuration did not reload: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
 	}
-	return had, nil
+	return out, nil
 }
 
 // configChanged reports keys the console changed or returned to the file
@@ -933,8 +978,8 @@ func (c *controller) ConsoleValues() ([]api.ConsoleValue, error) {
 
 // ResetConsoleValues implements api.Drafts: on the server even
 // console_read_only does not keep a value.
-func (c *controller) ResetConsoleValues(keys []string, all bool, by string) ([]string, error) {
+func (c *controller) ResetConsoleValues(req api.ResetRequest, by string) (api.ResetResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), reloadTimeout)
 	defer cancel()
-	return c.resetValues(ctx, keys, all, by, "")
+	return c.resetValues(ctx, req, by, "")
 }

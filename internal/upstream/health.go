@@ -60,11 +60,14 @@ func (u *Upstream) probe(ctx context.Context, s *server, kind string) error {
 		return err
 	}
 	defer closeQuietly(c, u.log)
+	bindStart := u.now()
 	switch kind {
 	case "bind", "search":
 		if err := u.serviceBind(c, s); err != nil {
 			return err
 		}
+		bound := u.now()
+		s.times.check(bound.Sub(bindStart))
 		if kind == "bind" {
 			return nil
 		}
@@ -73,6 +76,7 @@ func (u *Upstream) probe(ctx context.Context, s *server, kind string) error {
 		if err != nil {
 			return fmt.Errorf("search %s: %w", u.cfg.BaseDN, err)
 		}
+		s.times.check(max(bound.Sub(bindStart), u.now().Sub(bound)))
 		return nil
 	default:
 		// The service bind is part of the probe: a directory that answers
@@ -81,6 +85,7 @@ func (u *Upstream) probe(ctx context.Context, s *server, kind string) error {
 		if err := u.serviceBind(c, s); err != nil {
 			return err
 		}
+		bound := u.now()
 		c.SetTimeout(time.Duration(u.cfg.Timeouts.Search))
 		res, err := c.Search(ldap.NewSearchRequest("", ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 0, false, PresentAll, []string{"defaultNamingContext", "namingContexts"}, nil))
 		if err != nil {
@@ -89,6 +94,7 @@ func (u *Upstream) probe(ctx context.Context, s *server, kind string) error {
 		if res == nil || len(res.Entries) == 0 {
 			return errors.New("rootdse: empty response")
 		}
+		s.times.check(max(bound.Sub(bindStart), u.now().Sub(bound)))
 		return nil
 	}
 }

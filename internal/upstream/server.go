@@ -61,6 +61,8 @@ type server struct {
 	// Resume; guarded by Upstream.refusals.
 	since uint64
 
+	times *requestTimes // of the requests of binds
+
 	svc  *pool // service-bound connections for searches
 	bind *pool // bind-only connections for user binds
 	kick chan struct{}
@@ -202,12 +204,15 @@ func (s *server) getState() State {
 }
 
 // percentiles returns p50 and p95 of the latency window.
-func (s *server) percentiles() (p50, p95 time.Duration) {
-	if s.latN == 0 {
+func (s *server) percentiles() (p50, p95 time.Duration) { return percentilesOf(s.lat[:s.latN]) }
+
+// percentilesOf returns p50 and p95 of durations.
+func percentilesOf(window []time.Duration) (p50, p95 time.Duration) {
+	if len(window) == 0 {
 		return 0, 0
 	}
-	vals := make([]time.Duration, s.latN)
-	copy(vals, s.lat[:s.latN])
+	vals := make([]time.Duration, len(window))
+	copy(vals, window)
 	sort.Slice(vals, func(i, j int) bool { return vals[i] < vals[j] })
 	idx := func(p float64) int {
 		i := int(float64(len(vals)-1) * p)

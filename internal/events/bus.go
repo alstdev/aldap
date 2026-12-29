@@ -53,6 +53,10 @@ type RecordSink interface {
 type SinkOptions struct {
 	// Name identifies the sink in logs and drop counters.
 	Name string
+	// Table is the table of the receiver ("events.webhook"): with Name it
+	// names the receiver across configurations, for a webhook may be called
+	// "syslog".
+	Table string
 	// Kinds limits the delivered event types (empty = all).
 	Kinds []string
 	// QueueSize bounds the pending records (default 10000).
@@ -429,6 +433,9 @@ func (b *Bus) AddSink(sink RecordSink, o SinkOptions) {
 // one gets the rest in the background. The first sinks get what the bus
 // holds already: an event of the start, sent before the sinks were
 // connected, is not missing in the logs.
+//
+// A receiver that gets nothing any more (SinkOptions.Refused) does not get
+// what is queued for it either, not even by an earlier sink that still ends.
 func (b *Bus) SetSinks(sinks []SinkSpec) {
 	rs := make([]*runner, 0, len(sinks))
 	for _, s := range sinks {
@@ -440,6 +447,17 @@ func (b *Bus) SetSinks(sinks []SinkSpec) {
 	for _, r := range old {
 		b.leaving[r] = struct{}{}
 	}
+	type closing struct {
+		*runner
+		refused func()
+		lost    uint64
+	}
+	var shut []closing
+	for r := range b.leaving {
+		if refused := shutOff(r, sinks); refused != nil {
+			shut = append(shut, closing{r, refused, r.dropped.Load()})
+		}
+	}
 	var early []Record
 	if !b.connected && len(rs) > 0 {
 		b.connected = true
@@ -448,6 +466,9 @@ func (b *Bus) SetSinks(sinks []SinkSpec) {
 		}
 	}
 	b.mu.Unlock()
+	for _, r := range shut {
+		r.cancel()
+	}
 	for _, rec := range early {
 		for _, r := range rs {
 			r.offer(rec)
@@ -461,6 +482,28 @@ func (b *Bus) SetSinks(sinks []SinkSpec) {
 			r.wait()
 		}
 	}
+	for _, r := range shut {
+		r.wait()
+		n := r.dropped.Load() - r.lost
+		for range n {
+			r.refused()
+		}
+		if n > 0 {
+			b.log.Warn("the queued events of a receiver are discarded: its settings do not say where it keeps the data of people", "sink", r.o.Name, "records", n)
+		}
+	}
+}
+
+// shutOff returns what counts the events that r, a sink of the bus or an
+// earlier one, does not get any more, for next closes its receiver; nil when
+// next does not.
+func shutOff(r *runner, next []SinkSpec) func() {
+	for i := range next {
+		if o := &next[i].Options; o.Table == r.o.Table && o.Name == r.o.Name {
+			return o.Refused
+		}
+	}
+	return nil
 }
 
 // retire closes a runner the bus no longer feeds and keeps its count of

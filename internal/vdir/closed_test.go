@@ -18,7 +18,7 @@ import (
 func (f *fixture) closeApp(lookup time.Duration) *int {
 	n := 0
 	f.d.o.Closed, f.d.o.Refusals = true, func() { n++ }
-	f.d.o.LookupTime = func() time.Duration { return lookup }
+	f.d.o.RequestTime = func() time.Duration { return lookup }
 	return &n
 }
 
@@ -106,8 +106,8 @@ func TestClosed_ClientBind(t *testing.T) {
 }
 
 // TestClosed_UpstreamBind is TESTING.md 597 for a profile that leaves the
-// password to the directory: the bind waits as long as the searches of a
-// person without access take and makes none of them.
+// password to the directory: the bind is answered as late as that of a person
+// without access, whose searches take their time, and makes none of them.
 func TestClosed_UpstreamBind(t *testing.T) {
 	t.Parallel()
 	const lookup = 3 * time.Second
@@ -116,6 +116,8 @@ func TestClosed_UpstreamBind(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, nil)
 			_, sl := localGuard(t, f)
+			f.d.up = slowDirectory{Searcher: f.up, clock: sl, each: lookup}
+			f.d.o.RequestTime = func() time.Duration { return lookup }
 			before := f.clientSearches()
 			other, _, _ := f.bindFrom("198.51.100.1", name, "x")
 			slow := sl.take()
@@ -129,9 +131,8 @@ func TestClosed_UpstreamBind(t *testing.T) {
 			if n, b := f.clientSearches()-before, f.userBinds()-binds; n != 0 || b != 0 {
 				t.Errorf("the directory saw %d searches and %d binds", n, b)
 			}
-			want := time.Duration(searches)*lookup + slow
-			if diff := sl.take() - want; diff > lookup/2 || diff < -lookup/2 {
-				t.Errorf("waited %s, a person without access costs %d searches of %s", want+diff, searches, lookup)
+			if took := sl.take(); took != slow || slow < time.Duration(searches)*lookup {
+				t.Errorf("answered after %s, a person without access after %s with %d searches of %s", took, slow, searches, lookup)
 			}
 		})
 	}

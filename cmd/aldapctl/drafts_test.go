@@ -21,6 +21,7 @@ type fakeDrafts struct {
 	mu     sync.Mutex
 	calls  []string
 	values []api.ConsoleValue
+	closes []api.ResetCloses
 }
 
 func (f *fakeDrafts) note(s string) {
@@ -64,16 +65,22 @@ func (f *fakeDrafts) ConsoleValues() ([]api.ConsoleValue, error) {
 	return f.values, nil
 }
 
-func (f *fakeDrafts) ResetConsoleValues(keys []string, all bool, by string) ([]string, error) {
-	f.note(fmt.Sprintf("reset %v %v %s", keys, all, by))
-	if all {
-		out := make([]string, 0, len(f.values))
+func (f *fakeDrafts) ResetConsoleValues(req api.ResetRequest, by string) (api.ResetResult, error) {
+	out := api.ResetResult{Keys: req.Keys}
+	if req.All {
 		for _, v := range f.values {
-			out = append(out, v.Key)
+			out.Keys = append(out.Keys, v.Key)
 		}
+	}
+	if req.Check {
+		out.Closes, out.Confirm = f.closes, "the list"
 		return out, nil
 	}
-	return keys, nil
+	f.note(fmt.Sprintf("reset %v %v %s", req.Keys, req.All, by))
+	if len(f.closes) > 0 && req.Confirm != "the list" {
+		return api.ResetResult{}, &api.ResetConfirmError{Check: out}
+	}
+	return out, nil
 }
 
 // TestDraftCommands is TESTING.md 268 and 286 in the CLI: the commands of
@@ -101,7 +108,7 @@ func TestDraftCommands(t *testing.T) {
 	if _, err := c.Draft(context.Background(), "alice"); err == nil || !strings.Contains(err.Error(), "ipc_only") {
 		t.Errorf("the core over TCP with an admin token: %v", err)
 	}
-	if _, err := c.ResetConsoleValues(context.Background(), nil, true); err == nil || !strings.Contains(err.Error(), "ipc_only") {
+	if _, err := c.ResetConsoleValues(context.Background(), resetRequest{All: true}); err == nil || !strings.Contains(err.Error(), "ipc_only") {
 		t.Errorf("reset over TCP with an admin token: %v", err)
 	}
 	if len(f.calls) != 0 {

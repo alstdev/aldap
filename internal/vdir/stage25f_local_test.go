@@ -25,10 +25,12 @@ const (
 	danDN   = "CN=Dan Davis,OU=Office,DC=test,DC=aldap"
 )
 
-// sleeps records the delays a bind asks for.
+// sleeps is the clock of the binds of a fixture: only the delays a bind asks
+// for, the hashes it computes and the requests to the directory move it.
 type sleeps struct {
-	mu  sync.Mutex
-	sum time.Duration
+	mu         sync.Mutex
+	start      time.Time
+	sum, taken time.Duration
 }
 
 func (s *sleeps) sleep(_ context.Context, w time.Duration) {
@@ -37,22 +39,52 @@ func (s *sleeps) sleep(_ context.Context, w time.Duration) {
 	s.sum += w
 }
 
-// take returns the delays since the last call.
+func (s *sleeps) now() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.start.Add(s.sum)
+}
+
+// take returns how long the binds since the last call took.
 func (s *sleeps) take() time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	d := s.sum
-	s.sum = 0
+	d := s.sum - s.taken
+	s.taken = s.sum
 	return d
 }
 
+// slowDirectory is a directory every request to takes the same time.
+type slowDirectory struct {
+	Searcher
+	clock *sleeps
+	each  time.Duration
+}
+
+func (s slowDirectory) Search(ctx context.Context, req upstream.SearchRequest) (*upstream.Result, error) {
+	s.clock.sleep(ctx, s.each)
+	return s.Searcher.Search(ctx, req)
+}
+
+func (s slowDirectory) UserBind(ctx context.Context, name, password string) error {
+	s.clock.sleep(ctx, s.each)
+	return s.Searcher.UserBind(ctx, name, password)
+}
+
 // localGuard gives a local fixture the guard of the defaults (negative
-// cache, account lockout, progressive delay) and records the delays.
+// cache, account lockout, progressive delay) and a clock of its own.
 func localGuard(t *testing.T, f *fixture) (*ratelimit.Policy, *sleeps) {
 	t.Helper()
 	g := testGuard(t, f.ev, func(c *config.Ratelimit) { c.IP.MaxFailures = 1000 })
-	s := &sleeps{}
-	f.d.o.Guard, f.d.o.Sleep = g, s.sleep
+	s := &sleeps{start: time.Now()}
+	f.d.o.Guard, f.d.o.Sleep, f.d.now = g, s.sleep, s.now
+	if f.d.o.Local != nil {
+		if l, ok := f.d.o.Local.Passwords.(*fakeLocal); ok {
+			l.mu.Lock()
+			l.clock = s
+			l.mu.Unlock()
+		}
+	}
 	return g, s
 }
 
@@ -246,7 +278,7 @@ func TestStage25f_LockedOtherName(t *testing.T) {
 				t.Fatalf("unknown name: %d checks, %d placeholders", c, d)
 			}
 			// The placeholder of the unknown name takes fl.cost.
-			if unknown := sl.take() + fl.cost; locked != unknown {
+			if unknown := sl.take(); locked != unknown || locked < fl.cost {
 				t.Fatalf("waits: locked account %s, unknown name %s", locked, unknown)
 			}
 			// The repeat is answered from the negative cache of the

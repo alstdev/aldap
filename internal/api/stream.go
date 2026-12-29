@@ -44,15 +44,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request, c *call) {
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	st := &streamer{w: w, rc: http.NewResponseController(w), bus: s.o.Bus, types: eventFilter(r), last: last}
-	var auth *authState // the one that admitted the stream last
-	st.admitted = func() bool {
-		now := s.auth.Load()
-		if now != auth && !now.admits(c) {
-			return false
-		}
-		auth = now
-		return true
-	}
+	st.admitted = func() bool { return s.admitted(c) }
 	_ = st.rc.SetWriteDeadline(time.Time{}) //nolint:errcheck // unsupported writers keep the server deadline
 	if !st.admitted() || !st.backfill(0) {
 		return
@@ -64,7 +56,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request, c *call) {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-auth.replaced:
+		case <-c.auth.replaced:
 			if !st.admitted() {
 				return
 			}

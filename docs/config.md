@@ -52,7 +52,7 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `ratelimit` | table |  | Global rate limiting and locking; a profile may override any key. |
 | `ratelimit.enabled` | bool | `true` | Enable rate limiting and locks. |
 | `ratelimit.negative_cache_ttl` | duration | `1m0s` | Remember a failed (account, password hash) pair this long and do not retry it upstream. |
-| `ratelimit.constant_time_bind_fail` | bool | `true` | Pad every failed bind to the p95 latency of successful binds (anti-enumeration). |
+| `ratelimit.constant_time_bind_fail` | bool | `true` | Answer every failed bind at one moment, whatever the name is (anti-enumeration): the pause is counted from the usual time of a refusal, and the answer comes no sooner than the p95 latency of successful binds. |
 | `ratelimit.lock_response` | string | `"invalidCredentials"` | LDAP result for locked clients: invalidCredentials or busy. |
 | `ratelimit.allow_cidrs` | []string | `[]` | Source networks exempt from limits. |
 | `ratelimit.allow_accounts` | []string | `[]` | Accounts exempt from locking. |

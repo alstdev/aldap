@@ -878,8 +878,8 @@ Every refusal after the lookup costs one hash computation, also for an unknown, 
 disabled account and for one without a password: a placeholder hash with the costs in force is
 computed, so the answer time does not tell these cases from a wrong password. There is one
 exception: in the transition period an account without an Insigno password is checked by the
-directory and no hash is computed, so its answer time is that of the directory
-(docs/limitations.md). When a stored hash
+directory and no hash is computed; the usual time of a refusal holds that request too, so the
+answer comes with the others while the directory answers as usual (docs/limitations.md). When a stored hash
 still has higher costs than those in force (the costs were lowered and its owner has not signed
 in since), the placeholder uses the costs of the slowest stored hash: an Insigno password, a console
 password or an imported `{ARGON2}` hash; the stored hashes are read

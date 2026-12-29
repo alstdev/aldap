@@ -19,7 +19,6 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/events"
-	"aldap/internal/upstream"
 	"aldap/internal/vdir"
 	"aldap/internal/webapi"
 )
@@ -89,25 +88,11 @@ func (d *daemon) refuser() func(path string) func() {
 
 // closeApp makes the application answer as to a person without access to it
 // when its settings do not say where it keeps the data of people.
-func (d *daemon) closeApp(name string, up vdir.Searcher, o *vdir.Options) {
+func (d *daemon) closeApp(name string, o *vdir.Options) {
 	if o.Refusals = d.refuser()("profile." + name); o.Refusals == nil {
 		return
 	}
 	o.Closed = true
-	if u, ok := up.(*upstream.Upstream); ok {
-		o.LookupTime = func() time.Duration { return lookupTime(u.Status()) }
-	}
-}
-
-// lookupTime is how long a search took of late in the server that answers
-// the requests: the first one that is up.
-func lookupTime(servers []upstream.ServerStatus) time.Duration {
-	for i := range servers {
-		if servers[i].State == upstream.StateUp {
-			return servers[i].P50
-		}
-	}
-	return 0
 }
 
 // tellRecipients writes who gets no data into the log of the server at a
@@ -120,7 +105,8 @@ func (d *daemon) tellRecipients(now time.Time) {
 		logClosed(d.log, &in[i], nil)
 	}
 	for i := range fresh {
-		d.recipientBlocked(&fresh[i], 0)
+		// The events queued for a receiver that is closed now are refused.
+		d.recipientBlocked(&fresh[i], d.state.closed.get(&fresh[i]).refused.Swap(0))
 	}
 }
 

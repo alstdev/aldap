@@ -186,7 +186,8 @@ of people without a place gets nothing after an update from a version before 0.1
 3. **`aldap check` of the new version on the settings in force, while the old version runs.** It exits with 1
    and names every application, receiver of events and token that gets no data after the update.
 4. The new keys in the configuration file, then the check again, until it names no recipient but the
-   applications created in the console (step 6). The old version does not
+   applications created in the console (step 6). A place may also be set after the restart, in the console or with
+   `aldapctl`: it counts like one of the file, and until then the recipient is closed. The old version does not
    know these keys: it goes on with the settings it has, but refuses a reload and would not start again, so the
    restart follows at once.
 5. The restart with the new images.

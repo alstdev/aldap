@@ -70,7 +70,7 @@ func TestBackupWriter_WholeTime(t *testing.T) {
 	t.Parallel()
 	got := make(chan error, 1)
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b := newBackupWriter(w, r, 300*time.Millisecond)
+		b := newBackupWriter(w, r, 300*time.Millisecond, func() bool { return true })
 		for {
 			if _, err := b.Write([]byte("x")); err != nil {
 				got <- err

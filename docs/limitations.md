@@ -117,8 +117,9 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   without it), whatever the time zone of the browser.
 - **Without `[store]` the card of a user still offers «Block here»:** the action is refused and
   the page says that the storage is missing.
-- **The transition period shows which accounts have no Insigno password yet:** for them the answer time
-  is that of the directory instead of the hash. Keep the period short.
+- **The transition period may show which accounts have no Insigno password yet:** the directory checks them.
+  The answer comes at the time of every other refusal, unless the directory takes longer than usual at that
+  moment or `ratelimit.constant_time_bind_fail` is off. Keep the period short.
 - **No Unicode normalization with `ascii_only = false`:** a password typed in another normalization
   form is a different password.
 - **`totp_reuse_window` is kept in memory:** after a restart every application needs a fresh code.

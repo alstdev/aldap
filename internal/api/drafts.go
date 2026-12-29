@@ -137,11 +137,43 @@ type ResetRequest struct {
 	Keys []string `json:"keys,omitempty"`
 	// All resets every value of the console.
 	All bool `json:"all,omitempty"`
+	// Check asks what the reset would do: nothing is reset.
+	Check bool `json:"check,omitempty"`
+	// Confirm is ResetResult.Confirm: a reset that closes recipients of data
+	// does nothing without it.
+	Confirm string `json:"confirm,omitempty"`
 }
 
-// ResetResult names the keys a reset returned to the file.
+// ResetResult names the keys a reset returned to the file or, for a check,
+// would return.
 type ResetResult struct {
 	Keys []string `json:"keys"`
+	// Closes are the recipients that get no data of people after the reset,
+	// for the configuration file does not say where they keep it (SPEC
+	// §47.5); Confirm confirms exactly this reset. Both only in a check.
+	Closes  []ResetCloses `json:"closes,omitempty"`
+	Confirm string        `json:"confirm,omitempty"`
+}
+
+// ResetCloses is a recipient of data a reset closes: Kind, Name and Problem
+// are those of a Recipient, Key is the key to set.
+type ResetCloses struct {
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	Problem string `json:"problem"`
+	Key     string `json:"key"`
+}
+
+// ResetConfirmError asks for the confirmation of a reset that closes
+// recipients of data: Check is what the reset would do.
+type ResetConfirmError struct{ Check ResetResult }
+
+func (e *ResetConfirmError) Error() string {
+	names := make([]string, 0, len(e.Check.Closes))
+	for i := range e.Check.Closes {
+		names = append(names, e.Check.Closes[i].Name)
+	}
+	return "nothing is reset: these recipients of data would get none, for the configuration file does not say where they keep it: " + strings.Join(names, ", ") + "; confirm this list"
 }
 
 // Drafts answers the drafts and the values of the console on the IPC
@@ -157,9 +189,11 @@ type Drafts interface {
 	// ConsoleValues lists the values of the console without the values
 	// of secrets.
 	ConsoleValues() ([]ConsoleValue, error)
-	// ResetConsoleValues returns keys, or every key with all, to the
-	// values of the file.
-	ResetConsoleValues(keys []string, all bool, by string) ([]string, error)
+	// ResetConsoleValues returns the keys, or every key with all, to the
+	// values of the file; a check only tells what that would do. A reset
+	// that closes recipients of data without its confirmation is a
+	// *ResetConfirmError and changes nothing.
+	ResetConsoleValues(req ResetRequest, by string) (ResetResult, error)
 }
 
 // draftError maps the errors of the drafts to HTTP answers.
@@ -243,6 +277,14 @@ func (s *Server) handleConsoleValues(w http.ResponseWriter, _ *http.Request, _ *
 	writeJSON(w, http.StatusOK, out)
 }
 
+// resetConfirm is the answer to a reset that closes recipients of data and
+// came without its confirmation.
+type resetConfirm struct {
+	Error string `json:"error"`
+	Code  string `json:"code"`
+	ResetResult
+}
+
 func (s *Server) handleConsoleReset(w http.ResponseWriter, r *http.Request, c *call) {
 	d, ok := s.drafts(w)
 	if !ok {
@@ -262,13 +304,18 @@ func (s *Server) handleConsoleReset(w http.ResponseWriter, r *http.Request, c *c
 		draftError(w, errors.Join(ErrBadRequest, errors.New("name the keys or all, not both")))
 		return
 	}
-	out, err := d.ResetConsoleValues(keys, req.All, c.token)
+	req.Keys = keys
+	out, err := d.ResetConsoleValues(req, c.token)
+	if ce := (*ResetConfirmError)(nil); errors.As(err, &ce) {
+		writeJSON(w, http.StatusConflict, resetConfirm{Error: ce.Error(), Code: "confirm", ResetResult: ce.Check})
+		return
+	}
 	if err != nil {
 		draftError(w, err)
 		return
 	}
-	if out == nil {
-		out = []string{}
+	if out.Keys == nil {
+		out.Keys = []string{}
 	}
-	writeJSON(w, http.StatusOK, ResetResult{Keys: out})
+	writeJSON(w, http.StatusOK, out)
 }

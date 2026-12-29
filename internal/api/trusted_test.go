@@ -263,7 +263,7 @@ func TestSystem_Wait(t *testing.T) {
 			if tag != "" {
 				r.Header.Set("If-None-Match", tag)
 			}
-			s.handleApprovals(w, r, &call{system: "messenger"})
+			s.handleApprovals(w, r, &call{auth: s.auth.Load(), system: "messenger"})
 			return w, time.Since(from)
 		}
 		if w, d := get("?wait=20", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "[]" || d != 20*time.Second {
@@ -315,11 +315,11 @@ func TestSystem_WaitBounds(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			s.handleApprovals(httptest.NewRecorder(), request("GET", "/v1/approvals?wait=30", "", "").WithContext(ctx), &call{system: "messenger"})
+			s.handleApprovals(httptest.NewRecorder(), request("GET", "/v1/approvals?wait=30", "", "").WithContext(ctx), &call{auth: s.auth.Load(), system: "messenger"})
 		}()
 		synctest.Wait()
 		w := httptest.NewRecorder()
-		s.handleApprovals(w, request("GET", "/v1/approvals?wait=30", "", ""), &call{system: "messenger"})
+		s.handleApprovals(w, request("GET", "/v1/approvals?wait=30", "", ""), &call{auth: s.auth.Load(), system: "messenger"})
 		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "too_many_streams") {
 			t.Errorf("one more reader: %d %s", w.Code, w.Body.String())
 		}
@@ -331,7 +331,7 @@ func TestSystem_WaitBounds(t *testing.T) {
 		}()
 		from := time.Now()
 		w = httptest.NewRecorder()
-		s.handleApprovals(w, request("GET", "/v1/approvals?wait=30", "", ""), &call{system: "messenger"})
+		s.handleApprovals(w, request("GET", "/v1/approvals?wait=30", "", ""), &call{auth: s.auth.Load(), system: "messenger"})
 		if w.Code != http.StatusOK || time.Since(from) != time.Second {
 			t.Errorf("the core stops: %d after %s", w.Code, time.Since(from))
 		}

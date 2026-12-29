@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.119.1]
+- N109: a place of a recipient of data that is set in the console or with `aldapctl` counts like one of the configuration file, so applications can be created, changed and deleted beside it. Turning the personal data section on in `proxy` names every recipient without a place first.
+- N116: a receiver of events that is closed gets no event of its queue either. The event `recipient_blocked` and the log of the server tell how many were not sent.
+- N117: a call that goes on gives nothing more to a token that was removed or lost its place, its scope or its address: the wait for approvals, the stream of events, the copy of the store and the check of the logs.
+- N121, N126: every refused bind with a name of one form is answered at one moment, whether the account exists, the application is closed or the name is a trap. The pause after a wrong password is as long as before; a refusal comes later by the usual time of a few requests to the directory.
+- N123: `aldapctl console reset` names the recipients of data that would get none after it, asks to confirm exactly that list, and `--yes` does not answer for them.
+
 ## [0.119.0]
 - **Two new keys of `[ids.stuffing]`: `min_failures` (default `5`) and `min_failure_percent` (default `30`).** The detector of credential stuffing now needs that many refused pairs, and that share of them among all pairs of the window, besides `min_pairs`. Nothing has to be set for the update. The keys are in the file, in the console and in the CLI like the other thresholds.
 - N111: people of one application server who sign in with right passwords, a few of them mistyped, are no attack any more.

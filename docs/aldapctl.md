@@ -161,7 +161,7 @@ usage error.
 | `draft delete <account>` * | `DELETE /v1/drafts/{account}`, IPC socket only: shows the account and the number of changes, asks to confirm and removes the draft |
 | `config changes [key] [--limit N] [--before ID] [--json]` | `GET /v1/config/changes`, IPC socket only: the values of settings before and after the changes made in the console, the newest first, with when, who and from which address; `key` is one key or a section; a secret shows `(secret)`; kept for `privacy.change_values_days` days |
 | `console values [--json]` | `GET /v1/console/values`, IPC socket only: the values the admin console set over keys of the configuration file, when, by whom and whether each applies; a secret shows `(secret)` |
-| `console reset <key>...\|--all` * | `POST /v1/console/values/reset`, IPC socket only: returns the keys, or with `--all` every key the console set, to the value of the configuration file and applies the configuration again |
+| `console reset <key>...\|--all` * | `POST /v1/console/values/reset`, IPC socket only: returns the keys, or with `--all` every key the console set, to the value of the configuration file and applies the configuration again. When recipients of data of people get none after it (SPEC §47.5), the confirmation names each with the key to set first |
 | `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below; everybody its events are about gets an `export` entry of the log of actions with personal data |
 | `version` | — |
 | `licenses [--text]` | — (offline): the licence of Insigno, the third-party parts of `aldapctl` and of the admin console with their licences; `--text` prints every text and `NOTICE` in full |
@@ -267,6 +267,10 @@ several drafts share asks for the key. The value of a secret is never printed, `
 console broke the service. A value of the console does not keep the core from starting: values that
 fail the checks together with the file are left out, and so are the values of `[api]` whose address
 cannot be opened; the event `config_reload` with `ok = false` and a notice in the console say so.
+`console reset` first asks the core which recipients of data it would close: an application, a receiver of
+events or a token whose place only the console set. It names them in the confirmation, and `--yes` does not
+answer for them: without a terminal the command stops with the code of a declined confirmation and changes
+nothing. When the list changes meanwhile, the core refuses and names the new one.
 While the store is locked none applies (`docs/vault.md`, «Second half from a Keyholder»); `console values`
 says `no` for a value that is not in force.
 When the core does not run for another reason, set `[web.admin] console_read_only = true` in the

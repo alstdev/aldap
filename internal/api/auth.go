@@ -163,6 +163,17 @@ func (st *authState) admits(c *call) bool {
 	return t != nil && t.refused == nil && t.allowedFrom(c.ip) && t.has(c.route.Scope)
 }
 
+// admitted tells whether the settings in force still admit a call whose
+// answer lasts; it is asked before every part of the answer.
+func (s *Server) admitted(c *call) bool {
+	now := s.auth.Load()
+	if now != c.auth && !now.admits(c) {
+		return false
+	}
+	c.auth = now
+	return true
+}
+
 // has reports whether the token opens a call of scope. The scope admin opens
 // every call but the answers of people: an administrator does not confirm
 // the sign-in of another person (SPEC §36.3).

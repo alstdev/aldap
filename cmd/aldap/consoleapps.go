@@ -129,8 +129,7 @@ func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, l
 		return heldBack(file, v, log)
 	}
 	st.file, st.left = file, left
-	values, err := levelValues(file, v, log)
-	maps.DeleteFunc(values, func(key, _ string) bool { return isLeft(left, key) })
+	values, err := levelValues(file, v, log, left)
 	if err != nil {
 		log.Error("the values of the console cannot be read: the configuration file applies alone", "err", err)
 		st.invalid = "the values of the console cannot be read from the store"
@@ -249,8 +248,9 @@ func heldNames(file *config.Config, v *vaultState) (keys, apps []string, err err
 
 // levelValues reads the values of the console of level 3 that the file
 // lets apply: none with console_read_only, none of a key the file no
-// longer lets the console set; such a value is kept, not removed.
-func levelValues(file *config.Config, v *vaultState, log *slog.Logger) (map[string]string, error) {
+// longer lets the console set and none of the groups of left; such a value
+// is kept, not removed.
+func levelValues(file *config.Config, v *vaultState, log *slog.Logger, left []leftOut) (map[string]string, error) {
 	if v == nil || v.cfgs == nil || file.Web.Admin.ConsoleReadOnly {
 		return nil, nil
 	}
@@ -264,9 +264,28 @@ func levelValues(file *config.Config, v *vaultState, log *slog.Logger) (map[stri
 			log.Warn("a value of the console does not apply", "key", key, "err", err)
 			continue
 		}
-		out[key] = val.Value
+		if !isLeft(left, key) {
+			out[key] = val.Value
+		}
 	}
 	return out, nil
+}
+
+// under is what the applications of the console and its changes of
+// applications go on, as applyConsole does it: the file with the values of
+// level 3 that apply. A change of them is checked on it, so what the console
+// or aldapctl set counts like the file, the place of a recipient too
+// (SPEC §47.5).
+func (d *daemon) under() (*config.Config, error) {
+	values, err := levelValues(d.fileConfig(), d.state.vault, slog.New(slog.DiscardHandler), d.console.left)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the values of the console cannot be read: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
+	}
+	cfg, err := d.fileConfig().WithConsoleValues(values)
+	if err != nil {
+		return nil, withFile(err)
+	}
+	return cfg, nil
 }
 
 // checkMerged runs the checks of aldap check on a merged configuration.
@@ -647,12 +666,17 @@ func appFromRequest(name string, req webapi.AppRequest) appstore.App {
 		BindDN: strings.TrimSpace(req.BindDN), DataLocation: strings.TrimSpace(req.DataLocation), TransferBasis: strings.TrimSpace(req.TransferBasis)}
 }
 
-// checkApp checks an application of the console against the file and
-// the other applications: the address, the name, the merged configuration
-// and the place of the data next to the one in force.
-func checkApp(file, inForce *config.Config, set consoleSet, a appstore.App, secrets secret.Resolver) error {
+// checkApp checks an application of the console against the configuration
+// under it (daemon.under) and the other applications: the address, the name,
+// the merged configuration and the place of the data next to the one in
+// force.
+func checkApp(d *daemon, set consoleSet, a appstore.App, secrets secret.Resolver) error {
 	if err := a.Validate(); err != nil {
 		return badValue(err)
+	}
+	file, err := d.under()
+	if err != nil {
+		return err
 	}
 	if a.SecondFactor && !mayAskCode(file, nil) {
 		return codeRefused("a second factor in server.mode = proxy needs a profile with a second_factor and a [[web.client]] with role = \"portal\" in the configuration file: people connect 2FA on the user page")
@@ -670,7 +694,7 @@ func checkApp(file, inForce *config.Config, set consoleSet, a appstore.App, secr
 	if err != nil {
 		return withFile(err)
 	}
-	return needPlaces(inForce, merged)
+	return needPlaces(d.cfg, merged)
 }
 
 // mayAskCode reports whether the console may turn on the 2FA code of an
@@ -780,7 +804,7 @@ func (c *controller) CreateApp(ctx context.Context, req webapi.AppRequest, by, i
 		return webapi.AppPassword{}, fmt.Errorf("%w: %q is an application of the console", api.ErrExists, req.Name)
 	}
 	a := appFromRequest(req.Name, req)
-	if err := checkApp(file, d.cfg, withApp(set, a), a, c.o.Secrets); err != nil {
+	if err := checkApp(d, withApp(set, a), a, c.o.Secrets); err != nil {
 		return webapi.AppPassword{}, err
 	}
 	var pw string
@@ -823,7 +847,7 @@ func (c *controller) updateApp(ctx context.Context, name string, build func(cur 
 		return webapi.App{}, err
 	}
 	a := appFromRequest(name, req)
-	if err := checkApp(file, d.cfg, withApp(set, a), a, c.o.Secrets); err != nil {
+	if err := checkApp(d, withApp(set, a), a, c.o.Secrets); err != nil {
 		return webapi.App{}, err
 	}
 	err = c.consoleChange(ctx, name, by, ip, func(v *vaultState) error {
@@ -916,6 +940,11 @@ func (c *controller) editApp(ctx context.Context, name string, build func(stored
 	if !file.ConsoleMayEdit(name) {
 		return webapi.App{}, notAllowed(file, editKey(name, p))
 	}
+	file, err := d.under()
+	if err != nil {
+		return webapi.App{}, err
+	}
+	p = file.Profiles[name]
 	set, err := c.currentSet(d)
 	if err != nil {
 		return webapi.App{}, err

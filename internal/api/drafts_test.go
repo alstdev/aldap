@@ -59,14 +59,14 @@ func (f *fakeDrafts) ConsoleValues() ([]ConsoleValue, error) {
 	return nil, nil
 }
 
-func (f *fakeDrafts) ResetConsoleValues(keys []string, all bool, by string) ([]string, error) {
-	if err := f.note(fmt.Sprintf("reset %v %v %s", keys, all, by)); err != nil {
-		return nil, err
+func (f *fakeDrafts) ResetConsoleValues(req ResetRequest, by string) (ResetResult, error) {
+	if err := f.note(fmt.Sprintf("reset %v %v %s", req.Keys, req.All, by)); err != nil {
+		return ResetResult{}, err
 	}
-	if all {
-		return nil, nil
+	if req.All {
+		return ResetResult{}, nil
 	}
-	return keys, nil
+	return ResetResult{Keys: req.Keys}, nil
 }
 
 // TestDrafts_IPCOnly is TESTING.md 268 for the drafts and the values of

@@ -289,7 +289,7 @@ func (s *Server) handleStoreBackupNow(w http.ResponseWriter, r *http.Request, _ 
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) handleStoreBackup(w http.ResponseWriter, r *http.Request, _ *call) {
+func (s *Server) handleStoreBackup(w http.ResponseWriter, r *http.Request, c *call) {
 	v, ok := s.vault(w)
 	if !ok {
 		return
@@ -308,7 +308,7 @@ func (s *Server) handleStoreBackup(w http.ResponseWriter, r *http.Request, _ *ca
 	w.Header().Set("Content-Type", "application/x-tar")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Cache-Control", "no-store")
-	out := newBackupWriter(w, r, backupTimeout)
+	out := newBackupWriter(w, r, backupTimeout, func() bool { return s.admitted(c) })
 	if err := v.StoreBackup(r.Context(), out); err != nil {
 		s.log.Error("store backup failed", "err", err)
 		if out.wrote {
@@ -333,10 +333,12 @@ type backupWriter struct {
 	timeout time.Duration
 	until   time.Time
 	wrote   bool
+	// admitted tells whether the settings in force still admit the call.
+	admitted func() bool
 }
 
-func newBackupWriter(w http.ResponseWriter, r *http.Request, total time.Duration) *backupWriter {
-	b := &backupWriter{w: w, until: time.Now().Add(total)}
+func newBackupWriter(w http.ResponseWriter, r *http.Request, total time.Duration, admitted func() bool) *backupWriter {
+	b := &backupWriter{w: w, until: time.Now().Add(total), admitted: admitted}
 	if hs, ok := r.Context().Value(http.ServerContextKey).(*http.Server); ok {
 		b.timeout = hs.WriteTimeout
 	}
@@ -351,6 +353,13 @@ func (b *backupWriter) Write(p []byte) (int, error) {
 	now := time.Now()
 	if !now.Before(b.until) {
 		return 0, errors.New("the copy was not read in time")
+	}
+	if !b.admitted() {
+		if b.rc != nil {
+			// The connection breaks off: a short copy does not look whole.
+			_ = b.rc.SetWriteDeadline(time.Unix(1, 0)) //nolint:errcheck // nothing more is written either way
+		}
+		return 0, errors.New("the token of the call was taken away")
 	}
 	if b.rc != nil {
 		next := b.until

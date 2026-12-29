@@ -27,6 +27,29 @@ type draftEntryView struct {
 	Diverged bool   `json:"diverged,omitempty"`
 }
 
+// resetRequest mirrors api.ResetRequest.
+type resetRequest struct {
+	Keys    []string `json:"keys,omitempty"`
+	All     bool     `json:"all,omitempty"`
+	Check   bool     `json:"check,omitempty"`
+	Confirm string   `json:"confirm,omitempty"`
+}
+
+// resetResult mirrors api.ResetResult.
+type resetResult struct {
+	Keys    []string      `json:"keys"`
+	Closes  []resetCloses `json:"closes"`
+	Confirm string        `json:"confirm"`
+}
+
+// resetCloses mirrors api.ResetCloses.
+type resetCloses struct {
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	Problem string `json:"problem"`
+	Key     string `json:"key"`
+}
+
 // draftIssue mirrors config.Issue.
 type draftIssue struct {
 	Path string `json:"path"`
@@ -77,17 +100,10 @@ func (c *client) ConsoleValues(ctx context.Context) ([]consoleValueView, error) 
 	return v, c.getJSON(ctx, "/v1/console/values", &v)
 }
 
-func (c *client) ResetConsoleValues(ctx context.Context, keys []string, all bool) ([]string, error) {
-	body := map[string]any{}
-	if all {
-		body["all"] = true
-	} else {
-		body["keys"] = keys
-	}
-	var v struct {
-		Keys []string `json:"keys"`
-	}
-	return v.Keys, c.sendJSON(ctx, http.MethodPost, "/v1/console/values/reset", body, &v)
+func (c *client) ResetConsoleValues(ctx context.Context, req resetRequest) (resetResult, error) {
+	var v resetResult
+	err := c.sendJSON(ctx, http.MethodPost, "/v1/console/values/reset", req, &v)
+	return v, err
 }
 
 func cmdDraftList(s *session, _ []string) error {
@@ -255,6 +271,26 @@ func cmdConsoleValues(s *session, _ []string) error {
 	return tw.Flush()
 }
 
+// confirmReset asks to confirm a reset. The recipients of data it closes
+// are named first, and --yes does not answer for them: they stop working.
+func (s *session) confirmReset(what string, closes []resetCloses) error {
+	if len(closes) == 0 {
+		return s.confirm(what)
+	}
+	putf(s.app.stderr, "%d recipients of data get none after it, for the configuration file does not say where they keep it:\n", len(closes))
+	for _, r := range closes {
+		putf(s.app.stderr, "  %s %s: %s\n", recipientKinds[r.Kind], safeField(r.Name), safeField(r.Key))
+	}
+	if !s.app.interactive {
+		return abortedError{what + ": set these keys in the configuration file first, or confirm the list on a terminal"}
+	}
+	yes := s.o.yes
+	s.o.yes = false
+	err := s.confirm(what)
+	s.o.yes = yes
+	return err
+}
+
 func cmdConsoleReset(s *session, args []string) error {
 	if err := ipcOnly(s, "console reset"); err != nil {
 		return err
@@ -270,18 +306,24 @@ func cmdConsoleReset(s *session, args []string) error {
 	if s.o.all {
 		what = "return every key the console set to the value of the configuration file"
 	}
-	if err := s.confirm(what); err != nil {
-		return err
-	}
-	keys, err := c.ResetConsoleValues(s.ctx(), args, s.o.all)
+	req := resetRequest{Keys: args, All: s.o.all, Check: true}
+	check, err := c.ResetConsoleValues(s.ctx(), req)
 	if err != nil {
 		return err
 	}
-	if len(keys) == 0 {
+	if err := s.confirmReset(what, check.Closes); err != nil {
+		return err
+	}
+	req.Check, req.Confirm = false, check.Confirm
+	done, err := c.ResetConsoleValues(s.ctx(), req)
+	if err != nil {
+		return err
+	}
+	if len(done.Keys) == 0 {
 		putln(s.out(), "no values of the console")
 		return nil
 	}
-	for _, k := range keys {
+	for _, k := range done.Keys {
 		putf(s.out(), "%s: the value of the configuration file applies\n", safeField(k))
 	}
 	return nil

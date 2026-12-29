@@ -232,9 +232,13 @@ func (c *Config) IssuesOf(in []Recipient) (errs, warnings []Issue) {
 // NewlyUnplaced lists the recipients of c a change must not save (SPEC
 // §47.5): those without a place that before does not have, or has with
 // another place. A recipient left as it was does not hold back a change of
-// something else.
+// something else, unless it is this change that makes the place count: it
+// turns on the personal data section in proxy.
 func (c *Config) NewlyUnplaced(before *Config) []Recipient {
-	was := before.Recipients()
+	var was []Recipient
+	if before.ClosesRecipients() {
+		was = before.Recipients()
+	}
 	return slices.DeleteFunc(c.ClosedRecipients(), func(r Recipient) bool {
 		return slices.ContainsFunc(was, func(o Recipient) bool {
 			return r.Same(&o) && o.Location == r.Location && o.Basis == r.Basis

@@ -116,10 +116,11 @@ type Options struct {
 	// Refusals counts the binds and searches refused for Closed; nil: not
 	// counted.
 	Refusals func()
-	// LookupTime is how long the upstream takes to answer a search, as
-	// measured of late: a closed application with auth = "upstream" waits
-	// as long in place of the search it does not make. Nil: does not wait.
-	LookupTime func() time.Duration
+	// RequestTime is how long the upstream takes to answer one request of a
+	// bind, as measured of late: every refusal is answered as if it had
+	// made all the requests a refusal may take (usualTime), and a closed
+	// application waits in place of those it does not make. Nil: not known.
+	RequestTime func() time.Duration
 	// Inactive is the lock for inactivity (SPEC §34); nil outside vault
 	// and standalone.
 	Inactive Inactivity
