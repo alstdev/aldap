@@ -293,6 +293,53 @@ func TestSharedKey_NoNotes(t *testing.T) {
 	}
 }
 
+// withoutNotes removes the notes from the store, and the list of the
+// directories too unless it stays.
+func (d *twoDirs) withoutNotes(t *testing.T, list bool) {
+	t.Helper()
+	v := d.d.state.vault
+	v.shared.mu.Lock()
+	defer v.shared.mu.Unlock()
+	drops := make([]string, 0, len(v.shared.owners)+1)
+	if !list {
+		drops = append(drops, dirsKey)
+	}
+	for key := range v.shared.owners {
+		drops = append(drops, ownerPrefix+key)
+	}
+	if err := v.st.Update(store.BucketSettings, nil, drops); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSharedKey_NoNotes_NameTaken (N127): the store is of a version before
+// 0.115.0, and the other directory gets the name of the one of the owner,
+// which is taken out, in the same step. The person there has the login, the
+// DN and the key: the password goes to nobody, and the block, which nobody can
+// tell whose it is with one DN, holds until it is lifted.
+func TestSharedKey_NoNotes_NameTaken(t *testing.T) {
+	d := sameDN(t)
+	if err := d.d.state.vault.blocks.Set(dirstate.Block{Key: dirstate.IDKey(bobKeyValue), Account: "bob.brown", DN: bobDN, Upstream: "ad", Reason: "left"}); err != nil {
+		t.Fatal(err)
+	}
+	d.withoutNotes(t, false)
+	first, second := withoutFirst(t), secondAs(t, "ad")
+	d.changed(t, func(s string) string { return second(first(s)) })
+	d.two.setDirAttr(t, bobDN, "employeeNumber", bobKeyValue)
+	d.syncProfile(t, "plain")
+	eventually(t, "the alert about the records", func() bool { return len(d.recordAlerts()) > 0 })
+	v := d.d.state.vault
+	if hers := d.copied(t, "plain", "bob.brown"); !v.blocks.BlockedAccount(&hers) {
+		t.Error("the block does not hold")
+	}
+	if err := v.blocks.Remove(dirstate.IDKey(bobKeyValue), "", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if d.syncProfile(t, "plain"); d.opens(t, "bob.brown") {
+		t.Error("the password of bob.brown opens the application of the person of another directory")
+	}
+}
+
 func noNotes(t *testing.T, list bool) {
 	t.Helper()
 	d := oneLogin(t, false)
@@ -301,20 +348,7 @@ func noNotes(t *testing.T, list bool) {
 	if err := v.blocks.Set(dirstate.Block{Key: key, Account: "bob.brown", DN: bobMoved, Upstream: "ad", Reason: "left"}); err != nil {
 		t.Fatal(err)
 	}
-	func() {
-		v.shared.mu.Lock()
-		defer v.shared.mu.Unlock()
-		drops := make([]string, 0, len(v.shared.owners)+1)
-		if !list {
-			drops = append(drops, dirsKey)
-		}
-		for key := range v.shared.owners {
-			drops = append(drops, ownerPrefix+key)
-		}
-		if err := v.st.Update(store.BucketSettings, nil, drops); err != nil {
-			t.Fatal(err)
-		}
-	}()
+	d.withoutNotes(t, list)
 	d.changed(t, func(s string) string { return s })
 	waitFor(t, func() bool { return copySynced(d.controller(), "app") })
 	d.sync(t)
