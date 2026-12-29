@@ -99,7 +99,9 @@ Environment variable names are `ALDAP_` + the key path in upper case with `.` an
 | `ids.stuffing` | table |  | Credential stuffing detector. |
 | `ids.stuffing.enabled` | bool | `true` | Enable the detector. |
 | `ids.stuffing.window` | duration | `5m0s` | Observation window. |
-| `ids.stuffing.min_pairs` | int | `20` | Distinct (account, password) pairs from one IP that trigger the detector. |
+| `ids.stuffing.min_pairs` | int | `20` | Distinct (account, password) pairs from one IP that trigger the detector, together with min_failures and min_failure_percent. |
+| `ids.stuffing.min_failures` | int | `5` | Refused pairs among them that the detector needs (at least 1). |
+| `ids.stuffing.min_failure_percent` | int | `30` | Share of refused pairs among all pairs of the window that the detector needs, in percent (1-100). |
 | `ids.slow_brute` | table |  | Slow brute force detector. |
 | `ids.slow_brute.enabled` | bool | `true` | Enable the detector. |
 | `ids.slow_brute.window` | duration | `6h0m0s` | Observation window. |

@@ -533,6 +533,10 @@ func (i *Intrusion) validate(path string, rep *Report) {
 	if i.Stuffing.Enabled {
 		positive(rep, path+".stuffing.window", i.Stuffing.Window)
 		atLeast(rep, path+".stuffing.min_pairs", i.Stuffing.MinPairs, 2)
+		atLeast(rep, path+".stuffing.min_failures", i.Stuffing.MinFailures, 1)
+		if p := i.Stuffing.MinFailurePercent; p < 1 || p > 100 {
+			rep.errorf(path+".stuffing.min_failure_percent", "must be 1..100, got %d", p)
+		}
 	}
 	if i.SlowBrute.Enabled {
 		positive(rep, path+".slow_brute.window", i.SlowBrute.Window)

@@ -136,6 +136,9 @@ type source struct {
 	streak    map[string]time.Time // distinct accounts since the last success, and when each was tried last
 	lastRecon map[string]time.Time
 	lastSeen  time.Time
+	// spared is when the source, one of an active attack, gave its history up
+	// for the room of the others (makeRoom).
+	spared time.Time
 }
 
 // size is how much of Engine.kept the source takes.
@@ -145,7 +148,10 @@ func (s *source) size() int { return len(s.attempts) + len(s.streak) }
 const (
 	maxAttempts = 10000 // attempts, and names of the streak, of one source
 	maxKept     = 60000 // attempts and names of all sources together
-	maxName     = 256   // bytes of an account name kept as it is
+	// maxAttacking is how much of maxKept the sources of the active attacks
+	// keep when there is no room: the rest is for the others.
+	maxAttacking = maxKept / 4
+	maxName      = 256 // bytes of an account name kept as it is
 	// maxAttackIPs is how many addresses an attack names.
 	maxAttackIPs = 10000
 	sweepEvery   = time.Minute
@@ -234,7 +240,7 @@ func (e *Engine) src(ip string) *source {
 	s := e.sources[ip]
 	if s == nil {
 		if len(e.sources) >= e.o.MaxSources {
-			e.evictSource()
+			e.evictSources(nil, 0)
 		}
 		s = &source{streak: map[string]time.Time{}, lastRecon: map[string]time.Time{}}
 		e.sources[ip] = s
@@ -242,20 +248,21 @@ func (e *Engine) src(ip string) *source {
 	return s
 }
 
-// evictSource makes room in the source table. About one percent of the
-// sources go at once, the least interesting first: fewest recorded
-// attempts, then least recently seen. Sources taking part in an active
-// attack are never evicted, so an attacker cannot wipe their own history
-// by presenting many fresh addresses (IPv6 rotation, PROXY headers). The
-// caller holds mu.
-func (e *Engine) evictSource() {
+// evictSources makes room in the source table. About one percent of the
+// sources go at once, and as many as it takes to free the attempts and names
+// of size, the least interesting first: fewest recorded attempts, then least
+// recently seen. Sources taking part in an active attack are never evicted,
+// so an attacker cannot wipe their own history by presenting many fresh
+// addresses (IPv6 rotation, PROXY headers); neither is keep. The caller holds
+// mu.
+func (e *Engine) evictSources(keep *source, size int) {
 	type cand struct {
 		ip string
 		s  *source
 	}
 	cands := make([]cand, 0, len(e.sources))
 	for ip, s := range e.sources {
-		if e.inActiveAttack(ip) {
+		if s == keep || e.inActiveAttack(ip) {
 			continue
 		}
 		cands = append(cands, cand{ip, s})
@@ -267,27 +274,35 @@ func (e *Engine) evictSource() {
 		}
 		return a.lastSeen.Before(b.lastSeen)
 	})
-	n := len(e.sources) / 100
-	if n < 1 {
-		n = 1
+	n := max(len(e.sources)/100, 1)
+	for i, c := range cands {
+		if i >= n && size <= 0 {
+			return
+		}
+		size -= c.s.size()
+		e.kept -= c.s.size()
+		delete(e.sources, c.ip)
 	}
-	for i := 0; i < n && i < len(cands); i++ {
-		e.kept -= cands[i].s.size()
-		delete(e.sources, cands[i].ip)
-	}
+}
+
+// needed is how many attempts, one after another, every detector fires at.
+func needed(cfg config.Intrusion) int {
+	return max(cfg.Spray.MinAccounts, cfg.Stuffing.MinPairs, cfg.Stuffing.MinFailures, cfg.SlowBrute.MinFailures, cfg.Enumeration.MinAccounts, 1)
 }
 
 // enough is how many of the last attempts of a source every detector can do
-// with.
-func enough(cfg config.Intrusion) int {
-	return evidence * max(cfg.Spray.MinAccounts, cfg.Stuffing.MinPairs, cfg.SlowBrute.MinFailures, cfg.Enumeration.MinAccounts, 1)
-}
+// with, those between them that tell nothing included.
+func enough(cfg config.Intrusion) int { return evidence * needed(cfg) }
 
 // makeRoom keeps the history of all sources within maxKept. The longest
-// histories give up their oldest part first, down to what the detectors need;
-// then sources go (evictSource). A quarter of the room is free afterwards, so
-// it runs seldom. The caller holds mu.
-func (e *Engine) makeRoom() {
+// histories give up their oldest part first, down to what the detectors can
+// do with. Then the sources of the active attacks give theirs up, but for
+// their share: the attack names their addresses, and what they filled would
+// take the evidence of every other source. The rest keeps what the detectors
+// need, and last of all sources go (evictSources). The source of the present
+// bind, now, always keeps its own. A quarter of the room is free afterwards,
+// so it runs seldom. The caller holds mu.
+func (e *Engine) makeRoom(now *source, at time.Time) {
 	if e.kept <= maxKept {
 		return
 	}
@@ -297,9 +312,53 @@ func (e *Engine) makeRoom() {
 		e.cut(max(most, least))
 	}
 	e.cut(least)
-	for n := len(e.sources); e.kept > goal; n = len(e.sources) {
-		if e.evictSource(); len(e.sources) == n {
-			break // what is left takes part in an attack
+	if e.kept > goal {
+		e.spareAttacks(now, at)
+	}
+	if e.kept > goal {
+		e.cut(needed(e.cfg))
+	}
+	if e.kept > goal {
+		e.evictSources(now, e.kept-goal)
+	}
+}
+
+// spareAttacks takes the history of sources of the active attacks, the least
+// recently seen first, until those keep no more than maxAttacking; the source
+// keep stays as it is. The caller holds mu.
+func (e *Engine) spareAttacks(keep *source, at time.Time) {
+	var list []*source
+	size := 0
+	for ip, s := range e.sources {
+		if s != keep && s.size() > 0 && e.inActiveAttack(ip) {
+			list = append(list, s)
+			size += s.size()
+		}
+	}
+	if size <= maxAttacking {
+		return
+	}
+	slices.SortFunc(list, func(a, b *source) int { return a.lastSeen.Compare(b.lastSeen) })
+	for _, s := range list {
+		if size <= maxAttacking {
+			return
+		}
+		size -= s.size()
+		e.kept -= s.size()
+		s.attempts, s.streak, s.spared = nil, map[string]time.Time{}, at
+	}
+}
+
+// goesOn keeps the attacks of a source going whose history went to make room:
+// its refused binds would do that with the history, as long as a detector
+// looks back. The caller holds mu.
+func (e *Engine) goesOn(ip string, s *source, now time.Time) {
+	if s.spared.IsZero() || now.Sub(s.spared) >= maxWindow(e.cfg) {
+		return
+	}
+	for _, a := range e.attacks {
+		if a.ips[ip] {
+			a.LastSeen = now
 		}
 	}
 }
@@ -366,10 +425,11 @@ func (e *Engine) Bind(o BindObs) {
 		s.cut(enough(cfg))
 	}
 	e.kept += s.size() - was
-	e.makeRoom()
+	e.makeRoom(s, now)
 	var hits []detection
 	if !o.OK {
 		hits = s.detect(cfg, now)
+		e.goesOn(o.IP, s, now)
 	}
 	e.mu.Unlock()
 	e.masked.observe(cfg.ClientIPMasked, o.IP, acct, o.KnownSource, now)
@@ -553,13 +613,16 @@ func (s *source) spray(c config.Spray, now time.Time) (detection, bool) {
 
 // stuffing: min_pairs distinct (account, password) pairs with mostly
 // distinct passwords (a leaked credential list, not a spray). The pairs that
-// opened an account are pairs of the list too.
+// opened an account are pairs of the list too, but only among enough refused
+// ones: min_failures of them and min_failure_percent of all. The people of an
+// application server sign in from one address with a password each, and a few
+// of them mistype it.
 func (s *source) stuffing(c config.Stuffing, now time.Time) (detection, bool) {
 	type pair struct {
 		account string
 		pwTag   uint16
 	}
-	pairs := map[pair]bool{}
+	pairs := map[pair]bool{} // → refused: it never opened the account
 	passwords := map[uint16]bool{}
 	accounts := map[string]bool{}
 	failures := 0
@@ -570,11 +633,22 @@ func (s *source) stuffing(c config.Stuffing, now time.Time) (detection, bool) {
 		if !a.ok {
 			failures++
 		}
-		pairs[pair{a.account, a.pwTag}] = true
+		p := pair{a.account, a.pwTag}
+		refused, known := pairs[p]
+		pairs[p] = !a.ok && (refused || !known)
 		passwords[a.pwTag] = true
 		accounts[a.account] = true
 	}
 	if c.MinPairs <= 0 || len(pairs) < c.MinPairs || len(passwords) < (c.MinPairs+1)/2 {
+		return detection{}, false
+	}
+	refused := 0
+	for _, r := range pairs {
+		if r {
+			refused++
+		}
+	}
+	if refused < c.MinFailures || refused*100 < c.MinFailurePercent*len(pairs) {
 		return detection{}, false
 	}
 	return detection{kind: KindStuffing, accounts: len(accounts), failures: failures, span: c.Window.D()}, true
@@ -633,9 +707,13 @@ func (e *Engine) record(d detection, ip, profile string, now time.Time) {
 	}
 	a.RatePerMin = float64(a.Failures) / math.Max(span.Minutes(), 1)
 	a.Level = e.level(d, a)
-	snap := a.snapshot()
+	level := a.Level
+	var snap Attack
+	if started { // it copies and sorts every address of the attack
+		snap = a.snapshot()
+	}
 	e.mu.Unlock()
-	e.score(keyIP(ip), weightAttack(snap.Level), now)
+	e.score(keyIP(ip), weightAttack(level), now)
 	if !started {
 		return
 	}

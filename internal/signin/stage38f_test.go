@@ -185,8 +185,7 @@ func TestStage38f_RefusalsBounded(t *testing.T) {
 	}
 	for a := range 7 {
 		for i := range maxRefusedFrom + 10 {
-			r := rec(events.WebBlocked, fmt.Sprint("name", i), "", fmt.Sprint("203.0.113.", a), t0)
-			f.h.Note(r)
+			f.h.Note(refused("account_inactive", fmt.Sprint("name", i), fmt.Sprint("203.0.113.", a), t0))
 		}
 	}
 	if n, more := count(ResultBlocked); n != maxRefused || more != 7*(maxRefusedFrom+10)-maxRefused {

@@ -486,7 +486,10 @@ func (s *Server) checkCode(w http.ResponseWriter, c *call, code string, now time
 	}
 	if refused != nil {
 		reason := ReasonStepUpInvalid
-		if !countsCode(refused) {
+		switch {
+		case !allowed:
+			reason = ReasonBlocked // the code was not looked at
+		case !countsCode(refused):
 			reason = ReasonTOTPNeighbor
 		}
 		s.o.Events.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: c.ip, Account: c.sess.account, Key: c.sess.personKey(), Reason: reason,

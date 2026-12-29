@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.119.0]
+- **Two new keys of `[ids.stuffing]`: `min_failures` (default `5`) and `min_failure_percent` (default `30`).** The detector of credential stuffing now needs that many refused pairs, and that share of them among all pairs of the window, besides `min_pairs`. Nothing has to be set for the update. The keys are in the file, in the console and in the CLI like the other thresholds.
+- N111: people of one application server who sign in with right passwords, a few of them mistyped, are no attack any more.
+- N110: many addresses of one attack no longer hide an attack of another kind from a new address, and a sign-in during such a flood does not wait for the detectors.
+- N89: sign-ins to the user page and the console that were refused before the password was looked at have the bound of refusals in the history. However many there are, the wrong passwords of the account keep their records. Equal refusals of an hour are one record with their count.
+- N125: the locks of the web sign-in and the actions of administrators have bounds of their own; a flood of refusals or a long import leaves them their names.
+- N118: when the clock of the server is put back, the counts of an hour begin anew, and a lock of the web sign-in lasts as long as it was set.
+- A code of 2FA from a locked address is reported as `blocked` and not as a wrong code.
+
 ## [0.118.1]
 - **Two `[[upstream]]` of `kind = "generic"`: start the new version once with the directories you have now**, and take one out of the configuration or give it another name only after that. At this start the store notes which directories there are side by side. In a removal made together with the update, a person of the other directory with the same key and the same login may still count as the owner of the records.
 - N113: when a generic directory is taken out of the configuration, a person of another one with the same record key gets none of the records of the former owner, with the same login too. The records belong to nobody, and the alert «Account records without an owner» names both, with the directory when the logins are one. A directory that only got another name keeps its records.

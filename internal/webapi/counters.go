@@ -199,6 +199,15 @@ func (c *counters) liveLocked(id string, l limit, now time.Time) *counter {
 	if !ok {
 		return nil
 	}
+	if ahead := r.First.Sub(now); ahead > 0 {
+		// It was stored before the clock was put back. Its window and its
+		// lock are counted from now on, the lock as long as it was: else it
+		// would hold until that time comes again.
+		r.First = now
+		if !r.Until.IsZero() {
+			r.Until = r.Until.Add(-ahead)
+		}
+	}
 	if expired(r, l, now) {
 		c.deleteLocked(id)
 		return nil

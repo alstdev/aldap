@@ -61,10 +61,12 @@ func startStage35cWith(t *testing.T, env map[string]string, app, extra string) *
 	return &stage35cRun{r: r, ctl: ctl, clk: clk}
 }
 
-// sweep moves the clock by d and runs a pass over the accounts.
+// sweep moves the clock by d and runs a pass over the accounts. Its events
+// are in the log when it returns: they are written one by one.
 func (s *stage35cRun) sweep(d time.Duration) {
 	s.clk.add(d)
 	s.r.d.state.vault.sweepInactive()
+	s.r.d.state.bus.Flush()
 }
 
 // inactiveEvents lists the locks for inactivity sent so far as

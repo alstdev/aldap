@@ -105,9 +105,11 @@ min_accounts       = 5
 same_password_hash = true
 
 [ids.stuffing]
-enabled   = true
-window    = "5m"
-min_pairs = 20
+enabled             = true
+window              = "5m"
+min_pairs           = 20
+min_failures        = 5
+min_failure_percent = 30
 
 [ids.slow_brute]
 enabled          = true

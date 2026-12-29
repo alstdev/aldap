@@ -172,7 +172,7 @@ func Default() *Config {
 			SummaryInterval: d(5 * time.Minute),
 			QuietPeriod:     d(15 * time.Minute),
 			Spray:           Spray{Enabled: true, Window: d(10 * time.Minute), MinAccounts: 5, SamePasswordHash: true},
-			Stuffing:        Stuffing{Enabled: true, Window: d(5 * time.Minute), MinPairs: 20},
+			Stuffing:        Stuffing{Enabled: true, Window: d(5 * time.Minute), MinPairs: 20, MinFailures: 5, MinFailurePercent: 30},
 			SlowBrute:       SlowBrute{Enabled: true, Window: d(6 * time.Hour), MinFailures: 30, MaxRatePerMin: 2},
 			Enumeration:     Enumeration{Enabled: true, MinAccounts: 10},
 			Recon:           Detector{Enabled: true},

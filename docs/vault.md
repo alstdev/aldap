@@ -524,8 +524,10 @@ SPEC §38.5.
   before the password is checked (`ip_locked`, `account_locked`, `negative_cache`, `lockdown`,
   `rate_limited`) are joined the same way, by the reason and where the lock acts as well. In one
   application, from one address and for one reason 100 names an hour have records of their own; the
-  refusals of the others are one record without a name and with `data.others` = `true`. Every wrong
-  password, every other refusal, a lock and its removal are a record each. The records of the history
+  refusals of the others are one record without a name and with `data.others` = `true`. The sign-ins to
+  the user page and the console refused before the password or the code was looked at (`blocked`,
+  `no_session_key`, `service_refused`, `unavailable`, `no_access` and the like) are joined in the same
+  way. Every wrong password, every other refusal, a lock and its removal are a record each. The records of the history
   have no sequence number (`seq` = `0`).
 - Of any other events that are equal but for the time, the first of a clock hour is a record of its own,
   and those after it are one more record with `data.count` and `data.last`.
@@ -534,14 +536,17 @@ SPEC §38.5.
 
   | Class | Records an hour | Of one |
   |---|---|---|
-  | refusals before the password is checked | 5000 | address: 1000 |
+  | refusals before the password or the code is checked: LDAP, the user page, the console | 5000 | address: 1000 |
   | wrong passwords for names that no copy of a directory has | 10 000 | address: 2000 |
   | wrong passwords of the accounts there are | 20 000 | account: 200 |
   | locks and their removal | 5000 | — |
+  | locks of the web sign-in (`web_blocked`) | 5000 for the console and 5000 for the user page | — |
   | successful sign-ins, joined | 100 000 | — |
   | any other kind that anyone who reaches an address of the server can cause (attacks, `rate_limited`, `op_denied`, `api_denied` and the like) | 1000 each | — |
+  | any other kind that names who acted (actions of administrators, changes of the directory) | 20 000 each | person and action: 5000 |
   | every other kind | 5000 each | — |
 
+  The hour is that of the clock of the server; when the clock is put back, the counts begin anew.
   What is above a bound is one record of the hour without a name and an address, with `data.others` =
   `true` and the count, and a warning in the log of the core. A name takes at most 512 bytes of a
   record and ends with `…` when it was cut.

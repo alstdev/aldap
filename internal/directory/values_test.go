@@ -84,7 +84,7 @@ func TestValues_Changes(t *testing.T) {
 	user(f.d.UpdateUser(u.ID, UserInput{UID: sp("i.melnyk"), Parent: sp(sales.ID), Fields: map[string][]string{"roomNumber": {}}}, "olha"))
 	user(f.d.UpdateUser(u.ID, UserInput{Disabled: bp(true), Expires: sp("2027-01-31T00:00:00Z")}, "alice"))
 	user(f.d.UpdateUser(u.ID, UserInput{Disabled: bp(false)}, "alice"))
-	g := must[Group](t)(f.d.CreateGroup(GroupInput{CN: sp("vpn"), Parent: sp(groups), Members: ls(u.ID)}, "alice"))
+	g := must[Group](t)(f.d.CreateGroup(GroupInput{CN: sp("remote-access"), Parent: sp(groups), Members: ls(u.ID)}, "alice"))
 	must[Group](t)(f.d.UpdateGroup(g.ID, GroupInput{Description: sp("Remote access")}, "alice"))
 	must[Group](t)(f.d.UpdateGroup(g.ID, GroupInput{RemoveMembers: []string{u.ID}}, "olha"))
 	user(f.d.DeleteUser(u.ID, nil, "alice"))
@@ -102,8 +102,8 @@ func TestValues_Changes(t *testing.T) {
 		"alice disabled  → true",
 		"alice expires  → 2027-01-31T00:00:00Z",
 		"alice disabled true → ",
-		"alice groups  → vpn",
-		"olha groups vpn → ",
+		"alice groups  → remote-access",
+		"olha groups remote-access → ",
 		"alice marked_for_deletion  → 2026-12-12T10:00:00Z",
 		"alice marked_for_deletion 2026-12-12T10:00:00Z → ",
 		"i.melnyk password  →  secret",
@@ -145,7 +145,7 @@ func TestValues_Changes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, v := range []string{"i.melnyk", "+380501112233", "ou=sales", "vpn", "2027-01-31"} {
+	for _, v := range []string{"i.melnyk", "+380501112233", "ou=sales", "remote-access", "2027-01-31"} {
 		if bytes.Contains(raw, []byte(v)) {
 			t.Errorf("the file holds %q in clear", v)
 		}

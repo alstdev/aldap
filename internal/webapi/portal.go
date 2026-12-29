@@ -832,7 +832,11 @@ func (s *Server) handlePortalCode(w http.ResponseWriter, r *http.Request, c *cal
 		}
 	}
 	if refused != nil {
-		s.userEvent(c, c.sess.account, codeReason(refused))
+		reason := codeReason(refused)
+		if !allowed {
+			reason = ReasonBlocked // the code was not looked at
+		}
+		s.userEvent(c, c.sess.account, reason)
 		if countsCode(refused) {
 			s.countUser(c, name, now)
 		}

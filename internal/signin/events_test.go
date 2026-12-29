@@ -94,7 +94,7 @@ func TestWrongPassword_AfterFlood(t *testing.T) {
 		{"refusals before the password", func(f *fixture) {
 			for a := range 10 {
 				for i := range 2 * maxRefusedFrom {
-					f.h.Note(rec(events.WebBlocked, fmt.Sprint("n", i), "", fmt.Sprint("198.51.100.", a), t0))
+					f.h.Note(refused("account_inactive", fmt.Sprint("n", i), fmt.Sprint("198.51.100.", a), t0))
 				}
 			}
 		}, "198.51.100.1", ""},

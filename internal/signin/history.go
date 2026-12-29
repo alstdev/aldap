@@ -10,7 +10,8 @@
 // The successful sign-ins of one account into one application from one
 // address within an hour of the clock are one record with their count
 // (data.count) and the time of the last (data.last), and so are the binds
-// the limits refused for one reason. Of events of another kind that are the
+// the limits refused for one reason and the web sign-ins refused for one
+// before the password was looked at. Of events of another kind that are the
 // same but for their time, the first of an hour is a record of its own and
 // the rest are one more. Every other record is kept on its own
 // (refusals.go bounds how many of an hour). A key of the bucket is the time
@@ -289,13 +290,14 @@ func (h *History) Note(r events.Record) {
 	if at.IsZero() {
 		at = h.o.Now().UTC()
 	}
-	if hour := at.Truncate(time.Hour); !hour.Equal(h.hour) {
-		if hour.After(h.hour) {
-			clear(h.joined)
-			clear(h.seen)
-			clear(h.taken)
-			h.hour = hour
-		}
+	// An event of the hour before may come late. The hour of the counters
+	// itself is ahead of the clock only when the clock was put back: they
+	// begin anew then, and do not wait until that hour comes again.
+	if hour := at.Truncate(time.Hour); hour.After(h.hour) || hour.Before(h.hour) && h.o.Now().Before(h.hour) {
+		clear(h.joined)
+		clear(h.seen)
+		clear(h.taken)
+		h.hour = hour
 	}
 	rec, jk := keptRecord(r, at), ""
 	if at.Truncate(time.Hour).Equal(h.hour) {
@@ -380,10 +382,10 @@ func keptRecord(r events.Record, at time.Time) *events.Record {
 // data may be long.
 func joinKey(r *events.Record) string {
 	parts := make([]string, 0, 10+len(r.Data))
-	parts = append(parts, r.Event, r.Key, r.Account, r.AccountHash, r.Profile, r.ClientIP)
+	parts = append(parts, r.Event, r.Key, r.Account, r.AccountHash, r.Profile, r.ClientIP, r.Reason)
 	signIn := ResultOf(r.Event) != ""
 	if !signIn {
-		parts = append(parts, r.Reason, r.Level, r.Upstream, r.UpstreamServer)
+		parts = append(parts, r.Level, r.Upstream, r.UpstreamServer)
 	}
 	keys := make([]string, 0, len(r.Data))
 	for k := range r.Data {

@@ -803,7 +803,11 @@ type Spray struct {
 type Stuffing struct {
 	Enabled  bool     `toml:"enabled" doc:"Enable the detector."`
 	Window   Duration `toml:"window" doc:"Observation window."`
-	MinPairs int      `toml:"min_pairs" doc:"Distinct (account, password) pairs from one IP that trigger the detector."`
+	MinPairs int      `toml:"min_pairs" doc:"Distinct (account, password) pairs from one IP that trigger the detector, together with min_failures and min_failure_percent."`
+	// Refused pairs: the passwords of ordinary people behind one address
+	// are pairs too, and most of them are right.
+	MinFailures       int `toml:"min_failures" doc:"Refused pairs among them that the detector needs (at least 1)."`
+	MinFailurePercent int `toml:"min_failure_percent" doc:"Share of refused pairs among all pairs of the window that the detector needs, in percent (1-100)."`
 }
 
 // SlowBrute holds slow brute force detector settings ([ids.slow_brute]).

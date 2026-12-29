@@ -212,6 +212,8 @@ func TestStage38d_FormerLoginUnlocked(t *testing.T) {
 	r := startDaemonApp(t, k.keyholderTOML(srv, "2s"), "auth = \"local\"\ncache.mode = \"replica\"\n")
 	waitFor(t, func() bool { return copySynced(r.controller(), "app") })
 	key := r.ownAccount(t, "alice.adams").Key
+	// The copy is there before the store opens and the names are noted.
+	waitFor(t, func() bool { return slices.Contains(r.d.state.vault.logins.Of(key), "alice.adams") })
 	r.setDirAttr(t, "CN=Alice Adams,OU=Office,DC=test,DC=aldap", "sAMAccountName", "alice.young")
 	r.syncCopy(t)
 	r.d.stop()

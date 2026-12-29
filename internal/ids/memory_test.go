@@ -123,7 +123,7 @@ func TestAttack_RightPasswordsCount(t *testing.T) {
 		{"one password, the first account opens", KindSpray, c.Spray.MinAccounts, func(int) string { return "same" }, func(i int) bool { return i == 0 }},
 		{"one password, every tenth account opens", KindSpray, c.Spray.MinAccounts, func(int) string { return "same" }, func(i int) bool { return i%10 == 3 }},
 		{"a list, every tenth pair is right", KindStuffing, c.Stuffing.MinPairs, func(i int) string { return fmt.Sprint("h", i) }, func(i int) bool { return i%10 == 0 }},
-		{"a list, one pair of four is wrong", KindStuffing, c.Stuffing.MinPairs, func(i int) string { return fmt.Sprint("h", i) }, func(i int) bool { return i%4 != 3 }},
+		{"a list, one pair of three is wrong", KindStuffing, c.Stuffing.MinPairs, func(i int) string { return fmt.Sprint("h", i) }, func(i int) bool { return i%3 != 1 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			now := stage38fStart

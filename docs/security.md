@@ -68,7 +68,7 @@ Bind detectors run over the recent attempts of one source IP:
 | detector | fires when | event |
 |---|---|---|
 | `spray` | within `spray.window` one password hash was tried against ≥ `min_accounts` accounts (`same_password_hash = false`: any passwords) | `attack_start{kind=spray}` |
-| `stuffing` | within `stuffing.window` ≥ `min_pairs` distinct (account, password) pairs with at least `min_pairs/2` distinct passwords | `attack_start{kind=stuffing}` |
+| `stuffing` | within `stuffing.window` ≥ `min_pairs` distinct (account, password) pairs with at least `min_pairs/2` distinct passwords, of which ≥ `min_failures` and ≥ `min_failure_percent` percent are refused (a pair that opened the account in the window is not) | `attack_start{kind=stuffing}` |
 | `slow_brute` | within `slow_brute.window` ≥ `min_failures` failures at ≤ `max_rate_per_min` | `attack_start{kind=slow_brute}` |
 | `enumeration` | ≥ `enumeration.min_accounts` distinct accounts without a success in between | `attack_start{kind=enumeration}` |
 
@@ -80,6 +80,12 @@ involved sources are reset so the same data does not restart it). Level is
 accounts, or ≥ 60 failures per minute; `medium` otherwise. `OnAttack` /
 `OnAttackEnd` callbacks mark the sources for the tarpit and drive
 `lockdown.auto`.
+
+The history of all addresses has one bound (60 000 attempts and names). When it is full, the longest
+histories give up their oldest part, down to what the detectors need; then the sources of the active
+attacks keep a quarter of the bound together, and of the others only the address stays: the attack goes
+on while they are refused. The address of the present bind keeps its history, so a flood of one attack
+does not hide another from a new address.
 
 Recon signatures (`ids.Signatures`), one `recon{signature, filter_norm,
 base, attrs}` per match, the same signature from one source at most once a
