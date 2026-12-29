@@ -64,7 +64,7 @@ func (k *keyMover) putAside(c awayCase, src *keySource) error {
 	if p.counted {
 		rec.Left = mergeLeft(rec.Left, []string{p.to})
 		rec.Shared = append(slices.DeleteFunc(rec.Shared, func(s sharedRecords) bool { return !now.Before(s.At.Add(keyAlertTerm)) }),
-			sharedRecords{At: now, Accounts: c.owner.people(c.keeper.acct.Name())})
+			sharedRecords{At: now, Accounts: c.owner.people(c.keeper.upstream, c.keeper.acct.Name())})
 	}
 	owner := ownerOf(&c.keeper)
 	raw, err := json.Marshal(&owner)

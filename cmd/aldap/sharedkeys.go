@@ -30,6 +30,9 @@ const (
 	// sharedSeen is how long the alert tells a common key that only a
 	// request of an application without a copy showed.
 	sharedSeen = 24 * time.Hour
+	// sharedAgain is how soon the people of directories without a copy are
+	// looked at again while one of them is refused for a common key.
+	sharedAgain = time.Minute
 )
 
 // keyHolder tells which account of a directory has a record key.
@@ -84,15 +87,20 @@ type sharedKeys struct {
 	// replaced, never changed. read says that they were read from the store.
 	owners map[string]keyOwner
 	read   bool
+	// history are the keys the sign-in history had at historyAt.
+	history   map[string]bool
+	historyAt time.Time
 
 	// found are the common keys of the copies and of the selection, live
 	// those of the accounts read outside a copy, outside these accounts by
-	// their entry.
+	// their entry, outsideBy their entries by the key.
 	foundMu     sync.Mutex
 	found, live map[string]sharedKey
 	outside     map[string]outsider
-	unsure      int         // accounts told last that wait for a copy
-	waiting     atomic.Bool // soon has a look to come
+	outsideBy   map[string][]string
+	unsure      int          // accounts told last that wait for a copy
+	waiting     atomic.Bool  // soon has a look to come
+	looked      atomic.Int64 // time of the last look, Unix seconds
 }
 
 // sharedStateOf reads a configuration with its profiles.
@@ -277,14 +285,21 @@ func (s *sharedKeys) review() {
 		return
 	}
 	w, due := s.look(st)
-	s.revise(w)
-	marked := *w
-	marked.hs, _ = s.holders(st)
-	s.view.Store(&marked)
-	s.note(&marked)
+	s.show(w)
 	if len(due) > 0 {
 		s.v.keys.kick()
 	}
+}
+
+// show puts a look in use: the accounts are marked by it, those an
+// application without a copy asks about too, and the alert tells the common
+// keys; the caller holds mu.
+func (s *sharedKeys) show(w *keyView) {
+	s.revise(w)
+	marked := *w
+	marked.hs, _ = s.holders(w.st)
+	s.view.Store(&marked)
+	s.note(&marked)
 }
 
 // revise marks the copies and the selection in use; the caller holds mu.
@@ -311,19 +326,24 @@ func (s *sharedKeys) mark(up string, a *dirstate.Account) {
 		return
 	}
 	copied := slices.ContainsFunc(w.st.copies, func(c sharedCopy) bool { return c.upstream == up })
-	if !copied && w.st.generic[up] {
-		s.noteOutside(up, key, a)
-	}
 	other, ok := w.other(up, key, a)
+	if !copied && w.st.generic[up] {
+		if met := s.noteOutside(w.st, up, key, a); met != "" && !ok {
+			other, ok = met, true
+		}
+	}
 	if ok || w.unsure(key, a) {
 		a.Share(true)
 	}
 	if !ok || copied { // the copy tells it
 		return
 	}
+	now := s.v.now().UTC()
+	if at := time.Unix(s.looked.Load(), 0); w.st.generic[up] && (now.Before(at) || now.Sub(at) >= sharedAgain) {
+		s.soon() // the other one may have another key since then
+	}
 	s.foundMu.Lock()
 	defer s.foundMu.Unlock()
-	now := s.v.now().UTC()
 	sk, known := s.live[key]
 	if !known || now.Sub(sk.at) >= sharedSeen {
 		sk = sharedKey{upstreams: pairOf(up, other), since: now, up: up}

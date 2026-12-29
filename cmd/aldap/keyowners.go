@@ -15,9 +15,12 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"aldap/internal/dirstate"
+	"aldap/internal/events"
+	"aldap/internal/signin"
 	"aldap/internal/store"
 	"aldap/internal/vdir"
 )
@@ -47,6 +50,9 @@ type keyOwner struct {
 	// Shared: people of two directories were found to have the key. It holds
 	// until all copies say that it is over.
 	Shared *keyShare `json:"shared,omitempty"`
+	// Beside are the other directories that were in the configuration
+	// together with Upstream: none of them is Upstream under another name.
+	Beside []string `json:"beside,omitempty"`
 }
 
 // keyShare are the people who had one key at the same time.
@@ -64,15 +70,16 @@ func ownerOf(p *ownedKey) keyOwner {
 func (o *keyOwner) known() bool { return o.Upstream != "" }
 
 func (o *keyOwner) equal(b *keyOwner) bool {
-	if o.Upstream != b.Upstream || o.Entry != b.Entry || o.DN != b.DN || o.Name != b.Name || !o.Gone.Equal(b.Gone) {
+	if o.Upstream != b.Upstream || o.Entry != b.Entry || o.DN != b.DN || o.Name != b.Name || !o.Gone.Equal(b.Gone) || !slices.Equal(o.Beside, b.Beside) {
 		return false
 	}
 	x, y := o.Shared, b.Shared
 	return x == y || x != nil && y != nil && x.Upstreams == y.Upstreams && slices.Equal(x.Names, y.Names) && x.Since.Equal(y.Since)
 }
 
-// people are the names of the people of the note and one more.
-func (o *keyOwner) people(name string) []string {
+// people are the names of the people of the note and of one more, name of
+// the directory up; with one login each stands with the directory.
+func (o *keyOwner) people(up, name string) []string {
 	names := []string{name}
 	if o.Name != "" {
 		names = append(names, o.Name)
@@ -81,24 +88,65 @@ func (o *keyOwner) people(name string) []string {
 		names = append(names, o.Shared.Names...)
 	}
 	slices.Sort(names)
-	return slices.Compact(names)
+	if names = slices.Compact(names); len(names) > 1 || !o.known() && o.Shared == nil {
+		return names
+	}
+	dirs := []string{up, o.Upstream}
+	if o.Shared != nil {
+		dirs = append(dirs, o.Shared.Upstreams[:]...)
+	}
+	slices.Sort(dirs)
+	dirs = slices.DeleteFunc(slices.Compact(dirs), func(dir string) bool { return dir == "" })
+	if len(dirs) < 2 {
+		return names
+	}
+	for i := range dirs {
+		dirs[i] = name + " (" + dirs[i] + ")"
+	}
+	return dirs
+}
+
+// others are the directories that are known to be not the one of the owner.
+func (o *keyOwner) others() []string {
+	out := slices.Clone(o.Beside)
+	if o.Shared != nil {
+		out = append(out, o.Shared.Upstreams[:]...)
+	}
+	return slices.DeleteFunc(out, func(up string) bool { return up == o.Upstream })
 }
 
 // strangerTo reports whether the account a of the directory up is somebody
-// else than the owner. A directory that is not in the configuration any more
-// got another name there or was replaced by another server: the person has the
-// same login, or the same DN with nothing that tells another entry.
+// else than the owner. The same entry is the same person. The name of a
+// directory tells it only while the others of the time of the note are in the
+// configuration too: one that is not may have got the name. A directory that
+// is not in the configuration any more got another name there or was replaced
+// by another server, and up may be it when it was none of the others: the
+// person has the same login or the same DN then.
 func (st *sharedState) strangerTo(o *keyOwner, up string, a *dirstate.Account) bool {
-	sameDN := o.DN == a.EntryKey()
+	sameDN, entries := o.DN == a.EntryKey(), o.Entry != "" && a.Entry != ""
+	others := o.others()
+	renamed := slices.ContainsFunc(others, func(name string) bool { return !st.generic[name] })
 	switch {
-	case o.Upstream == up, o.Entry != "" && o.Entry == a.Entry:
+	case entries && o.Entry == a.Entry, o.Upstream == up && !renamed:
 		return false
-	case st.generic[o.Upstream]:
+	case o.Upstream != up && st.generic[o.Upstream]:
 		return !st.same[[2]string{o.Upstream, up}] || !sameDN
-	case o.Name != "" && strings.EqualFold(o.Name, a.Name()):
-		return false
+	case entries, o.Upstream != up && (renamed || slices.Contains(others, up)):
+		return true
 	}
-	return !sameDN || o.Entry != "" && a.Entry != ""
+	return !sameDN && (o.Name == "" || !strings.EqualFold(o.Name, a.Name()))
+}
+
+// beside are the generic directories of the configuration that are not up
+// and not another name of it.
+func (st *sharedState) beside(up string) []string {
+	var out []string
+	for _, name := range sortedKeys(st.generic) {
+		if name != up && !st.same[[2]string{name, up}] {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // keyView is what one look at the directories tells of the record keys. The
@@ -184,15 +232,20 @@ func (w *keyView) people(key string, more []ownedKey) []ownedKey {
 // judge says whose the records under key are: note is the note to keep (nil:
 // none), and keeper the person who has the key now when the records are
 // somebody else's and have to leave it. more are the people of formerPeople
-// and outsiders, left finds the owner of records without a note, and keep is
-// how long the note of a person who left stays without records: the sign-in
-// history names the key that long.
-func (w *keyView) judge(key string, more []ownedKey, left func(key string) (keyOwner, bool), keep time.Duration, now time.Time) (note *keyOwner, keeper *ownedKey) {
+// and outsiders, left finds the owner of records without a note, and stays
+// tells whether the note of a person who left at the time stays without
+// records that give or refuse something.
+func (w *keyView) judge(key string, more []ownedKey, left func(key string) (keyOwner, bool), stays func(key string, at time.Time) bool, now time.Time) (note *keyOwner, keeper *ownedKey) {
 	o, noted := w.owners[key]
 	recorded := w.recorded[key]
 	people := w.people(key, more)
 	switch {
 	case len(people) > 1:
+		if i := slices.IndexFunc(people, func(p ownedKey) bool { return o.known() && !w.st.strangerTo(&o, p.upstream, &p.acct) }); i >= 0 {
+			sh := o.Shared
+			o = ownerOf(&people[i])
+			o.Shared = sh
+		}
 		o.share(people, now)
 		return &o, nil
 	case !w.complete && (noted || recorded || len(people) == 0):
@@ -204,7 +257,7 @@ func (w *keyView) judge(key string, more []ownedKey, left func(key string) (keyO
 		o, noted = left(key)
 	}
 	if len(people) == 0 {
-		return o.gone(noted, recorded, keep, now), nil
+		return o.gone(noted, recorded, func(at time.Time) bool { return stays(key, at) }, now), nil
 	}
 	p := &people[0]
 	if noted && (!o.known() || w.st.strangerTo(&o, p.upstream, &p.acct)) {
@@ -228,7 +281,7 @@ func (o *keyOwner) share(people []ownedKey, now time.Time) {
 }
 
 // gone is the note of a key nobody has; nil when none is needed.
-func (o keyOwner) gone(noted, recorded bool, keep time.Duration, now time.Time) *keyOwner {
+func (o keyOwner) gone(noted, recorded bool, stays func(at time.Time) bool, now time.Time) *keyOwner {
 	if !noted {
 		return nil
 	}
@@ -239,7 +292,7 @@ func (o keyOwner) gone(noted, recorded bool, keep time.Duration, now time.Time) 
 		o.Gone = now.Truncate(time.Second)
 	}
 	if !recorded {
-		if !now.Before(o.Gone.Add(keep)) {
+		if !stays(o.Gone) {
 			return nil
 		}
 		o.Name = ""
@@ -324,13 +377,57 @@ func (s *sharedKeys) saveOwners(next map[string]keyOwner) error {
 	return s.v.st.Update(store.BucketSettings, puts, drops)
 }
 
+// keptTerm is how long the keys found in the sign-in history count without
+// reading it again.
+const keptTerm = time.Hour
+
+// staysNoted tells whether the note of a person who left stays: for the term
+// of the sign-in history at least, and while a record of any kind is under
+// the key. The records are read when that is asked first, the sign-in
+// history, which has the most of them, last.
+func (s *sharedKeys) staysNoted(now time.Time) func(key string, at time.Time) bool {
+	keep := s.v.historyTerm()
+	records := sync.OnceValues(func() (map[string]bool, error) {
+		return s.keysOf(func(b *accountBucket) bool { return b.name != store.BucketSigninHistory }, func(*accountBucket, accountRecord) bool { return true })
+	})
+	history := sync.OnceValues(func() (map[string]bool, error) {
+		out := map[string]bool{}
+		if s.v.history == nil {
+			return out, nil
+		}
+		err := s.v.history.h.Each(signin.Query{All: true}, func(r *events.Record) bool { out[r.Key] = true; return true })
+		if err == nil {
+			s.history, s.historyAt = out, now
+		}
+		return out, err
+	})
+	return func(key string, at time.Time) bool {
+		if now.Before(at.Add(keep)) {
+			return true
+		}
+		if keys, err := records(); err != nil || keys[key] {
+			return true
+		}
+		if age := now.Sub(s.historyAt); s.history[key] && age >= 0 && age < keptTerm {
+			return true
+		}
+		keys, err := history()
+		return err != nil || keys[key]
+	}
+}
+
 // recordedKeys lists the keys of the generic directories with records that
 // give something or keep somebody out: their names tell them.
 func (s *sharedKeys) recordedKeys() (map[string]bool, error) {
+	return s.keysOf(func(b *accountBucket) bool { return b.owner == nil }, (*accountBucket).counted)
+}
+
+// keysOf lists the keys of the records counted of the buckets of.
+func (s *sharedKeys) keysOf(of func(b *accountBucket) bool, counted func(b *accountBucket, r accountRecord) bool) (map[string]bool, error) {
 	out := map[string]bool{}
 	for i := range accountBuckets {
 		b := &accountBuckets[i]
-		if b.owner != nil {
+		if !of(b) {
 			continue
 		}
 		recs, err := b.records(s.v.st)
@@ -338,7 +435,7 @@ func (s *sharedKeys) recordedKeys() (map[string]bool, error) {
 			return nil, err
 		}
 		for _, r := range recs {
-			if len(r.account) == keyLen && b.counted(r) {
+			if len(r.account) == keyLen && counted(b, r) {
 				out[r.account] = true
 			}
 		}
@@ -350,6 +447,7 @@ func (s *sharedKeys) recordedKeys() (map[string]bool, error) {
 // to date with it and lists the keys whose records have to leave; the caller
 // holds mu.
 func (s *sharedKeys) look(st *sharedState) (*keyView, []awayCase) {
+	s.looked.Store(s.v.now().Unix())
 	w := &keyView{st: st, owners: s.owners}
 	w.hs, w.complete = s.holders(st)
 	if len(st.generic) == 0 && len(s.owners) == 0 {
@@ -380,7 +478,7 @@ func (s *sharedKeys) look(st *sharedState) (*keyView, []awayCase) {
 // note.
 func (s *sharedKeys) judge(w *keyView) (next map[string]keyOwner, due []awayCase) {
 	now := s.v.now().UTC()
-	more, left, keep := s.formerPeople(w), s.leavers(), s.v.historyTerm()
+	more, left, stays := s.formerPeople(w), s.leavers(), s.staysNoted(now)
 	s.outsiders(more, now)
 	keys := maps.Clone(w.recorded)
 	for key := range w.owners {
@@ -396,8 +494,13 @@ func (s *sharedKeys) judge(w *keyView) (next map[string]keyOwner, due []awayCase
 	})
 	next = make(map[string]keyOwner, len(keys))
 	for key := range keys {
-		note, keeper := w.judge(key, more[key], left, keep, now)
+		note, keeper := w.judge(key, more[key], left, stays, now)
 		if note != nil {
+			if w.st.generic[note.Upstream] {
+				note.Beside = append(note.Beside[:len(note.Beside):len(note.Beside)], w.st.beside(note.Upstream)...)
+				slices.Sort(note.Beside)
+				note.Beside = slices.Compact(note.Beside)
+			}
 			next[key] = *note
 		}
 		if keeper != nil {
@@ -491,30 +594,47 @@ func (s *sharedKeys) outsiders(people map[string][]ownedKey, now time.Time) {
 	s.foundMu.Lock()
 	defer s.foundMu.Unlock()
 	maps.DeleteFunc(s.outside, func(_ string, o outsider) bool { return now.Sub(o.at) >= sharedSeen })
-	for _, o := range s.outside {
+	s.outsideBy = map[string][]string{}
+	for id, o := range s.outside {
+		s.outsideBy[o.key] = append(s.outsideBy[o.key], id)
 		people[o.key] = append(people[o.key], o.who)
 	}
 }
 
-// noteOutside keeps such an account for the next look.
-func (s *sharedKeys) noteOutside(up, key string, a *dirstate.Account) {
+// noteOutside keeps such an account for the next look and names the
+// directory of another one with the same key that an application asked about
+// since the last look, if there is one.
+func (s *sharedKeys) noteOutside(st *sharedState, up, key string, a *dirstate.Account) (other string) {
 	now := s.v.now().UTC()
 	id := up + "\x00" + a.EntryKey()
 	s.foundMu.Lock()
+	for _, one := range s.outsideBy[key] {
+		if o, ok := s.outside[one]; ok && o.key == key && now.Sub(o.at) < sharedSeen && st.stranger(up, a, o.who.upstream, &o.who.acct) {
+			other = o.who.upstream
+		}
+	}
 	old, known := s.outside[id]
 	if !known && len(s.outside) >= maxOutside {
 		s.foundMu.Unlock()
-		return
+		return other
 	}
 	if s.outside == nil {
 		s.outside = map[string]outsider{}
 	}
 	s.outside[id] = outsider{key: key, at: now, who: ownedKey{upstream: up,
 		acct: dirstate.Account{DN: a.DN, SAM: a.SAM, UPN: a.UPN, ID: a.ID, Entry: a.Entry}}}
+	fresh := !known || old.key != key
+	if fresh {
+		if s.outsideBy == nil {
+			s.outsideBy = map[string][]string{}
+		}
+		s.outsideBy[key] = append(s.outsideBy[key], id)
+	}
 	s.foundMu.Unlock()
-	if !known || old.key != key {
+	if fresh {
 		s.soon()
 	}
+	return other
 }
 
 // soon looks at the notes again in ownersSoon; one such look waits at a time.
@@ -545,7 +665,11 @@ func (s *sharedKeys) due() []awayCase {
 	if st == nil {
 		return nil
 	}
-	_, due := s.look(st)
+	owners := s.owners
+	w, due := s.look(st)
+	if !maps.EqualFunc(owners, s.owners, func(a, b keyOwner) bool { return a.equal(&b) }) {
+		s.show(w)
+	}
 	return due
 }
 
@@ -570,7 +694,7 @@ func (s *sharedKeys) notTheirs(up string, accts []dirstate.Account, former func(
 			continue
 		}
 		delete(pairs, key)
-		common[key] = o.people(a.Name())
+		common[key] = o.people(up, a.Name())
 	}
 }
 

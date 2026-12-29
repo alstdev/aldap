@@ -75,7 +75,8 @@ func TestKeyOwner_Judge(t *testing.T) {
 				return *c.left, true
 			}
 			w := ownerView(c.complete, c.recorded, owners, c.people...)
-			note, keeper := w.judge("k", nil, left, keep, now)
+			stays := func(_ string, at time.Time) bool { return now.Before(at.Add(keep)) }
+			note, keeper := w.judge("k", nil, left, stays, now)
 			if (note == nil) != (c.want == nil) || note != nil && !note.equal(c.want) {
 				t.Errorf("the note: %+v, want %+v", note, c.want)
 			}
@@ -115,8 +116,8 @@ func TestKeyOwner_Marks(t *testing.T) {
 }
 
 // TestKeyOwner_AnotherDirectory: a directory that is not in the
-// configuration any more got another name or another server: its people keep
-// their records, somebody else does not get them.
+// configuration any more got another name: its people keep their records,
+// somebody else does not get them, also with the same login or DN.
 func TestKeyOwner_AnotherDirectory(t *testing.T) {
 	st := &sharedState{generic: map[string]bool{"new": true, "ad": true, "alias": true}, same: map[[2]string]bool{{"ad", "alias"}: true}}
 	was := keyOwner{Upstream: "old", DN: dirstate.AccountKey("", bobEntry), Entry: "e1", Name: "bob.brown"}
@@ -135,7 +136,8 @@ func TestKeyOwner_AnotherDirectory(t *testing.T) {
 		{"another name of the same server", in("ad"), "alias", dirstate.Account{DN: bobEntry}, false},
 		{"another entry there", in("ad"), "alias", dirstate.Account{DN: other}, true},
 		{"renamed", &was, "new", dirstate.Account{DN: bobEntry, SAM: "bob.brown", Entry: "e1"}, false},
-		{"another server, the same login", &was, "new", dirstate.Account{DN: other, SAM: "Bob.Brown", Entry: "e2"}, false},
+		{"another entry with the login", &was, "new", dirstate.Account{DN: other, SAM: "Bob.Brown", Entry: "e2"}, true},
+		{"without entry names, the same login", &was, "new", dirstate.Account{DN: other, SAM: "Bob.Brown"}, false},
 		{"another server without entry names, the same DN", &was, "new", dirstate.Account{DN: bobEntry, SAM: "bob"}, false},
 		{"another server, another entry with the DN", &was, "new", dirstate.Account{DN: bobEntry, SAM: "bob", Entry: "e2"}, true},
 		{"somebody else", &was, "new", dirstate.Account{DN: other, SAM: "petro.new"}, true},
@@ -145,7 +147,7 @@ func TestKeyOwner_AnotherDirectory(t *testing.T) {
 		}
 	}
 	o := keyOwner{Name: "bob.brown", Shared: &keyShare{Names: []string{"bob.brown", "petro.new"}}}
-	if got := o.people("petro.new"); !slices.Equal(got, []string{"bob.brown", "petro.new"}) {
+	if got := o.people("two", "petro.new"); !slices.Equal(got, []string{"bob.brown", "petro.new"}) {
 		t.Errorf("the people: %v", got)
 	}
 }

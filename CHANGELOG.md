@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.118.1]
+- **Two `[[upstream]]` of `kind = "generic"`: start the new version once with the directories you have now**, and take one out of the configuration or give it another name only after that. At this start the store notes which directories there are side by side. In a removal made together with the update, a person of the other directory with the same key and the same login may still count as the owner of the records.
+- N113: when a generic directory is taken out of the configuration, a person of another one with the same record key gets none of the records of the former owner, with the same login too. The records belong to nobody, and the alert «Account records without an owner» names both, with the directory when the logins are one. A directory that only got another name keeps its records.
+- **A new server that takes the place of a generic directory gets the name of the former one** in `[[upstream]]`. Under another name, entries with another `entryUUID` (`nsUniqueId`, `ipaUniqueID`) are other people, and the records of the former ones belong to nobody.
+- N114: a person who gets a record key of somebody who left sees nothing of that person after any term, a request about personal data included.
+- N115: people of two generic directories without a copy who have one record key are kept from its records from the first sign-in of the second one on, without a reload of the configuration.
+
 ## [0.118.0]
 - **Before the update, run `aldap check` of the new version on the settings in force: it names every application, receiver of events and token that gets no data after the update.** The command that reaches the running core is step 3 of `docs/install.md` «Update».
 - **A version of the data processing notice needs the name of the controller, its registered address and the contact.** The address is a new setting, `privacy.controller_address`, in the file, in the console and in the CLI. The console, the CLI and the API name what is missing. The version published before stays in force and people sign in as before.

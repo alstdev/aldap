@@ -54,18 +54,22 @@ func twoDirsEnv(t *testing.T) {
 }
 
 // people gives both directories their people: petro.new of the second one
-// has a number of his own.
+// has a number of his own. No value is one of both for a moment either: the
+// copies are read meanwhile, and a key in common is given back in the
+// background.
 func (d *twoDirs) people(t *testing.T) {
 	t.Helper()
 	d.genericUsers(t, nil)
-	d.two.genericUsers(t, nil)
 	for _, e := range d.two.dc.Dir.FindByAttr("objectClass", "user") {
-		if n := e.First("employeeNumber"); n != "" {
-			d.two.setDirAttr(t, e.DN, "employeeNumber", "T-"+n)
-			d.two.setDirAttr(t, e.DN, "description", "D-"+n)
-			d.two.setDirAttr(t, e.DN, "uid", "two."+n[2:])
-			d.two.setDirAttr(t, e.DN, "sAMAccountName", "two."+n[2:])
-			d.two.setDirAttr(t, e.DN, "userPrincipalName", "two."+n[2:]+"@test.aldap")
+		if !strings.Contains(e.DN, "OU=Office") && !strings.Contains(e.DN, "OU=Branch") {
+			continue
+		}
+		sam := e.First("sAMAccountName")
+		for _, av := range [][2]string{
+			{"employeeNumber", "T-E-" + sam}, {"description", "D-E-" + sam},
+			{"uid", "two." + sam}, {"sAMAccountName", "two." + sam}, {"userPrincipalName", "two." + sam + "@test.aldap"},
+		} {
+			d.two.setDirAttr(t, e.DN, av[0], av[1])
 		}
 	}
 	for a, v := range map[string]string{"uid": "petro.new", "sAMAccountName": "petro.new", "userPrincipalName": "petro.new@test.aldap", "displayName": "Petro New"} {
