@@ -736,6 +736,12 @@ owner» names the directories and the number of such keys, and the server log na
   Change the address, or `base_dn`, of a directory in a step of its own: with the same name, and with
   all other generic directories left in the configuration at that start. Otherwise a directory that
   gives none of the three attributes cannot be told from another one, and its records go to nobody.
+  The same holds when the core ran with other directories in between while the store was locked.
+- A version before 0.119.3 noted the name of the directory only. At the first start after the update the
+  copies of the directories on disk tell which directory had which name, also when it has another one
+  now. Without that, because the settings of the application or of the directory changed in the same
+  step or the application has no copy, the name counts only while all directories noted beside it are
+  there; otherwise a person keeps the records only with the same DN and login.
 - While the copy of one of the directories is not read, a key that was found to be common stays so, also
   after a restart. A key with records whose owner is not known yet waits: the account is refused until
   the copies of all generic directories were read once. The server log says how many accounts wait.
@@ -743,7 +749,9 @@ owner» names the directories and the number of such keys, and the server log na
 To tell whose the records are, the store keeps a note with every record key of a generic directory:
 the name of the `[[upstream]]`, the login, a hash of the value that names the entry for good, a hash
 of the DN, and which directory it is of a list with the name, the servers and the `base_dn` of each
-one. A directory leaves the list when it is out of the configuration and no note names it. The login
+one. A directory leaves the list when it is out of the configuration and no note names it. While the
+store is locked, the list cannot be written: the core then leaves a mark, a hash of the names, servers
+and `base_dn` of the directories it runs with, and removes it once the list is up to date. The login
 leaves the note once the person has left and nothing under the key gives or refuses anything; the note
 stays for the term of the sign-in history at least, and as long as a record of any kind is under the
 key, such as a request about personal data.

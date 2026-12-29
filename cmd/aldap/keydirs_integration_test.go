@@ -294,6 +294,7 @@ func TestSharedKey_NoNotes(t *testing.T) {
 }
 
 func noNotes(t *testing.T, list bool) {
+	t.Helper()
 	d := oneLogin(t, false)
 	v := d.d.state.vault
 	key := dirstate.IDKey(bobKeyValue)
