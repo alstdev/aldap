@@ -2,8 +2,9 @@ name: samba
 
 # Samba AD integration (make integration-samba, docs/samba.md): nightly for
 # the default branch and for develop, on
-# pull requests that touch the bench or its tests, before a release (called
-# by release.yml) and by hand. Capped at 15 minutes of Actions time.
+# pull requests that touch the bench, its tests or a package that asks the
+# directory (TestSambaWorkflow_Packages), before a release (called by
+# release.yml) and by hand. Capped at 15 minutes of Actions time.
 on:
   schedule:
     - cron: "41 3 * * *"
@@ -13,6 +14,10 @@ on:
     paths:
       - deploy/samba-dc/**
       - cmd/aldap/samba_test.go
+      - internal/dirstate/**
+      - internal/migrate/**
+      - internal/upstream/**
+      - internal/vdir/**
       - .github/workflows/samba.yml
 
 permissions:

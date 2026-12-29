@@ -5,6 +5,7 @@
 ## Stage 38j, частина 5: документи, версія 0.119.2 без змін (2026-12-29)
 - N124: `docs/limitations.md` рахує ріст сховища з усіх класів, які може спричинити стороння людина: 60 000 записів за годину, щонайбільше близько 1,6 ТіБ за 365 днів. Числа звіряє `TestGrowth_YearInTheDocument` (сценарій 649): змінена межа в `internal/signin/refusals.go` — нове число в документі.
 - `docs/THREAT_MODEL.md` §3.23–§3.26 описує стан після 38j. `docs/config.md`, `docs/api.md`, `docs/openapi.yaml`, `docs/operations.md`, `docs/vault.md`, `docs/security.md`, `docs/events.md` змінили частини 1–4; `docs/events.schema.json` і `docs/parity.md` змін не потребували.
+- Samba в CI: `samba.yml` іде й на pull request, що змінює пакет із `internal/`, який звертається до каталогу; новий такий пакет — рядок у `paths` (`TestSambaWorkflow_Packages`). `develop` уночі на Samba не перевіряється, доки цей файл не в `main`.
 - **Stage 38j завершено:** N89 і N109–N126 виправлено, жодної не відкладено. Далі — Stage 38k (перевірка змін Stage 38j).
 
 ## Stage 38j, частина 4: повідомлення, журнал і час відповіді, версія 0.119.2 (2026-12-29)

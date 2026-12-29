@@ -10,7 +10,7 @@
 | Fuzz | — | `ldapfilter`, DN, BER-вхід listener'а, рядок «пароль і код», код посилання, LDIF, CSV, імпортовані хеші, запит Password Modify, заміна `userPassword` | `make fuzz` (2 хв), CI nightly 10 хв |
 | Integration (in-memory) | `integration` | Insigno ↔ `internal/testdir` (gldap testdirectory з AD-подібною схемою), 1–2 upstream-сервери в процесі | `make integration`, CI на кожен push |
 | E2E clients | `integration` | `ldapsearch` (OpenLDAP utils у CI-образі), Python `ldap3` (у Docker), go-ldap як клієнт | `make integration` |
-| Samba AD | `integration_samba` | Insigno ↔ реальний Samba AD DC (Docker), 2 DC для failover | `make integration-samba`, CI nightly + перед релізом |
+| Samba AD | `integration_samba` | Insigno ↔ реальний Samba AD DC (Docker), 2 DC для failover | `make integration-samba`; CI — на pull request, що змінює стенд, його тести чи пакет, який звертається до каталогу, щоночі (`main`) і перед релізом |
 | Security | — | `govulncheck`, `gosec` (у golangci), ліцензії, `TestNoSecretsInOutput` | CI на кожен push |
 | CLI | — | golden-вивід CLI | `make test` |
 
@@ -803,6 +803,7 @@
 
 ## CI (`.github/workflows/ci.yml`)
 - `push`/`pull_request`: lint, vet, vuln, licenses, unit+integration (in-memory) з race detector, coverage gate, build matrix (linux/amd64, linux/arm64, windows/amd64), docker build `--plain`, збірка з `git archive` у теці без `.git`, shellcheck, `TestNoSecretsInOutput`.
+- Samba (`samba.yml`) — на pull request, що змінює `deploy/samba-dc/`, `cmd/aldap/samba_test.go` або пакет із `internal/`, який звертається до каталогу; пакети в переліку звіряє `TestSambaWorkflow_Packages`.
 - `schedule` nightly: fuzz 10 хв, `integration_samba`, docker build `--dhi` (якщо є secret `DHI_USERNAME`/`DHI_TOKEN`, інакше skip з попередженням).
 - `release` — лише ручний запуск (`workflow_dispatch`): бінарники, SBOM, контрольні суми й образ DHI (якщо логін) як артефакти запуску; нічого не публікує (`SPEC.md` §24.6).
 

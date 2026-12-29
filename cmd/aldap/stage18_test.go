@@ -130,6 +130,63 @@ func TestWorkflowsReadable(t *testing.T) {
 	}
 }
 
+// askingPackages are the packages under internal/ of the repository root whose
+// code, tests left out, sends a search or a bind to a directory server.
+func askingPackages(t *testing.T, root string) []string {
+	t.Helper()
+	asks := regexp.MustCompile(`\bldap\.New(Search|SimpleBind)Request\(|\bupstream\.SearchRequest\{|\.UserBind\(`)
+	var out []string
+	err := filepath.WalkDir(filepath.Join(root, "internal"), func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil || !asks.Match(b) {
+			return err
+		}
+		rel, err := filepath.Rel(root, filepath.Dir(p))
+		out = append(out, filepath.ToSlash(rel))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// TestSambaWorkflow_Packages: a pull request that changes a package that asks
+// the directory runs the tests against Samba AD, and the filter names no
+// package that is not there: the nightly run takes the default branch only.
+func TestSambaWorkflow_Packages(t *testing.T) {
+	b, err := os.ReadFile(repoPath(t, ".github", "workflows", "samba.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, ok := strings.Cut(string(b), "\n  pull_request:\n    paths:\n")
+	if !ok {
+		t.Fatal("samba.yml: no paths of pull requests")
+	}
+	var listed []string
+	for l := range strings.Lines(rest) {
+		p, ok := strings.CutPrefix(strings.TrimRight(l, "\n"), "      - ")
+		if !ok {
+			break
+		}
+		if strings.HasPrefix(p, "internal/") {
+			listed = append(listed, strings.TrimSuffix(p, "/**"))
+		}
+	}
+	slices.Sort(listed)
+	want := askingPackages(t, repoPath(t))
+	if len(want) == 0 {
+		t.Fatal("no package asks the directory")
+	}
+	if !slices.Equal(listed, want) {
+		t.Errorf("samba.yml runs on changes of %v, the directory is asked by %v", listed, want)
+	}
+}
+
 // TestWorkflowsHardening: every workflow starts with read-only permissions,
 // cancels superseded pull request runs, every job has a timeout (a job that
 // calls a reusable workflow gets it from the called job), and every checkout
