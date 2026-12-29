@@ -58,6 +58,10 @@ type sharedState struct {
 	several bool
 	// same are the pairs of upstreams that name a server in common.
 	same map[[2]string]bool
+	// places are where the generic directories are, dirs what a look found
+	// them to be (keydirs.go).
+	places map[string]dirPlace
+	dirs   []keyDir
 }
 
 // sharedKey is a key people of two directories have in common.
@@ -87,6 +91,9 @@ type sharedKeys struct {
 	// replaced, never changed. read says that they were read from the store.
 	owners map[string]keyOwner
 	read   bool
+	// dirs is the list of keydirs.go as it was read or written; nil when
+	// there is none yet.
+	dirs []keyDir
 	// history are the keys the sign-in history had at historyAt.
 	history   map[string]bool
 	historyAt time.Time
@@ -105,12 +112,12 @@ type sharedKeys struct {
 
 // sharedStateOf reads a configuration with its profiles.
 func sharedStateOf(cfg *config.Config, profiles []*servedProfile) *sharedState {
-	st := &sharedState{same: map[[2]string]bool{}, generic: map[string]bool{}}
+	st := &sharedState{same: map[[2]string]bool{}, generic: map[string]bool{}, places: map[string]dirPlace{}}
 	var names []string
 	for _, name := range sortedKeys(cfg.Upstreams) {
 		if u := cfg.Upstreams[name]; u != nil && u.Kind == "generic" && cfg.Server.Mode != "standalone" {
 			names = append(names, name)
-			st.generic[name] = true
+			st.generic[name], st.places[name] = true, placeOf(u)
 		}
 	}
 	st.several = len(names) > 1

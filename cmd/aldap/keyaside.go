@@ -67,6 +67,7 @@ func (k *keyMover) putAside(c awayCase, src *keySource) error {
 			sharedRecords{At: now, Accounts: c.owner.people(c.keeper.upstream, c.keeper.acct.Name())})
 	}
 	owner := ownerOf(&c.keeper)
+	owner.Dir = c.dir
 	raw, err := json.Marshal(&owner)
 	if err != nil {
 		return err
@@ -113,15 +114,23 @@ func (p *asidePlan) write(tx *store.Tx, up string, rec keyRecord) error {
 	return tx.Put(store.BucketSettings, keySettingPrefix+up, raw)
 }
 
+// tells reports whether the owner is known to be somebody else than the
+// person who has the key now, not only taken for one: not when the owner is
+// not known, has the same DN in another directory, or was of a directory of
+// this name that the note does not tell from the present one.
+func (c *awayCase) tells() bool {
+	unsure := c.owner.Dir == 0 && c.owner.Upstream == c.keeper.upstream && (c.owner.Entry == "" || c.keeper.acct.Entry == "")
+	return c.owner.known() && c.owner.DN != c.keeper.acct.EntryKey() && !unsure
+}
+
 // planApart plans the moves of putAside. A block or a lock stays, and holds
-// for the person who has the key now, when nobody can tell whose it is: the
-// owner is not known, has the same DN in another directory, or the block
-// names the person or nobody.
+// for the person who has the key now, when nobody can tell whose it is
+// (tells), or the block names the person or nobody.
 func (k *keyMover) planApart(c awayCase) (asidePlan, error) {
 	p := asidePlan{movePlan: movePlan{accounts: map[[2]string]string{}, signIns: map[string]string{}},
 		to: asideKey(c.key + "\x00" + k.v.now().UTC().Format(time.RFC3339Nano))}
 	mine := c.keeper.acct.EntryKey()
-	tells := c.owner.known() && c.owner.DN != mine
+	tells := c.tells()
 	marks := []string{c.owner.Entry, c.owner.DN}
 	blocked, err := k.blockedDN(c.key) // whom the block under the key names
 	if err != nil {
@@ -207,7 +216,7 @@ func (k *keyMover) toldApart(c awayCase, p *asidePlan, rec keyRecord, src *keySo
 	k.leftBlocks()
 	k.readNotes()
 	if p.held {
-		k.followOwner(&c.owner, p.to, src)
+		k.followOwner(&c, p.to, src)
 	}
 	k.v.shared.reload()
 	if !p.counted {
@@ -222,8 +231,12 @@ func (k *keyMover) toldApart(c awayCase, p *asidePlan, rec keyRecord, src *keySo
 
 // followOwner gives the block and the locks that stand under the key from
 // the present key of their person, if a copy has the person.
-func (k *keyMover) followOwner(o *keyOwner, from string, src *keySource) {
-	accts, ready := src.accounts(o.Upstream, k.scheme(o.Upstream))
+func (k *keyMover) followOwner(c *awayCase, from string, src *keySource) {
+	if c.from == "" {
+		return // the same
+	}
+	o := &c.owner
+	accts, ready := src.accounts(c.from, k.scheme(c.from))
 	if !ready {
 		return // what is noted for the entry finds them
 	}
@@ -242,7 +255,7 @@ func (k *keyMover) followOwner(o *keyOwner, from string, src *keySource) {
 			_, err = k.v.inactive.Follow(map[string]string{from: to})
 		}
 		if err != nil {
-			k.v.logger().Warn("the block or lock of a person who has another record key now is not moved to it; it holds", "upstream", o.Upstream, "err", err)
+			k.v.logger().Warn("the block or lock of a person who has another record key now is not moved to it; it holds", "upstream", c.from, "err", err)
 		}
 		return
 	}

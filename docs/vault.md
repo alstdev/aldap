@@ -727,22 +727,26 @@ owner» names the directories and the number of such keys, and the server log na
   for inactivity of the former owner stay with that person and do not keep out the present one.
 - The same holds when the directory of the owner is taken out of the configuration: one login or one DN
   in two directories does not make two people one, and the alert names the directory next to each login.
-- A directory may get another name in the configuration: the records stay with the person when the
+- A directory may get another name in the configuration: Insigno knows it by its server and `base_dn`,
+  whatever happens to the other directories in the same step. The records stay with the person when the
   entry has the same `entryUUID`, `nsUniqueId` or `ipaUniqueID`, or, where the directory gives none of
-  them, the same login or DN. Rename one directory at a time and leave the others in the configuration
-  at that start; otherwise a directory that gives none of these attributes cannot be told from another
-  one, and its records go to nobody. A new server with new entries that takes the place of a directory
-  gets the name of the former one.
+  them, the same login or DN. The name alone tells nothing: a directory that gets the name of one that
+  was taken out, at once or later, gets none of its records.
+- A new server that takes the place of a directory gets the name of the former one in `[[upstream]]`.
+  Change the address, or `base_dn`, of a directory in a step of its own: with the same name, and with
+  all other generic directories left in the configuration at that start. Otherwise a directory that
+  gives none of the three attributes cannot be told from another one, and its records go to nobody.
 - While the copy of one of the directories is not read, a key that was found to be common stays so, also
   after a restart. A key with records whose owner is not known yet waits: the account is refused until
   the copies of all generic directories were read once. The server log says how many accounts wait.
 
-To tell whose the records are, the store keeps a note with every record key of a generic directory: the
-name of the `[[upstream]]`, the login, a hash of the value that names the entry for good, a hash of
-the DN, and the names of the other generic directories of the configuration. The login leaves the note
-once the person has left and nothing under the key gives or refuses anything; the note stays for the
-term of the sign-in history at least, and as long as a record of any kind is under the key, such as a
-request about personal data.
+To tell whose the records are, the store keeps a note with every record key of a generic directory:
+the name of the `[[upstream]]`, the login, a hash of the value that names the entry for good, a hash
+of the DN, and which directory it is of a list with the name, the servers and the `base_dn` of each
+one. A directory leaves the list when it is out of the configuration and no note names it. The login
+leaves the note once the person has left and nothing under the key gives or refuses anything; the note
+stays for the term of the sign-in history at least, and as long as a record of any kind is under the
+key, such as a request about personal data.
 
 Only what the core reads can be compared: the copies of the directories, the administrators of the
 panel and the account an application without a copy asks about. Where neither directory has a copy, the

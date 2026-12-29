@@ -60,6 +60,12 @@ func twoDirsEnv(t *testing.T) {
 func (d *twoDirs) people(t *testing.T) {
 	t.Helper()
 	d.genericUsers(t, nil)
+	d.peopleOfTwo(t)
+}
+
+// peopleOfTwo gives the second directory its people.
+func (d *twoDirs) peopleOfTwo(t *testing.T) {
+	t.Helper()
 	for _, e := range d.two.dc.Dir.FindByAttr("objectClass", "user") {
 		if !strings.Contains(e.DN, "OU=Office") && !strings.Contains(e.DN, "OU=Branch") {
 			continue

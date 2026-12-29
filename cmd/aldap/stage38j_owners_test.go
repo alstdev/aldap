@@ -21,41 +21,48 @@ func TestKeyOwner_DirectoryRemoved(t *testing.T) {
 	moved := dirstate.Account{DN: "uid=bob,dc=example,dc=net", SAM: "Bob.Brown"}
 	both := &keyShare{Upstreams: [2]string{"ad", "two"}, Names: []string{"bob.brown", "bob.brown"}}
 	for _, c := range []struct {
-		name    string
-		entry   string
-		shared  *keyShare
-		beside  []string
-		generic []string
-		up      string
-		a       dirstate.Account
-		want    bool
+		name   string
+		entry  string
+		shared *keyShare
+		now    map[string]string // the server of each directory
+		up     string
+		a      dirstate.Account
+		want   bool
 	}{
-		{name: "had the key together, ad removed", shared: both, generic: []string{"two"}, up: "two", a: first, want: true},
-		{name: "never had the key together, ad removed", beside: []string{"two"}, generic: []string{"two"}, up: "two", a: first, want: true},
-		{name: "the same login only, ad removed", beside: []string{"two"}, generic: []string{"two"}, up: "two", a: moved, want: true},
-		{name: "another entry, ad removed", entry: "e1", generic: []string{"two"}, up: "two", a: entry(first, "e2"), want: true},
-		{name: "another entry, both had the key, ad removed", entry: "e1", shared: both, generic: []string{"two"}, up: "two", a: entry(first, "e2"), want: true},
-		{name: "ad removed, the other one got another name", beside: []string{"two"}, generic: []string{"new"}, up: "new", a: first, want: true},
-		{name: "ad removed, the other one got its name", entry: "e1", beside: []string{"two"}, generic: []string{"ad"}, up: "ad", a: entry(first, "e2"), want: true},
-		{name: "ad removed, somebody else there got its name", beside: []string{"two"}, generic: []string{"ad"}, up: "ad", a: dirstate.Account{DN: "uid=petro,dc=example,dc=net", SAM: "petro.new"}, want: true},
-		{name: "both removed, a third one", shared: both, generic: []string{"new"}, up: "new", a: first, want: true},
+		{name: "had the key together, ad removed", shared: both, now: map[string]string{"two": "s2"}, up: "two", a: first, want: true},
+		{name: "never had the key together, ad removed", now: map[string]string{"two": "s2"}, up: "two", a: first, want: true},
+		{name: "the same login only, ad removed", now: map[string]string{"two": "s2"}, up: "two", a: moved, want: true},
+		{name: "another entry, ad removed", entry: "e1", now: map[string]string{"two": "s2"}, up: "two", a: entry(first, "e2"), want: true},
+		{name: "another entry, both had the key, ad removed", entry: "e1", shared: both, now: map[string]string{"two": "s2"}, up: "two", a: entry(first, "e2"), want: true},
+		{name: "ad removed, the other one got another name", now: map[string]string{"new": "s2"}, up: "new", a: first, want: true},
+		{name: "ad removed, the other one got its name", entry: "e1", now: map[string]string{"ad": "s2"}, up: "ad", a: entry(first, "e2"), want: true},
+		{name: "ad removed, somebody else there got its name", now: map[string]string{"ad": "s2"}, up: "ad", a: dirstate.Account{DN: "uid=petro,dc=example,dc=net", SAM: "petro.new"}, want: true},
+		{name: "both removed, a third one", shared: both, now: map[string]string{"new": "s3"}, up: "new", a: first, want: true},
+		{name: "ad removed, the other one got its name, one login", now: map[string]string{"ad": "s2"}, up: "ad", a: moved, want: true},
+		{name: "ad removed, the other one got its name, one login and DN", now: map[string]string{"ad": "s2"}, up: "ad", a: first, want: true},
+		{name: "both removed, a third one got its name", now: map[string]string{"ad": "s3"}, up: "ad", a: first, want: true},
+		{name: "ad and two changed their names, the person of two", now: map[string]string{"ad": "s2", "two": "s1"}, up: "ad", a: first, want: true},
+		{name: "ad removed, two got its name and a third one the name two", now: map[string]string{"ad": "s2", "two": "s3"}, up: "ad", a: first, want: true},
+		{name: "the same, the third one", now: map[string]string{"ad": "s2", "two": "s3"}, up: "two", a: first, want: true},
 
-		{name: "ad renamed", beside: []string{"two"}, generic: []string{"new", "two"}, up: "new", a: first},
-		{name: "ad renamed, both had the key", shared: both, generic: []string{"new", "two"}, up: "new", a: first},
-		{name: "ad renamed, the login is the same", beside: []string{"two"}, generic: []string{"new", "two"}, up: "new", a: moved},
-		{name: "ad renamed, the entry tells it", entry: "e1", shared: both, generic: []string{"new"}, up: "new", a: entry(moved, "e1")},
-		{name: "ad renamed, the person of two", beside: []string{"two"}, generic: []string{"new", "two"}, up: "two", a: first, want: true},
-		{name: "ad alone renamed", generic: []string{"new"}, up: "new", a: first},
-		{name: "ad is back", beside: []string{"two"}, generic: []string{"ad", "two"}, up: "ad", a: first},
-		{name: "two removed", entry: "e1", shared: both, generic: []string{"ad"}, up: "ad", a: entry(first, "e1")},
-		{name: "two removed, no entry names", beside: []string{"two"}, generic: []string{"ad"}, up: "ad", a: first},
-		{name: "the entry is made anew", entry: "e1", beside: []string{"two"}, generic: []string{"ad", "two"}, up: "ad", a: entry(first, "e3")},
+		{name: "ad and two changed their names", now: map[string]string{"ad": "s2", "two": "s1"}, up: "two", a: first},
+		{name: "ad renamed, two removed", now: map[string]string{"new": "s1"}, up: "new", a: moved},
+		{name: "a new server of ad", now: map[string]string{"ad": "s3", "two": "s2"}, up: "ad", a: moved},
+		{name: "new servers of both", now: map[string]string{"ad": "s3", "two": "s4"}, up: "ad", a: moved},
+		{name: "ad renamed", now: map[string]string{"new": "s1", "two": "s2"}, up: "new", a: first},
+		{name: "ad renamed, both had the key", shared: both, now: map[string]string{"new": "s1", "two": "s2"}, up: "new", a: first},
+		{name: "ad renamed, the login is the same", now: map[string]string{"new": "s1", "two": "s2"}, up: "new", a: moved},
+		{name: "ad renamed, the entry tells it", entry: "e1", shared: both, now: map[string]string{"new": "s1"}, up: "new", a: entry(moved, "e1")},
+		{name: "ad renamed, the person of two", now: map[string]string{"new": "s1", "two": "s2"}, up: "two", a: first, want: true},
+		{name: "ad alone renamed", now: map[string]string{"new": "s1"}, up: "new", a: first},
+		{name: "ad is back", now: map[string]string{"ad": "s1", "two": "s2"}, up: "ad", a: first},
+		{name: "two removed", entry: "e1", shared: both, now: map[string]string{"ad": "s1"}, up: "ad", a: entry(first, "e1")},
+		{name: "two removed, no entry names", now: map[string]string{"ad": "s1"}, up: "ad", a: first},
+		{name: "the entry is made anew", entry: "e1", now: map[string]string{"ad": "s1", "two": "s2"}, up: "ad", a: entry(first, "e3")},
 	} {
-		o := keyOwner{Upstream: "ad", Entry: c.entry, DN: dirstate.AccountKey("", bobEntry), Name: "bob.brown", Shared: c.shared, Beside: c.beside}
-		st := &sharedState{generic: map[string]bool{}, same: map[[2]string]bool{}}
-		for _, name := range c.generic {
-			st.generic[name] = true
-		}
+		was := listOf(nil, map[string]string{"ad": "s1", "two": "s2"})
+		o := keyOwner{Upstream: "ad", Dir: was[0].ID, Entry: c.entry, DN: dirstate.AccountKey("", bobEntry), Name: "bob.brown", Shared: c.shared}
+		st := stateOf(was, c.now)
 		if got := st.strangerTo(&o, c.up, &c.a); got != c.want {
 			t.Errorf("%s: a stranger: %v, want %v", c.name, got, c.want)
 		}
@@ -70,13 +77,15 @@ func TestKeyOwner_RenamedWhileShared(t *testing.T) {
 	since := now.Add(-time.Hour)
 	bob := ownedKey{upstream: "new", acct: dirstate.Account{DN: bobEntry, SAM: "bob.brown"}}
 	other := ownedKey{upstream: "two", acct: dirstate.Account{DN: bobEntry, SAM: "bob.brown"}}
+	dirs := listOf(nil, map[string]string{"ad": "s1", "two": "s2"})
 	note := ownerOf(&bob)
+	note.Dir = dirs[0].ID
 	note.Upstream, note.Shared = "ad", &keyShare{Upstreams: [2]string{"ad", "two"}, Names: []string{"bob.brown", "bob.brown"}, Since: since}
 	none := func(string) (keyOwner, bool) { return keyOwner{}, false }
 	stays := func(string, time.Time) bool { return true }
 	look := func(people ...ownedKey) (*keyOwner, *ownedKey) {
 		w := ownerView(true, true, map[string]keyOwner{"k": note}, people...)
-		w.st.generic = map[string]bool{"new": true, "two": true}
+		w.st = stateOf(dirs, map[string]string{"new": "s1", "two": "s2"})
 		got, keeper := w.judge("k", nil, none, stays, now)
 		if got == nil {
 			t.Fatal("no note")

@@ -733,31 +733,30 @@ func nested(a, b []*ldapfilter.DN) bool {
 	return false
 }
 
+// ServerHosts are the servers of the upstream as host and port, sorted and
+// without repeats; both ports of LDAP are one server.
+func (u *Upstream) ServerHosts() []string {
+	var out []string
+	for _, s := range u.Servers {
+		p, err := url.Parse(s)
+		if err != nil || p.Hostname() == "" {
+			continue
+		}
+		port := p.Port()
+		if port == "" || port == "636" {
+			port = "389" // one server listens on both
+		}
+		out = append(out, net.JoinHostPort(strings.ToLower(p.Hostname()), port))
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // SharesServer reports whether two upstreams name a server in common: they
 // are the same directory then, and one entry of both is one person.
 func (u *Upstream) SharesServer(o *Upstream) bool {
-	hosts := func(u *Upstream) map[string]bool {
-		out := map[string]bool{}
-		for _, s := range u.Servers {
-			p, err := url.Parse(s)
-			if err != nil || p.Hostname() == "" {
-				continue
-			}
-			port := p.Port()
-			if port == "" || port == "636" {
-				port = "389" // one server listens on both
-			}
-			out[net.JoinHostPort(strings.ToLower(p.Hostname()), port)] = true
-		}
-		return out
-	}
-	own := hosts(u)
-	for h := range hosts(o) {
-		if own[h] {
-			return true
-		}
-	}
-	return false
+	own := u.ServerHosts()
+	return slices.ContainsFunc(o.ServerHosts(), func(h string) bool { return slices.Contains(own, h) })
 }
 
 func (v Validator) validateUpstreamServers(path string, u *Upstream, rep *Report) {

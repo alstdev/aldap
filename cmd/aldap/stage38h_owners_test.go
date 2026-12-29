@@ -119,9 +119,9 @@ func TestKeyOwner_Marks(t *testing.T) {
 // configuration any more got another name: its people keep their records,
 // somebody else does not get them, also with the same login or DN.
 func TestKeyOwner_AnotherDirectory(t *testing.T) {
-	st := &sharedState{generic: map[string]bool{"new": true, "ad": true, "alias": true}, same: map[[2]string]bool{{"ad", "alias"}: true}}
-	was := keyOwner{Upstream: "old", DN: dirstate.AccountKey("", bobEntry), Entry: "e1", Name: "bob.brown"}
-	in := func(up string) *keyOwner { o := was; o.Upstream = up; return &o }
+	st := stateOf(listOf(nil, map[string]string{"old": "s1"}), map[string]string{"new": "s1", "ad": "s2", "alias": "s2"})
+	was := keyOwner{Upstream: "old", Dir: st.dirID("new"), DN: dirstate.AccountKey("", bobEntry), Entry: "e1", Name: "bob.brown"}
+	in := func(up string) *keyOwner { o := was; o.Upstream, o.Dir = up, st.dirID(up); return &o }
 	other := "uid=petro,dc=example,dc=net"
 	for _, c := range []struct {
 		name string

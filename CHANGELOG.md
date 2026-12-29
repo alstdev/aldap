@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.119.3]
+- **Two `[[upstream]]` of `kind = "generic"`: start the new version once with the directories you have now**, and change `[[upstream]]` only after that. At this start the store notes the servers and the `base_dn` of each directory.
+- N127: whose the records under a record key are is told by the server and the `base_dn` of the directory, not by its name in `[[upstream]]`. A directory that gets the name of one that was taken out, in the same step or later, gets none of its records, with the same login too.
+- A directory that gets another name keeps its records also when another one is taken out in the same step, and when two directories change their names.
+- **Change the address or the `base_dn` of a generic directory in a step of its own**, with the same name, and leave the other generic directories in the configuration at that start. Otherwise, where the entries have no `entryUUID`, `nsUniqueId` or `ipaUniqueID`, the records belong to nobody: the alert «Account records without an owner» names the people, and each needs a link to set a password and has to connect 2FA again.
+
 ## [0.119.2]
 - **Open «Notice» in the console after the update. When it is marked as out of date, publish a new version.** This happens where a recipient of data or the company that hosts the server has the place `UA`, where sign-ins are approved by the person, and where `[ratelimit.lockdown] auto` is on. Until then the version in force stays, and people sign in as before.
 - N112: the log of the server names nobody at the level `debug` either: relative names of entries and names inside the texts of errors are left out like the logins and the DNs.
