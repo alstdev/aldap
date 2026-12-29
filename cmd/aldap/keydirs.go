@@ -263,8 +263,9 @@ type adoption struct {
 // directories that stood beside are there. Otherwise the directory is one
 // that left the configuration and may be one that is there: a person with
 // the same DN and login is taken for the same (strangerTo), nobody else. A
-// version before 0.118.1 did not note what stood beside.
-func (st *sharedState) adopt(was []keyDir, owners map[string]keyOwner, formerly func(names map[string]bool) map[string]string) map[string]keyOwner {
+// version before 0.118.1 did not note what stood beside; known are the names
+// that the store has besides the notes.
+func (st *sharedState) adopt(was []keyDir, owners map[string]keyOwner, known []string, formerly func(names map[string]bool) map[string]string) map[string]keyOwner {
 	r := &adoption{st: st, was: was, named: map[string]bool{}, taken: map[string]bool{}, made: map[string]int{}}
 	for _, o := range owners {
 		if formerNote(&o) {
@@ -274,6 +275,9 @@ func (st *sharedState) adopt(was []keyDir, owners map[string]keyOwner, formerly 
 		}
 	}
 	tried := maps.Clone(r.named)
+	for _, name := range known {
+		tried[name] = true
+	}
 	for name := range st.generic {
 		tried[name] = true
 	}
@@ -315,7 +319,7 @@ func (r *adoption) dirOf(name string, sure bool) int {
 	}
 	var maybe []int
 	for _, up := range sortedKeys(r.st.generic) {
-		if !r.taken[up] && (up == name || !r.st.generic[name] && !r.named[up]) {
+		if !r.taken[up] && (up == name || !r.named[up]) {
 			maybe = append(maybe, r.st.dirID(up))
 		}
 	}
@@ -388,6 +392,22 @@ func (s *sharedKeys) noted() {
 	s.ran = nil
 }
 
+// schemeNames are the directories that have a stored scheme of the record
+// keys.
+func (s *sharedKeys) schemeNames() []string {
+	keys, err := s.v.st.Keys(store.BucketSettings)
+	if err != nil {
+		s.v.logger().Warn("the former names of the directories not read", "err", err)
+	}
+	var out []string
+	for _, key := range keys {
+		if name, _, ok := parseKeyAttr(key); ok {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // follow brings the view w up to date with the directories of its
 // configuration. The records without a note are of a version before 0.115.0
 // when there is no list yet: what the store tells of their people is noted
@@ -412,7 +432,7 @@ func (s *sharedKeys) follow(w *keyView) {
 	}
 	st.dirs = followDirs(s.dirs, st.places, !former && s.lastRun(&st))
 	if former {
-		owners = st.adopt(s.dirs, owners, func(names map[string]bool) map[string]string { return st.formerly(s.v.st, names) })
+		owners = st.adopt(s.dirs, owners, s.schemeNames(), func(names map[string]bool) map[string]string { return st.formerly(s.v.st, names) })
 	}
 	w.st, w.owners = &st, owners
 }

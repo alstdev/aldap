@@ -49,7 +49,12 @@ func TestSharedKey_SameDNWithUpdate(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		former *formerNotes
-	}{{"this version", nil}, {"0.118.0", &formerNotes{}}, {"0.119.2", &formerNotes{beside: true}}} {
+	}{
+		{"this version", nil},
+		{"0.118.0", &formerNotes{}},
+		{"0.118.0, no note names the other one", &formerNotes{only: "ad"}},
+		{"0.119.2", &formerNotes{beside: true}},
+	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := sameDN(t)
 			if c.former != nil {

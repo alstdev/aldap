@@ -284,9 +284,16 @@ func TestSharedKey_FormerNoteBlock(t *testing.T) {
 }
 
 // TestSharedKey_NoNotes: the store is of a version before 0.115.0, without
-// notes; the block tells whose the records are. Nothing changed but the DN of
-// the person since the block: the records stay.
+// notes, or the notes alone are not there; the block tells whose the records
+// are. Nothing changed but the DN of the person since the block: the records
+// stay.
 func TestSharedKey_NoNotes(t *testing.T) {
+	for _, list := range []bool{false, true} {
+		t.Run(map[bool]string{false: "before 0.115.0", true: "with the list"}[list], func(t *testing.T) { noNotes(t, list) })
+	}
+}
+
+func noNotes(t *testing.T, list bool) {
 	d := oneLogin(t, false)
 	v := d.d.state.vault
 	key := dirstate.IDKey(bobKeyValue)
@@ -296,8 +303,10 @@ func TestSharedKey_NoNotes(t *testing.T) {
 	func() {
 		v.shared.mu.Lock()
 		defer v.shared.mu.Unlock()
-		drops := make([]string, 1, len(v.shared.owners)+1)
-		drops[0] = dirsKey
+		drops := make([]string, 0, len(v.shared.owners)+1)
+		if !list {
+			drops = append(drops, dirsKey)
+		}
 		for key := range v.shared.owners {
 			drops = append(drops, ownerPrefix+key)
 		}

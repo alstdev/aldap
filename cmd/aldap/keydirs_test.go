@@ -156,6 +156,7 @@ func TestKeyOwner_Adopt(t *testing.T) {
 		now   conf
 		was   conf       // what the copies tell of the former names
 		more  []keyOwner // other notes of the store
+		known []string   // names the store has besides
 		up    string
 		owner []dirstate.Account // who is taken for the owner
 		not   []dirstate.Account // who is not
@@ -171,7 +172,7 @@ func TestKeyOwner_Adopt(t *testing.T) {
 		{name: "ad is gone", o: note("ad", "two"), now: conf{"two": "s2"}, up: "two", not: []dirstate.Account{bob, moved}},
 		{name: "ad is gone, nothing beside, another note tells of two", o: note("ad"), now: conf{"two": "s2"}, more: []keyOwner{note("two")}, up: "two", not: []dirstate.Account{bob, moved}},
 		{name: "its name is taken", o: note("ad", "two"), now: conf{"ad": "s2"}, was: conf{"two": "ad"}, up: "ad", not: []dirstate.Account{bob, moved}},
-		{name: "its name is taken, no note names the other", o: note("ad"), now: conf{"ad": "s2"}, was: conf{"two": "ad"}, up: "ad", not: []dirstate.Account{bob, moved}},
+		{name: "its name is taken, no note names the other", o: note("ad"), now: conf{"ad": "s2"}, was: conf{"two": "ad"}, known: []string{"two"}, up: "ad", not: []dirstate.Account{bob, moved}},
 		{name: "its name is taken, a third one has the name of the other", o: note("ad", "two"), now: conf{"ad": "s2", "two": "s3"}, was: conf{"two": "ad"}, up: "ad", not: []dirstate.Account{bob, moved}},
 		{name: "the other one of that step", o: note("two", "ad"), now: conf{"ad": "s2", "two": "s3"}, was: conf{"two": "ad"}, up: "ad", owner: []dirstate.Account{bob, moved}},
 		{name: "the third one of that step", o: note("ad", "two"), now: conf{"ad": "s2", "two": "s3"}, was: conf{"two": "ad"}, up: "two", not: []dirstate.Account{bob, moved}},
@@ -180,6 +181,10 @@ func TestKeyOwner_Adopt(t *testing.T) {
 		{name: "perhaps renamed", o: note("ad", "two"), now: conf{"corp": "s1", "two": "s2"}, up: "corp", owner: []dirstate.Account{bob}, not: []dirstate.Account{moved, login}},
 		{name: "perhaps renamed, the person of two", o: note("ad", "two"), now: conf{"corp": "s1", "two": "s2"}, up: "two", not: []dirstate.Account{bob}},
 		{name: "perhaps renamed, but the other one was", o: note("ad", "two"), now: conf{"corp": "s2"}, was: conf{"two": "corp"}, up: "corp", not: []dirstate.Account{bob, moved}},
+		{name: "perhaps renamed, its name is taken", o: note("ad", "two"), now: conf{"ad": "s2", "corp": "s1"}, was: conf{"two": "ad"}, up: "corp", owner: []dirstate.Account{bob}, not: []dirstate.Account{moved}},
+		{name: "the same, the one that has the name", o: note("ad", "two"), now: conf{"ad": "s2", "corp": "s1"}, was: conf{"two": "ad"}, up: "ad", not: []dirstate.Account{bob}},
+		{name: "the names changed places, no note names the other", o: note("ad"), now: conf{"ad": "s2", "two": "s1"}, was: conf{"two": "ad"}, up: "ad", not: []dirstate.Account{bob}},
+		{name: "two people of one that is gone", o: note("ad", "two"), now: conf{"two": "s2"}, more: []keyOwner{note("ad", "two"), note("ad", "two")}, up: "two", not: []dirstate.Account{bob}},
 		{name: "one directory perhaps renamed", o: note("ad"), now: conf{"corp": "s1"}, up: "corp", owner: []dirstate.Account{bob}, not: []dirstate.Account{moved}},
 	} {
 		st := stateOf(nil, c.now)
@@ -187,13 +192,10 @@ func TestKeyOwner_Adopt(t *testing.T) {
 		for i, o := range c.more {
 			owners[fmt.Sprint(i)] = o
 		}
-		owners = st.adopt(nil, owners, func(names map[string]bool) map[string]string {
-			for name := range c.was {
-				if !names[name] && !names[c.was[name]] {
-					t.Errorf("%s: %s is not tried", c.name, name)
-				}
-			}
-			return c.was
+		owners = st.adopt(nil, owners, c.known, func(names map[string]bool) map[string]string {
+			out := maps.Clone(c.was)
+			maps.DeleteFunc(out, func(name, _ string) bool { return !names[name] })
+			return out
 		})
 		got := owners["k"]
 		if got.Dir == 0 || got.Beside != nil {
@@ -209,11 +211,17 @@ func TestKeyOwner_Adopt(t *testing.T) {
 				t.Errorf("%s: %+v is taken for the owner", c.name, c.not[i])
 			}
 		}
-		if again := st.adopt(nil, owners, func(map[string]bool) map[string]string { return nil })["k"]; again.Dir != got.Dir {
+		left := map[string]int{}
+		for i := range st.dirs {
+			if left[st.dirs[i].Name]++; st.dirs[i].Gone && left[st.dirs[i].Name] > 1 && st.dirID(st.dirs[i].Name) == 0 {
+				t.Errorf("%s: one directory is in the list twice: %+v", c.name, st.dirs)
+			}
+		}
+		if again := st.adopt(nil, owners, nil, func(map[string]bool) map[string]string { return nil })["k"]; again.Dir != got.Dir {
 			t.Errorf("%s: a second look gives another directory: %+v", c.name, again)
 		}
 	}
-	nobodys := stateOf(nil, conf{"ad": "s1"}).adopt(nil, map[string]keyOwner{"k": {}}, func(map[string]bool) map[string]string { return nil })["k"]
+	nobodys := stateOf(nil, conf{"ad": "s1"}).adopt(nil, map[string]keyOwner{"k": {}}, nil, func(map[string]bool) map[string]string { return nil })["k"]
 	if nobodys.Dir != 0 {
 		t.Errorf("records of nobody got a directory: %+v", nobodys)
 	}
@@ -241,7 +249,7 @@ func TestKeyOwner_AdoptAgain(t *testing.T) {
 		}
 		st.dirs = followDirs(was, st.places, false)
 		o := st.adopt(was, map[string]keyOwner{"k": {Upstream: "ad", DN: dirstate.AccountKey("", bobEntry), Name: "bob.brown", Beside: []string{"two"}}},
-			func(map[string]bool) map[string]string { return nil })["k"]
+			nil, func(map[string]bool) map[string]string { return nil })["k"]
 		if got := st.strangerTo(&o, c.up, &bob); got != c.want {
 			t.Errorf("%s: a stranger: %v, want %v (%+v, %+v)", c.name, got, c.want, o, st.dirs)
 		}
@@ -385,6 +393,10 @@ func TestInUse(t *testing.T) {
 	}
 	if want := `[{"id":1,"name":"ad","servers":["s1"],"base":"dc=example,dc=net","gone":true},{"id":3,"name":"two","servers":["s2"],"base":"dc=example,dc=net"}]`; string(raw) != want {
 		t.Errorf("the list: %s, want %s", raw, want)
+	}
+	perhaps := kept[0]
+	if perhaps.Maybe = []int{2}; perhaps.equal(&kept[0]) {
+		t.Error("what a directory may be is not written")
 	}
 	if none := inUse(listOf(nil, nil), nil); none == nil {
 		t.Error("a list without directories is taken for none")
