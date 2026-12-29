@@ -95,7 +95,7 @@ func (o *keyOwner) people(up, name string) []string {
 		return names
 	}
 	dirs := []string{up, o.Upstream}
-	if o.Shared != nil {
+	if o.Shared != nil && (!o.known() || o.Upstream == up) {
 		dirs = append(dirs, o.Shared.Upstreams[:]...)
 	}
 	slices.Sort(dirs)
@@ -122,10 +122,11 @@ func (o *keyOwner) others() []string {
 // of the owner the key tells the person, or, once it got another name, the
 // login or the DN does. In another directory it is somebody else, with the
 // same login too, unless both name a server in common: one DN is one entry
-// there. When it is not known which directory the owner is of, only the name
-// of the directory and the DN together tell it.
+// there. In a directory that may be the one of the owner the DN and the
+// login together tell the person.
 func (st *sharedState) strangerTo(o *keyOwner, up string, a *dirstate.Account) bool {
 	sameDN, entries := o.DN == a.EntryKey(), o.Entry != "" && a.Entry != ""
+	login := o.Name == "" || strings.EqualFold(o.Name, a.Name())
 	dir, name := st.dirOf(o), st.ownerName(o)
 	switch {
 	case entries && o.Entry == a.Entry, name == up && o.Upstream == up:
@@ -135,9 +136,11 @@ func (st *sharedState) strangerTo(o *keyOwner, up string, a *dirstate.Account) b
 	case entries:
 		return true
 	case name == up:
-		return !sameDN && (o.Name == "" || !strings.EqualFold(o.Name, a.Name()))
+		return !sameDN && (o.Name == "" || !login)
 	case dir == nil:
-		return o.Upstream != up || !sameDN
+		return true
+	case slices.Contains(dir.Maybe, st.dirID(up)):
+		return !sameDN || !login
 	}
 	place := st.places[up]
 	return !sameDN || !dir.near(&place)
@@ -304,6 +307,8 @@ type awayCase struct {
 	// one of the owner in the configuration, "" when it is not there.
 	dir  int
 	from string
+	// unsure: the directory of keeper may be the one of the owner.
+	unsure bool
 }
 
 // load reads the notes of an opened store and looks whose the records are,
@@ -347,6 +352,9 @@ func (s *sharedKeys) loadOwners() {
 	var dirs []keyDir
 	if err == nil {
 		dirs, err = s.loadDirs()
+	}
+	if err == nil {
+		s.ran, err = s.v.st.Marks(dirsMark)
 	}
 	if err != nil {
 		s.v.logger().Error("whose the account records are is not read: with several generic directories nobody gets them", "err", err)
@@ -460,24 +468,20 @@ func (s *sharedKeys) look(st *sharedState) (*keyView, []awayCase) {
 	s.looked.Store(s.v.now().Unix())
 	w := &keyView{st: st, owners: s.owners}
 	w.hs, w.complete = s.holders(st)
-	if len(st.generic) == 0 && len(s.owners) == 0 {
+	if s.v.st != nil && s.v.st.Locked() {
+		s.ranLocked(st)
+		w.complete = false
 		return w, nil
 	}
-	if s.read {
-		followed := *st
-		followed.dirs = followDirs(s.dirs, st.places)
-		w.st = &followed
-		if s.dirs == nil {
-			w.owners = followed.adopt(s.owners)
-		}
-	}
-	if s.v.st.Locked() {
-		w.complete = false
+	if len(st.generic) == 0 && len(s.owners) == 0 {
 		return w, nil
 	}
 	var err error
 	if w.recorded, err = s.recordedKeys(); err != nil {
 		s.v.logger().Warn("the keys of the account records not read", "err", err)
+	}
+	if s.read {
+		s.follow(w)
 	}
 	if err != nil || !s.read {
 		w.complete = false
@@ -490,6 +494,7 @@ func (s *sharedKeys) look(st *sharedState) (*keyView, []awayCase) {
 		return w, nil
 	}
 	s.owners, s.dirs, w.owners = next, dirs, next
+	s.noted()
 	return w, due
 }
 
@@ -519,6 +524,9 @@ func (s *sharedKeys) judge(w *keyView) (next map[string]keyOwner, due []awayCase
 		}
 		if keeper != nil {
 			c := awayCase{key: key, owner: *note, keeper: *keeper, dir: w.st.dirID(keeper.upstream), from: w.st.ownerName(note)}
+			if d := w.st.dirOf(note); d != nil {
+				c.unsure = slices.Contains(d.Maybe, c.dir)
+			}
 			c.owner.Upstream = w.st.ownerLabel(note, keeper.upstream)
 			due = append(due, c)
 		}

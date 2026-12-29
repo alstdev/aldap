@@ -34,8 +34,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -794,6 +796,42 @@ func (s *Store) DeleteMany(bucket string, keys []string) error {
 		}
 		for _, k := range keys {
 			if err := b.Delete([]byte(k)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// marksBucket holds the marks: names without a value that are neither
+// secret nor sealed, so they are written and read while the store is locked.
+// What a mark says is not proven by the key of the store: it may only make
+// the core more careful, never less.
+const marksBucket = "marks"
+
+// Mark notes name; a mark that is there stays.
+func (s *Store) Mark(name string) error {
+	return s.update(func(tx *bolt.Tx) error {
+		b, err := tx.CreateBucketIfNotExists([]byte(marksBucket))
+		if err != nil || b.Get([]byte(name)) != nil {
+			return err
+		}
+		return b.Put([]byte(name), []byte{})
+	})
+}
+
+// Marks lists the marks that begin with prefix.
+func (s *Store) Marks(prefix string) ([]string, error) {
+	keys, err := s.Keys(marksBucket)
+	return slices.DeleteFunc(keys, func(k string) bool { return !strings.HasPrefix(k, prefix) }), err
+}
+
+// Unmark removes marks; those that are not there are skipped.
+func (s *Store) Unmark(names []string) error {
+	return s.update(func(tx *bolt.Tx) error {
+		b := tx.Bucket([]byte(marksBucket))
+		for i := 0; b != nil && i < len(names); i++ {
+			if err := b.Delete([]byte(names[i])); err != nil {
 				return err
 			}
 		}

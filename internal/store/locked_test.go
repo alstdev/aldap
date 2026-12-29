@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -89,5 +90,45 @@ func TestDirectoryExists(t *testing.T) {
 	}
 	if !s.HasDirectory() {
 		t.Error("the directory is not open")
+	}
+}
+
+// TestStore_Marks: marks are written, read and removed while the store is
+// locked, and none of them is a record.
+func TestStore_Marks(t *testing.T) {
+	t.Parallel()
+	open, dir, h1, h2 := newStore(t)
+	if err := open.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s := mustOpen(t, dir)
+	if got, err := s.Marks("a/"); err != nil || len(got) != 0 {
+		t.Errorf("a store without marks: %v, %v", got, err)
+	}
+	if err := s.Unmark([]string{"a/1"}); err != nil {
+		t.Errorf("removed from a store without marks: %v", err)
+	}
+	for _, name := range []string{"a/2", "a/1", "a/1", "b/1"} {
+		if err := s.Mark(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.Marks("a/"); err != nil || !slices.Equal(got, []string{"a/1", "a/2"}) {
+		t.Errorf("the marks: %v, %v", got, err)
+	}
+	if err := s.Unlock(h1, h2); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Unmark([]string{"a/1", "a/3"}); err != nil {
+		t.Error(err)
+	}
+	if got, err := s.Marks(""); err != nil || !slices.Equal(got, []string{"a/2", "b/1"}) {
+		t.Errorf("the marks left: %v, %v", got, err)
+	}
+	if got, err := s.Keys(BucketSettings); err != nil || len(got) != 0 {
+		t.Errorf("a mark is a record: %v, %v", got, err)
+	}
+	if err := s.Mark(""); err == nil {
+		t.Error("a mark without a name")
 	}
 }

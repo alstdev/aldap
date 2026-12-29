@@ -62,6 +62,10 @@ type sharedState struct {
 	// them to be (keydirs.go).
 	places map[string]dirPlace
 	dirs   []keyDir
+	// upstreams are the sections of the generic directories, sections those
+	// of the applications with a copy.
+	upstreams map[string]*config.Upstream
+	sections  []copySection
 }
 
 // sharedKey is a key people of two directories have in common.
@@ -92,8 +96,11 @@ type sharedKeys struct {
 	owners map[string]keyOwner
 	read   bool
 	// dirs is the list of keydirs.go as it was read or written; nil when
-	// there is none yet.
-	dirs []keyDir
+	// there is none yet. ran are the marks of dirsMark in the store, and
+	// marked is the configuration marked last.
+	dirs   []keyDir
+	ran    []string
+	marked *sharedState
 	// history are the keys the sign-in history had at historyAt.
 	history   map[string]bool
 	historyAt time.Time
@@ -112,12 +119,12 @@ type sharedKeys struct {
 
 // sharedStateOf reads a configuration with its profiles.
 func sharedStateOf(cfg *config.Config, profiles []*servedProfile) *sharedState {
-	st := &sharedState{same: map[[2]string]bool{}, generic: map[string]bool{}, places: map[string]dirPlace{}}
+	st := &sharedState{same: map[[2]string]bool{}, generic: map[string]bool{}, places: map[string]dirPlace{}, upstreams: map[string]*config.Upstream{}}
 	var names []string
 	for _, name := range sortedKeys(cfg.Upstreams) {
 		if u := cfg.Upstreams[name]; u != nil && u.Kind == "generic" && cfg.Server.Mode != "standalone" {
 			names = append(names, name)
-			st.generic[name], st.places[name] = true, placeOf(u)
+			st.generic[name], st.places[name], st.upstreams[name] = true, placeOf(u), u
 		}
 	}
 	st.several = len(names) > 1
@@ -129,6 +136,7 @@ func sharedStateOf(cfg *config.Config, profiles []*servedProfile) *sharedState {
 	for _, sp := range profiles {
 		if sp.cache != nil && sp.cache.replica != nil && slices.Contains(names, sp.cfg.Upstream) {
 			st.copies = append(st.copies, sharedCopy{upstream: sp.cfg.Upstream, rep: sp.cache.replica})
+			st.sections = append(st.sections, copySection{name: sp.name, p: sp.cfg})
 		}
 	}
 	if len(cfg.Web.Admin.Groups()) > 0 {

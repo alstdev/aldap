@@ -116,10 +116,10 @@ func (p *asidePlan) write(tx *store.Tx, up string, rec keyRecord) error {
 
 // tells reports whether the owner is known to be somebody else than the
 // person who has the key now, not only taken for one: not when the owner is
-// not known, has the same DN in another directory, or was of a directory of
-// this name that the note does not tell from the present one.
+// not known, has the same DN in another directory, or was of a directory
+// that may be this one.
 func (c *awayCase) tells() bool {
-	unsure := c.owner.Dir == 0 && c.owner.Upstream == c.keeper.upstream && (c.owner.Entry == "" || c.keeper.acct.Entry == "")
+	unsure := c.unsure && (c.owner.Entry == "" || c.keeper.acct.Entry == "")
 	return c.owner.known() && c.owner.DN != c.keeper.acct.EntryKey() && !unsure
 }
 

@@ -2,12 +2,16 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
 
+	"aldap/internal/config"
 	"aldap/internal/dirstate"
+	"aldap/internal/store"
 )
 
 // dirPlacesOf reads places written as "server" or "server server/base".
@@ -23,7 +27,9 @@ func dirPlacesOf(now map[string]string) map[string]dirPlace {
 	return out
 }
 
-func listOf(was []keyDir, now map[string]string) []keyDir { return followDirs(was, dirPlacesOf(now)) }
+func listOf(was []keyDir, now map[string]string) []keyDir {
+	return followDirs(was, dirPlacesOf(now), true)
+}
 
 // stateOf is the state of a configuration that comes after the list was.
 func stateOf(was []keyDir, now map[string]string) *sharedState {
@@ -34,7 +40,7 @@ func stateOf(was []keyDir, now map[string]string) *sharedState {
 			st.same[[2]string{a, b}] = p.near(&o)
 		}
 	}
-	st.dirs = followDirs(was, st.places)
+	st.dirs = followDirs(was, st.places, true)
 	return st
 }
 
@@ -77,6 +83,9 @@ func TestFollowDirs(t *testing.T) {
 		{"another root on the same server", []conf{two, {"ad": "s1/dc=example,dc=org", "two": "s2"}}, "ad=1 two=2"},
 		{"two trees of one server", []conf{{"ad": "s1/dc=a", "two": "s1/dc=b"}, {"ad": "s1/dc=b"}}, "ad=2 -ad=1"},
 		{"two trees of one server change names", []conf{{"ad": "s1/dc=a", "two": "s1/dc=b"}, {"ad": "s1/dc=b", "two": "s1/dc=a"}}, "ad=2 two=1"},
+		{"one of two names of a directory removed, the other name changes", []conf{{"ad": "s1", "alias": "s1"}, {"ad": "s1"}, {"corp": "s1"}}, "corp=1 -alias=2"},
+		{"removed, a new server of the one that stays later", []conf{two, {"ad": "s1"}, {"ad": "s3"}}, "ad=1 -two=2"},
+		{"removed, its name taken, a new server of a third one", []conf{{"ad": "s1", "three": "s3", "two": "s2"}, {"ad": "s2", "three": "s9"}}, "ad=3 three=4 -ad=1 -three=2"},
 		{"all removed", []conf{two, {}}, "-ad=1 -two=2"},
 		{"all removed, one back", []conf{two, {}, {"two": "s2"}}, "two=2 -ad=1"},
 	} {
@@ -101,7 +110,7 @@ func TestFollowDirs(t *testing.T) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
-	if list := followDirs(nil, nil); list == nil {
+	if list := followDirs(nil, nil, true); list == nil {
 		t.Error("a list without directories is taken for none")
 	}
 }
@@ -127,53 +136,179 @@ func TestKeyOwner_OneServer(t *testing.T) {
 }
 
 // TestKeyOwner_Adopt (N127): the notes of a former version have only names.
+// What the copies on disk tell of the former names is certain; without it a
+// person of a directory that may be the one of the note is taken for the
+// owner by the same DN and login only.
 func TestKeyOwner_Adopt(t *testing.T) {
 	bob := dirstate.Account{DN: bobEntry, SAM: "bob.brown"}
 	moved := dirstate.Account{DN: "uid=bob,dc=example,dc=net", SAM: "bob.brown"}
+	login := dirstate.Account{DN: bobEntry, SAM: "robert"}
 	note := func(up string, beside ...string) keyOwner {
 		return keyOwner{Upstream: up, DN: dirstate.AccountKey("", bobEntry), Name: "bob.brown", Beside: beside}
 	}
 	shared := note("ad")
 	shared.Shared = &keyShare{Upstreams: [2]string{"ad", "two"}}
+	type conf = map[string]string
+	two := conf{"ad": "s1", "two": "s2"}
 	for _, c := range []struct {
-		name string
-		o    keyOwner
-		now  map[string]string
-		more []keyOwner // other notes of the store
-		up   string
-		a    dirstate.Account
-		dir  int
-		want bool
+		name  string
+		o     keyOwner
+		now   conf
+		was   conf       // what the copies tell of the former names
+		more  []keyOwner // other notes of the store
+		up    string
+		owner []dirstate.Account // who is taken for the owner
+		not   []dirstate.Account // who is not
 	}{
-		{name: "nothing changed", o: note("ad", "two"), now: map[string]string{"ad": "s1", "two": "s2"}, up: "ad", a: moved, dir: 1},
-		{name: "nothing changed, nothing beside", o: note("ad"), now: map[string]string{"ad": "s1", "two": "s2"}, up: "ad", a: moved, dir: 1},
-		{name: "nothing changed, a directory of another note is gone long ago", o: note("ad", "two"), now: map[string]string{"ad": "s1", "two": "s2"},
-			more: []keyOwner{note("old", "ad", "two")}, up: "ad", a: moved, dir: 1},
-		{name: "one is gone, the same DN", o: note("ad", "two"), now: map[string]string{"ad": "s1"}, up: "ad", a: bob},
-		{name: "one is gone, the login only", o: note("ad", "two"), now: map[string]string{"ad": "s1"}, up: "ad", a: moved, want: true},
-		{name: "one that had the key is gone, the login only", o: shared, now: map[string]string{"ad": "s1"}, up: "ad", a: moved, want: true},
-		{name: "nothing beside, another note tells of one that is gone", o: note("ad"), now: map[string]string{"ad": "s1"}, more: []keyOwner{note("two")}, up: "ad", a: moved, want: true},
-		{name: "ad is gone, nothing beside", o: note("ad"), now: map[string]string{"two": "s2"}, up: "two", a: bob, want: true},
-		{name: "ad is gone", o: note("ad", "two"), now: map[string]string{"two": "s2"}, up: "two", a: bob, want: true},
+		{name: "nothing changed", o: note("ad", "two"), now: two, up: "ad", owner: []dirstate.Account{bob, moved}},
+		{name: "nothing changed, the copies tell it", o: note("ad"), now: two, was: conf{"ad": "ad"}, up: "ad", owner: []dirstate.Account{bob, moved}},
+		{name: "nothing beside", o: note("ad"), now: two, up: "ad", owner: []dirstate.Account{bob}, not: []dirstate.Account{moved, login}},
+		{name: "nothing changed, a directory of another note is gone long ago", o: note("ad", "two"), now: two,
+			more: []keyOwner{note("old", "ad", "two")}, up: "ad", owner: []dirstate.Account{bob, moved}},
+		{name: "one is gone", o: note("ad", "two"), now: conf{"ad": "s1"}, up: "ad", owner: []dirstate.Account{bob}, not: []dirstate.Account{moved, login}},
+		{name: "one is gone, the copies tell the other", o: note("ad", "two"), now: conf{"ad": "s1"}, was: conf{"ad": "ad"}, up: "ad", owner: []dirstate.Account{bob, moved}},
+		{name: "one that had the key is gone", o: shared, now: conf{"ad": "s1"}, up: "ad", owner: []dirstate.Account{bob}, not: []dirstate.Account{moved}},
+		{name: "ad is gone", o: note("ad", "two"), now: conf{"two": "s2"}, up: "two", not: []dirstate.Account{bob, moved}},
+		{name: "ad is gone, nothing beside, another note tells of two", o: note("ad"), now: conf{"two": "s2"}, more: []keyOwner{note("two")}, up: "two", not: []dirstate.Account{bob, moved}},
+		{name: "its name is taken", o: note("ad", "two"), now: conf{"ad": "s2"}, was: conf{"two": "ad"}, up: "ad", not: []dirstate.Account{bob, moved}},
+		{name: "its name is taken, no note names the other", o: note("ad"), now: conf{"ad": "s2"}, was: conf{"two": "ad"}, up: "ad", not: []dirstate.Account{bob, moved}},
+		{name: "its name is taken, a third one has the name of the other", o: note("ad", "two"), now: conf{"ad": "s2", "two": "s3"}, was: conf{"two": "ad"}, up: "ad", not: []dirstate.Account{bob, moved}},
+		{name: "the other one of that step", o: note("two", "ad"), now: conf{"ad": "s2", "two": "s3"}, was: conf{"two": "ad"}, up: "ad", owner: []dirstate.Account{bob, moved}},
+		{name: "the third one of that step", o: note("ad", "two"), now: conf{"ad": "s2", "two": "s3"}, was: conf{"two": "ad"}, up: "two", not: []dirstate.Account{bob, moved}},
+		{name: "renamed", o: note("ad", "two"), now: conf{"corp": "s1", "two": "s2"}, was: conf{"ad": "corp"}, up: "corp", owner: []dirstate.Account{bob, moved}, not: []dirstate.Account{{DN: moved.DN, SAM: "petro"}}},
+		{name: "renamed, the person of two", o: note("ad", "two"), now: conf{"corp": "s1", "two": "s2"}, was: conf{"ad": "corp"}, up: "two", not: []dirstate.Account{bob}},
+		{name: "perhaps renamed", o: note("ad", "two"), now: conf{"corp": "s1", "two": "s2"}, up: "corp", owner: []dirstate.Account{bob}, not: []dirstate.Account{moved, login}},
+		{name: "perhaps renamed, the person of two", o: note("ad", "two"), now: conf{"corp": "s1", "two": "s2"}, up: "two", not: []dirstate.Account{bob}},
+		{name: "perhaps renamed, but the other one was", o: note("ad", "two"), now: conf{"corp": "s2"}, was: conf{"two": "corp"}, up: "corp", not: []dirstate.Account{bob, moved}},
+		{name: "one directory perhaps renamed", o: note("ad"), now: conf{"corp": "s1"}, up: "corp", owner: []dirstate.Account{bob}, not: []dirstate.Account{moved}},
 	} {
 		st := stateOf(nil, c.now)
 		owners := map[string]keyOwner{"k": c.o}
 		for i, o := range c.more {
 			owners[fmt.Sprint(i)] = o
 		}
-		got := st.adopt(owners)["k"]
-		if got.Dir != c.dir || got.Beside != nil {
-			t.Errorf("%s: the note %+v, want the directory %d", c.name, got, c.dir)
+		owners = st.adopt(nil, owners, func(names map[string]bool) map[string]string {
+			for name := range c.was {
+				if !names[name] && !names[c.was[name]] {
+					t.Errorf("%s: %s is not tried", c.name, name)
+				}
+			}
+			return c.was
+		})
+		got := owners["k"]
+		if got.Dir == 0 || got.Beside != nil {
+			t.Errorf("%s: the note %+v", c.name, got)
 		}
-		if stranger := st.strangerTo(&got, c.up, &c.a); stranger != c.want {
-			t.Errorf("%s: a stranger: %v, want %v", c.name, stranger, c.want)
+		for i := range c.owner {
+			if st.strangerTo(&got, c.up, &c.owner[i]) {
+				t.Errorf("%s: %+v is taken for somebody else", c.name, c.owner[i])
+			}
+		}
+		for i := range c.not {
+			if !st.strangerTo(&got, c.up, &c.not[i]) {
+				t.Errorf("%s: %+v is taken for the owner", c.name, c.not[i])
+			}
+		}
+		if again := st.adopt(nil, owners, func(map[string]bool) map[string]string { return nil })["k"]; again.Dir != got.Dir {
+			t.Errorf("%s: a second look gives another directory: %+v", c.name, again)
 		}
 	}
-	nobodys := stateOf(nil, map[string]string{"ad": "s1"}).adopt(map[string]keyOwner{"k": {}})["k"]
+	nobodys := stateOf(nil, conf{"ad": "s1"}).adopt(nil, map[string]keyOwner{"k": {}}, func(map[string]bool) map[string]string { return nil })["k"]
 	if nobodys.Dir != 0 {
 		t.Errorf("records of nobody got a directory: %+v", nobodys)
 	}
 }
+
+// TestKeyOwner_AdoptAgain (N127): a former version ran after this one and
+// left the list. A name counts only for the directory the list has under it.
+func TestKeyOwner_AdoptAgain(t *testing.T) {
+	was := listOf(nil, map[string]string{"ad": "s1", "two": "s2"})
+	bob := dirstate.Account{DN: bobEntry, SAM: "bob.brown"}
+	for _, c := range []struct {
+		name string
+		now  map[string]string
+		up   string
+		want bool
+	}{
+		{"nothing changed", map[string]string{"ad": "s1", "two": "s2"}, "ad", false},
+		{"another directory of the name", map[string]string{"ad": "s3", "two": "s2"}, "ad", true},
+		{"the other directory of the name", map[string]string{"ad": "s2"}, "ad", true},
+		{"gone", map[string]string{"two": "s2"}, "two", true},
+	} {
+		st := &sharedState{places: dirPlacesOf(c.now), generic: map[string]bool{}, same: map[[2]string]bool{}}
+		for up := range c.now {
+			st.generic[up] = true
+		}
+		st.dirs = followDirs(was, st.places, false)
+		o := st.adopt(was, map[string]keyOwner{"k": {Upstream: "ad", DN: dirstate.AccountKey("", bobEntry), Name: "bob.brown", Beside: []string{"two"}}},
+			func(map[string]bool) map[string]string { return nil })["k"]
+		if got := st.strangerTo(&o, c.up, &bob); got != c.want {
+			t.Errorf("%s: a stranger: %v, want %v (%+v, %+v)", c.name, got, c.want, o, st.dirs)
+		}
+	}
+}
+
+// TestFormerly: the copies on disk tell the former names of the directories.
+func TestFormerly(t *testing.T) {
+	section := func(server string) *config.Upstream {
+		return &config.Upstream{Kind: "generic", Servers: []string{server}, BaseDN: "dc=example,dc=net"}
+	}
+	app := func(up string) *config.Profile { return &config.Profile{Mode: "proxy", Upstream: up, Auth: "local"} }
+	first, second := section("ldap://dc1.example.org"), section("ldap://dc2.example.org")
+	copies := map[string]string{"app": cacheFingerprint(app("ad"), first), "plain": cacheFingerprint(app("two"), second), "empty": "", "damaged": "-"}
+	names := map[string]bool{"ad": true, "two": true, "corp": true}
+	for _, c := range []struct {
+		name string
+		ups  map[string]*config.Upstream
+		apps map[string]string // the directory of each application now
+		want map[string]string
+	}{
+		{"nothing changed", map[string]*config.Upstream{"ad": first, "two": second}, map[string]string{"app": "ad", "plain": "two"}, map[string]string{"ad": "ad", "two": "two"}},
+		{"renamed", map[string]*config.Upstream{"corp": first, "two": second}, map[string]string{"app": "corp", "plain": "two"}, map[string]string{"ad": "corp", "two": "two"}},
+		{"the names changed places", map[string]*config.Upstream{"ad": second, "two": first}, map[string]string{"app": "two", "plain": "ad"}, map[string]string{"ad": "two", "two": "ad"}},
+		{"the application changes too", map[string]*config.Upstream{"corp": first, "two": second}, map[string]string{"app": "two"}, map[string]string{"ad": "corp"}},
+		{"a new server", map[string]*config.Upstream{"ad": section("ldap://dc3.example.org")}, map[string]string{"app": "ad"}, map[string]string{}},
+		{"two names of one server", map[string]*config.Upstream{"ad": first, "corp": first}, map[string]string{"app": "corp"}, map[string]string{"ad": "ad"}},
+		{"no copy, one without a text and a damaged one", map[string]*config.Upstream{"ad": first}, map[string]string{"new": "ad", "empty": "ad", "damaged": "ad"}, map[string]string{}},
+	} {
+		st := &sharedState{upstreams: c.ups}
+		for _, name := range sortedKeys(c.apps) {
+			st.sections = append(st.sections, copySection{name: name, p: app(c.apps[name])})
+		}
+		if got := st.formerly(copiesOf(copies), names); !maps.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// copiesOf are the copies on disk by application: the text each was made
+// for, "-" for a damaged one.
+type copiesOf map[string]string
+
+func (copiesOf) Locked() bool { return false }
+
+func (copiesOf) Put(string, string, []byte) error { return errors.New("not written here") }
+
+func (c copiesOf) Get(_, key string) ([]byte, error) {
+	fp, ok := c[key]
+	switch {
+	case !ok:
+		return nil, store.ErrNotFound
+	case fp == "-":
+		return nil, store.ErrCorrupted
+	}
+	var out []byte
+	err := dirstate.SaveReplica(putInto{&out}, key, dirstate.ReplicaRecord{Fingerprint: fp})
+	return out, err
+}
+
+type putInto struct{ to *[]byte }
+
+func (putInto) Locked() bool { return false }
+
+func (putInto) Get(string, string) ([]byte, error) { return nil, store.ErrNotFound }
+
+func (p putInto) Put(_, _ string, value []byte) error { *p.to = value; return nil }
 
 // TestKeyOwner_Label: two directories of one name are told by the server.
 func TestKeyOwner_Label(t *testing.T) {
@@ -191,9 +326,51 @@ func TestKeyOwner_Label(t *testing.T) {
 			t.Errorf("%v: %q, want %q", c.now, got, c.want)
 		}
 	}
+	// The alerts name both: that of a key in common, that of a move that
+	// leaves the records, and that of records that left their key.
+	w := &keyView{st: stateOf(was, map[string]string{"ad": "s2"}), complete: true, owners: map[string]keyOwner{"k": o}}
+	hers := dirstate.Account{DN: "uid=bob,dc=example,dc=net", SAM: "bob.brown"}
+	if other, ok := w.other("ad", "k", &hers); !ok || other != "ad, s1" {
+		t.Errorf("the other directory: %q, %v", other, ok)
+	}
+	sh := &sharedKeys{}
+	sh.view.Store(w)
+	pairs, common := map[string]string{"k": "new"}, map[string][]string{}
+	sh.notTheirs("ad", []dirstate.Account{hers}, func(*dirstate.Account) string { return "k" }, pairs, common)
+	if want := []string{"bob.brown (ad)", "bob.brown (ad, s1)"}; len(pairs) != 0 || !slices.Equal(common["k"], want) {
+		t.Errorf("a move takes the records along: %v, %v", pairs, common)
+	}
 	o.Upstream = "ad, s1"
 	if got := o.people("ad", "bob.brown"); !slices.Equal(got, []string{"bob.brown (ad)", "bob.brown (ad, s1)"}) {
 		t.Errorf("the people: %v", got)
+	}
+}
+
+// TestAwayCase_Tells (N127): when the owner is only taken for somebody else,
+// a block under the key goes on holding.
+func TestAwayCase_Tells(t *testing.T) {
+	const other = "uid=bob,dc=example,dc=net"
+	for _, c := range []struct {
+		name        string
+		up          string
+		unsure      bool
+		entry, hers string
+		dn          string
+		want        bool
+	}{
+		{name: "another directory", up: "two", dn: other, want: true},
+		{name: "another directory, the same DN", up: "two", dn: bobEntry},
+		{name: "another directory of the name", up: "ad", dn: other, want: true},
+		{name: "perhaps the same directory", up: "ad", unsure: true, dn: other},
+		{name: "perhaps the same directory, one entry has no name", up: "ad", unsure: true, entry: "e1", dn: other},
+		{name: "perhaps the same directory, another entry", up: "ad", unsure: true, entry: "e1", hers: "e2", dn: other, want: true},
+		{name: "nobody knows whose", dn: other},
+	} {
+		a := awayCase{unsure: c.unsure, owner: keyOwner{Upstream: c.up, Entry: c.entry, DN: dirstate.AccountKey("", bobEntry)},
+			keeper: ownedKey{upstream: "ad", acct: dirstate.Account{DN: c.dn, Entry: c.hers}}}
+		if got := a.tells(); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
 	}
 }
 

@@ -10,7 +10,7 @@ import (
 
 func ownerView(complete bool, recorded bool, owners map[string]keyOwner, people ...ownedKey) *keyView {
 	w := &keyView{complete: complete, owners: owners, recorded: map[string]bool{"k": recorded},
-		st: &sharedState{several: true, generic: map[string]bool{"ad": true, "two": true}, same: map[[2]string]bool{}}}
+		st: stateOf(nil, map[string]string{"ad": "s1", "two": "s2"})}
 	for _, p := range people {
 		w.hs = append(w.hs, keyHolder{upstream: p.upstream, get: func(key string) (dirstate.Account, bool) { return p.acct, key == "k" }})
 	}
@@ -25,6 +25,7 @@ func TestKeyOwner_Judge(t *testing.T) {
 	bob := ownedKey{upstream: "ad", acct: dirstate.Account{DN: bobEntry, SAM: "bob.brown"}}
 	petro := ownedKey{upstream: "two", acct: dirstate.Account{DN: "uid=petro,dc=example,dc=net", SAM: "petro.new"}}
 	bobs, petros := ownerOf(&bob), ownerOf(&petro)
+	bobs.Dir, petros.Dir = 1, 2
 	both := &keyShare{Upstreams: [2]string{"ad", "two"}, Names: []string{"bob.brown", "petro.new"}, Since: now.Add(-time.Hour)}
 	with := func(o keyOwner, change func(o *keyOwner)) keyOwner { change(&o); return o }
 	shared := with(bobs, func(o *keyOwner) { o.Shared = both })
@@ -91,7 +92,9 @@ func TestKeyOwner_Judge(t *testing.T) {
 func TestKeyOwner_Marks(t *testing.T) {
 	bob := ownedKey{upstream: "ad", acct: dirstate.Account{DN: bobEntry, SAM: "bob.brown", Entry: "e1"}}
 	petro := ownedKey{upstream: "two", acct: dirstate.Account{DN: "uid=petro,dc=example,dc=net", SAM: "petro.new", Entry: "e2"}}
-	bobs := map[string]keyOwner{"k": ownerOf(&bob)}
+	note := ownerOf(&bob)
+	note.Dir = 1
+	bobs := map[string]keyOwner{"k": note}
 	shared := map[string]keyOwner{"k": {Shared: &keyShare{Upstreams: [2]string{"ad", "two"}}}}
 	for _, c := range []struct {
 		name       string
@@ -135,6 +138,7 @@ func TestKeyOwner_AnotherDirectory(t *testing.T) {
 		{"a copy of the entry in another directory", in("ad"), "new", dirstate.Account{DN: other, Entry: "e1"}, false},
 		{"another name of the same server", in("ad"), "alias", dirstate.Account{DN: bobEntry}, false},
 		{"another entry there", in("ad"), "alias", dirstate.Account{DN: other}, true},
+		{"the entry is made anew, seen under another name of the server", in("ad"), "alias", dirstate.Account{DN: bobEntry, Entry: "e2"}, false},
 		{"renamed", &was, "new", dirstate.Account{DN: bobEntry, SAM: "bob.brown", Entry: "e1"}, false},
 		{"another entry with the login", &was, "new", dirstate.Account{DN: other, SAM: "Bob.Brown", Entry: "e2"}, true},
 		{"without entry names, the same login", &was, "new", dirstate.Account{DN: other, SAM: "Bob.Brown"}, false},

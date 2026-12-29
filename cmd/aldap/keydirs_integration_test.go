@@ -81,6 +81,7 @@ func TestSharedKey_NameTaken(t *testing.T) {
 				d.number(t, bobKeyValue)
 			}
 			d.refused(t)
+			d.toldOf(t, "bob.brown (ad), bob.brown (ad, "+strings.TrimPrefix(d.dc.URL(), "ldap://")+")")
 		})
 	}
 }
@@ -157,20 +158,39 @@ func TestSharedKey_NamesChanged(t *testing.T) {
 	}
 }
 
-// asBefore writes the notes in the form of a former version: without the
-// list of the directories, and with the directories beside or without.
-func (d *twoDirs) asBefore(t *testing.T, beside bool) {
+// formerNotes is the form of the notes of a former version: with the
+// directories beside (0.118.1 to 0.119.2) or without. The note of bob.brown
+// gets the DN dn when the entry got another one since then; only is the
+// directory whose people were noted ("": all). With list the list of the
+// directories stays: the former version ran after this one.
+type formerNotes struct {
+	beside, list bool
+	dn, only     string
+}
+
+// asBefore writes the notes in the form of a former version.
+func (r *running) asBefore(t *testing.T, f formerNotes) {
 	t.Helper()
-	v := d.d.state.vault
+	v := r.d.state.vault
 	v.shared.mu.Lock()
 	defer v.shared.mu.Unlock()
-	puts := map[string][]byte{}
+	puts, drops := map[string][]byte{}, []string(nil)
+	if !f.list {
+		drops = append(drops, dirsKey)
+	}
 	for key, o := range v.shared.owners {
 		if o.Dir == 0 {
 			t.Errorf("a note without its directory: %+v", o)
 		}
+		if f.only != "" && o.Upstream != f.only {
+			drops = append(drops, ownerPrefix+key)
+			continue
+		}
 		o.Dir = 0
-		if beside {
+		if f.dn != "" && o.Name == "bob.brown" && o.Upstream == "ad" {
+			o.DN = dirstate.AccountKey("", f.dn)
+		}
+		if f.beside {
 			o.Beside = []string{map[string]string{"ad": "two", "two": "ad"}[o.Upstream]}
 		}
 		raw, err := json.Marshal(o)
@@ -182,7 +202,7 @@ func (d *twoDirs) asBefore(t *testing.T, beside bool) {
 	if _, ok := puts[ownerPrefix+dirstate.IDKey(bobKeyValue)]; !ok {
 		t.Fatal("no note of bob.brown")
 	}
-	if err := v.st.Update(store.BucketSettings, puts, []string{dirsKey}); err != nil {
+	if err := v.st.Update(store.BucketSettings, puts, drops); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -204,7 +224,11 @@ func TestSharedKey_FormerNotes(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := oneLogin(t, false)
-			d.asBefore(t, c.beside)
+			f := formerNotes{beside: c.beside}
+			if !c.removed {
+				f.dn = bobMoved
+			}
+			d.asBefore(t, f)
 			change := func(s string) string { return s }
 			if c.removed {
 				change = withoutFirst(t)
@@ -232,9 +256,9 @@ func TestSharedKey_FormerNotes(t *testing.T) {
 }
 
 // TestSharedKey_FormerNoteBlock (N127): the note is of a former version, the
-// other directory left with the update, and the blocked person got another DN
-// after the note. Nobody can tell whose the records are: they go to nobody,
-// and the block holds.
+// other directory left with the update, another setting changed too, and the
+// blocked person got another DN after the note. Nobody can tell whose the
+// records are: they go to nobody, and the block holds.
 func TestSharedKey_FormerNoteBlock(t *testing.T) {
 	d := oneLogin(t, false)
 	v := d.d.state.vault
@@ -244,24 +268,79 @@ func TestSharedKey_FormerNoteBlock(t *testing.T) {
 	}
 	d.renameBob(t, bobMoved)
 	d.syncProfile(t, "app")
-	d.asBefore(t, true)
-	raw, err := json.Marshal(keyOwner{Upstream: "ad", DN: dirstate.AccountKey("", bobDN), Name: "bob.brown", Beside: []string{"two"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := v.st.Put(store.BucketSettings, ownerPrefix+key, raw); err != nil {
-		t.Fatal(err)
-	}
+	d.asBefore(t, formerNotes{beside: true, dn: bobDN})
 	t.Setenv("ALDAP_PROFILE_PLAIN_UPSTREAM", "ad")
 	unsetenv(t, "ALDAP_UPSTREAM_TWO_KIND")
 	d.changed(t, func(s string) string {
 		i, j := strings.Index(s, "[upstream.two]"), strings.Index(s, "[profile.plain.cache]")
-		return s[:i] + s[j:]
+		return strings.ReplaceAll(s[:i]+s[j:], `sync_interval = "1h"`, `sync_interval = "2h"`)
 	})
 	waitFor(t, func() bool { return copySynced(d.controller(), "app") })
 	eventually(t, "the password leaves the key", func() bool { return len(d.recordAlerts()) > 0 })
 	d.syncProfile(t, "app")
 	if bob := d.copied(t, "app", "bob.brown"); !d.d.state.vault.blocks.BlockedAccount(&bob) {
 		t.Errorf("the block does not hold: %+v", bob)
+	}
+}
+
+// TestSharedKey_NoNotes: the store is of a version before 0.115.0, without
+// notes; the block tells whose the records are. Nothing changed but the DN of
+// the person since the block: the records stay.
+func TestSharedKey_NoNotes(t *testing.T) {
+	d := oneLogin(t, false)
+	v := d.d.state.vault
+	key := dirstate.IDKey(bobKeyValue)
+	if err := v.blocks.Set(dirstate.Block{Key: key, Account: "bob.brown", DN: bobMoved, Upstream: "ad", Reason: "left"}); err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		v.shared.mu.Lock()
+		defer v.shared.mu.Unlock()
+		drops := make([]string, 1, len(v.shared.owners)+1)
+		drops[0] = dirsKey
+		for key := range v.shared.owners {
+			drops = append(drops, ownerPrefix+key)
+		}
+		if err := v.st.Update(store.BucketSettings, nil, drops); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	d.changed(t, func(s string) string { return s })
+	waitFor(t, func() bool { return copySynced(d.controller(), "app") })
+	d.sync(t)
+	v = d.d.state.vault
+	if bob := d.copied(t, "app", "bob.brown"); !v.blocks.BlockedAccount(&bob) {
+		t.Errorf("the block does not hold: %+v", bob)
+	}
+	if err := v.blocks.Remove(key, "", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.userBind(t, "bob.brown", bobsOwn); err != nil {
+		t.Errorf("bob.brown after the update: %v", err)
+	}
+	if told := d.recordAlerts(); len(told) != 0 {
+		t.Errorf("alerts: %+v", told)
+	}
+}
+
+// TestSharedKey_NameTaken_Block (N127): the block of the owner stays a block
+// of that person when another directory gets the name: it does not become one
+// of the person who has the DN there, and the one who has the key is free.
+func TestSharedKey_NameTaken_Block(t *testing.T) {
+	d := oneLogin(t, false)
+	if err := d.d.state.vault.blocks.Set(dirstate.Block{Key: dirstate.IDKey(bobKeyValue), Account: "bob.brown", DN: bobDN, Upstream: "ad", Reason: "left"}); err != nil {
+		t.Fatal(err)
+	}
+	first, second := withoutFirst(t), secondAs(t, "ad")
+	d.changed(t, func(s string) string { return second(first(s)) })
+	d.number(t, bobKeyValue)
+	d.aside(t)
+	d.syncProfile(t, "plain")
+	v := d.d.state.vault
+	if list, err := v.blocks.List(); err != nil || len(list) != 1 || list[0].Account != "bob.brown" {
+		t.Errorf("blocks: %+v, %v", list, err)
+	}
+	if hers := d.copied(t, "plain", "bob.brown"); hers.DN != petroDN || v.blocks.BlockedAccount(&hers) {
+		t.Errorf("the person of the other directory is blocked: %+v", hers)
 	}
 }

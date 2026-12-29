@@ -10,12 +10,17 @@ package main
 // both; whoever cannot be told from another directory is another one.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"aldap/internal/config"
+	"aldap/internal/dirstate"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/store"
 )
@@ -36,6 +41,9 @@ type keyDir struct {
 	dirPlace
 	// Gone: it is not in the configuration in force.
 	Gone bool `json:"gone,omitempty"`
+	// Maybe are the directories that one known by its name only may be
+	// (adopt).
+	Maybe []int `json:"maybe,omitempty"`
 }
 
 func placeOf(u *config.Upstream) dirPlace {
@@ -51,7 +59,7 @@ func (p *dirPlace) equal(o *dirPlace) bool {
 }
 
 func (d *keyDir) equal(o *keyDir) bool {
-	return d.ID == o.ID && d.Name == o.Name && d.Gone == o.Gone && d.dirPlace.equal(&o.dirPlace)
+	return d.ID == o.ID && d.Name == o.Name && d.Gone == o.Gone && d.dirPlace.equal(&o.dirPlace) && slices.Equal(d.Maybe, o.Maybe)
 }
 
 // near reports that both name a server in common: one DN is one entry there.
@@ -88,26 +96,27 @@ type follower struct {
 // the same place, whatever its name. With another place it is the one of its
 // name only when that one was in the configuration until now, no other
 // directory left the configuration in the same step, and none of the others
-// is or was at that place; otherwise it is a new one.
-func followDirs(was []keyDir, now map[string]dirPlace) []keyDir {
+// is or was at that place; otherwise it is a new one. last says that was is
+// of the last configuration the core ran with; without that no name counts.
+func followDirs(was []keyDir, now map[string]dirPlace, last bool) []keyDir {
 	f := &follower{was: was, next: append([]keyDir{}, was...), now: now, taken: make([]bool, len(was)), found: map[string]bool{}}
 	// The same place: under the same name first, then of those in the
 	// configuration until now, then of those that left it, the latest first.
 	f.byPlace(func(d *keyDir, name string) bool { return d.Name == name })
 	f.byPlace(func(d *keyDir, _ string) bool { return !d.Gone })
 	f.byPlace(func(*keyDir, string) bool { return true })
-	if !f.left() {
+	if last && !f.left() {
 		f.byName()
 	}
-	last := 0
+	id := 0
 	for i := range was {
 		f.next[i].Gone = !f.taken[i]
-		last = max(last, was[i].ID)
+		id = max(id, was[i].ID)
 	}
 	for _, name := range sortedKeys(now) {
 		if !f.found[name] {
-			last++
-			f.next = append(f.next, keyDir{ID: last, Name: name, dirPlace: now[name]})
+			id++
+			f.next = append(f.next, keyDir{ID: id, Name: name, dirPlace: now[name]})
 		}
 	}
 	return f.next
@@ -203,27 +212,209 @@ func (st *sharedState) ownerLabel(o *keyOwner, up string) string {
 	return o.Upstream
 }
 
-// adopt gives the notes of a version before 0.119.3, which have the name of
-// the directory only, its number. While the directories that stood beside it
-// are in the configuration, the name tells it. When one of them is not, it
-// may have that name now, and the directory of the note stays unknown until
-// its person is seen (strangerTo). A version before 0.118.1 did not note
-// what stood beside; the directories that all notes name tell it then.
-func (st *sharedState) adopt(owners map[string]keyOwner) map[string]keyOwner {
-	gone := func(up string) bool { return !st.generic[up] }
-	left := false
+// copySection is an application with a copy: its section and those of the
+// generic directories are what the copy on disk was made for.
+type copySection struct {
+	name string
+	p    *config.Profile
+}
+
+// formerly tells which directories of the configuration had which names in
+// the last one, by the copies on disk that a former version left: a copy is
+// made for the text of the section of its application and of that of the
+// directory. The names are the former ones to try.
+func (st *sharedState) formerly(rs dirstate.ReplicaStore, names map[string]bool) map[string]string {
+	out := map[string]string{}
+	for _, c := range st.sections {
+		rec, err := dirstate.LastReplica(rs, c.name)
+		if err != nil || rec.Fingerprint == "" {
+			continue
+		}
+		for _, name := range sortedKeys(names) {
+			p := *c.p
+			p.Upstream = name
+			for _, up := range sortedKeys(st.upstreams) {
+				if cacheFingerprint(&p, st.upstreams[up]) == rec.Fingerprint && out[name] != name {
+					out[name] = up
+				}
+			}
+		}
+	}
+	return out
+}
+
+// formerNote reports a note of a version before 0.119.3: it has the name of
+// the directory only.
+func formerNote(o *keyOwner) bool { return o.known() && o.Dir == 0 }
+
+// adoption is one run of adopt: was is the list before the configuration of
+// st, now what formerly tells, named the names in the former notes, and
+// taken those that another directory has now.
+type adoption struct {
+	st           *sharedState
+	was          []keyDir
+	now          map[string]string
+	named, taken map[string]bool
+	made         map[string]int
+}
+
+// adopt gives the former notes among owners the number of their directory.
+// What formerly tells is certain. Without it the name counts while all
+// directories that stood beside are there. Otherwise the directory is one
+// that left the configuration and may be one that is there: a person with
+// the same DN and login is taken for the same (strangerTo), nobody else. A
+// version before 0.118.1 did not note what stood beside.
+func (st *sharedState) adopt(was []keyDir, owners map[string]keyOwner, formerly func(names map[string]bool) map[string]string) map[string]keyOwner {
+	r := &adoption{st: st, was: was, named: map[string]bool{}, taken: map[string]bool{}, made: map[string]int{}}
 	for _, o := range owners {
-		left = left || o.known() && gone(o.Upstream) || slices.ContainsFunc(o.others(), gone)
+		if formerNote(&o) {
+			for _, name := range append(o.others(), o.Upstream) {
+				r.named[name] = true
+			}
+		}
+	}
+	tried := maps.Clone(r.named)
+	for name := range st.generic {
+		tried[name] = true
+	}
+	r.now = formerly(tried)
+	for name, up := range r.now {
+		r.taken[up] = r.taken[up] || name != up
 	}
 	out := make(map[string]keyOwner, len(owners))
-	for key, o := range owners {
-		if o.known() && !slices.ContainsFunc(o.others(), gone) && (len(o.Beside) > 0 || !left) {
-			o.Dir = st.dirID(o.Upstream)
+	for _, key := range sortedKeys(owners) {
+		o := owners[key]
+		if formerNote(&o) {
+			beside := o.others()
+			o.Dir = r.dirOf(o.Upstream, len(beside) > 0 && !slices.ContainsFunc(beside, func(name string) bool { return !r.here(name) }))
 		}
 		o.Beside = nil
 		out[key] = o
 	}
 	return out
+}
+
+// here reports that the directory of a former name is in the configuration.
+func (r *adoption) here(name string) bool {
+	return r.now[name] != "" || r.st.generic[name] && !r.taken[name]
+}
+
+// dirOf is the number of the directory of a former name; sure says that the
+// name tells it.
+func (r *adoption) dirOf(name string, sure bool) int {
+	i := slices.IndexFunc(r.was, func(d keyDir) bool { return d.Name == name && !d.Gone })
+	switch id := r.st.dirID(name); {
+	case i >= 0 && id == r.was[i].ID:
+		return id
+	case i >= 0:
+		return r.leave(name, nil)
+	case r.now[name] != "":
+		return r.st.dirID(r.now[name])
+	case sure && r.here(name):
+		return id
+	}
+	var maybe []int
+	for _, up := range sortedKeys(r.st.generic) {
+		if !r.taken[up] && (up == name || !r.st.generic[name] && !r.named[up]) {
+			maybe = append(maybe, r.st.dirID(up))
+		}
+	}
+	return r.leave(name, maybe)
+}
+
+// leave adds a directory of a former name that is not in the configuration.
+func (r *adoption) leave(name string, maybe []int) int {
+	if id := r.made[name]; id != 0 {
+		return id
+	}
+	id := 1
+	for i := range r.st.dirs {
+		id = max(id, r.st.dirs[i].ID+1)
+	}
+	r.st.dirs = append(r.st.dirs, keyDir{ID: id, Name: name, Gone: true, Maybe: maybe})
+	r.made[name] = id
+	return id
+}
+
+// dirsMark names the marks of the store for the directories the core ran
+// with while the store was locked.
+const dirsMark = "dirs/"
+
+// markOf is the mark for directories by their names.
+func (s *sharedKeys) markOf(places map[string]dirPlace) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%q", s.v.st.ID())
+	for _, name := range sortedKeys(places) {
+		fmt.Fprintf(h, "%q%q%q", name, places[name].Servers, places[name].Base)
+	}
+	return dirsMark + hex.EncodeToString(h.Sum(nil))
+}
+
+// ranLocked marks that the core runs with the directories of st while the
+// store is locked: the list does not get to know them.
+func (s *sharedKeys) ranLocked(st *sharedState) {
+	if s.marked == st {
+		return
+	}
+	if err := s.v.st.Mark(s.markOf(st.places)); err != nil {
+		s.v.logger().Warn("the directories in the configuration are not noted while the store is locked", "err", err)
+		return
+	}
+	s.marked = st
+}
+
+// lastRun reports that the list is of the last configuration the core ran
+// with before the one of st: the marks tell no other one.
+func (s *sharedKeys) lastRun(st *sharedState) bool {
+	noted := map[string]dirPlace{}
+	for i := range s.dirs {
+		if d := &s.dirs[i]; !d.Gone {
+			noted[d.Name] = d.dirPlace
+		}
+	}
+	known := []string{s.markOf(noted), s.markOf(st.places)}
+	return !slices.ContainsFunc(s.ran, func(mark string) bool { return !slices.Contains(known, mark) })
+}
+
+// noted removes the marks once the list is written.
+func (s *sharedKeys) noted() {
+	if len(s.ran) == 0 {
+		return
+	}
+	if err := s.v.st.Unmark(s.ran); err != nil {
+		s.v.logger().Warn("the marks of the directories stay in the store", "err", err)
+		return
+	}
+	s.ran = nil
+}
+
+// follow brings the view w up to date with the directories of its
+// configuration. The records without a note are of a version before 0.115.0
+// when there is no list yet: what the store tells of their people is noted
+// as long as the copies on disk tell the directories.
+func (s *sharedKeys) follow(w *keyView) {
+	st := *w.st
+	owners := w.owners
+	if s.dirs == nil {
+		owners = maps.Clone(owners)
+		left := s.leavers(&sharedState{})
+		for key := range w.recorded {
+			if _, noted := owners[key]; !noted {
+				if o, ok := left(key); ok {
+					owners[key] = o
+				}
+			}
+		}
+	}
+	former := false
+	for _, o := range owners {
+		former = former || formerNote(&o)
+	}
+	st.dirs = followDirs(s.dirs, st.places, !former && s.lastRun(&st))
+	if former {
+		owners = st.adopt(s.dirs, owners, func(names map[string]bool) map[string]string { return st.formerly(s.v.st, names) })
+	}
+	w.st, w.owners = &st, owners
 }
 
 // inUse are the directories of the configuration and those that a note names.
