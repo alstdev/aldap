@@ -37,6 +37,7 @@ read_by_code=(
   'docs/events.schema.json ./internal/privacy  TestAutomated_EveryRefusal'
   'docs/events.schema.json ./internal/signin   TestRefusals_(EveryReasonHasAClass|LeaveRoomForWrongPasswords)'
   'docs/limitations.md     ./cmd/aldap         TestStage38d_AcceptedDeviations'
+  'docs/limitations.md     ./internal/signin   TestGrowth_YearInTheDocument'
   'docs/openapi.yaml       ./internal/api      Test(OpenAPI.*|TrustedSystemDoc)'
   'docs/parity.md          ./cmd/aldapctl      TestParityMatrix(_Fixtures)?'
   'docs/podman.md          ./cmd/aldap         Test(SocketDir_Mounts|Stage38b_UnitLimits|Stage38f_StopTimeFits)'

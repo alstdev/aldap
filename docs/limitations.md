@@ -147,9 +147,13 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   most 2 KiB for each event of that number, so with longer ones it reaches less far back.
 - **The store keeps a bounded number of events an hour:** anyone who reaches an address of the server
   can be refused as often as they like. Above the bound of its class (`docs/vault.md`, «Sign-in
-  history») an event is only counted; the receivers of events still get each of them. A refusal takes at
-  most about 2 KiB on the disk, so refusals that go on without a pause for the whole term of 365 days fill
-  at most about 84 GiB, and from one address about 17 GiB.
+  history») an event is only counted; the receivers of events still get each of them. Somebody without an
+  account can cause at most 60 000 records an hour in all classes together: the refusals, the wrong
+  passwords, the locks and the kinds that tell of an attack. With the default limits of an application a
+  record takes at most about 2.6 KiB on the disk, one of a search about 38 KiB. An attack that fills every
+  class for the whole term of 365 days takes at most about 1.6 TiB, about 4.5 GiB a day. The event
+  `disk_low` tells in time (`server.disk_free_warn_percent`); `privacy.signin_history_days` shortens the
+  term.
 - **The list of users of the panel holds the accounts of the directory copies** (`cache.mode =
   "replica"`): an account outside every copy is not listed and can be blocked by name only while
   the directory answers.
