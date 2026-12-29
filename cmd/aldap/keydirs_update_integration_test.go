@@ -134,6 +134,29 @@ func TestSharedKey_RenamedWithUpdate(t *testing.T) {
 	}
 }
 
+// TestSharedKey_RenamedAfterUpdate: the core is updated without any other
+// change, and the directory gets another name at the start after that. The
+// first start noted which directory the notes are of.
+func TestSharedKey_RenamedAfterUpdate(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		notes formerNotes
+	}{
+		{"0.118.0", formerNotes{}},
+		{"0.118.0, no note names the other one", formerNotes{only: "ad"}},
+		{"0.119.2", formerNotes{beside: true}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := oneLogin(t, false)
+			d.asBefore(t, c.notes)
+			d.changed(t, func(s string) string { return s })
+			d.keeps(t)
+			d.changed(t, firstAsCorp(t))
+			d.keeps(t)
+		})
+	}
+}
+
 // TestSharedKey_OneRenamedWithUpdate: the same with one directory only.
 func TestSharedKey_OneRenamedWithUpdate(t *testing.T) {
 	genericEnv(t)

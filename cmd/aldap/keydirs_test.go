@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
@@ -115,6 +117,185 @@ func TestFollowDirs(t *testing.T) {
 	}
 }
 
+// TestPlaceOf: how the addresses and base_dn are written does not make
+// another directory; another root does.
+func TestPlaceOf(t *testing.T) {
+	place := func(base string, servers ...string) dirPlace {
+		return placeOf(&config.Upstream{Servers: servers, BaseDN: base})
+	}
+	was := place("ou=People,dc=example,dc=net", "ldap://dc1.example.org", "ldap://dc2.example.org")
+	for _, c := range []struct {
+		name string
+		now  dirPlace
+		want bool
+	}{
+		{"the same", place("ou=People,dc=example,dc=net", "ldap://dc1.example.org", "ldap://dc2.example.org"), true},
+		{"base_dn with other letters and spaces", place("OU=people, DC=Example, DC=net", "ldap://dc1.example.org"), true},
+		{"the servers in another order", place("ou=People,dc=example,dc=net", "ldap://DC2.example.org", "ldap://dc1.example.org"), true},
+		{"the port of TLS", place("ou=People,dc=example,dc=net", "ldaps://dc1.example.org:636"), true},
+		{"another root", place("dc=example,dc=net", "ldap://dc1.example.org"), false},
+		{"another server", place("ou=People,dc=example,dc=net", "ldap://dc3.example.org"), false},
+	} {
+		if got := was.same(&c.now); got != c.want {
+			t.Errorf("%s: one directory: %v, want %v (%+v, %+v)", c.name, got, c.want, was, c.now)
+		}
+	}
+	if again := place("ou=People,dc=example,dc=net", "ldap://dc2.example.org", "ldap://dc1.example.org"); !was.equal(&again) {
+		t.Errorf("the order of the servers makes another place: %+v, %+v", was, again)
+	}
+}
+
+// TestKeyDir_Equal: whatever changes in an entry of the list is written.
+func TestKeyDir_Equal(t *testing.T) {
+	was := listOf(nil, map[string]string{"ad": "s1"})[0]
+	for name, change := range map[string]func(d *keyDir){
+		"number":  func(d *keyDir) { d.ID = 2 },
+		"name":    func(d *keyDir) { d.Name = "corp" },
+		"gone":    func(d *keyDir) { d.Gone = true },
+		"servers": func(d *keyDir) { d.Servers = []string{"s2"} },
+		"root":    func(d *keyDir) { d.Base = "dc=corp" },
+		"maybe":   func(d *keyDir) { d.Maybe = []int{2} },
+	} {
+		now := was
+		if !now.equal(&was) {
+			t.Fatal("the same entry is another one")
+		}
+		if change(&now); now.equal(&was) {
+			t.Errorf("another %s is not written", name)
+		}
+	}
+}
+
+// TestSharedKeys_LastRun: the core ran with the directories of the list
+// while the store was locked. An entry of a directory that is gone, under
+// the name of one that is there, does not make it another configuration.
+func TestSharedKeys_LastRun(t *testing.T) {
+	st, err := store.Open(newStoreKeys(t).dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	s := &sharedKeys{v: &vaultState{st: st, log: slog.New(slog.DiscardHandler)}}
+	first := map[string]string{"ad": "s1", "two": "s2"}
+	s.dirs = listOf(listOf(listOf(nil, map[string]string{"ad": "s3"}), map[string]string{"two": "s2"}), first)
+	// The entry that is gone comes last, as it does when its directory was
+	// there after the other one.
+	slices.Reverse(s.dirs)
+	next := stateOf(nil, map[string]string{"ad": "s4", "two": "s2"})
+	for _, c := range []struct {
+		name string
+		ran  map[string]string
+		want bool
+	}{
+		{"with those of the list", first, true},
+		{"with others", map[string]string{"ad": "s3", "two": "s2"}, false},
+	} {
+		s.marked = nil
+		s.ranLocked(stateOf(nil, c.ran))
+		if s.ran, err = st.Marks(dirsMark); err != nil || len(s.ran) != 1 {
+			t.Fatalf("%s: the marks %v, %v", c.name, s.ran, err)
+		}
+		if got := s.lastRun(next); got != c.want {
+			t.Errorf("%s: the last run: %v, want %v", c.name, got, c.want)
+		}
+		if s.noted(); s.ran != nil {
+			t.Errorf("%s: the marks stay", c.name)
+		}
+	}
+}
+
+// TestSharedKeys_Follow: a block tells whose the records are only when no
+// version has written the list of the directories, and only of a key without
+// a note.
+func TestSharedKeys_Follow(t *testing.T) {
+	k, key := newStoreKeys(t), dirstate.IDKey("7")
+	st, err := store.Open(k.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	h1, _ := store.ParseHalf(k.text1)
+	h2, _ := store.ParseHalf(k.text2)
+	if err := st.Unlock(h1, h2); err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.DiscardHandler)
+	blocks := dirstate.New(st, dirstate.Options{Logger: log})
+	if err := blocks.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := blocks.Set(dirstate.Block{Key: key, Account: "bob.brown", DN: bobEntry, Upstream: "two", Reason: "left"}); err != nil {
+		t.Fatal(err)
+	}
+	v := &vaultState{st: st, blocks: blocks, log: log, now: time.Now}
+	list := listOf(nil, map[string]string{"ad": "s1", "two": "s2"})
+	moved := map[string]string{"ad": "s4", "two": "s2"} // ad has another address
+	look := func(dirs []keyDir, owners map[string]keyOwner, now map[string]string) *keyView {
+		w := &keyView{st: stateOf(nil, now), owners: owners, recorded: map[string]bool{key: true}}
+		(&sharedKeys{v: v, dirs: dirs}).follow(w)
+		return w
+	}
+	none := map[string]keyOwner{} // as loadOwners reads it
+	if o := look(nil, none, map[string]string{"ad": "s1", "two": "s2"}).owners[key]; o.Upstream != "two" || o.Dir == 0 {
+		t.Errorf("the block does not tell whose the records are: %+v", o)
+	}
+	note := keyOwner{Upstream: "ad", DN: dirstate.AccountKey("", bobEntry), Name: "bob.brown", Beside: []string{"two"}}
+	if o := look(nil, map[string]keyOwner{key: note}, map[string]string{"ad": "s1", "two": "s2"}).owners[key]; o.Upstream != "ad" {
+		t.Errorf("the block counts more than the note: %+v", o)
+	}
+	if w := look(list, none, moved); len(w.owners) != 0 || w.st.dirID("ad") != 1 {
+		t.Errorf("with the list there the block makes a former note: %+v, %+v", w.owners, w.st.dirs)
+	}
+	if o, ok := (&sharedKeys{v: v}).leavers(stateOf(list, moved))(key); !ok || o.Dir != 2 {
+		t.Errorf("the block tells no number of the directory: %+v", o)
+	}
+
+	// The list is written without directories too, and one that does not
+	// read leaves the records to nobody.
+	s := &sharedKeys{v: v}
+	s.loadOwners()
+	if err := s.saveOwners(nil, []keyDir{}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := st.Get(store.BucketSettings, dirsKey); err != nil || string(raw) != "[]" {
+		t.Errorf("the empty list: %q, %v", raw, err)
+	}
+	if err := st.Put(store.BucketSettings, dirsKey, []byte("{")); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Put(store.BucketPasswords, key, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	s = &sharedKeys{v: v}
+	s.loadOwners()
+	if w, due := s.look(stateOf(nil, map[string]string{"ad": "s1", "two": "s2"})); w.complete || len(w.owners) != 0 || len(due) != 0 || !w.recorded[key] {
+		t.Errorf("the list does not read, but somebody owns the records: %+v, %+v (records %v)", w.owners, due, w.recorded)
+	}
+}
+
+// TestStrangerTo_NotKnown: what is not known makes nobody the owner.
+func TestStrangerTo_NotKnown(t *testing.T) {
+	was := listOf(nil, map[string]string{"ad": "s1"})
+	st := stateOf(was, map[string]string{"corp": "s1"})
+	bob := dirstate.Account{DN: bobEntry, SAM: "bob.brown"}
+	moved := dirstate.Account{DN: "uid=bob,dc=example,dc=net", SAM: "bob.brown"}
+	dn := dirstate.AccountKey("", bobEntry)
+	for _, c := range []struct {
+		name string
+		o    keyOwner
+		a    dirstate.Account
+		want bool
+	}{
+		{"no login noted, another DN", keyOwner{Upstream: "ad", Dir: 1, DN: dn}, moved, true},
+		{"no login noted, the same DN", keyOwner{Upstream: "ad", Dir: 1, DN: dn}, bob, false},
+		{"the directory is not known", keyOwner{Upstream: "ad", DN: dn, Name: "bob.brown"}, bob, true},
+	} {
+		if got := st.strangerTo(&c.o, "corp", &c.a); got != c.want {
+			t.Errorf("%s: a stranger: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // TestKeyOwner_OneServer (N127): two trees of one server; the directory of
 // the owner is removed. One DN is one entry of the server, one login is not.
 func TestKeyOwner_OneServer(t *testing.T) {
@@ -178,6 +359,7 @@ func TestKeyOwner_Adopt(t *testing.T) {
 		{name: "the third one of that step", o: note("ad", "two"), now: conf{"ad": "s2", "two": "s3"}, was: conf{"two": "ad"}, up: "two", not: []dirstate.Account{bob, moved}},
 		{name: "renamed", o: note("ad", "two"), now: conf{"corp": "s1", "two": "s2"}, was: conf{"ad": "corp"}, up: "corp", owner: []dirstate.Account{bob, moved}, not: []dirstate.Account{{DN: moved.DN, SAM: "petro"}}},
 		{name: "renamed, the person of two", o: note("ad", "two"), now: conf{"corp": "s1", "two": "s2"}, was: conf{"ad": "corp"}, up: "two", not: []dirstate.Account{bob}},
+		{name: "the other one was renamed", o: note("two", "ad"), now: conf{"corp": "s1", "two": "s2"}, was: conf{"ad": "corp"}, up: "two", owner: []dirstate.Account{bob, moved}},
 		{name: "perhaps renamed", o: note("ad", "two"), now: conf{"corp": "s1", "two": "s2"}, up: "corp", owner: []dirstate.Account{bob}, not: []dirstate.Account{moved, login}},
 		{name: "perhaps renamed, the person of two", o: note("ad", "two"), now: conf{"corp": "s1", "two": "s2"}, up: "two", not: []dirstate.Account{bob}},
 		{name: "perhaps renamed, but the other one was", o: note("ad", "two"), now: conf{"corp": "s2"}, was: conf{"two": "corp"}, up: "corp", not: []dirstate.Account{bob, moved}},
@@ -230,7 +412,8 @@ func TestKeyOwner_Adopt(t *testing.T) {
 // TestKeyOwner_AdoptAgain (N127): a former version ran after this one and
 // left the list. A name counts only for the directory the list has under it.
 func TestKeyOwner_AdoptAgain(t *testing.T) {
-	was := listOf(nil, map[string]string{"ad": "s1", "two": "s2"})
+	// Another directory of the name ad was there before.
+	was := listOf(listOf(listOf(nil, map[string]string{"ad": "s9"}), map[string]string{"two": "s2"}), map[string]string{"ad": "s1", "two": "s2"})
 	bob := dirstate.Account{DN: bobEntry, SAM: "bob.brown"}
 	for _, c := range []struct {
 		name string
@@ -333,6 +516,12 @@ func TestKeyOwner_Label(t *testing.T) {
 		if got := stateOf(was, c.now).ownerLabel(&o, c.up); got != c.want {
 			t.Errorf("%v: %q, want %q", c.now, got, c.want)
 		}
+	}
+	// One of a former note, whose servers nobody knows.
+	st := stateOf(nil, map[string]string{"ad": "s2"})
+	st.dirs = append(st.dirs, keyDir{ID: 2, Name: "ad", Gone: true})
+	if got := st.ownerLabel(&keyOwner{Upstream: "ad", Dir: 2}, "ad"); got != "ad" {
+		t.Errorf("without servers: %q", got)
 	}
 	// The alerts name both: that of a key in common, that of a move that
 	// leaves the records, and that of records that left their key.
