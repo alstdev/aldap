@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"weak"
 
 	"aldap/internal/api"
 	"aldap/internal/directory"
@@ -64,12 +65,13 @@ func startStandalone(t *testing.T, path string) *running {
 	return r
 }
 
-// closedStates are the runtime states stopStandalone has closed.
+// closedStates are the runtime states stopStandalone has closed, as weak
+// pointers: the map does not keep them in memory until the last test.
 var closedStates sync.Map
 
 // stopStandalone stops the daemon and closes its store, once.
 func stopStandalone(r *running) {
-	if _, done := closedStates.LoadOrStore(r.d.state, true); done {
+	if _, done := closedStates.LoadOrStore(weak.Make(r.d.state), true); done {
 		return
 	}
 	r.d.stop()

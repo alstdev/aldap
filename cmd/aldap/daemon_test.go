@@ -164,7 +164,9 @@ func startDaemonApp(t *testing.T, extra, appExtra string, opts ...testdir.Option
 	if err := d.start(context.Background()); err != nil {
 		t.Fatalf("start: %v\n%s", err, logs.String())
 	}
-	t.Cleanup(d.stop)
+	// The state too: its bus keeps some 9 MB until it is closed, and the
+	// loops of its store go on.
+	t.Cleanup(func() { d.stop(); d.state.close() })
 	return &running{d: d, dc: dc, logs: logs, ldapsAddr: fmt.Sprintf("127.0.0.1:%d", lp), plainAddr: fmt.Sprintf("127.0.0.1:%d", pp), caDir: caDir, path: path}
 }
 

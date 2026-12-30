@@ -51,7 +51,7 @@ func startDaemonWith(t *testing.T, extra, appExtra string, edit func(body string
 		d.stop()
 		return r, err
 	}
-	t.Cleanup(func() { r.d.stop() })
+	t.Cleanup(func() { r.d.stop(); r.d.state.close() })
 	return r, nil
 }
 
