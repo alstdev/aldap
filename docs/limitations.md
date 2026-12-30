@@ -41,6 +41,18 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   its network leads to, and services of the server itself at that port. The networks of the examples stop no
   packet: a connection fails because other hosts have no route back to the container. The firewall rules of
   the same section close a host with such a route, single UDP packets and the server itself.
+- **The headers that keep search engines and other sites out stop no scanner and no guessing:** those are held by the
+  limits, the locks and 2FA. `X-Robots-Tag` is a request that search engines honor and others need not.
+- **`Permissions-Policy` is read by Chrome and Edge;** Firefox and Safari do not read it. There the pages ask for none
+  of these functions either, and the browser asks the person before it gives a page the camera, the microphone or the
+  position. Bluetooth is not in the header: Chromium does not know the name `bluetooth` and would report an error on
+  every page.
+- **An answer that the HTTP server gives before the code of a web container has none of the headers of
+  `docs/web.md`:** `400` to what is no HTTP request and to HTTP sent to the port of TLS, `417`, `431` and `501`. It
+  carries the name of the refusal and nothing of a page.
+- **A flood from thousands of addresses is not stopped by Insigno.** The limits of connections, sizes and time keep a
+  web container alive, and its log does not grow with the flood, but people may not get through. The network in front
+  of the server stops such a flood: the provider, a firewall or a filtering service.
 - **Client addresses behind Docker's userland proxy** (connections to a published port from the
   host itself) arrive as the bridge gateway; external clients keep their address. Behind proxies
   use PROXY protocol (`docs/proxy-protocol.md`); for Podman see `docs/podman.md`.

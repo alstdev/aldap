@@ -13,11 +13,11 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
-	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"aldap/internal/applog"
 	"aldap/internal/web"
 	"aldap/internal/web/core"
 	"aldap/internal/web/ui"
@@ -255,14 +255,17 @@ type Options struct {
 
 // Handler serves the administrator panel.
 type Handler struct {
-	core    Core
-	log     *slog.Logger
+	core Core
+	log  *slog.Logger
+	// quiet is log for the lines a request without a session can cause
+	// (SPEC §49.4).
+	quiet   *slog.Logger
 	now     func() time.Time
 	version string
 	origin  string
 	render  *ui.Renderer
 	cookies web.Cookies
-	mux     *routeMux
+	mux     *web.Routes
 
 	mu     sync.Mutex
 	info   core.Info
@@ -286,9 +289,9 @@ func New(o Options) (*Handler, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	h := &Handler{core: o.Core, log: o.Logger, now: o.Now, version: shownVersion(o.Version), origin: o.Origin, cookies: web.NewCookies("admin")}
+	h := &Handler{core: o.Core, log: o.Logger, quiet: applog.EveryMinute(o.Logger, o.Now), now: o.Now, version: shownVersion(o.Version), origin: o.Origin, cookies: web.NewCookies("admin")}
 	bundle, err := ui.LoadBundle(func(lang, key string) {
-		h.log.Error("text missing in the catalog", "lang", lang, "key", key)
+		h.quiet.Error("text missing in the catalog", "lang", lang, "key", key)
 	})
 	if err != nil {
 		return nil, err
@@ -297,9 +300,9 @@ func New(o Options) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	h.render = ui.NewRenderer(bundle, pages, o.Logger)
+	h.render = ui.NewRenderer(bundle, pages, h.quiet)
 	h.render.SetClock(o.Now)
-	h.mux = &routeMux{ServeMux: http.NewServeMux()}
+	h.mux = web.NewRoutes()
 	h.mux.Handle("GET "+ui.AssetsPrefix, h.render.Assets())
 	h.mux.HandleFunc("POST "+ui.PrefsPath, h.prefs)
 	h.mux.HandleFunc("GET "+pathSignIn, h.signInPage)
@@ -386,26 +389,8 @@ func New(o Options) (*Handler, error) {
 	return h, nil
 }
 
-// routeMux is a ServeMux that keeps the patterns it registered, so the
-// pages of the console can be compared with the parity matrix
-// (docs/parity.md).
-type routeMux struct {
-	*http.ServeMux
-	patterns []string
-}
-
-func (m *routeMux) Handle(pattern string, handler http.Handler) {
-	m.patterns = append(m.patterns, pattern)
-	m.ServeMux.Handle(pattern, handler)
-}
-
-func (m *routeMux) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {
-	m.patterns = append(m.patterns, pattern)
-	m.ServeMux.HandleFunc(pattern, handler)
-}
-
 // Patterns lists the routes of the console as registered ("GET /users").
-func (h *Handler) Patterns() []string { return slices.Clone(h.mux.patterns) }
+func (h *Handler) Patterns() []string { return h.mux.Patterns() }
 
 // Renderer returns the renderer of the pages (tests).
 func (h *Handler) Renderer() *ui.Renderer { return h.render }
@@ -647,10 +632,10 @@ func (h *Handler) refused(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, core.ErrNotFound):
 		h.Fail(w, r, http.StatusNotFound)
 	case errors.Is(err, core.ErrUnavailable), errors.Is(err, core.ErrBusy):
-		h.log.Warn("the core did not serve a call", "path", r.URL.Path, "err", err)
+		h.quiet.Warn("the core did not serve a call", "path", r.URL.Path, "err", err)
 		h.Fail(w, r, http.StatusServiceUnavailable)
 	default:
-		h.log.Error("call of the core failed", "path", r.URL.Path, "err", err)
+		h.quiet.Error("call of the core failed", "path", r.URL.Path, "err", err)
 		h.Fail(w, r, http.StatusInternalServerError)
 	}
 }

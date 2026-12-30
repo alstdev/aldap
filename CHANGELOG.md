@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.119.4]
+- Every answer of the user page and the console tells search engines to leave it out, keeps pages of other sites from loading its files and turns off the functions of the browser no page needs: the camera, the microphone, the position, payments, USB, the serial port, HID, MIDI and the recording of the screen. Nothing has to be set for the update.
+- A line of the log of a web container that anybody can cause without signing in is written at most once a minute for its text. The next one has the field `suppressed` with the number of lines left out. **A rule of a log collector that counts such lines has to add `suppressed`.**
+
 ## [0.119.3]
 - The store notes the servers and the `base_dn` of each `[[upstream]]` of `kind = "generic"`. **If you want to change such `[[upstream]]`, start the new version once with the directories you have now, and change them after that.** In the same step the core recognizes a directory with another name by the copies of its applications. Where it cannot, because the settings of these applications or of the directory changed too, a person keeps the records only with the same DN and login as before.
 - N127: whose the records under a record key are is told by the server and the `base_dn` of the directory, not by its name in `[[upstream]]`. A directory that gets the name of one that was taken out, in the same step or later, gets none of its records, with the same login too.

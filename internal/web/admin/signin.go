@@ -52,7 +52,7 @@ func (h *Handler) newSignIn(w http.ResponseWriter, r *http.Request, kind string)
 	p.Back = pathSignIn
 	info, err := h.coreInfo(r)
 	if err != nil {
-		h.log.Warn("the core did not say who can sign in", "err", err)
+		h.quiet.Warn("the core did not say who can sign in", "err", err)
 		p.Error = p.T("error.unavailable")
 		return p
 	}
@@ -179,7 +179,7 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 		p.Error = p.T("signin.stopped")
 		h.render.Render(w, http.StatusServiceUnavailable, "signin", p)
 	default:
-		h.log.Warn("sign-in not checked", "err", err)
+		h.quiet.Warn("sign-in not checked", "err", err)
 		p.Error = p.T("error.unavailable")
 		h.render.Render(w, http.StatusServiceUnavailable, "signin", p)
 	}
@@ -202,7 +202,7 @@ func (h *Handler) signOut(w http.ResponseWriter, r *http.Request) {
 	if err := h.core.AdminLogout(r.Context(), who); err != nil && !errors.Is(err, core.ErrSession) {
 		// The browser forgets the session either way; in the core it ends
 		// by its idle time.
-		h.log.Warn("sign-out not confirmed by the core", "err", err)
+		h.quiet.Warn("sign-out not confirmed by the core", "err", err)
 	}
 	h.cookies.ClearSession(w)
 	web.Redirect(w, pathSignIn+"?notice=out")

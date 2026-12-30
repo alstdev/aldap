@@ -495,6 +495,7 @@ func TestCoreInfo_Cached(t *testing.T) {
 func TestNoSecretsInOutput(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
+	e.step = time.Minute
 	e.get(pathSignIn)
 	form := e.cookies[cookieForm]
 	e.post(pathSignIn, signInForm(testUser, "wrong password 1", "654321"))
@@ -521,7 +522,7 @@ func TestNoSecretsInOutput(t *testing.T) {
 	e.core.failWith("held", coreError(500, "internal"))
 	e.core.failWith("logout", core.ErrUnavailable)
 	e.do(http.MethodPost, pathSignOut, url.Values{"csrf": {testCSRF}})
-	logs := e.logs.String()
+	logs := e.wholeLog()
 	if !strings.Contains(logs, "sign-in not checked") || !strings.Contains(logs, "console link not checked") {
 		t.Fatalf("the flows were not logged:\n%s", logs)
 	}

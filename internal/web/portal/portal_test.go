@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"aldap/internal/web"
 	"aldap/internal/web/core"
@@ -188,6 +189,7 @@ func TestCoreInfo_Cached(t *testing.T) {
 func TestNoSecretsInOutput(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
+	e.step = time.Minute
 	e.get(pathSignIn)
 	form := e.cookies[cookieForm]
 	everyAnswer(e)
@@ -207,7 +209,7 @@ func TestNoSecretsInOutput(t *testing.T) {
 			e.core.failWith(call, nil)
 		}
 	}
-	logs := e.logs.String()
+	logs := e.wholeLog()
 	for _, want := range []string{"sign-in not checked", "link not checked", "the core did not describe the user page", "the core did not serve a call"} {
 		if !strings.Contains(logs, want) {
 			t.Fatalf("the flows were not logged (%q):\n%s", want, logs)

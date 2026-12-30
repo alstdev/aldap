@@ -156,7 +156,7 @@ func (h *Handler) signIn(w http.ResponseWriter, r *http.Request) {
 		p.Error = p.T("portal.signin.unavailable")
 		h.render.Render(w, http.StatusServiceUnavailable, "signin", p)
 	default:
-		h.log.Warn("sign-in not checked", "err", err)
+		h.quiet.Warn("sign-in not checked", "err", err)
 		p.Error = p.T("portal.down")
 		h.render.Render(w, http.StatusServiceUnavailable, "signin", p)
 	}
@@ -179,7 +179,7 @@ func (h *Handler) signOut(w http.ResponseWriter, r *http.Request) {
 	if err := h.core.PortalLogout(r.Context(), who); err != nil && !errors.Is(err, core.ErrSession) {
 		// The browser forgets the session either way; in the core it ends
 		// by its idle time.
-		h.log.Warn("sign-out not confirmed by the core", "err", err)
+		h.quiet.Warn("sign-out not confirmed by the core", "err", err)
 	}
 	h.cookies.ClearSession(w)
 	if r.PostForm.Get("then") == "sign-in" {

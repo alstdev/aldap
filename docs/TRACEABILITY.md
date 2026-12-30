@@ -1559,3 +1559,17 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 47.7-1 | Хто не прочитав: перелік, вивантаження з кодом 2FA й записом у журналі дій; ті, хто не входить на сторінку, — числом; вхід у застосунки не залежить (сценарій 608) | `cmd/aldap/privacy.go` (`noticeReaders`); `internal/privacy/unread.go` | `TestStage38h_NoticeUnread`, `TestStage38h_NoticeOutside`, `TestNoticeUnread`, `TestUnread` | виконано (38h-4) |
 | 47.8-1 | Пам'ятка для організації: законний інтерес, власні пристрої, чому не повідомляти Уповноваженого й коли це змінюється, передача за кордон, контакт і друк | `docs/legal.md` | — | виконано (38h-5); ⁉️ частину джерел прочитано лише вебпошуком, це названо в документі |
 | 47.8-2 | Про місце входу зберігається лише країна | — | — | Stage 41; досі не зберігається нічого про місце |
+
+## Stage 38m — заголовки й журнал вебконтейнера (SPEC §49)
+
+| ID | Вимога | Код | Тест | Статус |
+|---|---|---|---|---|
+| 20.3-16 | `X-Robots-Tag`, `Cross-Origin-Resource-Policy`, `Permissions-Policy` на кожній відповіді обох ролей; чинні заголовки й cookie ті самі (сценарій 650) | `internal/web/middleware.go` (`securityHeaders`) | `TestRoutes_Headers` (сторінка користувача, консоль; маршрути — з `Patterns()`), `TestHandler_HeadersOnEveryAnswer`, `TestEveryAnswer_HeadersAndCookies`; `webtest.CheckForbidden` на кожній відповіді в тестах обох ролей | виконано (38m) |
+| 20.3-17 | `/robots.txt` — невідома адреса (сценарій 651) | маршруту немає | `TestRobots` (сторінка користувача, консоль) | виконано (38m) |
+| 20.3-18 | Заголовків `Access-Control-*` немає, зокрема на `OPTIONS` з `Origin` іншого сайту (сценарій 652) | — | `TestRoutes_ForeignSite`, `TestHeaders_OnePlace` | виконано (38m) |
+| 20.3-19 | Відповідь сервера HTTP до коду вебконтейнера має лише назву відмови (сценарій 650) | `net/http` | `TestLibraryAnswers` | виконано (38m) |
+| 49.3-1 | Перелік адрес із послабленим заголовком порожній; адреса поза ним із послабленням — тест падає (сценарій 652) | `internal/web/webtest/headers.go` (`loosened`) | `TestCheckForbidden_Cases` | виконано (38m) |
+| 49.3-2 | Функції браузера вимкнено; консоль браузера мовчить; встановлення застосунку, генератор, показ і копіювання пароля, код із посилання працюють (сценарій 653) | `internal/web/middleware.go` (`permissionsPolicy`) | `make browser`: `TestBrowser_Forbidden` (обидві ролі), `TestBrowser_PasswordTools`, `TestBrowser_Install` | виконано (38m); у CI `make browser` не входить |
+| 49.3-3 | Чужа сторінка — того самого домену чи іншого — не завантажує стиль, скрипт, зображення, не читає відповідей і не вбудовує сторінки (сценарій 654) | `internal/web/middleware.go` | `make browser`: `TestBrowser_ForeignSite` (обидві ролі) | виконано (38m); у CI `make browser` не входить |
+| 49.4-1 | Рядок журналу, який може спричинити запит без сеансу, — раз на хвилину для свого тексту, з `suppressed`; адреси клієнта немає (сценарій 655) | `internal/applog/every.go` (`EveryMinute`); поле `quiet` в `internal/web`, `internal/web/ui`, `internal/web/portal`, `internal/web/admin` | `TestEveryMinute_*`, `TestLog_Flood`, `TestRoutes_LogWithoutSession` (обидві ролі) | виконано (38m) |
+| 49.4-2 | Новий рядок без обмеження тест не проходить (сценарій 655) | — | `TestLog_EveryLine` | виконано (38m) |

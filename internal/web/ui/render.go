@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"aldap/internal/applog"
 	"aldap/internal/web"
 )
 
@@ -116,7 +117,7 @@ func (p *Page) Catalog() *Catalog { return p.cat }
 type Renderer struct {
 	*PageSet
 	bundle *Bundle
-	log    *slog.Logger
+	quiet  *slog.Logger
 	now    func() time.Time
 }
 
@@ -128,12 +129,14 @@ type PageSet struct {
 	hash   string
 }
 
-// NewRenderer returns a renderer of the pages of a container.
-func NewRenderer(bundle *Bundle, pages *PageSet, log *slog.Logger) *Renderer {
-	if log == nil {
-		log = slog.Default()
+// NewRenderer returns a renderer of the pages of a container. quiet is the
+// log of applog.EveryMinute: a page that fails does so for everybody who asks
+// for it.
+func NewRenderer(bundle *Bundle, pages *PageSet, quiet *slog.Logger) *Renderer {
+	if quiet == nil {
+		quiet = applog.EveryMinute(slog.Default(), nil)
 	}
-	return &Renderer{PageSet: pages, bundle: bundle, log: log, now: time.Now}
+	return &Renderer{PageSet: pages, bundle: bundle, quiet: quiet, now: time.Now}
 }
 
 // ParsePages parses the pages of a container. pages holds one file per
@@ -241,13 +244,13 @@ var (
 func (r *Renderer) Render(w http.ResponseWriter, status int, name string, data any) {
 	t, ok := r.pages[name]
 	if !ok {
-		r.log.Error("page not found", "page", name)
+		r.quiet.Error("page not found", "page", name)
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
 	var buf bytes.Buffer
 	if err := t.ExecuteTemplate(&buf, "layout", data); err != nil {
-		r.log.Error("page not rendered", "page", name, "err", err)
+		r.quiet.Error("page not rendered", "page", name, "err", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}

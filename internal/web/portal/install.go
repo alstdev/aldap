@@ -58,7 +58,7 @@ func (h *Handler) manifest(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := json.Marshal(m)
 	if err != nil {
-		h.log.Error("the description of the application not built", "err", err)
+		h.quiet.Error("the description of the application not built", "err", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}

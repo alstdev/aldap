@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"aldap/internal/applog"
 	"aldap/internal/web"
 	"aldap/internal/web/core"
 	"aldap/internal/web/ui"
@@ -161,12 +162,14 @@ type Options struct {
 
 // Handler serves the user page.
 type Handler struct {
-	core    Core
-	log     *slog.Logger
+	core Core
+	// quiet is the log: a request without a session can cause nearly every
+	// line of these pages, and the others need no more (SPEC §49.4).
+	quiet   *slog.Logger
 	now     func() time.Time
 	render  *ui.Renderer
 	cookies web.Cookies
-	mux     *http.ServeMux
+	mux     *web.Routes
 
 	mu     sync.Mutex
 	info   core.PortalInfo
@@ -190,9 +193,9 @@ func New(o Options) (*Handler, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	h := &Handler{core: o.Core, log: o.Logger, now: o.Now, cookies: web.NewCookies("portal")}
+	h := &Handler{core: o.Core, quiet: applog.EveryMinute(o.Logger, o.Now), now: o.Now, cookies: web.NewCookies("portal")}
 	bundle, err := ui.LoadBundle(func(lang, key string) {
-		h.log.Error("text missing in the catalog", "lang", lang, "key", key)
+		h.quiet.Error("text missing in the catalog", "lang", lang, "key", key)
 	})
 	if err != nil {
 		return nil, err
@@ -201,9 +204,9 @@ func New(o Options) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	h.render = ui.NewRenderer(bundle, pages, o.Logger)
+	h.render = ui.NewRenderer(bundle, pages, h.quiet)
 	h.render.SetClock(o.Now)
-	h.mux = http.NewServeMux()
+	h.mux = web.NewRoutes()
 	h.mux.Handle("GET "+ui.AssetsPrefix, h.render.Assets())
 	h.mux.HandleFunc("GET "+pathManifest, h.manifest)
 	h.mux.HandleFunc("POST "+ui.PrefsPath, h.prefs)
@@ -294,6 +297,9 @@ func (p *page) UsernameHint() string {
 	}
 	return p.T(cmp.Or(usernameHints[p.info.UsernameHint], usernameHints[core.HintSupport]))
 }
+
+// Patterns lists the routes of the user page as registered ("GET /password").
+func (h *Handler) Patterns() []string { return h.mux.Patterns() }
 
 // Renderer returns the renderer of the pages (tests).
 func (h *Handler) Renderer() *ui.Renderer { return h.render }
@@ -421,7 +427,7 @@ func (h *Handler) start(w http.ResponseWriter, r *http.Request, titleKey string)
 	p.Sub = p.T("portal.sub.vault")
 	info, err := h.coreInfo(r)
 	if err != nil {
-		h.log.Warn("the core did not describe the user page", "err", err)
+		h.quiet.Warn("the core did not describe the user page", "err", err)
 	} else {
 		p.info, p.ready = info, true
 		p.NamePassword(info.DirectoryPassword)
@@ -591,10 +597,10 @@ func (h *Handler) refused(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, core.ErrNotFound):
 		h.Fail(w, r, http.StatusNotFound)
 	case errors.Is(err, core.ErrUnavailable), errors.Is(err, core.ErrBusy), errors.Is(err, core.ErrStoreLocked):
-		h.log.Warn("the core did not serve a call", "path", r.URL.Path, "err", err)
+		h.quiet.Warn("the core did not serve a call", "path", r.URL.Path, "err", err)
 		h.Fail(w, r, http.StatusServiceUnavailable)
 	default:
-		h.log.Error("call of the core failed", "path", r.URL.Path, "err", err)
+		h.quiet.Error("call of the core failed", "path", r.URL.Path, "err", err)
 		h.Fail(w, r, http.StatusInternalServerError)
 	}
 }

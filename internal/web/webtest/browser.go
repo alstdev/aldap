@@ -125,7 +125,9 @@ type Browser struct {
 	// context is the browser context of the page; empty is the default.
 	context string
 	events  []string
-	msgs    chan []byte
+	// said is what the console of the browser says about the page.
+	said []string
+	msgs chan []byte
 }
 
 // StartBrowser starts Chromium with an empty profile and opens one page.
@@ -210,6 +212,7 @@ func (b *Browser) newPage(context string) string {
 	b.Call("", "Target.attachToTarget", map[string]any{"targetId": target.TargetID, "flatten": true}, &attached)
 	b.Call(attached.SessionID, "Page.enable", nil, nil)
 	b.Call(attached.SessionID, "Runtime.enable", nil, nil)
+	b.Call(attached.SessionID, "Log.enable", nil, nil)
 	return attached.SessionID
 }
 
@@ -303,11 +306,10 @@ func (b *Browser) Call(session, method string, params any, result any) {
 				b.t.Fatalf("%s: the browser closed the pipe", method)
 			}
 			var answer struct {
-				ID        int             `json:"id"`
-				Method    string          `json:"method"`
-				SessionID string          `json:"sessionId"`
-				Result    json.RawMessage `json:"result"`
-				Error     *struct {
+				ID     int             `json:"id"`
+				Method string          `json:"method"`
+				Result json.RawMessage `json:"result"`
+				Error  *struct {
 					Message string `json:"message"`
 				} `json:"error"`
 			}
@@ -315,9 +317,7 @@ func (b *Browser) Call(session, method string, params any, result any) {
 				b.t.Fatalf("%s: %v", method, err)
 			}
 			if answer.Method != "" {
-				if answer.SessionID == b.session || answer.SessionID == "" {
-					b.events = append(b.events, answer.Method)
-				}
+				b.event(m)
 				continue
 			}
 			if answer.ID != id {
@@ -336,6 +336,47 @@ func (b *Browser) Call(session, method string, params any, result any) {
 			b.t.Fatalf("%s: no answer from the browser", method)
 		}
 	}
+}
+
+// event keeps an event of the page: its name for Loaded, and what the
+// console of the browser says for Said.
+func (b *Browser) event(m []byte) {
+	var ev struct {
+		Method    string `json:"method"`
+		SessionID string `json:"sessionId"`
+		Params    struct {
+			Type  string `json:"type"`
+			Entry struct {
+				Level string `json:"level"`
+				Text  string `json:"text"`
+			} `json:"entry"`
+			Args             []json.RawMessage `json:"args"`
+			ExceptionDetails json.RawMessage   `json:"exceptionDetails"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(m, &ev) != nil || ev.Method == "" || (ev.SessionID != b.session && ev.SessionID != "") {
+		return
+	}
+	b.events = append(b.events, ev.Method)
+	switch ev.Method {
+	case "Log.entryAdded":
+		b.said = append(b.said, ev.Params.Entry.Level+": "+ev.Params.Entry.Text)
+	case "Runtime.consoleAPICalled":
+		b.said = append(b.said, fmt.Sprintf("%s: %s", ev.Params.Type, ev.Params.Args))
+	case "Runtime.exceptionThrown":
+		b.said = append(b.said, "exception: "+string(ev.Params.ExceptionDetails))
+	}
+}
+
+// Said returns what the console of the browser has said about the page
+// since the last call: its own warnings and errors, and those of the script.
+func (b *Browser) Said() []string {
+	b.t.Helper()
+	// What the browser said before this answer has arrived.
+	b.Eval("''")
+	said := b.said
+	b.said = nil
+	return said
 }
 
 // Loaded waits until the page has loaded after an action, then gives the
@@ -357,13 +398,7 @@ func (b *Browser) Loaded(action func()) {
 			if !ok {
 				b.t.Fatal("the browser closed the pipe")
 			}
-			var ev struct {
-				Method    string `json:"method"`
-				SessionID string `json:"sessionId"`
-			}
-			if json.Unmarshal(m, &ev) == nil && ev.Method != "" && (ev.SessionID == b.session || ev.SessionID == "") {
-				b.events = append(b.events, ev.Method)
-			}
+			b.event(m)
 		case <-deadline:
 			b.t.Fatal("the page did not load")
 		}

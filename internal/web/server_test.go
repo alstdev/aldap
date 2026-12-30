@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"aldap/internal/applog"
 	"aldap/internal/web/webtest"
 )
 
@@ -136,6 +137,7 @@ func checkHeaders(t *testing.T, h http.Header, hsts string) {
 			t.Errorf("%s = %q, want %q", name, got, value)
 		}
 	}
+	webtest.CheckForbidden(t, "server", "", h)
 }
 
 // TestHandler_HeadersOnEveryAnswer checks the headers of SPEC §20.3 on
@@ -562,19 +564,20 @@ func TestHandler_HealthOnBoundAddress(t *testing.T) {
 // details, and the log carries no value of the panic.
 func TestHandler_PanicHidden(t *testing.T) {
 	t.Parallel()
-	ts := newTestServer(t, nil)
-	for _, target := range []string{"/panic", "/panic-value"} {
+	for target, kind := range map[string]string{"/panic": "index out of range", "/panic-value": "panic=string"} {
+		// A server of its own: the log has one such line a minute.
+		ts := newTestServer(t, nil)
 		w := ts.do(request{target: target})
 		if w.Code != http.StatusInternalServerError || w.Body.Len() != 0 {
 			t.Fatalf("%s: %d %q", target, w.Code, w.Body.String())
 		}
-	}
-	logs := ts.logs.String()
-	if !strings.Contains(logs, "request handler failed") || !strings.Contains(logs, "index out of range") {
-		t.Fatalf("the failure is not logged:\n%s", logs)
-	}
-	if strings.Contains(logs, "secret-value-in-panic") {
-		t.Fatalf("the log repeats the value of a panic:\n%s", logs)
+		logs := ts.logs.String()
+		if !strings.Contains(logs, "request handler failed") || !strings.Contains(logs, kind) {
+			t.Fatalf("%s: the failure is not logged:\n%s", target, logs)
+		}
+		if strings.Contains(logs, "secret-value-in-panic") {
+			t.Fatalf("the log repeats the value of a panic:\n%s", logs)
+		}
 	}
 }
 
@@ -603,6 +606,25 @@ type live struct {
 	client *http.Client
 	stop   func()
 	app    *seen
+	logs   *lockedLog
+}
+
+// lockedLog is a log the server writes while the test reads it.
+type lockedLog struct {
+	mu  sync.Mutex
+	out strings.Builder
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.out.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.out.String()
 }
 
 // startLive serves a configuration on a loopback port.
@@ -615,8 +637,8 @@ func startLive(t *testing.T, edit func(c *Config)) *live {
 	if edit != nil {
 		edit(&cfg)
 	}
-	app := &seen{}
-	srv, err := NewServer(Options{Config: cfg, App: app, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	app, logs := &seen{}, &lockedLog{}
+	srv, err := NewServer(Options{Config: cfg, App: app, Logger: applog.New(logs, applog.Settings{JSON: true}, nil).Logger()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -628,7 +650,7 @@ func startLive(t *testing.T, edit func(c *Config)) *live {
 	}
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ctx, ln) }()
-	l := &live{addr: ln.Addr().String(), app: app}
+	l := &live{addr: ln.Addr().String(), app: app, logs: logs}
 	l.stop = func() {
 		cancel()
 		select {

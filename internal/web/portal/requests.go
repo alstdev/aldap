@@ -412,7 +412,7 @@ func (h *Handler) requestCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, core.ErrUnavailable):
 		// The directory did not answer: the copy stays.
-		h.log.Warn("copy of data not handed over", "err", err)
+		h.quiet.Warn("copy of data not handed over", "err", err)
 		h.requestShow(w, r, who, id, http.StatusServiceUnavailable)
 		return
 	default:

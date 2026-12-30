@@ -92,7 +92,7 @@ func (h *Handler) appStart(w http.ResponseWriter, r *http.Request) {
 	}
 	p := h.newApp(w, r, who, sess)
 	if p.secretView, err = h.secret(en); err != nil {
-		h.log.Error("2FA secret not shown", "err", err)
+		h.quiet.Error("2FA secret not shown", "err", err)
 		h.Fail(w, r, http.StatusInternalServerError)
 		return
 	}

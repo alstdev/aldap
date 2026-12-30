@@ -9,7 +9,6 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
-	"time"
 )
 
 // ContentSecurityPolicy is the policy of every answer (SPEC §20.3): no
@@ -36,6 +35,20 @@ const (
 	hstsSubdomains = hstsHost + "; includeSubDomains"
 )
 
+// The headers that forbid what no page needs (SPEC §49.3), the same on every
+// answer of both roles. A stage that needs one of them weaker opens it for
+// the address its specification names, and for no other.
+const (
+	// robotsTag keeps the pages out of the search engines.
+	robotsTag = "noindex, nofollow"
+	// resourcePolicy lets no page of another origin load a file or an answer.
+	resourcePolicy = "same-origin"
+	// permissionsPolicy turns off the functions of the browser. It has no
+	// name that Chromium does not know: the browser reports one as an error
+	// on every page (docs/DECISIONS.md).
+	permissionsPolicy = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), midi=(), display-capture=()"
+)
+
 // SecurityHeaders sets the headers of every answer with the policy of
 // the user page. Pages are never stored; the handler of the static files
 // replaces Cache-Control.
@@ -49,6 +62,9 @@ func securityHeaders(h http.Header, csp, hsts string) {
 	h.Set("Referrer-Policy", "same-origin")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	h.Set("X-Robots-Tag", robotsTag)
+	h.Set("Cross-Origin-Resource-Policy", resourcePolicy)
+	h.Set("Permissions-Policy", permissionsPolicy)
 	h.Set("Cache-Control", "no-store")
 }
 
@@ -147,7 +163,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	host := normalizeHost(r.Host)
 	if !s.cfg.hostAllowed(host) {
-		s.log.Warn("request with a Host outside allowed_hosts", "client", client.String())
+		s.quiet.Warn("request with a Host outside allowed_hosts", "client", client.String())
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -155,7 +171,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		// Without an own certificate only a reverse proxy that speaks
 		// HTTPS to the browser is served.
 		if !viaProxy {
-			s.log.Warn("request without TLS from an address outside trusted_proxies", "peer", peer.String())
+			s.quiet.Warn("request without TLS from an address outside trusted_proxies", "peer", peer.String())
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -197,10 +213,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 func (s *Server) formAllowed(r *http.Request, client netip.Addr, silent bool) bool {
 	switch {
 	case !s.sameOrigin(r):
-		s.log.Warn("form from another origin refused", "client", client.String(), "path", r.URL.Path)
+		s.quiet.Warn("form from another origin refused", "client", client.String(), "path", r.URL.Path)
 		return false
 	case silent:
-		s.log.Error("form refused: the proxy of trusted_proxies sends no X-Forwarded-For", "proxy", client.String(), "path", r.URL.Path)
+		s.quiet.Error("form refused: the proxy of trusted_proxies sends no X-Forwarded-For", "proxy", client.String(), "path", r.URL.Path)
 		return false
 	}
 	if ClientIsProxy(r) {
@@ -219,21 +235,12 @@ func (s *Server) withClient(r *http.Request, client netip.Addr) *http.Request {
 	return r
 }
 
-// proxyWarnEvery is the least time between two lines of the log about a
-// form with the address of a proxy.
-const proxyWarnEvery = time.Minute
-
 // warnProxied tells the operator that a form carries the address of a
 // proxy in place of the one of a person. The form is served: people go on
 // signing in and share the limits of that address, and the core, which
 // learns it from ClientIsProxy, opens nothing to it (SPEC §20.3).
 func (s *Server) warnProxied(client netip.Addr) {
-	now := time.Now()
-	last := s.proxyWarned.Load()
-	if last != nil && now.Sub(*last) < proxyWarnEvery || !s.proxyWarned.CompareAndSwap(last, &now) {
-		return
-	}
-	s.log.Warn("the address of a person is not known: only an address of trusted_proxies arrived, and everybody behind it shares one limit of failed sign-ins; "+
+	s.quiet.Warn("the address of a person is not known: only an address of trusted_proxies arrived, and everybody behind it shares one limit of failed sign-ins; "+
 		"let that proxy send X-Forwarded-For, or take its address out of trusted_proxies", "address", client.String())
 }
 
@@ -337,7 +344,7 @@ func (s *Server) recover(w *trackWriter, r *http.Request) {
 	if re, ok := v.(runtime.Error); ok {
 		what = re.Error()
 	}
-	s.log.Error("request handler failed", "panic", what, "path", r.URL.Path, "stack", string(debug.Stack()))
+	s.quiet.Error("request handler failed", "panic", what, "path", r.URL.Path, "stack", string(debug.Stack()))
 	if !w.wrote {
 		s.fail(w, r, http.StatusInternalServerError)
 	}

@@ -27,6 +27,7 @@ import (
 	"aldap/internal/web"
 	"aldap/internal/web/core"
 	"aldap/internal/web/ui"
+	"aldap/internal/web/webtest"
 )
 
 // Example values of the tests (never real credentials).
@@ -1684,20 +1685,24 @@ type env struct {
 	// cookies is the cookie jar of the browser of the test.
 	cookies map[string]string
 	lang    string
-	// now is the clock of the panel.
+	// now is the clock of the panel and of the log.
 	now time.Time
+	// step is how far the clock goes before every request: with a minute the
+	// log leaves no line out, so a test can look for what it must not hold.
+	step time.Duration
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{t: t, core: newFakeCore(), logs: &strings.Builder{}, cookies: map[string]string{}, now: testNow}
 	log := slog.New(slog.NewTextHandler(&syncWriter{w: e.logs}, nil))
-	h, err := New(Options{Core: e.core, Logger: log, Now: func() time.Time { return e.now }, Version: testVersion, Origin: testOrigin})
+	now := func() time.Time { return e.now }
+	h, err := New(Options{Core: e.core, Logger: log, Now: now, Version: testVersion, Origin: testOrigin})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.h = h
-	srv, err := web.NewServer(web.Options{Config: testConfig(), App: h, Fail: h.Fail, Logger: log, BodyLimits: BodyLimits, CSP: web.ConsoleContentSecurityPolicy})
+	srv, err := web.NewServer(web.Options{Config: testConfig(), App: h, Fail: h.Fail, Logger: log, Now: now, BodyLimits: BodyLimits, CSP: web.ConsoleContentSecurityPolicy})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1769,8 +1774,10 @@ func (e *env) send(method, target, contentType string, body io.Reader) resp {
 	for name, value := range e.cookies {
 		r.AddCookie(&http.Cookie{Name: name, Value: value})
 	}
+	e.now = e.now.Add(e.step)
 	w := httptest.NewRecorder()
 	e.srv.ServeHTTP(w, r)
+	webtest.CheckForbidden(e.t, "admin", r.URL.Path, w.Header())
 	for _, ck := range w.Result().Cookies() {
 		if ck.MaxAge < 0 {
 			delete(e.cookies, ck.Name)
@@ -1779,6 +1786,17 @@ func (e *env) send(method, target, contentType string, body io.Reader) resp {
 		}
 	}
 	return resp{ResponseRecorder: w, body: w.Body.String()}
+}
+
+// wholeLog is the log of a test whose clock goes a minute before every
+// request: no line was left out of it.
+func (e *env) wholeLog() string {
+	e.t.Helper()
+	logs := e.logs.String()
+	if e.step < time.Minute || strings.Contains(logs, "suppressed=") {
+		e.t.Fatalf("lines were left out of the log:\n%s", logs)
+	}
+	return logs
 }
 
 func (e *env) get(target string) resp { return e.do(http.MethodGet, target, nil) }

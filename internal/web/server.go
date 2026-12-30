@@ -10,9 +10,9 @@ import (
 	"net/http"
 	"net/netip"
 	"sync"
-	"sync/atomic"
 	"time"
 
+	"aldap/internal/applog"
 	"aldap/internal/ciphers"
 )
 
@@ -46,6 +46,9 @@ type Server struct {
 	origin  string
 	host    string
 	log     *slog.Logger
+	// quiet is log for the lines a request without a session can cause
+	// (SPEC §49.4).
+	quiet *slog.Logger
 	// app serves the pages; fail writes the page of a refusal.
 	app  http.Handler
 	fail func(w http.ResponseWriter, r *http.Request, status int)
@@ -53,8 +56,6 @@ type Server struct {
 	bodyLimits map[string]int64
 	// csp is the Content-Security-Policy of every answer.
 	csp string
-	// proxyWarned is the time of the last line of warnProxied.
-	proxyWarned atomic.Pointer[time.Time]
 }
 
 // Options wire a Server.
@@ -66,6 +67,9 @@ type Options struct {
 	// status alone. A request with a wrong Host never reaches it.
 	Fail   func(w http.ResponseWriter, r *http.Request, status int)
 	Logger *slog.Logger
+	// Now is the clock of the lines written at most once a minute; nil is
+	// that of the system (tests).
+	Now func() time.Time
 	// BodyLimits raise MaxBodyBytes for single forms, by "METHOD path"
 	// (the file of the Import page). Every other request keeps
 	// MaxBodyBytes.
@@ -101,6 +105,7 @@ func NewServer(o Options) (*Server, error) {
 	if s.log == nil {
 		s.log = slog.Default()
 	}
+	s.quiet = applog.EveryMinute(s.log, o.Now)
 	if s.fail == nil {
 		s.fail = func(w http.ResponseWriter, _ *http.Request, status int) { w.WriteHeader(status) }
 	}

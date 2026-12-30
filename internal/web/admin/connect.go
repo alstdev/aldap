@@ -200,7 +200,7 @@ func (h *Handler) connectApp(w http.ResponseWriter, r *http.Request, p connectPa
 	}
 	if err != nil || p.QR == "" {
 		// The key as text is enough to connect the app.
-		h.log.Error("QR code of a 2FA secret not drawn")
+		h.quiet.Error("QR code of a 2FA secret not drawn")
 		p.QR, p.QRSize = "", 0
 	}
 	h.render.Render(w, http.StatusOK, "connect_key", p)
@@ -244,7 +244,7 @@ func (h *Handler) connectRefused(w http.ResponseWriter, p connectPage, err error
 		p.Error = p.T("signin.busy")
 		h.render.Render(w, http.StatusServiceUnavailable, "connect", p)
 	default:
-		h.log.Warn("console link not checked", "err", err)
+		h.quiet.Warn("console link not checked", "err", err)
 		p.Error = p.T("error.unavailable")
 		h.render.Render(w, http.StatusServiceUnavailable, "connect", p)
 	}

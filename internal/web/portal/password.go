@@ -143,7 +143,7 @@ func (h *Handler) pairRefused(w http.ResponseWriter, view string, p linkPage, er
 		p.Error = p.T("signin.busy")
 		h.render.Render(w, http.StatusServiceUnavailable, view, p)
 	default:
-		h.log.Warn("link not checked", "err", err)
+		h.quiet.Warn("link not checked", "err", err)
 		p.Error = p.T("portal.down")
 		h.render.Render(w, http.StatusServiceUnavailable, view, p)
 	}

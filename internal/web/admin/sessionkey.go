@@ -117,7 +117,7 @@ func (h *Handler) scriptRefused(w http.ResponseWriter, r *http.Request, err erro
 	case errors.Is(err, core.ErrCSRF), errors.Is(err, core.ErrInvalid):
 		writeScript(w, http.StatusForbidden, scriptAnswer{})
 	default:
-		h.log.Warn("the core did not serve a call of the script", "path", r.URL.Path, "err", err)
+		h.quiet.Warn("the core did not serve a call of the script", "path", r.URL.Path, "err", err)
 		writeScript(w, http.StatusServiceUnavailable, scriptAnswer{})
 	}
 }

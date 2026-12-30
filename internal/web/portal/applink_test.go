@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"aldap/internal/web/core"
 	"aldap/internal/web/webtest"
@@ -186,6 +187,7 @@ func TestAppLink_Script(t *testing.T) {
 func TestAppLink_NoSecretsInLogs(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
+	e.step = time.Minute
 	for _, call := range []string{"app-link-check", "app-link-start", "app-link-confirm"} {
 		e.core.failWith(call, coreError(http.StatusInternalServerError, "internal"))
 		e.post(pathAppLink, linkForm(testUser, testLink))
@@ -193,7 +195,7 @@ func TestAppLink_NoSecretsInLogs(t *testing.T) {
 		e.post(pathAppLinkConfirm, appLinkCodeForm(testLink, testCode))
 		e.core.failWith(call, nil)
 	}
-	logs := e.logs.String()
+	logs := e.wholeLog()
 	if !strings.Contains(logs, "link not checked") || !strings.Contains(logs, "work password not checked") {
 		t.Fatalf("the failures were not logged:\n%s", logs)
 	}

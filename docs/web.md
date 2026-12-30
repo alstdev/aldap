@@ -172,6 +172,9 @@ sign-in that brings the address of a person, a quarter of an hour after the last
 | `Referrer-Policy` | `same-origin` |
 | `X-Content-Type-Options` | `nosniff` |
 | `Cross-Origin-Opener-Policy` | `same-origin` |
+| `X-Robots-Tag` | `noindex, nofollow`: search engines leave the pages out |
+| `Cross-Origin-Resource-Policy` | `same-origin`: a page of another site loads no file and no answer of the container |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), midi=(), display-capture=()`: these functions of the browser are off |
 | `Cache-Control` | `no-store`; the stylesheet, the script and the icons of the tab: `public, max-age=31536000, immutable` |
 
 The pages have one stylesheet, one script and the icons of the tab, all served by the container
@@ -180,6 +183,30 @@ of another site. With `[web.portal] install = true` the user page also serves th
 application, `/manifest.webmanifest`, without a sign-in («Installing the user page»). The icon of the
 user page is always blue and the one of the panel always black: the settings of the look and the
 theme do not change them (`docs/brand.md`).
+
+No answer has a header `Access-Control-*`, so a script of another site reads nothing. There is no
+`robots.txt`: its address answers like any unknown one. A search engine that is told there not to fetch a page
+never reads `noindex`, and lists the address when another site links to it. A reverse proxy should pass the
+headers of this table on and add no `robots.txt` of its own.
+
+A request that is none is refused by the HTTP server before any of this, with a status and no header of the
+table (`docs/limitations.md`).
+
+## Log of the container
+
+The log goes to the error output of the container as JSON lines. A line that anybody can cause without signing in, such
+as a request with another `Host`, is written **at most once a minute for its text**. The first one comes at
+once; the next one after the minute has the field `suppressed`, the number of lines left out since. The interval
+is not a setting. No line names the address of a browser.
+
+| Line | What it means |
+|---|---|
+| `request with a Host outside allowed_hosts` | the name in the address of the browser is not in `allowed_hosts`: a scanner, or a name to add |
+| `request without TLS from an address outside trusted_proxies` | there is no `[tls]` and the request did not come from the reverse proxy |
+| `form from another origin refused` | a page of another site sent a form, or `base_url` is not the address people open |
+| `form refused: the proxy of trusted_proxies sends no X-Forwarded-For` | the reverse proxy does not pass the address of the browser on («Address of the browser») |
+| `the core did not serve a call`, `the core did not describe the user page`, `the core did not say who can sign in` | the core is stopped, busy or out of reach, or its store is locked; `err` says which |
+| `request handler failed` | a fault of the program: `stack` belongs to the report about it |
 
 ## Cookies
 

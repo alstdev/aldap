@@ -129,7 +129,7 @@ func (h *Handler) appLinkPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, core.ErrUnavailable):
 		// The directory did not answer: the link is right and stays valid.
-		h.log.Warn("work password not checked", "err", err)
+		h.quiet.Warn("work password not checked", "err", err)
 		p.Error = p.T("portal.applink.password.down")
 		h.render.Render(w, http.StatusServiceUnavailable, "applink_password", p)
 		return
@@ -140,7 +140,7 @@ func (h *Handler) appLinkPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	view, err := h.secret(en)
 	if err != nil {
-		h.log.Error("2FA secret not shown", "err", err)
+		h.quiet.Error("2FA secret not shown", "err", err)
 		h.Fail(w, r, http.StatusInternalServerError)
 		return
 	}

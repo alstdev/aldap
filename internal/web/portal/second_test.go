@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"aldap/internal/web/core"
 )
@@ -514,6 +515,7 @@ func TestApp_Refusals(t *testing.T) {
 func TestSecondStep_NoSecretsInLogs(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
+	e.step = time.Minute
 	for _, call := range []string{"", "code", "change-password", "totp-start", "totp-confirm", "account", "session"} {
 		for _, err := range []error{core.ErrUnavailable, coreError(http.StatusInternalServerError, "internal"), core.ErrBusy} {
 			e.core.set(func(f *fakeCore) { f.password, f.step, f.account.TOTP, f.pending = testPassword, "", false, false })
@@ -537,7 +539,7 @@ func TestSecondStep_NoSecretsInLogs(t *testing.T) {
 			}
 		}
 	}
-	logs := e.logs.String()
+	logs := e.wholeLog()
 	if !strings.Contains(logs, "the core did not serve a call") {
 		t.Fatalf("the flows were not logged:\n%s", logs)
 	}

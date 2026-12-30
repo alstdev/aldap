@@ -295,3 +295,11 @@ findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e
   (IPv6: one `/64`); a PROXY protocol header is read on the goroutine of its own connection; every
   request, `OPTIONS *` included, passes the Host check and gets the security headers of
   [`web.md`](web.md).
+- **What no page needs is forbidden**, on every answer of both web containers: search engines leave the pages
+  out, a page of another site loads no file and reads no answer, and the camera, the microphone, the position,
+  payments, USB, the serial port, HID, MIDI and the recording of the screen are off. No header `Access-Control-*`
+  is sent. An address that needs less than that is named in the specification and in the list of the test; there
+  is none.
+- **A flood of requests does not fill the log of a web container:** a line that anybody can cause without signing
+  in is written at most once a minute for its text, and the next one says how many were left out ([`web.md`](web.md),
+  «Log of the container»). A test names every line of the code, so a new one has a limit or a reason to need none.

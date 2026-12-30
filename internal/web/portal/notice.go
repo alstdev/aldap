@@ -81,7 +81,7 @@ func (h *Handler) noticeAgainPage(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, err := h.core.PortalSession(r.Context(), who)
 	if err != nil && !errors.Is(err, core.ErrSession) {
-		h.log.Warn("the core did not serve a call", "path", r.URL.Path, "err", err)
+		h.quiet.Warn("the core did not serve a call", "path", r.URL.Path, "err", err)
 	}
 	if err != nil || sess.Step != "" && sess.Step != core.StepNotice {
 		h.Fail(w, r, http.StatusNotFound)
