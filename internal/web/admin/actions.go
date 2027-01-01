@@ -52,7 +52,7 @@ var doneKeys = map[string]string{
 	"approved": "done.approved", "rejected": "done.rejected", "transition": "done.transition", "saved": "done.saved",
 	"change-required": "done.change_required", "capture": "done.capture", "access-restored": "done.access_restored",
 	"changed": "done.changed", "no-storage": "done.no_storage", "not-allowed": "done.not_allowed",
-	"app-saved": "done.app_saved", "app-deleted": "done.app_deleted", "notice-closed": "done.notice_closed",
+	"app-saved": "done.app_saved", "app-deleted": "done.app_deleted", "notice-closed": "done.notice_closed", "notice-reset": "done.notice_reset",
 	"confirm-needed": "done.confirm_needed",
 	"session-ended":  "sessions.ended", "sessions-ended": "sessions.others_ended",
 	"notice-saved": "done.notice_saved", "notice-published": "done.notice_published",

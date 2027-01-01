@@ -312,6 +312,9 @@ type Overview struct {
 	Apps         []App            `json:"apps"`
 	Events       []Event          `json:"events"`
 	Warnings     []SettingWarning `json:"warnings"`
+	// Twice names the keys set in the configuration file and, with another
+	// value, in the panel, which decides them.
+	Twice []string `json:"twice,omitempty"`
 	// Keys are notes about the record keys of the generic directories.
 	Keys []KeyNote `json:"keys,omitempty"`
 	// KeyExchange counts the client TLS handshakes of the last day.
@@ -486,6 +489,10 @@ type Transition struct {
 	Until      *time.Time `json:"until"`
 	Overridden bool       `json:"overridden"`
 	Active     bool       `json:"active"`
+	// Editable: the console may set the end; Later: also one later than the
+	// end in force.
+	Editable bool `json:"editable"`
+	Later    bool `json:"later"`
 }
 
 // Event is one record of the event buffer.

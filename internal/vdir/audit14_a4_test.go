@@ -389,6 +389,7 @@ func TestAudit14_A4_MaskedFilterByOriginal(t *testing.T) {
 func TestAudit14_A4_HiddenEntries(t *testing.T) {
 	f, _ := recordingFixture(t, func(p *config.Profile) {
 		p.ExcludeFilter = "(title=Director)" // alice, frank
+		p.UserBind.RequireMembership = false
 		p.NestedGroups = true
 		p.Groups = map[string]config.Group{
 			"everyone": {},
@@ -459,7 +460,7 @@ func TestAudit14_A4_HiddenEntries(t *testing.T) {
 		}
 	}
 	// Binds (see SPEC §4.3): disabled → upstream refuses; excluded/computer
-	// are refused only with require_membership (documented).
+	// are let in only by an explicit require_membership = false (documented).
 	for _, tc := range []struct {
 		name, pw string
 		ok       bool
@@ -481,14 +482,13 @@ func TestAudit14_A4_HiddenEntries(t *testing.T) {
 	}
 	strict := newFixture(t, func(p *config.Profile) {
 		p.ExcludeFilter = "(title=Director)"
-		p.UserBind.RequireMembership = true
 	}, testdir.WithEntries(pc99()))
 	for _, tc := range []struct{ name, pw string }{
 		{"PC-99$@test.aldap", "pc-99-pass"}, {`TEST\PC-99$`, "pc-99-pass"}, {"alice.adams@test.aldap", "alice.adams-pass"},
 		{"frank.foster", "frank.foster-pass"}, {"Administrator@test.aldap", "Administrator-pass"},
 	} {
 		if res := strict.bind(t, testConn(fmt.Sprintf("10.9.8.%d", len(tc.name))), tc.name, tc.pw); res.Code != ldap.LDAPResultInvalidCredentials {
-			t.Errorf("require_membership bind %s: %v", tc.name, res)
+			t.Errorf("bind %s by default: %v", tc.name, res)
 		}
 	}
 }

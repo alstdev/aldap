@@ -325,6 +325,7 @@ var routeTable = []route{
 	{Route: Route{Method: "POST", Path: adminPrefix + "apps/{profile}/password", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleAppPassword},
 	{Route: Route{Method: "GET", Path: adminPrefix + "apps/{profile}/toml", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleAppExport},
 	{Route: Route{Method: "POST", Path: adminPrefix + "console/notice/close", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleNoticeClose},
+	{Route: Route{Method: "POST", Path: adminPrefix + "console/notice/reset", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleNoticeReset},
 	{Route: Route{Method: "GET", Path: adminPrefix + "admins", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleAdmins},
 	{Route: Route{Method: "GET", Path: adminPrefix + "admins/lost", App: AppAdmin, Session: true, MinRole: admin}, h: (*Server).handleLostAdmins},
 	{Route: Route{Method: "POST", Path: adminPrefix + "admins/{account}/link", App: AppAdmin, Session: true, MinRole: admin, Sensitive: true}, h: (*Server).handleAdminLink},

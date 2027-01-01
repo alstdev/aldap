@@ -19,6 +19,7 @@ import (
 	"aldap/internal/directory"
 	"aldap/internal/privacy"
 	"aldap/internal/store"
+	"aldap/internal/vault"
 	"aldap/internal/webapi"
 )
 
@@ -67,11 +68,10 @@ func (v *vaultState) configureSection(cfg *config.Config, log *slog.Logger) {
 	}
 }
 
-// privacyConfig maps the configuration to the section: without the
-// group privacy of [web.admin] console_edit the values kept in the store
-// do not apply (SPEC §32.11).
+// privacyConfig maps the configuration to the section with the keys whose
+// stored value applies (SPEC §32.11).
 func privacyConfig(cfg *config.Config) privacy.Config {
-	return privacy.Config{Mode: cfg.Server.Mode, Terms: cfg.Privacy, Fixed: !cfg.ConsoleMayEditGroup(config.GroupPrivacy)}
+	return privacy.Config{Mode: cfg.Server.Mode, Terms: cfg.Privacy, Fixed: cfg.Web.Admin.ConsoleReadOnly, Applies: cfg.ConsoleDecides}
 }
 
 // privacyBasis builds the basis with the function the controller set.
@@ -310,15 +310,15 @@ func (c *controller) NoticeFile(lang string) ([]byte, int, error) {
 }
 
 // SetNoticeDraft implements webapi.Privacy.
-// Without the group privacy of console_edit the texts are only shown
-// (SPEC §32.11).
+// The file has no key for the texts, so only console_read_only keeps them
+// from being changed (SPEC §32.11).
 func (c *controller) SetNoticeDraft(t privacy.Texts) error {
 	p, err := c.privacyService()
 	if err != nil {
 		return err
 	}
-	if cfg := c.daemon().cfg; !cfg.ConsoleMayEditGroup(config.GroupPrivacy) {
-		return notAllowed(cfg, `[web.admin] console_edit with "privacy"`)
+	if cfg := c.daemon().cfg; cfg.Web.Admin.ConsoleReadOnly {
+		return notAllowed(cfg, "")
 	}
 	_, err = p.SetDraft(t)
 	return privacyAPIError(err)
@@ -360,7 +360,7 @@ func (c *controller) PrivacySettings() (api.PrivacySettings, error) {
 	if err != nil {
 		return api.PrivacySettings{}, privacyAPIError(err)
 	}
-	return api.NewPrivacySettings(c.daemon().cfg.Privacy, stored, c.daemon().cfg.ConsoleMayEditGroup(config.GroupPrivacy)), nil
+	return api.NewPrivacySettings(c.daemon().cfg.Privacy, stored, c.daemon().cfg.ConsoleDecides), nil
 }
 
 // SetPrivacySettings implements api.Privacy: the request is the full set
@@ -376,7 +376,7 @@ func (c *controller) SetPrivacySettings(o privacy.TermsOverride, by, ip string) 
 	if err != nil {
 		return api.PrivacySettings{}, nil, err
 	}
-	if err := notAllowedGroups(c.daemon().cfg, keys); err != nil {
+	if err := notAllowedKeys(c.daemon().cfg, keys, storedOf(nil, vault.PolicyOverride{}, vault.PageOverride{}, o)); err != nil {
 		return api.PrivacySettings{}, nil, err
 	}
 	if len(keys) > 0 {

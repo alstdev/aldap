@@ -61,6 +61,20 @@ func TestWebContainers_Told(t *testing.T) {
 	}
 }
 
+// TestOverview_Twice: the keys set in two places are for the role admin.
+func TestOverview_Twice(t *testing.T) {
+	t.Parallel()
+	p := &fakePanel{twice: []string{"vault.policy.min_length"}}
+	e, dir := dirEnv(t, withPanel(p))
+	for role, want := range map[string]int{config.RoleAdmin: 1, config.RoleOperator: 0, config.RoleViewer: 0} {
+		dir.admins["k-alice"].role = role
+		var ov Overview
+		if r := e.as(e.sessionOf(dir.admins["k-alice"]), "GET", "overview", nil); r.status != http.StatusOK || json.Unmarshal(r.body, &ov) != nil || len(ov.Twice) != want {
+			t.Errorf("%s: %d %+v", role, r.status, ov.Twice)
+		}
+	}
+}
+
 // TestOverview_WebContainers: the list is for the role admin.
 func TestOverview_WebContainers(t *testing.T) {
 	t.Parallel()

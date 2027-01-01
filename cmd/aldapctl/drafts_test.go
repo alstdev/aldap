@@ -89,7 +89,7 @@ func (f *fakeDrafts) ResetConsoleValues(req api.ResetRequest, by string) (api.Re
 // anything.
 func TestDraftCommands(t *testing.T) {
 	f := &fakeDrafts{values: []api.ConsoleValue{
-		{Key: "server.log_level", Value: `"debug"`, Changed: fixedNow.Add(-time.Hour), By: "alice", Applies: true},
+		{Key: "server.log_level", Value: `"debug"`, Changed: fixedNow.Add(-time.Hour), By: "alice", Applies: true, Given: "file"},
 		{Key: "notify.channels.ops.token", Secret: true, Changed: fixedNow.Add(-time.Hour), By: "alice"},
 	}}
 	r := newRealAPIWith(t, func(o *api.Options) { o.Drafts = f })
@@ -152,7 +152,8 @@ func TestDraftCommands(t *testing.T) {
 		t.Errorf("delete: %+v", res)
 	}
 	res = run(0, "console", "values")
-	if !strings.Contains(res.stdout, `"debug"`) || !strings.Contains(res.stdout, "(secret)") || !strings.Contains(res.stdout, "no") {
+	if !strings.Contains(res.stdout, `"debug"`) || !strings.Contains(res.stdout, "(secret)") || !strings.Contains(res.stdout, "no") ||
+		!strings.Contains(res.stdout, "ALSO SET IN") || strings.Count(res.stdout, "configuration file") != 1 {
 		t.Errorf("values: %s", res.stdout)
 	}
 	run(exitUsage, "console", "reset", "--yes")
@@ -168,6 +169,19 @@ func TestDraftCommands(t *testing.T) {
 		"reset [server.log_level] false ipc", "reset [] true ipc"}
 	if strings.Join(f.calls, "|") != strings.Join(want, "|") {
 		t.Errorf("calls:\n%v\nwant\n%v", f.calls, want)
+	}
+}
+
+// TestSafeValue: a value the file writes in quotes keeps them as they are;
+// whatever could move the cursor is quoted like every other field.
+func TestSafeValue(t *testing.T) {
+	for in, want := range map[string]string{
+		`"Example Org (panel)"`: `"Example Org (panel)"`, `"48h0m0s"`: `"48h0m0s"`, `12`: `12`,
+		`["a", "b"]`: `["a", "b"]`, `a b`: `"a b"`, "\"a\x1b[2J\"": `"\"a\x1b[2J\""`, `"`: `"`, "": "",
+	} {
+		if got := safeValue(in); got != want {
+			t.Errorf("safeValue(%q) = %s, want %s", in, got, want)
+		}
 	}
 }
 

@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -28,6 +29,9 @@ func TestApplies_StoredValues(t *testing.T) {
 	base := f.defaultsConfig
 	base.Page = Page{Generator: Generator{Kind: GeneratorWords, Words: 4, Length: 20}, OrgName: "From the file"}
 
+	keys := func(list ...string) Applies {
+		return func(key string) bool { return slices.Contains(list, key) }
+	}
 	cases := []struct {
 		name    string
 		applies Applies
@@ -39,12 +43,12 @@ func TestApplies_StoredValues(t *testing.T) {
 		wiki    time.Time
 	}{
 		{"all", AllApply(), 20, 6, org, sub, 2 * time.Hour, until},
-		{"none", Applies{}, base.Policy.MinLength, 4, "From the file", "", base.LinkTTL, time.Time{}},
-		{"policy only", Applies{Policy: true}, 20, 4, "From the file", "", base.LinkTTL, time.Time{}},
-		{"portal only", Applies{Portal: true}, base.Policy.MinLength, 4, org, sub, base.LinkTTL, time.Time{}},
-		{"generator and link", Applies{Generator: true, Link: true}, base.Policy.MinLength, 6, "From the file", "", 2 * time.Hour, time.Time{}},
-		{"transition of wiki", Applies{Transition: func(p string) bool { return p == "wiki" }}, base.Policy.MinLength, 4, "From the file", "", base.LinkTTL, until},
-		{"transition of another", Applies{Transition: func(p string) bool { return p == "crm" }}, base.Policy.MinLength, 4, "From the file", "", base.LinkTTL, time.Time{}},
+		{"none", nil, base.Policy.MinLength, 4, "From the file", "", base.LinkTTL, time.Time{}},
+		{"policy only", keys("vault.policy.min_length"), 20, 4, "From the file", "", base.LinkTTL, time.Time{}},
+		{"portal only", keys("web.portal.org_name", "web.portal.subtitle.uk"), base.Policy.MinLength, 4, org, sub, base.LinkTTL, time.Time{}},
+		{"generator and link", keys("vault.generator.words", "vault.link.ttl"), base.Policy.MinLength, 6, "From the file", "", 2 * time.Hour, time.Time{}},
+		{"transition of wiki", keys("profile.wiki.transition_until"), base.Policy.MinLength, 4, "From the file", "", base.LinkTTL, until},
+		{"transition of another", keys("profile.crm.transition_until"), base.Policy.MinLength, 4, "From the file", "", base.LinkTTL, time.Time{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

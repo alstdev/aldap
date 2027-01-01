@@ -16,11 +16,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/store"
 	"aldap/internal/totp"
@@ -76,27 +78,54 @@ type Config struct {
 	Applies Applies
 }
 
-// Applies says which values kept in the store apply: those the
-// configuration file allows the console to change (SPEC §32.11). A value
-// that does not apply stays in the store.
-type Applies struct {
-	// Portal: the organization name, the subtitle, the IT contacts, the
-	// rules of use and the password of the user page; Policy: the password rules;
-	// Generator: the password generator; Link: the lifetime of links.
-	Portal, Policy, Generator, Link bool
-	// Transition reports the profiles whose end of the transition period
-	// kept in the store applies; nil: none.
-	Transition func(profile string) bool
-}
+// Applies reports whether the value the store keeps for a key of the
+// configuration applies (config.ConsoleDecides, SPEC §32.11); nil: none
+// does. A value that does not apply stays in the store.
+type Applies func(key string) bool
 
 // AllApply is Applies with every value of the store in force.
-func AllApply() Applies {
-	return Applies{Portal: true, Policy: true, Generator: true, Link: true, Transition: func(string) bool { return true }}
+func AllApply() Applies { return func(string) bool { return true } }
+
+// has reports whether the value of key applies.
+func (a Applies) has(key string) bool { return a != nil && a(key) }
+
+// KeyLinkTTL is the key of the lifetime of links.
+const KeyLinkTTL = "vault.link.ttl"
+
+// TransitionKey is the key of the end of the transition period of a
+// profile.
+func TransitionKey(profile string) string { return "profile." + profile + ".transition_until" }
+
+// PolicyKey is the key of a field of PolicyOverride by its JSON name.
+func PolicyKey(field string) string { return "vault.policy." + strings.TrimSuffix(field, "_s") }
+
+// PageKey is the key of a field of PageOverride by its JSON name; "" for
+// the table of the generator, whose fields are keys (GeneratorKey).
+func PageKey(field string) string {
+	switch field {
+	case "generator":
+		return ""
+	case "subtitle_uk", "subtitle_en":
+		return "web.portal.subtitle." + strings.TrimPrefix(field, "subtitle_")
+	case "username_hint_uk", "username_hint_en":
+		return config.KeyUsernameHintText + "." + strings.TrimPrefix(field, "username_hint_")
+	}
+	return "web.portal." + field
 }
 
-// transition reports whether the stored end of the profile applies.
-func (a Applies) transition(profile string) bool {
-	return a.Transition != nil && a.Transition(profile)
+// GeneratorKey is the key of a field of GeneratorOverride by its JSON name.
+func GeneratorKey(field string) string { return "vault.generator." + field }
+
+// dropOthers sets the fields of the override o points to whose key applies
+// does not name to nil; key turns the JSON name of a field into its key.
+func dropOthers(o any, key func(field string) string, applies Applies) {
+	v := reflect.ValueOf(o).Elem()
+	for i := range v.NumField() {
+		name, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("json"), ",")
+		if f := v.Field(i); f.Kind() == reflect.Pointer && !applies.has(key(name)) {
+			f.SetZero()
+		}
+	}
 }
 
 // Bounds of [vault.link] (SPEC §18.5).

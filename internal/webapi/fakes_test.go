@@ -336,6 +336,7 @@ func (d *fakeDir) ConsolePasswordChange(_ context.Context, key, current, code, p
 // data; err, when set, is returned by every call that can fail.
 type fakePanel struct {
 	containers []api.WebContainer
+	twice      []string
 	// technical is the DN of the technical login of an application.
 	technical string
 	// password is the name of the password of the directory.
@@ -419,7 +420,7 @@ func (p *fakePanel) reset() {
 }
 
 func (p *fakePanel) Overview(context.Context) (Overview, error) {
-	return Overview{Mode: "vault", Upstreams: []OverviewUpstream{}, Replicas: []api.ReplicaStatus{}, Apps: []App{}, Events: []events.Record{}, Warnings: []Warning{}, WebContainers: p.containers}, p.note("overview")
+	return Overview{Mode: "vault", Upstreams: []OverviewUpstream{}, Replicas: []api.ReplicaStatus{}, Apps: []App{}, Events: []events.Record{}, Warnings: []Warning{}, WebContainers: p.containers, Twice: p.twice}, p.note("overview")
 }
 
 func (p *fakePanel) UserList(_ context.Context, q UserQuery) (UserPage, error) {
@@ -1685,6 +1686,10 @@ func (p *fakePanel) InactivityRestoreAs(_ context.Context, account, profile, by,
 }
 
 func (p *fakePanel) CloseNotice(fp, by string) error { return p.note("notice_close %s %s", fp, by) }
+
+func (p *fakePanel) ResetNotice(fp, by, ip string) error {
+	return p.note("notice_reset %s %s %s", fp, by, ip)
+}
 
 func (p *fakePanel) AppForm() (AppForm, error) {
 	return AppForm{Listen: []string{"127.0.0.1:6640"}}, p.note("app_form")

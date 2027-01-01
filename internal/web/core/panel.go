@@ -505,14 +505,17 @@ type PageSettings struct {
 // without own passwords.
 type Settings struct {
 	Mode string `json:"mode"`
-	// Editable names the groups of settings the console may change
-	// ([web.admin] console_edit); the stored values of the others do not
-	// apply.
-	Editable []string        `json:"editable"`
-	Policy   *PolicySettings `json:"policy,omitempty"`
-	Link     LinkSettings    `json:"link"`
-	Page     *PageSettings   `json:"page,omitempty"`
-	NTHash   *NTHash         `json:"nt_hash,omitempty"`
+	// Editable names the groups of settings in which the console may change
+	// a key.
+	Editable []string `json:"editable"`
+	// Closed names the keys of the groups the console may not change and what
+	// gives each its value: OriginFile, OriginEnvironment, or "" while the
+	// console only shows.
+	Closed map[string]string `json:"closed,omitempty"`
+	Policy *PolicySettings   `json:"policy,omitempty"`
+	Link   LinkSettings      `json:"link"`
+	Page   *PageSettings     `json:"page,omitempty"`
+	NTHash *NTHash           `json:"nt_hash,omitempty"`
 	// Privacy is nil without the personal data section.
 	Privacy *PrivacySettings `json:"privacy,omitempty"`
 	// Origins says where the value of each key of the groups comes from:

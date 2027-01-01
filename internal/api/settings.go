@@ -30,10 +30,14 @@ type SettingsPanel interface {
 // store and take precedence over the configuration.
 type Settings struct {
 	Mode string `json:"mode"`
-	// Editable names the groups of settings the console and aldapctl may
-	// change ([web.admin] console_edit, SPEC §32.11); the stored values of
-	// the other groups are kept but do not apply.
+	// Editable names the groups of settings in which the console and
+	// aldapctl may change at least one key (SPEC §32.11).
 	Editable []string `json:"editable"`
+	// Closed names the keys of the groups they may not change and what gives
+	// each its value: file, environment, or "" while console_read_only
+	// forbids every change. A stored value of such a key is kept but does
+	// not apply.
+	Closed map[string]string `json:"closed,omitempty"`
 	// Policy is the password policy (vault only).
 	Policy *PolicySettings `json:"policy,omitempty"`
 	Link   LinkSettings    `json:"link"`
@@ -47,8 +51,8 @@ type Settings struct {
 	// without the section.
 	Privacy *PrivacySettings `json:"privacy,omitempty"`
 	// Origins says where the value in force of each key of the groups
-	// comes from (SPEC §33.10): console for a value saved in a group the
-	// console may change, else file or environment; a key that is not in
+	// comes from (SPEC §33.10): console for a saved value that applies, else
+	// file or environment; a key that is not in
 	// it has its default.
 	Origins map[string]string `json:"origins,omitempty"`
 }

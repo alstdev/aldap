@@ -361,7 +361,7 @@ the source of `GET dir/import` has `"hidden": true` in place of its address, bas
 | `GET console/app-form`, `GET apps/{profile}/toml` | admin | |
 | `POST apps`, `PUT apps/{profile}`, `DELETE apps/{profile}`, `POST apps/{profile}/password` | admin | yes |
 | `PUT apps/{profile}/console` | admin | yes |
-| `POST console/notice/close` | admin | |
+| `POST console/notice/close`, `POST console/notice/reset` | admin | |
 | `POST apps/{profile}/sync` | operator | |
 | `GET admins`, `GET admins/lost` | admin | |
 | `POST admins/{account}/link`, `DELETE admins/{account}/link` | admin | yes |
@@ -524,13 +524,16 @@ back to the configuration. Everything is checked before anything is written.
 | user page: password generator (`kind`, `words`, `length`), name of the organization (`org_name`), the line under it by language (`subtitle_uk`, `subtitle_en`), support contacts (`support_contacts`), address of the rules of use (`terms_url`), the password that opens the page (`password`: `aldap` or `directory`, absent outside `vault`; SPEC §35.7), its look (`style`, `color`, `background`; SPEC §40.3), what the texts call the password of the directory (`directory_password_name`, absent in `standalone`; SPEC §40.4), the hint under the user name (`username_hint` with the own text `username_hint_uk`, `username_hint_en`; SPEC §40.5), the offer to install it as an application (`install`; SPEC §41.5) | `page` | `vault`, `standalone`, `proxy` with a user page; in `proxy` without the generator |
 | personal data: name of the data controller (`controller_name`), its registered address (`controller_address`), contact for questions about personal data (`contact`), the terms in days and `mass_guard` (`days`, keyed as in `[privacy]`) | `privacy` | `vault`, `standalone`, `proxy` with the personal data section |
 
-- Stored values are kept in the store and survive a restart. They take precedence over the
-  configuration file only while their group is in `[web.admin] console_edit` and
-  `console_read_only` is off (SPEC §32.11): `portal` (organization name, subtitle, contacts,
+- Stored values are kept in the store and survive a restart. The admin panel decides a key that neither
+  the configuration file nor the environment gives; a key of the file only while its group is in
+  `[web.admin] console_edit`; a key of the environment never; and nothing with `console_read_only`
+  (SPEC §32.11). The groups are `portal` (organization name, subtitle, contacts,
   rules of use, the password of the page, its look, the name of the password of the directory, the
-  hint under the user name and the offer to install the page), `policy`, `generator`, `link` and `privacy`. `editable` lists the groups that
-  apply now. A `PUT settings` that changes a value of another group answers `403 not_allowed`
-  and names the setting; the stored values of the other groups are kept as they are.
+  hint under the user name and the offer to install the page), `policy`, `generator`, `link` and `privacy`.
+  `editable` lists the groups with a key the admin panel decides, and `closed` the keys of these
+  groups it does not, each with `file` or `environment`. A `PUT settings` that changes a value
+  of a closed key answers `403 not_allowed` and names the setting; the stored values of the other
+  closed keys are kept as they are.
 - A change emits `settings_changed` with the names of the changed values (`vault.policy.<name>`,
   `vault.link.ttl`, `vault.generator.<name>`, `web.portal.org_name`, `web.portal.subtitle.uk`,
   `web.portal.subtitle.en`, `web.portal.support_contacts`, `web.portal.terms_url`,
@@ -561,11 +564,25 @@ back to the configuration. Everything is checked before anything is written.
 
 ### Permissions of the admin panel
 
-SPEC §32.11; docs/config.md `[web.admin]`. The configuration file says what the admin panel may
-change; without a permission the admin panel only shows. `GET session` has `console`: `apps`
-(`console_apps`), `groups` (`console_edit`), `read_only`
-(`console_read_only`, which overrides the other two and `profile.<name>.console`) and, while an
-administrator has not closed it, `notice`.
+SPEC §32.11; docs/config.md `[web.admin]`. What the configuration file gives, the file decides; what
+it does not give, the admin panel decides. Each key is looked at alone. In detail, the stronger first:
+
+| Where the key is set | Who decides |
+|---|---|
+| `console_read_only = true` in the file | the file and the environment; the admin panel changes nothing |
+| a variable `ALDAP_*` | the environment; the admin panel shows the value, at level 3 too |
+| applied with the permission of the server (SPEC §33) | the admin panel, over the file too |
+| the file, with the group in `console_edit` or `profile.<name>.console = "edit"` | the admin panel; the file while nothing is saved there |
+| the file | the file |
+| the admin panel only | the admin panel |
+| nowhere | the default |
+
+To close a key to the admin panel, write it in the file, an empty or a default value included.
+Critical keys (the directory, TLS, the API and its tokens, the receivers of events, the applications of
+the file) change only with a confirmation on the server («Draft of the admin panel» below); creating
+applications needs `console_apps`. `GET session` has `console`: `apps` (`console_apps`),
+`groups` (`console_edit`), `read_only` (`console_read_only`) and, while an administrator has not
+closed it, `notice`.
 
 - `notice.items` lists the values kept in the store that do not apply, each with its `kind`
   (`group`, `transition`, `edit`, `app`, `app_name`, `app_listen`, `invalid`, `locked`: the store is locked, and nothing the admin panel holds applies until it opens, SPEC §33.6; `plaintext`: the values for the sinks of events and the notification channels alone, SPEC §42.9; `api_address`: an address of the API the core could not open at its start; `api_closed`: the API is not open on TCP, SPEC §33.6), the group or the
@@ -574,6 +591,11 @@ administrator has not closed it, `notice`.
   `POST console/notice/close {"fingerprint"}` closes the notice for this set only (`204`); a set
   that changed meanwhile answers `400 bad_request`, and a new value that does not apply opens the
   notice again. The values themselves are kept: they apply again once the permission is set.
+- An item with `twice` is set in two places with two values, and `origin` (`file` or `environment`)
+  decides; `keys` names the keys, and for the end of a transition period `file` and `stored` are both
+  dates. `POST console/notice/reset {"fingerprint"}` removes the values of these items from the
+  store (`204`, `admin_action` `notice_reset`); the old values stay in the log of values. Keys the admin
+  panel decides over the file are in `twice` of `GET overview`.
 - `GET apps` and `GET apps/{profile}` give each application `origin` (`file` or `console`) and
   `editable`; an application of the admin panel that does not apply has `not_applied`. The page has
   `console`: for an application of the file the values of the file (`file`), those set here
@@ -600,7 +622,9 @@ administrator has not closed it, `notice`.
   for a used 2FA code within 10 minutes after a successful one of the same person from the same
   address, as far back as the event buffer reaches; absent when there are none.
 - `PUT apps/{profile}/console` sets `title`, `group` and `second_factor` over an application of
-  the file while `profile.<name>.console = "edit"`; the request is the whole set, an absent value
+  the file while `profile.<name>.console = "edit"`; without it these keys are critical and change
+  through the draft. A value saved there earlier applies for a key the file does not give, except
+  the group. The request is the whole set, an absent value
   returns to the file and a value equal to that of the file is not kept. The group is refused
   (`400`, `field` `group`) when the filter of the file names several groups or one inside OR or
   NOT. For an application with `auth = "local"` (`passwords` in `console` of `GET
@@ -770,10 +794,10 @@ restart of the core and a rejected request.
   (level 3, fresh 2FA code) is «Return to the value of the file»: it removes the value of the admin panel
   and applies the configuration again. For a critical key it is `409 change_required`: a draft with
   `remove` carries the return, and the server confirms it.
-- Values of the admin panel apply over the file in the order: the file, the values of the admin panel,
+- Values of the admin panel apply over the file in the order: the file, the values of this draft,
   the values of «Settings» and of the applications. With `console_read_only = true` none of them
-  applies and none is removed. A value of the admin panel over a named table that the file no longer
-  has does not apply.
+  applies and none is removed. A value of a key that the environment gives, or of a named table that
+  the file no longer has, does not apply.
 - Applying and returning a value emit `config_changed` with the names of the keys
   (docs/events.md) and write the values before and after into the log of values
   (`GET config/changes`); deleting and reviewing the draft emit `admin_action` `draft_delete` and
@@ -793,7 +817,7 @@ directory (SPEC §27.1; `404 not_found` otherwise); `GET session` of the admin p
 - `GET privacy/notice` answers the state of the notice as `GET /v1/privacy/notice` of the core.
   `PUT privacy/notice` saves the draft (`intro`, `where`, `abroad`, each with `uk` and `en`); a
   draft changes nothing people see until it is published.
-- Without the group `privacy` of `[web.admin] console_edit` the state has `fixed`: the texts are
+- With `[web.admin] console_read_only = true` the state has `fixed`: the texts are
   only shown, `PUT privacy/notice` answers `403 not_allowed`, and the next version gets the
   default texts, so publishing still works; `saved` holds the texts kept earlier, which do not
   apply.

@@ -520,23 +520,23 @@ func TestStage38f_HeldBack(t *testing.T) {
 	lv := &vaultState{st: st, cfgs: cfgstore.New(st), apps: appstore.New(st, appstore.Options{})}
 	file := *r.d.fileConfig()
 	file.Profiles = maps.Clone(file.Profiles)
-	plain := *file.Profiles["plain"] // the file does not let the console change it
+	plain := *file.Profiles["plain"] // what the console holds for a key the file does not give applies
 	plain.Console = config.ConsoleRead
 	file.Profiles["plain"] = &plain
 	_, apps, err := heldNames(&file, lv)
-	if err != nil || !slices.Equal(apps, []string{"profile.app"}) {
+	if slices.Sort(apps); err != nil || !slices.Equal(apps, []string{"profile.app", "profile.plain"}) {
 		t.Errorf("applications that wait: %v %v", apps, err)
 	}
 	file.Web.Admin.ConsoleApps = true // the change of a profile the file no longer has stays out
 	_, apps, err = heldNames(&file, lv)
-	if slices.Sort(apps); err != nil || !slices.Equal(apps, []string{"profile.app", "profile.made"}) {
+	if slices.Sort(apps); err != nil || !slices.Equal(apps, []string{"profile.app", "profile.made", "profile.plain"}) {
 		t.Errorf("applications that wait with those of the admin panel: %v %v", apps, err)
 	}
 	cfg, cs := heldBack(r.d.fileConfig(), lv, r.d.log)
 	if !cs.waits || cs.waitsAPI || cfg != r.d.fileConfig() {
 		t.Errorf("%+v", cs)
 	}
-	if !strings.HasSuffix(cs.invalid, "and 4 more") || strings.Contains(cs.invalid, "gone") {
+	if !strings.HasSuffix(cs.invalid, "and 5 more") || strings.Contains(cs.invalid, "gone") {
 		t.Error(cs.invalid)
 	}
 	if cs.applies("profile.app.title") {

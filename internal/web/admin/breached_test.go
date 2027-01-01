@@ -359,6 +359,7 @@ func TestBreached_State(t *testing.T) {
 	e = actionEnv(t, core.RoleAdmin)
 	e.core.set(func(f *fakeCore) {
 		f.settings.Editable = []string{core.GroupPortal}
+		closeKeys(f, core.OriginFile, "vault.")
 		f.settings.Policy.Stored.BreachedURLs = &[]string{sampleShownLinks[0]}
 	})
 	r = e.get(pathSettings)

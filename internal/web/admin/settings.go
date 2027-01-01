@@ -130,16 +130,17 @@ type settingsPage struct {
 	// Breached warns that new passwords are not compared with the list
 	// of leaked ones.
 	Breached string
-	// Form is true for an administrator who may change values: the
-	// configuration file lets the console change at least one group.
+	// Form is true for an administrator who may change at least one value.
 	Form bool
 	// NT is the state of the NT hashes; nil without own passwords.
 	NT *ntView
 	// Lists is the state of the lists of breached passwords by link; nil
 	// without them.
 	Lists *breachedView
-	// editable names the groups the console may change.
+	// editable names the groups with a value the console may change and
+	// closed the keys it may not, with what gives each its value.
 	editable map[string]bool
+	closed   map[string]string
 	// names are the user names found in the own hint under the user name:
 	// saving it needs a confirmation (SPEC §40.5).
 	names []string
@@ -148,8 +149,8 @@ type settingsPage struct {
 // Editable reports a group of values the administrator may change here.
 func (p settingsPage) Editable(group string) bool { return p.Admin() && p.editable[group] }
 
-// ReadOnly reports a group an administrator sees but the configuration
-// file does not let the console change.
+// ReadOnly reports a group an administrator sees but the console changes
+// nothing in.
 func (p settingsPage) ReadOnly(group string) bool { return p.Admin() && !p.editable[group] }
 
 // ntView is the state of the NT hashes, set in the configuration file.
@@ -300,7 +301,7 @@ func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 // fields; refused names the fields whose values were not accepted and
 // names the user names found in the own hint under the user name.
 func (h *Handler) settingsPage(w http.ResponseWriter, r *http.Request, base *panelPage, s core.Settings, form settingsForm, refused map[string]bool, names []string, status int) {
-	p := settingsPage{panelPage: base, editable: map[string]bool{}, names: names}
+	p := settingsPage{panelPage: base, editable: map[string]bool{}, closed: s.Closed, names: names}
 	for _, g := range s.Editable {
 		p.editable[g] = true
 	}
@@ -345,14 +346,21 @@ var fieldKeys = map[string]string{ //nolint:gosec // G101: keys of the configura
 	"signin_history_days": "privacy.signin_history_days", fieldValuesDays: "privacy.change_values_days",
 }
 
-// fieldOrigins name where the value of a field comes from.
-var fieldOrigins = map[string]string{
-	core.OriginFile: "settings.origin.file", core.OriginEnvironment: "settings.origin.environment",
-	core.OriginConsole: "settings.origin.console",
-}
+// fieldOrigins name where the value of a field comes from; closedOrigins
+// do it in a form for a value that is changed only there.
+var (
+	fieldOrigins = map[string]string{
+		core.OriginFile: "settings.origin.file", core.OriginEnvironment: "settings.origin.environment",
+		core.OriginConsole: "settings.origin.console",
+	}
+	closedOrigins = map[string]string{
+		core.OriginFile: "settings.origin.file_only", core.OriginEnvironment: "settings.origin.environment_only",
+	}
+)
 
 // origins says under every field where its value in force comes from
-// (SPEC §33.10).
+// (SPEC §33.10). In a form a value that the file or the environment gives
+// has no field: it is changed there.
 func (p *settingsPage) origins(s core.Settings) {
 	for _, part := range [][]settingView{p.Links, p.Policy, p.Generator, p.Page, p.Privacy} {
 		for i := range part {
@@ -363,6 +371,9 @@ func (p *settingsPage) origins(s core.Settings) {
 			text, ok := fieldOrigins[s.Origins[key]]
 			if !ok {
 				text = "settings.origin.default"
+			}
+			if given, closed := p.closed[key]; closed && p.Form && closedOrigins[given] != "" {
+				text, part[i].Kind, part[i].Error = closedOrigins[given], fieldFixed, ""
 			}
 			part[i].Origin = p.T(text)
 		}
@@ -465,8 +476,8 @@ func (p *settingsPage) fill(s core.Settings, form settingsForm, refused map[stri
 	}
 }
 
-// saved marks the values saved in the console of the groups the file
-// does not let it change: they are kept, but the file applies.
+// saved marks the values saved in the console of the keys it does not
+// decide: they are kept, but do not apply.
 func (p *settingsPage) saved(s core.Settings, form settingsForm) {
 	kept := s
 	kept.Link.EffectiveS = s.Link.ConfiguredS
@@ -493,19 +504,14 @@ func (p *settingsPage) saved(s core.Settings, form settingsForm) {
 	}
 	shadow := settingsPage{panelPage: p.panelPage}
 	shadow.fill(kept, form, nil)
-	for _, part := range []struct {
-		group     string
-		in, saved []settingView
-	}{
-		{core.GroupLink, p.Links, shadow.Links}, {core.GroupPolicy, p.Policy, shadow.Policy},
-		{core.GroupGenerator, p.Generator, shadow.Generator}, {core.GroupPortal, p.Page, shadow.Page},
-		{core.GroupPrivacy, p.Privacy, shadow.Privacy},
+	for _, part := range []struct{ in, saved []settingView }{
+		{p.Links, shadow.Links}, {p.Policy, shadow.Policy}, {p.Generator, shadow.Generator}, {p.Page, shadow.Page}, {p.Privacy, shadow.Privacy},
 	} {
-		if p.editable[part.group] || len(part.in) != len(part.saved) {
+		if len(part.in) != len(part.saved) {
 			continue
 		}
 		for i := range part.in {
-			if part.in[i].Value != part.saved[i].Value {
+			if _, closed := p.closed[fieldKeys[part.in[i].Name]]; closed && part.in[i].Value != part.saved[i].Value {
 				part.in[i].Saved = p.T("settings.saved_here", "value", part.saved[i].Value)
 			}
 		}
@@ -783,9 +789,49 @@ func intField(value string, minValue, maxValue int) (int, bool) {
 	return n, err == nil && n >= minValue && n <= maxValue
 }
 
+// fields are the values of the form by the name of the field.
+func (f *settingsForm) fields() map[string]any {
+	return map[string]any{
+		"link_minutes": &f.linkMinutes, "min_length": &f.minLength, "max_length": &f.maxLength, "history": &f.history,
+		"require_upper": &f.upper, "require_lower": &f.lower, "require_digit": &f.digit, "require_symbol": &f.symbol,
+		"ascii_only": &f.ascii, "deny_username": &f.denyUsername, fieldDenyOrgWords: &f.denyOrgWords, fieldDenyWords: &f.denyWords,
+		fieldBreachedURLs: &f.breachedLinks, fieldBreachedRefresh: &f.breachedHours, fieldBreachedMax: &f.breachedMax, fieldOnSignIn: &f.onSignIn,
+		fieldMaxAge: &f.maxAge, fieldConsoleMaxAge: &f.consoleMaxAge, fieldExpireWarning: &f.expireWarning,
+		fieldInactiveAccount: &f.inactiveAccount, fieldInactiveApp: &f.inactiveApp, fieldInactiveWarning: &f.inactiveWarning,
+		"generator_kind": &f.generatorKind, "generator_words": &f.generatorWords, "generator_length": &f.genLen,
+		"org_name": &f.orgName, "support_contacts": &f.support, "terms_url": &f.terms, "subtitle_uk": &f.subtitleUK, "subtitle_en": &f.subtitleEN,
+		fieldPagePassword: &f.pagePassword, fieldPageStyle: &f.pageStyle, fieldPageColor: &f.pageColor, fieldPageBackground: &f.pageBackground,
+		fieldPasswordName: &f.passwordName, fieldUsernameHint: &f.usernameHint, fieldUsernameHintUK: &f.usernameHintUK,
+		fieldUsernameHintEN: &f.usernameHintEN, fieldPageInstall: &f.pageInstall,
+		fieldController: &f.controller, fieldControllerAddress: &f.address, fieldContact: &f.contact,
+	}
+}
+
+// keep puts the values in force into the fields the page does not have:
+// of the keys the console does not decide. Such a value changes nothing,
+// whatever the browser sent.
+func (f *settingsForm) keep(s core.Settings) {
+	now := formOf(s)
+	to, from := f.fields(), now.fields()
+	for name, key := range fieldKeys {
+		if _, closed := s.Closed[key]; !closed {
+			continue
+		}
+		switch v := to[name].(type) {
+		case *string:
+			*v = *from[name].(*string) //nolint:errcheck,forcetypeassert // both maps come from one list
+		case *bool:
+			*v = *from[name].(*bool) //nolint:errcheck,forcetypeassert // as above
+		default: // a number of personal data
+			f.days[name] = now.days[name]
+		}
+	}
+}
+
 // update turns the form into the set of values the storage keeps. It
 // returns the names of the fields whose values are out of bounds.
 func (f settingsForm) update(s core.Settings, vault bool, editable map[string]bool) (core.SettingsUpdate, map[string]bool) {
+	f.keep(s)
 	var up core.SettingsUpdate
 	bad := map[string]bool{}
 	num := func(name, value string, minValue, maxValue int) int {

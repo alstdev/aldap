@@ -45,8 +45,9 @@ connecting 2FA, the sign-in history — and the user page works, so the whole se
 ## Settings
 
 The keys of `[privacy]` are listed in [config.md](config.md). `controller_name`, `controller_address`,
-`contact` and the terms can also be changed in the admin panel (Settings) or with `aldapctl privacy settings set`;
-the stored values take precedence over the configuration file. The terms in force are those of
+`contact` and the terms can also be changed in the admin panel (Settings) or with `aldapctl privacy settings set`,
+except those the configuration file gives: the file decides them, unless it permits the admin panel to
+([web-api.md](web-api.md) «Permissions of the admin panel»). The terms in force are those of
 the published notice; a change of a setting marks the notice out of date until the next
 version is published.
 

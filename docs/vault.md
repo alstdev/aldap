@@ -1160,7 +1160,7 @@ breached_max_entries = 0       # 0: every entry; N: the first N entries of each 
   `breached_list_failed{source_host, reason}` for a failure (in the default `events` of
   `[[notify.channel]]`). `aldap check` and the admin panel overview warn when a list is older than
   twice `breached_refresh`, or did not arrive in that time.
-- The admin panel (group `policy` of `[web.admin] console_edit`) changes `breached_urls`,
+- The admin panel (group `policy`) changes `breached_urls`,
   `breached_refresh` and `breached_max_entries`, shows the state of every link (last successful
   download, entries, size, error) and downloads them at once; `aldapctl breached status|update`
   and `GET /v1/breached`, `POST /v1/breached/update` do the same.
@@ -1213,7 +1213,7 @@ app_password_max_age = "0s"   # the passwords of this application
 - The age counts from the time the password was set. The store records, for each kind, the limit
   in force and since when; a limit turned on or shortened ends no password earlier than
   `expire_warning` after that record. A longer limit keeps the earlier record.
-- The admin panel (group `policy` of `[web.admin] console_edit`, `aldapctl settings set
+- The admin panel (group `policy`, `aldapctl settings set
   vault.policy.max_age=…`) changes `max_age`, `console_max_age` and `expire_warning`; the page of
   an application with `console = "edit"` changes `password`, `app_password` and
   `app_password_max_age`.

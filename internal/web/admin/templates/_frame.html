@@ -120,7 +120,8 @@
 {{template "csrf" $}}
 <input type="hidden" name="fingerprint" value="{{.Fingerprint}}">
 <input type="hidden" name="back" value="{{.Back}}">
-<button class="btn-plain" type="submit">{{$.T "console.pinned.close"}}</button>
+{{if .Reset}}<button class="btn-plain" type="submit" formaction="/console/notice/reset">{{$.T "console.pinned.reset"}}</button>
+{{end}}<button class="btn-plain" type="submit">{{$.T "console.pinned.close"}}</button>
 </form>{{end}}
 </section>
 {{end}}{{end}}

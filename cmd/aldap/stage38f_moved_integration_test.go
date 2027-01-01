@@ -78,6 +78,8 @@ func (r *running) noted(t *testing.T, key string) {
 // inactivity hold at once, also while the store is locked, and move with the
 // entry at the next sync: they are lifted like any other (SPEC §16.1).
 func TestStage38f_BlockFollowsTheEntry(t *testing.T) {
+	// One of the places is outside the bases of the application without a copy.
+	t.Setenv("ALDAP_PROFILE_PLAIN_USER_BIND_REQUIRE_MEMBERSHIP", "false")
 	for _, tt := range []struct{ mode, what, dn string }{
 		{"proxy", "block", bobMarried}, {"proxy", "block", bobMoved},
 		{"vault", "block", bobMarried}, {"vault", "block", bobMoved},

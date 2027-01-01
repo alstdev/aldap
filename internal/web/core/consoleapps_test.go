@@ -60,6 +60,8 @@ func TestClient_ConsoleAppCalls(t *testing.T) {
 			AppExport{Name: "help desk", TOML: "[profile.\"help desk\"]\n"}},
 		{"notice close", http.MethodPost, "/v1/web/admin/console/notice/close", `{"fingerprint":"5f2c"}`, "",
 			func(c *Client) (any, error) { return nil, c.AdminNoticeClose(ctx, browser, "5f2c") }, nil},
+		{"notice reset", http.MethodPost, "/v1/web/admin/console/notice/reset", `{"fingerprint":"5f2c"}`, "",
+			func(c *Client) (any, error) { return nil, c.AdminNoticeReset(ctx, browser, "5f2c") }, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

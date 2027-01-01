@@ -18,6 +18,7 @@ const (
 // Kinds of a value that does not apply.
 const (
 	UnappliedGroup      = "group"
+	UnappliedTwice      = "twice"
 	UnappliedTransition = "transition"
 	UnappliedEdit       = "edit"
 	UnappliedApp        = "app"
@@ -48,7 +49,8 @@ type ConsoleInfo struct {
 	Notice   *ConsoleNotice `json:"notice,omitempty"`
 }
 
-// MayEdit reports whether the console may change the group of settings.
+// MayEdit reports whether the console may change a key of the group of
+// settings.
 func (c *ConsoleInfo) MayEdit(group string) bool {
 	if c == nil {
 		return false
@@ -67,6 +69,9 @@ type ConsoleNotice struct {
 	Fingerprint string      `json:"fingerprint"`
 }
 
+// Twice reports a value the file or the environment gives too, and decides.
+func (u Unapplied) Twice() bool { return u.Origin != "" }
+
 // Unapplied is one value kept that does not apply.
 type Unapplied struct {
 	Kind     string `json:"kind"`
@@ -75,7 +80,14 @@ type Unapplied struct {
 	Key      string `json:"key,omitempty"`
 	Value    string `json:"value,omitempty"`
 	ReadOnly bool   `json:"read_only,omitempty"`
-	Detail   string `json:"detail,omitempty"`
+	// Origin (OriginFile or OriginEnvironment) decides instead of the value;
+	// Keys are the keys set in both places; File and Stored are the ends of a
+	// transition period, the one in force and the one kept.
+	Origin string     `json:"origin,omitempty"`
+	Keys   []string   `json:"keys,omitempty"`
+	File   *time.Time `json:"file,omitempty"`
+	Stored *time.Time `json:"stored,omitempty"`
+	Detail string     `json:"detail,omitempty"`
 }
 
 // ConsoleApp is an application created in the console.
@@ -233,6 +245,15 @@ func (c *Client) AdminAppPassword(ctx context.Context, who Caller, name string) 
 func (c *Client) AdminAppExport(ctx context.Context, who Caller, name string) (AppExport, error) {
 	var out AppExport
 	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"apps/"+seg(name)+"/toml", nil, &out)
+}
+
+// AdminNoticeReset takes out of the store the values of the notice that
+// are set in two places.
+func (c *Client) AdminNoticeReset(ctx context.Context, who Caller, fingerprint string) error {
+	in := struct {
+		Fingerprint string `json:"fingerprint"`
+	}{fingerprint}
+	return c.do(ctx, who, http.MethodPost, adminPrefix+"console/notice/reset", in, nil)
 }
 
 // AdminNoticeClose closes the notice of the values that do not apply.

@@ -322,7 +322,15 @@ func (f *fakeCore) AdminAppExport(_ context.Context, who core.Caller, name strin
 }
 
 func (f *fakeCore) AdminNoticeClose(_ context.Context, who core.Caller, fingerprint string) error {
-	if err := f.act(who, "notice-close "+fingerprint, core.RoleAdmin, false); err != nil {
+	return f.noticeAction(who, "notice-close ", fingerprint)
+}
+
+func (f *fakeCore) AdminNoticeReset(_ context.Context, who core.Caller, fingerprint string) error {
+	return f.noticeAction(who, "notice-reset ", fingerprint)
+}
+
+func (f *fakeCore) noticeAction(who core.Caller, name, fingerprint string) error {
+	if err := f.act(who, name+fingerprint, core.RoleAdmin, false); err != nil {
 		return err
 	}
 	f.mu.Lock()

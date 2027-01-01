@@ -82,7 +82,7 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		"GET /v1/events":                fixtureEvents,
 		"POST /v1/reload":               `{"ok":true}`,
 		"GET /v1/config":                "[server]\nlog_level = \"info\"\n\n[upstream.ad]\nservers = [\"ldaps://dc1.corp.example:636\"]\nbind_dn = \"CN=svc,DC=corp,DC=example\"\nbind_password = \"***\"\n",
-		"PUT /v1/config":                `{"ok":true,"backup":"/etc/aldap/aldap.toml.bak.20261023T120000Z"}`,
+		"PUT /v1/config":                `{"ok":true,"backup":"/etc/aldap/aldap.toml.bak.20261023T120000Z","overridden":["server.log_level"]}`,
 		"POST /v1/profiles/":            `{"status":"sync started"}`,
 		"POST /v1/baseline/":            `{"learning":true,"until":"2026-10-24T12:00:00Z","scope":"process"}`,
 		"POST /v1/upstreams/":           `{"status":"check started"}`,
@@ -361,6 +361,9 @@ func TestCLI_Mutating(t *testing.T) {
 			}
 			if got := f.calls(tc.call)[0].body; tc.body != "" && got != tc.body {
 				t.Errorf("body %q, want %q", got, tc.body)
+			}
+			if over := "  server.log_level\nto apply the value of the file: aldapctl console reset <key>\n"; strings.Contains(r.stderr, over) != (tc.name == "config_set") {
+				t.Errorf("keys the admin panel decides: %q", r.stderr)
 			}
 			// Script with --yes (and -y).
 			for _, yes := range []string{"--yes", "-y"} {

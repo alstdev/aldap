@@ -288,8 +288,11 @@ type transitionView struct {
 	Date   string
 	Error  string
 	Label  string
-	// Edit offers the form: vault and the role admin.
+	// Edit offers the form: vault, the role admin and an end the console
+	// decides. Only says what the form does not take: an end later than the
+	// one in force.
 	Edit bool
+	Only []textPart
 }
 
 // testView is the form that checks what the application sees, with the
@@ -655,8 +658,11 @@ func transitionOf(p *panelPage, a core.App, refused bool, r *http.Request) *tran
 	if t == nil || a.Auth != "local" || !p.Vault() {
 		return nil
 	}
-	v := &transitionView{Stored: t.Overridden, Label: p.T("apps.date.label", "app", a.Name), Last: p.T("apps.date.none"),
-		Edit: p.Vault() && p.Admin() && a.Editable}
+	v := &transitionView{Stored: t.Overridden && t.Editable, Label: p.T("apps.date.label", "app", a.Name), Last: p.T("apps.date.none"),
+		Edit: p.Vault() && p.Admin() && t.Editable}
+	if v.Edit && !t.Later {
+		v.Only = p.codeText("apps.date.only_earlier", map[string]string{"key": "profile." + a.Name + `.console = "edit"`})
+	}
 	if t.Until != nil {
 		v.Date = dateValue(*t.Until)
 		v.Last = p.T("apps.date.last", "date", p.Catalog().DayYear(*t.Until))

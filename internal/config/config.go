@@ -45,6 +45,9 @@ type Config struct {
 	// tables, where every key the file or the environment gave comes
 	// from: OriginFile or OriginEnvironment (SPEC §33.3).
 	origins map[string]string
+	// given names who gives the keys whose value the console set over the
+	// file or the environment (GivenBy).
+	given map[string]string
 	// files are the files the configuration was read from.
 	files []string
 }
@@ -54,11 +57,21 @@ type Config struct {
 // are named without their indexes.
 func (c *Config) Origin(key string) string { return c.origins[key] }
 
-func (c *Config) setOrigin(key, origin string) {
-	if c.origins == nil {
-		c.origins = map[string]string{}
+func (c *Config) setOrigin(key, origin string) { overOrigin(&c.origins, &c.given, key, origin) }
+
+// overOrigin records the origin of a key. Over a value of the file or the
+// environment the console keeps in given who gave it.
+func overOrigin(origins, given *map[string]string, key, origin string) {
+	if *origins == nil {
+		*origins = map[string]string{}
 	}
-	c.origins[key] = origin
+	if was := (*origins)[key]; origin == OriginConsole && was != "" && was != OriginConsole {
+		if *given == nil {
+			*given = map[string]string{}
+		}
+		(*given)[key] = was
+	}
+	(*origins)[key] = origin
 }
 
 // Server holds process-wide settings ([server]).
@@ -519,8 +532,8 @@ type WebAdmin struct {
 	// change (SPEC §32.11); without them it only shows. ConsoleListen are
 	// the addresses an application created in the console may listen on.
 	ConsoleApps     bool     `toml:"console_apps" doc:"The admin panel may create applications; they are kept in the store and apply only while this is true (needs [store])."`
-	ConsoleEdit     []string `toml:"console_edit" doc:"Groups of settings the admin panel may change: portal (organization name, header subtitle, IT contacts, rules of use), policy (password rules), generator (password generator), link (lifetime of links), privacy (data controller, contact, terms of keeping data, texts of the data processing notice). A value of another group saved in the admin panel earlier does not apply."`
-	ConsoleReadOnly bool     `toml:"console_read_only" doc:"The admin panel only shows: it overrides console_apps, console_edit and profile.<name>.console, and no value saved in the admin panel applies."`
+	ConsoleEdit     []string `toml:"console_edit" doc:"Groups of settings in which the admin panel may also change the keys this file sets: portal (organization name, header subtitle, IT contacts, rules of use), policy (password rules), generator (password generator), link (lifetime of links), privacy (data controller, contact, terms of keeping data). A key this file does not set the admin panel changes without it; a key of a group not listed here that this file sets keeps the value of this file."`
+	ConsoleReadOnly bool     `toml:"console_read_only" doc:"The admin panel only shows: it overrides console_apps, console_edit and profile.<name>.console, and no value saved in the admin panel applies, whether this file sets the key or not."`
 	ConsoleListen   []string `toml:"console_listen" doc:"Addresses (host:port) an application created in the admin panel may listen on; each serves one application. Ports of the file are not offered."`
 
 	EmergencyUser             string        `toml:"emergency_user" doc:"Name of the emergency administrator (role admin); works without [store] and without the directory. Set together with the password hash and the 2FA secret."`
@@ -865,7 +878,7 @@ type Profile struct {
 	IncludeDisabled bool `toml:"include_disabled" json:",omitempty" doc:"Keep in the copy of the profile the accounts that are disabled in the directory or whose end has passed (needs server.mode = vault). Default false: the copy neither reads nor keeps them, and the application does not see them."`
 	// Console is what the console may change of the profile (SPEC §32.11);
 	// left out of the JSON form, which names the copy of the profile.
-	Console string `toml:"console" json:"-" doc:"read or edit: with edit the admin panel changes the title, the directory group, the second factor and the end of the transition period of the application; its values apply on top of the file. Default read."`
+	Console string `toml:"console" json:"-" doc:"read or edit: with edit the admin panel changes the title, the directory group, the second factor and the end of the transition period of the application, also those this file sets. With read a key this file sets keeps the value of this file; for one it does not set, the value of the admin panel applies. Default read."`
 	// Password and AppPassword are left out of the JSON form, which names
 	// the copy of the profile: the copy does not depend on them.
 	Password           string            `toml:"password" json:"-" doc:"Which passwords a bind accepts (needs auth = local): main (the Insigno password), per_profile (only the password of this application; the Insigno password is refused) or main_or_per_profile (either; every bind computes two hashes). Default main. A value set in the admin panel takes precedence while console = \"edit\"."`
@@ -914,6 +927,9 @@ type Profile struct {
 	// environment gave comes from: OriginFile or OriginEnvironment (SPEC
 	// §32.9). A key it does not name has its default.
 	origin map[string]string
+	// given names who gives the keys whose value the console set over the
+	// file or the environment (Config.GivenBy).
+	given map[string]string
 }
 
 // Where the value of a profile key comes from (Profile.Origin).
@@ -926,12 +942,7 @@ const (
 // from: OriginFile, OriginEnvironment, or "" for a default.
 func (p *Profile) Origin(key string) string { return p.origin[key] }
 
-func (p *Profile) setOrigin(key, origin string) {
-	if p.origin == nil {
-		p.origin = map[string]string{}
-	}
-	p.origin[key] = origin
-}
+func (p *Profile) setOrigin(key, origin string) { overOrigin(&p.origin, &p.given, key, origin) }
 
 // profileExplicitKeys are the keys of a profile whose explicit setting
 // matters (Profile.IsSet), as dotted paths.
@@ -1018,7 +1029,7 @@ func (c *ClientBind) PasswordSource() secret.Source {
 type UserBind struct {
 	Allow             bool   `toml:"allow" doc:"Forward user binds to the upstream."`
 	DefaultDomain     string `toml:"default_domain" doc:"Deprecated, no effect: a domain-qualified or bare name is looked up by sAMAccountName (uid) and bound with the DN of that account."`
-	RequireMembership bool   `toml:"require_membership" doc:"Only users matching filter or in a virtual group may bind."`
+	RequireMembership bool   `toml:"require_membership" doc:"Only accounts the profile serves (bases, sources, filter, exclude_filter) may bind; false = every account whose password the directory accepts."`
 }
 
 // Group describes one virtual group ([profile.<name>.groups.<gname>]).

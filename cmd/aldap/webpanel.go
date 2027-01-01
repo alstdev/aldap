@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -97,6 +96,7 @@ func (c *controller) Overview(context.Context) (webapi.Overview, error) {
 		out.Warnings = append(out.Warnings, webapi.Warning{Key: config.KeyUsernameHintText,
 			Message: "a word of the text is the name of an account of the directory: everybody sees the text before the sign-in"})
 	}
+	out.Twice = c.overFile()
 	out.KeyExchange.PostQuantum, out.KeyExchange.Classic = d.state.metrics.KeyExchangeDay()
 	out.CopyOnRefusal, out.WebContainers = d.copyOnRefusal(), d.webContainers()
 	return out, nil
@@ -848,6 +848,9 @@ func (d *daemon) appView(v *vaultState, info api.ProfileInfo, passwords *passwor
 	}
 	until := v.transitionUntil(info.Name, p)
 	tr.Until, tr.Active = ptr(until), v.now().Before(until)
+	tr.Editable, tr.Later = d.cfg.ConsoleDecides(vault.TransitionKey(info.Name)), d.cfg.ConsoleMayEdit(info.Name)
+	key := vault.TransitionKey(info.Name)
+	tr.Editable, tr.Later = d.cfg.ConsoleDecides(key), d.cfg.ConsoleDecides(key) && d.cfg.ConsoleMayEdit(info.Name)
 	app.Transition = tr
 	d.noPassword(&app, info.Name, passwords)
 	return app
@@ -897,21 +900,37 @@ func (d *daemon) noPassword(app *webapi.App, name string, passwords *passwordKey
 	}
 }
 
-// transitionKey is the key of the end of the transition period of a
-// profile.
-func transitionKey(profile string) string { return "profile." + profile + ".transition_until" }
-
 // transitionText is the end of the transition period of a profile as JSON
-// text: the one kept in the store, else the one of the configuration.
-func transitionText(cfg *config.Config, v *vaultState, profile string) string {
-	if t, ok, err := v.pw.TransitionOverride(profile); err == nil && ok {
-		return `"` + t.UTC().Format(time.RFC3339) + `"`
+// text: the one kept in the store when it applies, else the one of the
+// configuration.
+func transitionText(cfg *config.Config, v *vaultState, profile string) (string, error) {
+	key := vault.TransitionKey(profile)
+	if cfg.ConsoleDecides(key) {
+		if t, ok, err := v.pw.TransitionOverride(profile); err != nil {
+			return "", err
+		} else if ok {
+			return `"` + t.UTC().Format(time.RFC3339) + `"`, nil
+		}
 	}
-	text, err := cfg.KeyValue(transitionKey(profile))
-	if err != nil {
-		return ""
+	return cfg.KeyValue(key)
+}
+
+// maySetTransition checks that the console may keep the end until for a
+// profile (nil: take the stored one out). The key decides as every key does
+// (SPEC §32.11). A later end lets people sign in with the password of the
+// directory longer: without console = "edit" it goes through a change
+// confirmed on the server (SPEC §33.5).
+func (v *vaultState) maySetTransition(cfg *config.Config, name string, p *config.Profile, until *time.Time) error {
+	key, permission := vault.TransitionKey(name), editKey(name, p)
+	switch {
+	case cfg.Web.Admin.ConsoleReadOnly || until != nil && !cfg.ConsoleDecides(key):
+		return closedKey(cfg, key, permission)
+	case cfg.ConsoleMayEdit(name):
+		return nil
+	case until != nil && until.After(v.transitionUntil(name, p)):
+		return fmt.Errorf("%w: a later end of the transition period needs %s, or a change of %s confirmed on the server", api.ErrNotAllowed, permission, key)
 	}
-	return text
+	return nil
 }
 
 // SetTransition implements webapi.Panel.
@@ -936,10 +955,13 @@ func (c *controller) SetTransition(profile string, until *time.Time, by, ip stri
 	if until != nil && !v.transitionApplies(p) {
 		return webapi.App{}, fmt.Errorf("%w: profile %q takes passwords of the application alone (password = \"per_profile\"): a transition period applies there only while [web.portal] password is \"directory\"", api.ErrBadRequest, profile)
 	}
-	if !d.cfg.ConsoleMayEdit(profile) {
-		return webapi.App{}, notAllowed(d.cfg, editKey(profile, p))
+	if err := v.maySetTransition(d.cfg, profile, p, until); err != nil {
+		return webapi.App{}, err
 	}
-	from := transitionText(d.cfg, v, profile)
+	from, err := transitionText(d.cfg, v, profile)
+	if err != nil {
+		return webapi.App{}, vaultAPIError(err)
+	}
 	origin := changes.OriginConsole
 	if until == nil {
 		err, origin = v.pw.ResetTransition(profile), changes.OriginFile
@@ -949,8 +971,8 @@ func (c *controller) SetTransition(profile string, until *time.Time, by, ip stri
 	if err != nil {
 		return webapi.App{}, vaultAPIError(err)
 	}
-	if to := transitionText(d.cfg, v, profile); to != from {
-		v.logValues(by, ip, []changes.Change{valueChange(transitionKey(profile), from, to, origin)})
+	if to, err := transitionText(d.cfg, v, profile); err == nil && to != from {
+		v.logValues(by, ip, []changes.Change{valueChange(vault.TransitionKey(profile), from, to, origin)})
 	}
 	for _, info := range c.Profiles() {
 		if info.Name == profile {
@@ -1076,7 +1098,7 @@ func (c *controller) AdminLinkRevoke(_ context.Context, account, by string) erro
 // Keys of settings_changed.
 const (
 	keyPolicyPrefix    = "vault.policy."
-	keyLinkTTL         = "vault.link.ttl"
+	keyLinkTTL         = vault.KeyLinkTTL
 	keyGeneratorPrefix = "vault.generator."
 	keyPagePassword    = config.KeyPortalPassword
 	keyOrgName         = "web.portal.org_name"
@@ -1108,15 +1130,16 @@ func (c *controller) DirInfo() webapi.DirInfo {
 func (c *controller) Settings() (webapi.Settings, error) {
 	out, err := c.settings()
 	if err == nil {
-		out.Origins = settingOrigins(c.daemon().cfg, out)
+		cfg := c.daemon().cfg
+		out.Origins, out.Closed = settingOrigins(cfg, out), closedKeys(cfg)
 	}
 	return out, err
 }
 
 // settingOrigins says where the value in force of each key of the groups
 // of console_edit comes from (SPEC §33.10): the console for a value it
-// saved in a group it may change, else the file or the environment; a
-// key that is not named has its default.
+// saved that applies, else the file or the environment; a key that is not
+// named has its default.
 func settingOrigins(cfg *config.Config, s webapi.Settings) map[string]string {
 	out := map[string]string{}
 	for _, k := range cfg.ViewAll() {
@@ -1126,10 +1149,6 @@ func settingOrigins(cfg *config.Config, s webapi.Settings) map[string]string {
 		if ck, err := cfg.LookupKey(k.Key); err == nil && ck.Class == config.KeyGroup {
 			out[k.Key] = k.Origin
 		}
-	}
-	editable := map[string]bool{}
-	for _, g := range s.Editable {
-		editable[g] = true
 	}
 	var link *time.Duration
 	if s.Link.StoredS != nil {
@@ -1149,7 +1168,7 @@ func settingOrigins(cfg *config.Config, s webapi.Settings) map[string]string {
 		terms = s.Privacy.Stored
 	}
 	for k := range storedOf(link, policy, page, terms) {
-		if editable[settingGroup(k)] {
+		if cfg.ConsoleDecides(k) {
 			out[k] = config.OriginConsole
 		}
 	}
@@ -1253,53 +1272,68 @@ func (v *vaultState) privacyView(cfg *config.Config) (*api.PrivacySettings, erro
 	if err != nil {
 		return nil, privacyAPIError(err)
 	}
-	out := api.NewPrivacySettings(cfg.Privacy, stored, cfg.ConsoleMayEditGroup(config.GroupPrivacy))
+	out := api.NewPrivacySettings(cfg.Privacy, stored, cfg.ConsoleDecides)
 	return &out, nil
 }
 
 func seconds(d time.Duration) int64 { return int64(d / time.Second) }
 
-// editableGroups names the groups of settings the console may change in
-// the mode of cfg (SPEC §32.11).
+// editableGroups names the groups of settings of the mode of cfg in which
+// the console may change at least one key (SPEC §32.11).
 func editableGroups(cfg *config.Config) []string {
 	out := []string{}
 	for _, g := range config.ConsoleGroups {
-		if cfg.ConsoleMayEditGroup(g) && cfg.GroupExists(g) {
+		if cfg.GroupExists(g) && slices.ContainsFunc(config.GroupKeys(g), cfg.ConsoleDecides) {
 			out = append(out, g)
 		}
 	}
 	return out
 }
 
-// settingGroup is the group of [web.admin] console_edit of a key of
-// settings_changed.
-func settingGroup(key string) string {
-	switch {
-	case strings.HasPrefix(key, keyPolicyPrefix):
-		return config.GroupPolicy
-	case strings.HasPrefix(key, keyGeneratorPrefix):
-		return config.GroupGenerator
-	case key == keyLinkTTL:
-		return config.GroupLink
-	case strings.HasPrefix(key, keyPrivacyPrefix):
-		return config.GroupPrivacy
-	}
-	return config.GroupPortal
-}
-
-// notAllowedGroups refuses the changed keys of groups the configuration
-// does not let the console change; the error names the key that would.
-func notAllowedGroups(cfg *config.Config, keys []string) error {
-	var missing []string
-	for _, k := range keys {
-		if g := settingGroup(k); !cfg.ConsoleMayEditGroup(g) && !slices.Contains(missing, g) {
-			missing = append(missing, g)
+// closedKeys names the keys of the groups the console does not change and
+// what gives each its value (SPEC §32.11): the file, the environment, or ""
+// for a key console_read_only alone closes.
+func closedKeys(cfg *config.Config) map[string]string {
+	out := map[string]string{}
+	for _, g := range config.ConsoleGroups {
+		if !cfg.GroupExists(g) {
+			continue
+		}
+		for _, k := range config.GroupKeys(g) {
+			if !cfg.ConsoleDecides(k) {
+				out[k] = cfg.GivenBy(k)
+			}
 		}
 	}
-	if len(missing) == 0 {
-		return nil
+	return out
+}
+
+// notAllowedKeys refuses a change of a key of the groups that the file or
+// the environment decides; want are the values the change asks for. Taking
+// a value out of the store that does not apply is no change: it is allowed,
+// but not with console_read_only.
+func notAllowedKeys(cfg *config.Config, keys []string, want storedSettings) error {
+	for _, k := range keys {
+		if _, set := want[k]; cfg.ConsoleDecides(k) || !set && !cfg.Web.Admin.ConsoleReadOnly {
+			continue
+		}
+		return closedKey(cfg, k, fmt.Sprintf("[web.admin] console_edit with %q", config.GroupOf(k)))
 	}
-	return notAllowed(cfg, fmt.Sprintf("[web.admin] console_edit with %s", strings.Join(quoteAll(missing), ", ")))
+	return nil
+}
+
+// closedKey is ErrNotAllowed for a key the console does not decide: it
+// names what does and, for the file, the permission that would change it.
+func closedKey(cfg *config.Config, key, permission string) error {
+	switch {
+	case cfg.Web.Admin.ConsoleReadOnly:
+		return notAllowed(cfg, "")
+	case cfg.GivenBy(key) == config.OriginEnvironment:
+		return fmt.Errorf("%w: %s is set by an environment variable: change it there", api.ErrNotAllowed, key)
+	case cfg.GivenBy(key) == config.OriginFile:
+		return fmt.Errorf("%w: %s is set in the configuration file: change it there, or set %s", api.ErrNotAllowed, key, permission)
+	}
+	return notAllowed(cfg, permission)
 }
 
 // notAllowed is ErrNotAllowed naming the permission of the file that
@@ -1318,14 +1352,6 @@ func editKey(name string, p *config.Profile) string {
 		return "[web.admin] console_apps = true"
 	}
 	return fmt.Sprintf("profile.%s.console = %q", name, config.ConsoleEdit)
-}
-
-func quoteAll(s []string) []string {
-	out := make([]string, len(s))
-	for i, v := range s {
-		out[i] = strconv.Quote(v)
-	}
-	return out
 }
 
 // policyDiff names the keys whose stored value differs between a and b.
@@ -1443,7 +1469,7 @@ func checkPrivacySettings(cfg *config.Config, v *vaultState, want privacy.TermsO
 	if err := want.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: privacy: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
 	}
-	if terms := want.Apply(cfg.Privacy); terms.CheckChangeValues() != nil {
+	if terms := want.Only(cfg.ConsoleDecides).Apply(cfg.Privacy); terms.CheckChangeValues() != nil {
 		return nil, fmt.Errorf("%w: privacy: change_values_days %v", api.ErrBadRequest, terms.CheckChangeValues()) //nolint:errorlint // one sentinel, the cause as text
 	}
 	cur, err := p.TermsOverride()
@@ -1475,16 +1501,16 @@ func (c *controller) checkPageSettings(v *vaultState, want vault.PageOverride, c
 	if err := want.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: page: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
 	}
-	base := pageSettings(d.cfg)
-	if err := want.CheckHint(base); err != nil {
-		return nil, fmt.Errorf("%w: page: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
-	}
+	base, inForce := pageSettings(d.cfg), want.Only(d.cfg.ConsoleDecides)
 	keys := pageDiff(cur, want)
 	if v.pw == nil && slices.ContainsFunc(keys, func(k string) bool { return k == keyPagePassword || strings.HasPrefix(k, keyGeneratorPrefix) }) {
 		return nil, api.ErrNotVault
 	}
 	if slices.ContainsFunc(keys, func(k string) bool { return strings.HasPrefix(k, keyUsernameHint) }) {
-		if err := d.checkHintNames(want.Apply(base), confirmed); err != nil {
+		if err := inForce.CheckHint(base); err != nil {
+			return nil, fmt.Errorf("%w: page: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
+		}
+		if err := d.checkHintNames(inForce.Apply(base), confirmed); err != nil {
 			return nil, err
 		}
 	}
@@ -1510,7 +1536,8 @@ func (c *controller) checkVaultSettings(v *vaultState, want vault.PolicyOverride
 		links := restoreLinks(*want.BreachedURLs, linkBases(cfg, cur)...)
 		want.BreachedURLs = &links
 	}
-	if err := want.Apply(vaultSettings(cfg.Vault).Policy).Validate(); err != nil {
+	inForce := want.Only(cfg.ConsoleDecides)
+	if err := inForce.Apply(vaultSettings(cfg.Vault).Policy).Validate(); err != nil {
 		return nil, fmt.Errorf("%w: policy: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
 	}
 	if err := checkBreachedSettings(cfg, want, cur); err != nil {
@@ -1519,7 +1546,7 @@ func (c *controller) checkVaultSettings(v *vaultState, want vault.PolicyOverride
 	if err := checkAgeSettings(want); err != nil {
 		return nil, err
 	}
-	if err := checkInactivitySettings(cfg, want); err != nil {
+	if err := checkInactivitySettings(cfg, want, inForce); err != nil {
 		return nil, err
 	}
 	if err := checkOnSignIn(cfg, want, cur); err != nil {
@@ -1578,7 +1605,11 @@ func (c *controller) SetSettings(req webapi.SettingsRequest, by, ip string) (web
 	if linkChanged {
 		changed = append(changed, keyLinkTTL)
 	}
-	if err := notAllowedGroups(c.daemon().cfg, changed); err != nil {
+	var wantLink *time.Duration
+	if req.LinkTTLS != nil {
+		wantLink = &wantTTL
+	}
+	if err := notAllowedKeys(c.daemon().cfg, changed, storedOf(wantLink, want, wantPage, wantPrivacy)); err != nil {
 		return webapi.Settings{}, nil, err
 	}
 	before, err := v.readStored()

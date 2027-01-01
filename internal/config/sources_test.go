@@ -252,7 +252,7 @@ filtr = "(sn=a)"
 }
 
 // TestSources_RequireMembershipWarning: a source filter hides accounts
-// that can still bind by UPN unless membership is required.
+// that can still bind by UPN where membership is not required.
 func TestSources_RequireMembershipWarning(t *testing.T) {
 	t.Parallel()
 	cfg := mustLoad(t, sourcesConfig("", `
@@ -260,6 +260,10 @@ func TestSources_RequireMembershipWarning(t *testing.T) {
 base = "CN=Users,DC=example,DC=org"
 filter = "(sn=a)"
 `))
+	if rep := validate(cfg); hasIssue(rep.Warnings, "profile.app.user_bind.require_membership", "sources") {
+		t.Errorf("by default: warnings %v", rep.Warnings)
+	}
+	cfg.Profiles["app"].UserBind.RequireMembership = false
 	if rep := validate(cfg); !hasIssue(rep.Warnings, "profile.app.user_bind.require_membership", "sources") {
 		t.Errorf("warnings %v", rep.Warnings)
 	}

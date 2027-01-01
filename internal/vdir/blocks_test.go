@@ -124,7 +124,7 @@ func TestBlocks_Bind(t *testing.T) {
 
 func TestBlocks_UPNLookupError(t *testing.T) {
 	up := &fakeUp{searchErr: upstream.ErrUnavailable}
-	d, ev := fakeDirectory(t, up, nil)
+	d, ev := fakeDirectory(t, up, openBind)
 	d.o.Blocks = newFakeBlocks()
 	res := d.Bind(context.Background(), &listener.Conn{}, "alice@test.aldap", []byte("x"))
 	if res.Code != ldap.LDAPResultUnavailable || ev.last(events.BindFail).Reason != string(upstream.ReasonUpstreamError) || len(up.binds) != 0 {

@@ -609,6 +609,15 @@ func safeField(s string) string {
 	return s
 }
 
+// safeValue renders the value of a configuration key like safeField. The
+// JSON text of a value has its quotes and brackets already and gets no more.
+func safeValue(s string) string {
+	if term.Printed(s) && json.Valid([]byte(s)) {
+		return s
+	}
+	return safeField(s)
+}
+
 // printable replaces every character that is not printed, a line break
 // included, so that a text cannot move the cursor or rewrite a line.
 func printable(s string) string {
@@ -849,6 +858,13 @@ func cmdConfigSet(s *session, args []string) error {
 		putf(s.out(), "applied and reloaded; previous file saved as %s\n", res.Backup)
 	} else {
 		putln(s.out(), "applied and reloaded")
+	}
+	if len(res.Overridden) > 0 {
+		putln(s.app.stderr, "the new values of these keys do not apply, because the admin panel has values for them:")
+		for _, k := range res.Overridden {
+			putf(s.app.stderr, "  %s\n", safeField(k))
+		}
+		putln(s.app.stderr, "to apply the value of the file: aldapctl console reset <key>")
 	}
 	return nil
 }

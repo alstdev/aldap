@@ -16,6 +16,7 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/config"
+	"aldap/internal/vault"
 	"aldap/internal/vdir"
 	"aldap/internal/webapi"
 )
@@ -239,7 +240,7 @@ func (d *daemon) consoleSettings(name string, p *config.Profile) []api.Setting {
 
 func (d *daemon) settingsOf(name string, p *config.Profile, decoys bool, settings []config.ProfileSetting) []api.Setting {
 	var console *api.Setting
-	if v := d.state.vault; v != nil && v.pw != nil && v.own == nil && !v.Locked() && p.Auth == "local" && d.fileConfig().ConsoleMayEdit(name) {
+	if v := d.state.vault; v != nil && v.pw != nil && v.own == nil && !v.Locked() && p.Auth == "local" && d.cfg.ConsoleDecides(vault.TransitionKey(name)) {
 		if t, ok, err := v.pw.TransitionOverride(name); err == nil && ok {
 			console = &api.Setting{Key: "transition_until", Value: fmt.Sprintf("%q", t.UTC().Format(time.DateOnly)), Origin: api.OriginConsole}
 		}

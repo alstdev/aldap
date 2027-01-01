@@ -213,19 +213,9 @@ func storedOf(link *time.Duration, policy vault.PolicyOverride, page vault.PageO
 	if link != nil {
 		out[keyLinkTTL] = durationText(*link)
 	}
-	out.add(policy, func(f string) string { return keyPolicyPrefix + strings.TrimSuffix(f, "_s") })
-	out.add(page.Generator, func(f string) string { return keyGeneratorPrefix + f })
-	out.add(page, func(f string) string {
-		switch f {
-		case "generator":
-			return ""
-		case "subtitle_uk", "subtitle_en":
-			return "web.portal.subtitle." + strings.TrimPrefix(f, "subtitle_")
-		case "username_hint_uk", "username_hint_en":
-			return config.KeyUsernameHintText + "." + strings.TrimPrefix(f, "username_hint_")
-		}
-		return "web.portal." + f
-	})
+	out.add(policy, vault.PolicyKey)
+	out.add(page.Generator, vault.GeneratorKey)
+	out.add(page, vault.PageKey)
 	out.add(terms, func(f string) string {
 		if f == "days" {
 			return ""
@@ -276,7 +266,7 @@ func (v *vaultState) logStored(cfg *config.Config, before storedSettings, keys [
 		return
 	}
 	inForce := func(s storedSettings, key string) (string, string) {
-		if text, ok := s[key]; ok {
+		if text, ok := s[key]; ok && cfg.ConsoleDecides(key) {
 			return text, changes.OriginConsole
 		}
 		text, err := cfg.KeyValue(key)

@@ -237,7 +237,8 @@ func (c *Config) LookupKey(key string) (ConsoleKey, error) {
 }
 
 // ConsoleKey resolves key like LookupKey and refuses a key the console
-// cannot set: a key of the start or of a group of console_edit.
+// cannot set: a key of the start or of a group of console_edit, and a key
+// the environment gives, which always wins.
 func (c *Config) ConsoleKey(key string) (ConsoleKey, error) {
 	k, err := c.LookupKey(key)
 	if err != nil {
@@ -249,7 +250,27 @@ func (c *Config) ConsoleKey(key string) (ConsoleKey, error) {
 	case KeyGroup:
 		return k, fmt.Errorf("%w: it belongs to a group of settings of the admin panel", ErrNotConsoleKey)
 	}
+	if c.inEnvironment(k) {
+		return k, fmt.Errorf("%w: an environment variable sets it", ErrNotConsoleKey)
+	}
 	return k, nil
+}
+
+// inEnvironment reports whether the environment gives the key; the forms
+// of a secret (key, key_file, key_env) are one value.
+func (c *Config) inEnvironment(k ConsoleKey) bool {
+	keys := []string{k.Key}
+	secrets := secretPatterns()
+	base, pattern := k.Key, k.Pattern
+	for _, suffix := range []string{"_file", "_env"} {
+		if p, ok := strings.CutSuffix(k.Pattern, suffix); ok && secrets[p] {
+			base, pattern = strings.TrimSuffix(k.Key, suffix), p
+		}
+	}
+	if secrets[pattern] {
+		keys = []string{base, base + "_file", base + "_env"}
+	}
+	return slices.ContainsFunc(keys, func(key string) bool { return c.GivenBy(key) == OriginEnvironment })
 }
 
 // walk goes along key from the struct v; at the value of the key it
@@ -365,6 +386,7 @@ func (w *keyWalk) walkNamed(m reflect.Value, key, here string, leaf func(reflect
 // only.
 func (p *Profile) forConsole() {
 	p.origin = maps.Clone(p.origin)
+	p.given = maps.Clone(p.given)
 	p.set = maps.Clone(p.set)
 	p.Groups = maps.Clone(p.Groups)
 }
@@ -477,7 +499,7 @@ func (c *Config) WithConsoleValues(values map[string]string) (*Config, error) {
 		return c, nil
 	}
 	m := *c
-	m.origins = maps.Clone(c.origins)
+	m.origins, m.given = maps.Clone(c.origins), maps.Clone(c.given)
 	for _, key := range sortedKeys(values) {
 		if err := m.setConsoleValue(key, values[key]); err != nil {
 			return nil, err

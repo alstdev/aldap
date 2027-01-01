@@ -42,10 +42,11 @@ func (c *Config) ConsoleMayCreate() bool {
 }
 
 // ConsoleMayEdit reports whether the console may change the profile
-// name: a profile of the file with console = "edit", an application of
-// the console while console_apps allows it. Its values from the console
-// apply only then. A name that is not a profile of c can only be an
-// application of the console: c is then the configuration of the file.
+// name without a request confirmed on the server: a profile of the file
+// with console = "edit", an application of the console while console_apps
+// allows it. Which of its values apply is ConsoleDecides. A name that is not
+// a profile of c can only be an application of the console: c is then the
+// configuration of the file.
 func (c *Config) ConsoleMayEdit(name string) bool {
 	p := c.Profiles[name]
 	switch {
@@ -57,10 +58,98 @@ func (c *Config) ConsoleMayEdit(name string) bool {
 	return p.Console == ConsoleEdit
 }
 
-// ConsoleMayEditGroup reports whether the console may change the group of
-// settings g; its stored values apply only then.
-func (c *Config) ConsoleMayEditGroup(g string) bool {
-	return !c.Web.Admin.ConsoleReadOnly && slices.Contains(c.Web.Admin.ConsoleEdit, g)
+// ConsoleDecides reports whether a value of key set in the console applies
+// (SPEC §32.11). The environment always wins. A key the file gives is
+// decided by the file, unless it lets the console change it: console =
+// "edit" for a key of its profile, the group in console_edit for a key of a
+// group. A key nobody gave is decided by the console, but for the filter of
+// a profile, which says who may sign in: that one needs the permission. An
+// application of the console is decided by console_apps.
+func (c *Config) ConsoleDecides(key string) bool {
+	if c.Web.Admin.ConsoleReadOnly {
+		return false
+	}
+	name, rest, inProfile := c.profileOf(key)
+	if inProfile && (c.Profiles[name] == nil || c.Profiles[name].FromConsole()) {
+		return c.ConsoleMayEdit(name)
+	}
+	allowed := inProfile && c.ConsoleMayEdit(name) || !inProfile && slices.Contains(c.Web.Admin.ConsoleEdit, GroupOf(key))
+	switch c.GivenBy(key) {
+	case OriginEnvironment:
+		return false
+	case "":
+		return allowed || !inProfile || rest != "filter"
+	}
+	return allowed
+}
+
+// GivenBy returns who gives key a value apart from the console:
+// OriginFile, OriginEnvironment or "" for nobody.
+func (c *Config) GivenBy(key string) string {
+	if name, rest, ok := c.profileOf(key); ok {
+		if p := c.Profiles[name]; p != nil {
+			return p.givenBy(rest)
+		}
+		return ""
+	}
+	key = stripIndexes(key)
+	if o := c.origins[key]; o != OriginConsole {
+		return o
+	}
+	return c.given[key]
+}
+
+// givenBy is GivenBy for a key of the profile.
+func (p *Profile) givenBy(key string) string {
+	key = stripIndexes(key)
+	if o := p.origin[key]; o != OriginConsole {
+		return o
+	}
+	return p.given[key]
+}
+
+// profileOf splits a key of a profile into its name and the key in it; the
+// longest name of a profile of c wins, and a name that c does not have ends
+// at the first dot.
+func (c *Config) profileOf(key string) (name, rest string, ok bool) {
+	tail, ok := strings.CutPrefix(key, "profile.")
+	if !ok {
+		return "", "", false
+	}
+	for n := range c.Profiles {
+		if strings.HasPrefix(tail, n+".") && len(n) > len(name) {
+			name = n
+		}
+	}
+	if name == "" {
+		name, _, _ = strings.Cut(tail, ".")
+	}
+	return name, strings.TrimPrefix(strings.TrimPrefix(tail, name), "."), true
+}
+
+// GroupOf is the group of console_edit of a key; "" for a key of no group.
+func GroupOf(key string) string {
+	if !slices.Contains(groupKeys, key) {
+		return ""
+	}
+	for _, g := range []struct{ prefix, group string }{{"vault.policy.", GroupPolicy}, {"vault.generator.", GroupGenerator},
+		{"vault.link.", GroupLink}, {"web.portal.", GroupPortal}, {"privacy.", GroupPrivacy}} {
+		if strings.HasPrefix(key, g.prefix) {
+			return g.group
+		}
+	}
+	return ""
+}
+
+// GroupKeys lists the keys of the group g of console_edit.
+func GroupKeys(g string) []string {
+	var out []string
+	for _, k := range groupKeys {
+		if GroupOf(k) == g {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // consoleGroupModes are the modes in which a group of settings exists:
@@ -258,33 +347,30 @@ func (c *Config) WithConsoleEdit(name string, e ProfileEdit) error {
 		return fmt.Errorf("profile.%s: no such profile", name)
 	}
 	q := *p
-	q.origin = make(map[string]string, len(p.origin)+6)
-	for k, v := range p.origin {
-		q.origin[k] = v
-	}
+	q.forConsole()
 	if e.Title != nil {
 		q.Title = *e.Title
-		q.origin["title"] = OriginConsole
+		q.setOrigin("title", OriginConsole)
 	}
 	if e.Filter != nil {
 		q.Filter = *e.Filter
-		q.origin["filter"] = OriginConsole
+		q.setOrigin("filter", OriginConsole)
 	}
 	if e.SecondFactor != nil {
 		q.SecondFactor = *e.SecondFactor
-		q.origin["second_factor"] = OriginConsole
+		q.setOrigin("second_factor", OriginConsole)
 	}
 	if e.Password != nil {
 		q.Password = *e.Password
-		q.origin["password"] = OriginConsole
+		q.setOrigin("password", OriginConsole)
 	}
 	if e.AppPassword != nil {
 		q.AppPassword = *e.AppPassword
-		q.origin["app_password"] = OriginConsole
+		q.setOrigin("app_password", OriginConsole)
 	}
 	if e.AppPasswordMaxAge != nil {
 		q.AppPasswordMaxAge = *e.AppPasswordMaxAge
-		q.origin["app_password_max_age"] = OriginConsole
+		q.setOrigin("app_password_max_age", OriginConsole)
 	}
 	for _, k := range []struct {
 		key string
@@ -294,7 +380,7 @@ func (c *Config) WithConsoleEdit(name string, e ProfileEdit) error {
 		{"data_location", e.DataLocation, &q.DataLocation}, {"transfer_basis", e.TransferBasis, &q.TransferBasis}} {
 		if k.v != nil {
 			*k.to = *k.v
-			q.origin[k.key] = OriginConsole
+			q.setOrigin(k.key, OriginConsole)
 		}
 	}
 	profiles := make(map[string]*Profile, len(c.Profiles))

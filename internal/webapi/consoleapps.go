@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"aldap/internal/api"
 	"aldap/internal/appstore"
@@ -20,6 +21,7 @@ const (
 	ActionAppDelete   = "app_delete"
 	ActionAppPassword = "app_password"
 	ActionNoticeClose = "notice_close"
+	ActionNoticeReset = "notice_reset"
 )
 
 // Origins of an application.
@@ -30,13 +32,20 @@ const (
 
 // Kinds of a value that does not apply.
 const (
-	// UnappliedGroup: a group of settings without console_edit.
+	// UnappliedGroup: values of a group of settings while the console only
+	// shows (console_read_only).
 	UnappliedGroup = "group"
+	// UnappliedTwice: values of keys that the file or the environment gives
+	// too, which decides.
+	UnappliedTwice = "twice"
 	// UnappliedTransition: an end of the transition period of an
-	// application the console may not change.
+	// application: one that the file or the environment gives too (File and
+	// Stored are the two ends), or one while the console only shows or may
+	// not have applications.
 	UnappliedTransition = "transition"
-	// UnappliedEdit: values over an application of the file the console
-	// may not change.
+	// UnappliedEdit: values over an application of the file while the
+	// console only shows, or its choice of who may sign in without the
+	// permission of the file.
 	UnappliedEdit = "edit"
 	// UnappliedApp: an application of the console while console_apps
 	// does not allow them.
@@ -98,11 +107,20 @@ type Unapplied struct {
 	Key      string `json:"key,omitempty"`
 	Value    string `json:"value,omitempty"`
 	ReadOnly bool   `json:"read_only,omitempty"`
+	// Origin is what decides instead (kinds twice and transition): file or
+	// environment. Keys are the keys of the kind twice.
+	Origin string   `json:"origin,omitempty"`
+	Keys   []string `json:"keys,omitempty"`
+	// File and Stored are the ends of the kind transition: the one in force
+	// and the one kept in the store.
+	File   *time.Time `json:"file,omitempty"`
+	Stored *time.Time `json:"stored,omitempty"`
 	// Detail is the error of the checks (kind invalid).
 	Detail string `json:"detail,omitempty"`
 }
 
-// NoticeCloseRequest closes the notice of one set of values.
+// NoticeCloseRequest closes the notice of one set of values, or takes out
+// of the store those of them that are set in two places.
 type NoticeCloseRequest struct {
 	Fingerprint string `json:"fingerprint"`
 }
@@ -214,6 +232,9 @@ type Consoles interface {
 	Console() ConsoleInfo
 	// CloseNotice closes the notice of the set fingerprint names.
 	CloseNotice(fingerprint, by string) error
+	// ResetNotice takes out of the store the values of that set which the
+	// file or the environment gives too, and decides.
+	ResetNotice(fingerprint, by, ip string) error
 	AppForm() (AppForm, error)
 	CreateApp(ctx context.Context, req AppRequest, by, ip string) (AppPassword, error)
 	UpdateApp(ctx context.Context, name string, req AppRequest, by, ip string) (App, error)
@@ -224,6 +245,15 @@ type Consoles interface {
 }
 
 func (s *Server) handleNoticeClose(w http.ResponseWriter, r *http.Request, c *call) {
+	s.notice(w, r, c, ActionNoticeClose, func(p Panel, fp string) error { return p.CloseNotice(fp, c.sess.account) })
+}
+
+func (s *Server) handleNoticeReset(w http.ResponseWriter, r *http.Request, c *call) {
+	s.notice(w, r, c, ActionNoticeReset, func(p Panel, fp string) error { return p.ResetNotice(fp, c.sess.account, c.ip) })
+}
+
+// notice does one action with the notice of the set the request names.
+func (s *Server) notice(w http.ResponseWriter, r *http.Request, c *call, action string, do func(p Panel, fp string) error) {
 	p, ok := s.panel(w)
 	if !ok {
 		return
@@ -236,11 +266,11 @@ func (s *Server) handleNoticeClose(w http.ResponseWriter, r *http.Request, c *ca
 		writeError(w, http.StatusBadRequest, "bad_request", "fingerprint is required")
 		return
 	}
-	if err := p.CloseNotice(req.Fingerprint, c.sess.account); err != nil {
+	if err := do(p, req.Fingerprint); err != nil {
 		s.panelError(w, err)
 		return
 	}
-	s.action(c, ActionNoticeClose, "")
+	s.action(c, action, "")
 	w.WriteHeader(http.StatusNoContent)
 }
 

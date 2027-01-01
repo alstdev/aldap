@@ -27,16 +27,16 @@ func TestSettingOrigins(t *testing.T) {
 		Policy:   &api.PolicySettings{Stored: vault.PolicyOverride{MaxAge: ptr(int64(86400)), History: ptr(3)}},
 		Page: &api.PageSettings{Stored: vault.PageOverride{Generator: vault.GeneratorOverride{Words: ptr(6)},
 			SubtitleUK: ptr("Паролі"), OrgName: ptr("Example Org")}},
-		Privacy: &api.PrivacySettings{Stored: privacy.TermsOverride{ControllerName: ptr("Example Org"), Days: map[string]int{"grace_days": 10}}},
+		Privacy: &api.PrivacySettings{Stored: privacy.TermsOverride{ControllerName: ptr("Example Org"), Contact: ptr("it@example.org"), Days: map[string]int{"grace_days": 10}}},
 	}
 	got := settingOrigins(cfg, s)
 	for key, want := range map[string]string{
 		"vault.link.ttl": config.OriginConsole, "vault.policy.max_age": config.OriginConsole, "vault.policy.history": config.OriginConsole,
 		"vault.policy.min_length": config.OriginFile, "vault.generator.words": config.OriginConsole, "vault.generator.kind": config.OriginEnvironment,
 		"web.portal.subtitle.uk": config.OriginConsole, "web.portal.org_name": config.OriginConsole,
-		// The group of personal data is not one the console may change:
-		// its saved values do not apply.
-		"privacy.contact": config.OriginFile, "privacy.controller_name": "", "privacy.grace_days": "",
+		// No group is named in console_edit: a saved value of a key the
+		// file gives does not apply.
+		"privacy.contact": config.OriginFile, "privacy.controller_name": config.OriginConsole, "privacy.grace_days": config.OriginConsole,
 		"vault.policy.max_length": "",
 	} {
 		if got[key] != want {

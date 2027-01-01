@@ -123,6 +123,8 @@ type overviewPage struct {
 	Apps   []appView
 	Events []eventView
 	Weaker []weakerView
+	// Twice are the keys set in two places that the panel decides.
+	Twice []string
 }
 
 func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
@@ -179,6 +181,7 @@ func (h *Handler) overview(w http.ResponseWriter, r *http.Request) {
 		p.Copy.Note = cat.T("overview.copy.refused")
 	}
 	p.Backup, p.KX, p.Weaker = backupOf(cat, ov.Store.Backup, p.Now), kxOf(cat, ov.KeyExchange), weakerOf(cat, ov)
+	p.Twice = ov.Twice
 	p.Egress = egressOf(cat, ov.WebContainers)
 	p.Store, p.ShowStore = storeOf(cat, ov), p.Vault() || ov.Store.Configured
 	p.Store.Retry = ov.Store.State == "locked" && p.Admin()

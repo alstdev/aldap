@@ -22,7 +22,7 @@ func appsMockupState(f *fakeCore) {
 	f.drafts.seen = []string{core.GuideApproveMode}
 	last := time.Date(2027, 6, 30, 12, 0, 0, 0, time.UTC)
 	f.apps[0].Cache, f.apps[1].Cache, f.apps[2].Cache = "replica", "replica", "none"
-	f.apps[0].Transition = &core.Transition{Until: &last, Active: true}
+	f.apps[0].Transition = &core.Transition{Until: &last, Active: true, Editable: true, Later: true}
 	f.apps[1].Transition.Overridden = true
 }
 
@@ -37,7 +37,7 @@ func TestApps_MatchMockups(t *testing.T) {
 		{"admin-app.html", appHref("wiki"), func(f *fakeCore) {
 			appsMockupState(f)
 			last := time.Date(2027, 6, 30, 12, 0, 0, 0, time.UTC)
-			f.apps[1].Transition = &core.Transition{Until: &last, Active: true, Overridden: true}
+			f.apps[1].Transition = &core.Transition{Until: &last, Active: true, Editable: true, Later: true, Overridden: true}
 		}},
 		{"admin-tech-accounts.html", pathTechLogins, appsMockupState},
 	}

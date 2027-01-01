@@ -77,6 +77,7 @@ var spec211 = map[string]roleRule{
 	"PUT apps/{profile}/console":   {admin, true},
 	"POST apps/{profile}/password": {admin, true},
 	"POST console/notice/close":    {admin, false},
+	"POST console/notice/reset":    {admin, false},
 	// Not in the table of SPEC §21.1: the actions of level 2 on the
 	// service and the console links (SPEC §33.3).
 	"DELETE admins/{account}/link": {admin, true},
@@ -113,7 +114,7 @@ func bodyOf(e *env, rt Route) any {
 	case strings.HasSuffix(rt.Path, "settings"):
 		ttl := int64(7200)
 		return SettingsRequest{LinkTTLS: &ttl}
-	case strings.HasSuffix(rt.Path, "notice/close"):
+	case strings.HasSuffix(rt.Path, "notice/close"), strings.HasSuffix(rt.Path, "notice/reset"):
 		return NoticeCloseRequest{Fingerprint: "0123456789abcdef"}
 	case rt.Path == adminPrefix+"apps" && rt.Method == http.MethodPost:
 		return AppRequest{Name: "helpdesk", Title: "Help desk"}

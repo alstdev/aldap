@@ -51,20 +51,19 @@ func inactiveLimits(cfg *config.Config) inactivity.Limits {
 // inactiveConfig is cfg with the values the console keeps for the lock
 // for inactivity; false while they cannot be read (the store is locked).
 func (v *vaultState) inactiveConfig(cfg *config.Config) (*config.Config, bool) {
-	if v.pw == nil || !cfg.ConsoleMayEditGroup(config.GroupPolicy) {
+	if v.pw == nil || cfg.Web.Admin.ConsoleReadOnly {
 		return cfg, true
 	}
 	o, err := v.pw.PolicyOverride()
 	if err != nil {
 		return cfg, false
 	}
-	return withInactiveOverride(cfg, o), true
+	return withInactiveOverride(cfg, o.Only(cfg.ConsoleDecides)), true
 }
 
 // withInactiveOverride returns cfg with the stored values of the lock for
 // inactivity on top of [vault.policy] (SPEC §34.5), as a copy: cfg does
-// not change. The caller checks that the console may change the group
-// policy.
+// not change. The caller passes only the values that apply.
 func withInactiveOverride(cfg *config.Config, o vault.PolicyOverride) *config.Config {
 	if o.InactiveLockAfter == nil && o.AppInactiveAfter == nil && o.InactiveWarning == nil {
 		return cfg
@@ -83,13 +82,10 @@ func withInactiveOverride(cfg *config.Config, o vault.PolicyOverride) *config.Co
 	return &c
 }
 
-// inactivityView is the lock for inactivity in the settings: the stored
-// values are in force while the console may change the group policy.
+// inactivityView is the lock for inactivity in the settings, with the
+// stored values that apply in force.
 func inactivityView(cfg *config.Config, stored vault.PolicyOverride) api.InactivitySettings {
-	eff := cfg
-	if cfg.ConsoleMayEditGroup(config.GroupPolicy) {
-		eff = withInactiveOverride(cfg, stored)
-	}
+	eff := withInactiveOverride(cfg, stored.Only(cfg.ConsoleDecides))
 	warning := func(c *config.Config) int64 { return seconds(c.Vault.Policy.InactiveWarningOf()) }
 	return api.InactivitySettings{
 		ConfiguredAccountS: seconds(cfg.Vault.Policy.InactiveLockAfter.D()), ConfiguredAppS: seconds(cfg.Vault.Policy.AppInactiveAfter.D()),
@@ -103,8 +99,9 @@ func inactivityView(cfg *config.Config, stored vault.PolicyOverride) api.Inactiv
 // checkInactivitySettings checks the stored lock for inactivity as aldap
 // check does (in seconds, so that no value overflows a time.Duration):
 // the bounds, a warning shorter than each limit in force, and the copy
-// each application under a rule needs.
-func checkInactivitySettings(cfg *config.Config, o vault.PolicyOverride) error {
+// each application under a rule needs; inForce are the values of o that
+// apply.
+func checkInactivitySettings(cfg *config.Config, o, inForce vault.PolicyOverride) error {
 	limit := func(key string, s *int64, lo, hi time.Duration) error {
 		if s == nil || *s == 0 || (*s >= seconds(lo) && *s <= seconds(hi)) {
 			return nil
@@ -124,7 +121,7 @@ func checkInactivitySettings(cfg *config.Config, o vault.PolicyOverride) error {
 			return err
 		}
 	}
-	if err := withInactiveOverride(cfg, o).CheckInactive(); err != nil {
+	if err := withInactiveOverride(cfg, inForce).CheckInactive(); err != nil {
 		return fmt.Errorf("%w: %v", api.ErrBadRequest, err) //nolint:errorlint // one sentinel, the cause as text
 	}
 	return nil

@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -297,14 +298,49 @@ func (c *controller) ApplyConfig(ctx context.Context, body []byte) (api.ApplyRes
 	if err := writeFileAtomic(c.path, body, mode); err != nil {
 		return api.ApplyResult{}, readOnly(err)
 	}
-	actor := privacy.ActorOf(ctx)
+	actor, was := privacy.ActorOf(ctx), c.daemon().fileConfig()
 	if err := c.reloadAs(ctx, actor.By, actor.IP); err != nil {
 		if rerr := c.rollback(prev, mode); rerr != nil {
 			return api.ApplyResult{}, fmt.Errorf("reload failed: %w; restoring the previous file failed too: %v", err, rerr) //nolint:errorlint // the reload error decides the status
 		}
 		return api.ApplyResult{}, fmt.Errorf("reload failed, previous file restored: %w", err)
 	}
+	now := c.daemon().fileConfig()
+	for _, key := range c.overFile() {
+		if k, err := now.LookupKey(key); err != nil || k.Secret || fileText(was, key) != fileText(now, key) {
+			res.Overridden = append(res.Overridden, key)
+		}
+	}
 	return res, nil
+}
+
+// fileText is the value the file gives key; "" when it gives none.
+func fileText(cfg *config.Config, key string) string {
+	if cfg.GivenBy(key) != config.OriginFile {
+		return ""
+	}
+	text, err := cfg.KeyValue(key)
+	if err != nil {
+		return ""
+	}
+	return text
+}
+
+// overFile names the keys set in two places with two values, in the
+// configuration file and in the console, that the console decides.
+func (c *controller) overFile() []string {
+	list, err := c.ConsoleValues()
+	if err != nil {
+		return nil // no store, or locked: the console decides nothing
+	}
+	file := c.daemon().fileConfig()
+	var out []string
+	for _, v := range list {
+		if v.Applies && v.Given == config.OriginFile && (v.Secret || config.ShownLinks(v.Key, fileText(file, v.Key)) != v.Value) {
+			out = append(out, v.Key)
+		}
+	}
+	return slices.Compact(out)
 }
 
 // readOnly marks a write refused by a read-only file system or missing

@@ -133,6 +133,9 @@ type ApplyResult struct {
 	OK     bool   `json:"ok"`
 	DryRun bool   `json:"dry_run,omitempty"`
 	Backup string `json:"backup,omitempty"`
+	// Overridden names the keys whose value in the file changed while the
+	// admin panel decides them: the new value does not apply (SPEC §32.11).
+	Overridden []string `json:"overridden,omitempty"`
 }
 
 // LockGuard tells who may lock an account by hand (SPEC §43.11).

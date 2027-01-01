@@ -147,7 +147,10 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if err == nil {
-		checkPlaces(cfg, f.quick, &res)
+		checkMembership(cfg, &res)
+		if checkPlaces(cfg, f.quick, &res) {
+			checkTwice(cfg, f.quick, &res)
+		}
 	}
 	res.OK = len(res.Errors) == 0
 	if *asJSON {

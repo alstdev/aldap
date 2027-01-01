@@ -1573,3 +1573,15 @@ Kinds, що **ніколи не емітуються/не спостерігаю
 | 49.3-3 | Чужа сторінка — того самого домену чи іншого — не завантажує стиль, скрипт, зображення, не читає відповідей і не вбудовує сторінки (сценарій 654) | `internal/web/middleware.go` | `make browser`: `TestBrowser_ForeignSite` (обидві ролі) | виконано (38m); у CI `make browser` не входить |
 | 49.4-1 | Рядок журналу, який може спричинити запит без сеансу, — раз на хвилину для свого тексту, з `suppressed`; адреси клієнта немає (сценарій 655) | `internal/applog/every.go` (`EveryMinute`); поле `quiet` в `internal/web`, `internal/web/ui`, `internal/web/portal`, `internal/web/admin` | `TestEveryMinute_*`, `TestLog_Flood`, `TestRoutes_LogWithoutSession` (обидві ролі) | виконано (38m) |
 | 49.4-2 | Новий рядок без обмеження тест не проходить (сценарій 655) | — | `TestLog_EveryLine` | виконано (38m) |
+
+## Stage 38o — правило налаштувань, `require_membership` (SPEC §3.1, §3.4, §32.11)
+
+| ID | Вимога | Код | Тест | Статус |
+|---|---|---|---|---|
+| 32.11-1 | Ключ із файлу вирішує файл, ключ, якого у файлі немає, — адмінпанель; кожен ключ окремо (сценарій 693) | `internal/config/consolevalues.go` (`ConsoleDecides`, `GivenBy`); `internal/vault`, `internal/privacy`, `cmd/aldap/consoleapps.go` | `TestStage31g_FileDecides`, `TestSettings_ClosedKeys`, `TestSettingOrigins` | виконано (38o) |
+| 32.11-2 | Змінну середовища адмінпанель не перекриває, на рівні 3 теж; `console_read_only` переважає (сценарій 693) | `internal/config/consolevalues.go` (`ConsoleKey`) | `TestStage38o_EnvironmentDecides`, `TestStage31g_ReadOnly`, `TestStage34c_ReadOnly` | виконано (38o) |
+| 32.11-3 | Критичне — лише з підтвердженням на сервері (сценарій 694) | `cmd/aldap/drafts.go`, `cmd/aldap/consoleapps.go` (`mayEditKeys`) | `TestStage34d_*`, `TestStage31g_EditFileApp` | виконано (38o) |
+| 32.11-4 | Кінець перехідного періоду: ближчий — без дозволу файлу, пізніший — із дозволом; підтверджений на сервері замінює збережений (сценарій 695) | `cmd/aldap/consoleapps.go`, `cmd/aldap/drafts.go` | `TestStage38o_Transition`, `TestStage38o_TransitionConfirmed`, `TestTransition_OnlyEarlier` | виконано (38o) |
+| 32.11-5 | Задане у двох місцях названо: сповіщення, «Огляд», `console values`, `config set`, `aldap check`; «Прибрати» (сценарій 696) | `cmd/aldap/consoleapps.go` (`unappliedTwice`, `ResetNotice`), `cmd/aldap/control.go` (`overFile`), `cmd/aldap/checkplaces.go` (`checkTwice`) | `TestStage38o_NoticeReset`, `TestStage38o_ConsoleValues`, `TestStage38o_ApplyConfig`, `TestStage38o_ResetValues`, `TestCheckTwice` | виконано (38o) |
+| 32.11-6 | Кожне поле правки застосунку має ключ (сценарій 698) | `cmd/aldap/consoleapps.go` (`editFields`) | `TestEditFields_Complete` | виконано (38o) |
+| 3.4-m | `require_membership` типово `true`; явний ключ лишається (сценарії 14, 697) | `internal/config/defaults.go`, `cmd/aldap/checkplaces.go` (`checkMembership`) | `TestBind_AccountOutsideSubtrees`, `TestCheckMembership`, `TestValidate_MembershipWarningScope` | виконано (38o) |

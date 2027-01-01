@@ -54,9 +54,9 @@ func TestStage37g_Install(t *testing.T) {
 	waitFor(t, func() bool { return changes() == 2 })
 	schematest.Check(t, p.events("", nil)...)
 
-	closed := &pageRun{panelRun: startPanelProfile(t, "proxy", pageGroups+"console_edit = []\n", pageClient(t)+"base_url = \"https://portal.example.org\"\n", replicaApp+"second_factor = \"totp\"\n")}
+	closed := &pageRun{panelRun: startPanelProfile(t, "proxy", pageGroups+"console_edit = []\n", pageClient(t)+"base_url = \"https://portal.example.org\"\ninstall = false\n", replicaApp+"second_factor = \"totp\"\n")}
 	status, body := closed.do(t, http.MethodPut, "settings", closed.rescue(t), webapi.SettingsRequest{Page: &vault.PageOverride{Install: new(true)}}, nil)
-	want(t, "a group the file keeps", status, body, http.StatusForbidden, "not_allowed")
+	want(t, "a key the file gives", status, body, http.StatusForbidden, "not_allowed")
 	if closed.install(t) {
 		t.Error("a refused change was applied")
 	}

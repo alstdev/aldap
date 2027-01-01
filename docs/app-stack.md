@@ -96,15 +96,13 @@ bases = ["OU=Office,DC=corp,DC=example"]
 [[profile.app.sources]]
 base   = "CN=Users,DC=corp,DC=example"
 filter = "(memberOf:1.2.840.113556.1.4.1941:=CN=Helpdesk,CN=Users,DC=corp,DC=example)"
-[profile.app.user_bind]
-require_membership = true
 ```
 
 The users of `CN=Users` must pass the profile `filter`, this filter and NOT `exclude_filter`;
 `OU=Office` keeps the profile `filter` alone. Everyone else in `CN=Users` does not exist for
 the application: not in searches, not readable by DN, not a member of any virtual group
 (`ad_groups` and `include` included), not in the replica or the cache, and refused at bind
-(`bind_fail{reason=not_member}`; without `require_membership` a bind by UPN or
+(`bind_fail{reason=not_member}`; with `require_membership = false` a bind by UPN or
 `DOMAIN\user` would still reach AD, and `aldap check` warns about it). The filter is in upstream
 attribute names; `1.2.840.113556.1.4.1941` (`LDAP_MATCHING_RULE_IN_CHAIN`) also takes members of
 nested groups. A filtered source must not lie inside a `bases` entry or another source (nor

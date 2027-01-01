@@ -192,7 +192,7 @@ func (h *Handler) noticePage(w http.ResponseWriter, base *panelPage, st core.Not
 		if st.Saved != nil {
 			t, key = *st.Saved, "privacy.notice.fixed_saved"
 		}
-		p.FixedText = p.codeText(key, map[string]string{"value": `"privacy"`, "key": "[web.admin] console_edit"})
+		p.FixedText = p.codeText(key, map[string]string{"key": "[web.admin] console_read_only = true"})
 	}
 	abroad := textPair{Name: "abroad", Legend: p.T("privacy.notice.abroad"), Hint: p.T("privacy.notice.abroad_hint"), UK: t.Abroad.UK, EN: t.Abroad.EN, Rows: 2}
 	p.Texts = []textPair{

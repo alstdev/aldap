@@ -482,7 +482,7 @@ link to the page where its cause is removed. The other roles see its name, since
 | Applications | `/apps` | the application (its name for people and the profile), port, the number of people, the directory copy with «Update now»; in `vault` the end of the transition period of applications with Insigno passwords |
 | Application | `/apps/app?name=<profile>` | the settings with where each value comes from (secrets and decoy accounts hidden), who the application includes, the fields it sees and their rules, the technical login, in `vault` the transition period with its form (`admin`, fresh code); the people of the copy, 25 on a page (`page`), with search (`q`), access and how each is included; with a 2FA code, a link to the people without 2FA and, for passwords of the directory, a card when the application signs in again with a used code; the test of a search (`admin`) |
 | New application | `/apps/new` | with `[web.admin] console_apps = true`, for the role `admin`: the name, the title, the port from `console_listen`, who is included (subtree, group, filter), the fields it sees, the 2FA code after the password (in `proxy` while the configuration file has a client of the user page) and the DN of its technical login |
-| Changes of an application | `/apps/edit?name=<profile>` | for the role `admin`: the form of an application of the admin panel; for an application of the file with `profile.<name>.console = "edit"`, the title, the directory group and the 2FA code after the password, and for `auth = "local"` the passwords it accepts (`password`), how a person gets the password of the application (`app_password`) and its age in days (`app_password_max_age`, 0 for no limit), each with where its value comes from and a button that returns the value of the file |
+| Changes of an application | `/apps/edit?name=<profile>` | for the role `admin`: the form of an application of the admin panel; for an application of the file with `profile.<name>.console = "edit"` (without it these keys change through the draft), the title, the directory group and the 2FA code after the password, and for `auth = "local"` the passwords it accepts (`password`), how a person gets the password of the application (`app_password`) and its age in days (`app_password_max_age`, 0 for no limit), each with where its value comes from and a button that returns the value of the file |
 | Technical logins | `/apps/logins` | the technical login of each application: DN, where it is set, the last login and the refusals of the last day with the addresses they came from (the 10 latest), recorded since the start of the service; the password is never shown |
 | Administrators | `/admins` | the accounts with a role in the admin panel, one table per role: access, the admin panel password (in `vault` and `standalone`: set or not), whether an authenticator app is connected with a link or an admin panel link is valid, the last sign-in to the admin panel; «Lost access»: the accounts that lost their role and keep traces of activity, with what happened (removed from the role group, disabled, ended or deleted in the directory), when, and the day their data are deleted |
 | Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the user page and the address of its rules of use (`https://` only), and the state of the NT hashes, read-only (`docs/vault.md` «NT hashes»); the policy has the words of the organization a password must not contain: the rule, the words the core collected with the setting each comes from, read-only, and the field of the own words, one per line (`docs/vault.md` «Words of the organization»); in `vault` and `standalone`, unless `breached_check = "off"`, the policy also has the links to the lists of breached passwords (one per line), the hours between downloads and the entries taken of each list, and under the form the state of each list by its number and site, never its link, with «Download now» for the role `admin` (`docs/vault.md`); the policy also has what a sign-in with a password from the list of breached passwords does (accept it and ask for a new password, or accept it without a warning; while the configuration file asks for a new password at once, the page shows that without a field), the age of the Insigno password and of the admin panel password and how long before the end the warning starts, in days (0 for no limit), and a limit that is on carries the warning of NIST SP 800-63B-4 against regular changes; in `vault` and `standalone` also «Personal data»: the name of the data controller, the contact for questions about personal data and the terms in days, each with its bounds |
@@ -580,6 +580,7 @@ role again with every call.
 | Delete an application of the admin panel, with a confirmation box | page of an application | `POST /apps/delete` | admin |
 | Download an application of the admin panel as a table of the configuration file | page of an application | `GET /apps/toml` | admin |
 | Close the notice of the values that do not apply | every page | `POST /console/notice/close` | admin |
+| Remove from the admin panel the values set in two places | every page | `POST /console/notice/reset` | admin |
 | Create the link that connects the 2FA of an administrator | page of administrators | `POST /admins/link` | admin |
 | Change the settings | settings page | `POST /settings` | admin |
 | Download the lists of breached passwords by link now (`vault`, `standalone`) | settings page | `POST /settings/breached/update` | admin |
@@ -681,14 +682,17 @@ role again with every call.
 
 Permissions of the admin panel (SPEC §32.11, docs/web-api.md «Permissions of the admin panel»):
 
-- Without a permission in the configuration file the admin panel only shows. The settings page has
-  «Read only» on each group that is not in `[web.admin] console_edit`, without fields; a value
-  saved in the admin panel earlier is named under the value in force («Saved here: … Does not
-  apply.»). The form holds the groups the admin panel may change; a group outside it keeps what the
-  store holds. With no such group the page has no form.
+- What the configuration file gives, the file decides; what it does not give, the admin panel decides.
+  On the settings page a key of the file has its value and «Set in the configuration file» in place of a
+  field, unless its group is in `[web.admin] console_edit`; a key of the environment the same, always. A
+  value saved in the admin panel earlier is named under the value in force («Saved here: … Does not
+  apply.»). A group with no key the admin panel decides has «Read only», and with no such group the page
+  has no form.
 - A value kept in the store that does not apply is listed in a notice at the top of every page,
-  with the setting of the configuration file that lets it apply. An administrator closes the
-  notice; a new such value opens it again. The values themselves are kept.
+  with the setting of the configuration file that lets it apply, and, for a key set in two places, with
+  what decides; for the end of a transition period it has both dates. An administrator closes the
+  notice, or removes the values set in two places; a new such value opens it again. «Overview» names the keys the
+  admin panel decides although the file gives them too.
 - The list of applications says where each comes from and what the admin panel may change in it.
   «Create an application» is there with `console_apps = true`, for the role `admin`.
 - The technical password of an application of the admin panel is shown once, on the page that
@@ -697,7 +701,7 @@ Permissions of the admin panel (SPEC §32.11, docs/web-api.md «Permissions of t
   configuration file has no reissue.
 - Reissuing a password and deleting an application need the confirmation box ticked; the form
   without it changes nothing.
-- Without the group `privacy` the texts of the data processing notice are shown, not changed; the
+- With `console_read_only = true` the texts of the data processing notice are shown, not changed; the
   next version is published with the default texts.
 
 Own directory (`standalone`):
@@ -763,8 +767,8 @@ The default is `plain`, `blue`, `soft`.
 - In `glass` a card is opaque when the browser cannot blur what is behind it, and when the system of
   the person asks for less transparency or more contrast; with more contrast the fields and the
   buttons also have a visible border.
-- An administrator changes the style, the colour and the background in the settings of the admin panel (group
-  `portal` of `[web.admin] console_edit`), where each value has a sample, or with
+- An administrator changes the style, the colour and the background in the settings of the admin panel
+  (group `portal`), where each value has a sample, or with
   `aldapctl settings set`. The page follows within half a minute, without a restart. In `proxy`
   the group works when the mode has a user page.
 - The core sends the names of the values, and the page writes them as attributes of `<body>`. A
@@ -781,8 +785,7 @@ The default is `plain`, `blue`, `soft`.
 
 `[web.portal] install = true` offers a signed-in person to install the user page as an application of
 a phone or a computer (SPEC §41.5). It is `false` by default; an administrator changes it in the
-settings of the admin panel («Offer installing as an application», group `portal` of
-`[web.admin] console_edit`) or with `aldapctl settings set`. The page follows within half a minute,
+settings of the admin panel («Offer installing as an application», group `portal`) or with `aldapctl settings set`. The page follows within half a minute,
 without a restart.
 
 - **What a person sees.** The account page has the row «Install Insigno on this device» at its end.

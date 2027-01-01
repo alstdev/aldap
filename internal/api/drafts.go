@@ -117,19 +117,27 @@ type DraftValue struct {
 	Drop bool `json:"drop,omitempty"`
 }
 
-// ConsoleValue is a value of the console over a key of the configuration
-// file.
+// ConsoleValue is a value of the console for a key of the configuration:
+// of level 3, of a group of settings or of an application of the file.
 type ConsoleValue struct {
 	Key string `json:"key"`
 	// Value is the JSON text; empty for a secret.
-	Value   string    `json:"value,omitempty"`
-	Secret  bool      `json:"secret,omitempty"`
-	Changed time.Time `json:"changed"`
-	By      string    `json:"by"`
-	// Applies is false while the value does not apply: console_read_only,
-	// a table the file no longer has or a configuration that fails the
-	// checks with it.
+	Value  string `json:"value,omitempty"`
+	Secret bool   `json:"secret,omitempty"`
+	// Changed and By tell when it was set and by whom; absent where the
+	// store does not keep it with the value (the log of values has it).
+	Changed time.Time `json:"changed,omitzero"`
+	By      string    `json:"by,omitempty"`
+	// Applies is false while the value does not apply: the file or the
+	// environment decides, console_read_only, a table the file no longer has
+	// or a configuration that fails the checks with it.
 	Applies bool `json:"applies"`
+	// Level3: set with the permission of the server (SPEC §33.3): it applies
+	// over the file without console_edit or console = "edit".
+	Level3 bool `json:"level3,omitempty"`
+	// Given is file or environment when the configuration file or the
+	// environment gives the key too: it is set in two places.
+	Given string `json:"given,omitempty"`
 }
 
 // ResetRequest is the body of POST /v1/console/values/reset.

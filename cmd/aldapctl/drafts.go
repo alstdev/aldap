@@ -76,9 +76,10 @@ type consoleValueView struct {
 	Key     string    `json:"key"`
 	Value   string    `json:"value,omitempty"`
 	Secret  bool      `json:"secret,omitempty"`
-	Changed time.Time `json:"changed"`
-	By      string    `json:"by"`
+	Changed time.Time `json:"changed,omitzero"`
+	By      string    `json:"by,omitempty"`
 	Applies bool      `json:"applies"`
+	Given   string    `json:"given,omitempty"`
 }
 
 func (c *client) Drafts(ctx context.Context) ([]draftView, error) {
@@ -193,7 +194,7 @@ func writeDraft(s *session, d draftView) {
 		if e.Diverged {
 			notes = append(notes, "changed in force since")
 		}
-		putf(tw, "%s\t%s\t%s\t%s\n", safeField(e.Key), safeField(cur), safeField(val), joinOr(notes, "-"))
+		putf(tw, "%s\t%s\t%s\t%s\n", safeField(e.Key), safeValue(cur), safeValue(val), joinOr(notes, "-"))
 	}
 	_ = tw.Flush() //nolint:errcheck // the report goes to the terminal
 	for _, i := range d.Errors {
@@ -235,6 +236,9 @@ func cmdDraftDelete(s *session, args []string) error {
 	return nil
 }
 
+// givenPlaces name what gives a key of the admin panel a value too.
+var givenPlaces = map[string]string{"file": "configuration file", "environment": "environment"}
+
 func cmdConsoleValues(s *session, _ []string) error {
 	if err := ipcOnly(s, "console values"); err != nil {
 		return err
@@ -256,7 +260,7 @@ func cmdConsoleValues(s *session, _ []string) error {
 		return nil
 	}
 	tw := table(out)
-	putln(tw, "KEY\tVALUE\tCHANGED\tBY\tAPPLIES")
+	putln(tw, "KEY\tVALUE\tCHANGED\tBY\tAPPLIES\tALSO SET IN")
 	for _, v := range list {
 		val := v.Value
 		if v.Secret {
@@ -266,7 +270,7 @@ func cmdConsoleValues(s *session, _ []string) error {
 		if !v.Applies {
 			applies = "no"
 		}
-		putf(tw, "%s\t%s\t%s\t%s\t%s\n", safeField(v.Key), safeField(val), fmtTime(v.Changed), safeField(v.By), applies)
+		putf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", safeField(v.Key), safeValue(val), fmtTime(v.Changed), dash(safeField(v.By)), applies, dash(givenPlaces[v.Given]))
 	}
 	return tw.Flush()
 }

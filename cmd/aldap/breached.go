@@ -104,22 +104,22 @@ func clientKey(p config.VaultPolicy) string {
 }
 
 // breachedSettings are the settings in force: the file, with the values
-// the console keeps in the store when it may change them. false while
-// the store is locked and the console may change them.
+// the console keeps in the store that apply on top. false while the store
+// is locked and some may apply.
 func (v *vaultState) breachedSettings(cfg *config.Config) (breached.Settings, bool) {
 	p := cfg.Vault.Policy
 	s := breached.Settings{URLs: p.BreachedURLs, Refresh: p.BreachedRefresh.D(), MaxEntries: p.BreachedMaxEntries}
 	if p.BreachedCheck == "off" {
 		return breached.Settings{Refresh: s.Refresh}, true
 	}
-	if !cfg.ConsoleMayEditGroup(config.GroupPolicy) || v.pw == nil {
+	if cfg.Web.Admin.ConsoleReadOnly || v.pw == nil {
 		return s, true
 	}
 	o, err := v.pw.PolicyOverride()
 	if err != nil {
 		return s, false
 	}
-	return withBreachedOverride(s, o), true
+	return withBreachedOverride(s, o.Only(cfg.ConsoleDecides)), true
 }
 
 // withBreachedOverride is s with the values of o.
@@ -459,13 +459,14 @@ func restoreLinks(want []string, bases ...[]string) []string {
 // breachedView is what the settings show of the lists by link.
 func (v *vaultState) breachedView(cfg *config.Config, stored vault.PolicyOverride) api.BreachedSettings {
 	p := cfg.Vault.Policy
+	stored = stored.Only(cfg.ConsoleDecides)
 	file := breached.Settings{URLs: p.BreachedURLs, Refresh: p.BreachedRefresh.D(), MaxEntries: p.BreachedMaxEntries}
 	eff := file
-	if p.BreachedCheck != "off" && cfg.ConsoleMayEditGroup(config.GroupPolicy) {
+	if p.BreachedCheck != "off" {
 		eff = withBreachedOverride(file, stored)
 	}
 	onSignIn := p.BreachedOnSignIn
-	if cfg.ConsoleMayEditGroup(config.GroupPolicy) && stored.BreachedOnSignIn != nil && consoleOnSignIn(onSignIn, *stored.BreachedOnSignIn) {
+	if stored.BreachedOnSignIn != nil && consoleOnSignIn(onSignIn, *stored.BreachedOnSignIn) {
 		onSignIn = *stored.BreachedOnSignIn
 	}
 	return api.BreachedSettings{File: p.BreachedFile != "", Off: p.BreachedCheck == "off",
@@ -485,14 +486,13 @@ func shownOverride(o vault.PolicyOverride) vault.PolicyOverride {
 }
 
 // linkBases are the links a shown line may stand for, the links in force
-// first: the stored ones (in force when the console may change the group
-// policy) and those of the file.
+// first: the stored ones when they apply and those of the file.
 func linkBases(cfg *config.Config, stored vault.PolicyOverride) [][]string {
 	file := cfg.Vault.Policy.BreachedURLs
 	if stored.BreachedURLs == nil {
 		return [][]string{file}
 	}
-	if cfg.ConsoleMayEditGroup(config.GroupPolicy) {
+	if cfg.ConsoleDecides(keyPolicyPrefix + "breached_urls") {
 		return [][]string{*stored.BreachedURLs, file}
 	}
 	return [][]string{file, *stored.BreachedURLs}

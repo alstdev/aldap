@@ -108,7 +108,8 @@
 <input type="hidden" name="app" value="{{$.Name}}">
 <div class="field field-start">
 <label for="td">{{.Label}}</label>
-<input class="input input-date" id="td" name="until" type="date" value="{{.Date}}" aria-describedby="td-hint{{if .Error}} td-error{{end}}"{{if .Error}} aria-invalid="true" autofocus{{end}}>
+<input class="input input-date" id="td" name="until" type="date" value="{{.Date}}" aria-describedby="td-hint{{if .Only}} td-only{{end}}{{if .Error}} td-error{{end}}"{{if .Error}} aria-invalid="true" autofocus{{end}}>
+{{if .Only}}<span class="small muted" id="td-only">{{template "parts" .Only}}</span>{{end}}
 {{if .Error}}<span class="field-error" id="td-error">{{.Error}}</span>{{end}}
 </div>
 <div class="actions">

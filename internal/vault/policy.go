@@ -277,6 +277,12 @@ func (o PolicyOverride) Apply(base Policy) Policy {
 	return base
 }
 
+// Only returns o with the values that apply (SPEC §32.11).
+func (o PolicyOverride) Only(applies Applies) PolicyOverride {
+	dropOthers(&o, PolicyKey, applies)
+	return o
+}
+
 // Empty reports an override that changes nothing.
 func (o PolicyOverride) Empty() bool { return o == PolicyOverride{} }
 

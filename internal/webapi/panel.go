@@ -304,6 +304,10 @@ type Overview struct {
 	Events []events.Record `json:"events"`
 	// Warnings name the settings that are weaker than recommended.
 	Warnings []Warning `json:"warnings"`
+	// Twice names the keys set in two places with two values, in the
+	// configuration file and in the panel, that the panel decides; for the
+	// role admin.
+	Twice []string `json:"twice,omitempty"`
 	// Keys are notes about the record keys of the generic directories.
 	Keys []KeyNote `json:"keys,omitempty"`
 	// KeyExchange counts the client TLS handshakes of the last day by
@@ -646,6 +650,11 @@ type Transition struct {
 	// Overridden reports a value set in the panel.
 	Overridden bool `json:"overridden"`
 	Active     bool `json:"active"`
+	// Editable: the value set in the panel decides, so the panel may set it
+	// (SPEC §32.11). Later: also an end later than the one in force, without
+	// a change confirmed on the server.
+	Editable bool `json:"editable"`
+	Later    bool `json:"later"`
 }
 
 // TransitionRequest sets the end of the transition period of a profile.

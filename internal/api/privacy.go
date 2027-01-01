@@ -123,13 +123,10 @@ type PrivacySettings struct {
 }
 
 // NewPrivacySettings describes the settings of personal data.
-// Without applies the stored values are kept but do not apply (SPEC
-// §32.11).
-func NewPrivacySettings(configured config.Privacy, stored privacy.TermsOverride, applies bool) PrivacySettings {
-	effective := configured
-	if applies {
-		effective = stored.Apply(configured)
-	}
+// applies names the keys whose stored value applies; the others are kept
+// (SPEC §32.11).
+func NewPrivacySettings(configured config.Privacy, stored privacy.TermsOverride, applies func(key string) bool) PrivacySettings {
+	effective := stored.Only(applies).Apply(configured)
 	out := PrivacySettings{Configured: privacyTerms(configured), Stored: stored, Effective: privacyTerms(effective)}
 	if out.Stored.Days == nil {
 		out.Stored.Days = map[string]int{}

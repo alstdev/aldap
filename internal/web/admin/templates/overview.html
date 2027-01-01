@@ -169,6 +169,17 @@
 {{end}}</ul>
 </section>
 </section>{{end}}
+{{if .Twice}}<section class="section" aria-labelledby="tw-h">
+<div class="section-head">
+<h2 id="tw-h">{{.T "overview.twice.title"}}</h2>
+<span class="small muted">{{.T "overview.twice.lead"}}</span>
+</div>
+<section class="card" aria-label="{{.T "overview.twice.title"}}">
+<ul class="points">
+{{range .Twice}}<li><code>{{.}}</code></li>
+{{end}}</ul>
+</section>
+</section>{{end}}
 {{if .Admin}}<section class="section" aria-labelledby="ap-h">
 <div class="section-head">
 <h2 id="ap-h">{{.T "overview.apps.title"}}</h2>

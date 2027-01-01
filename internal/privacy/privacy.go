@@ -43,12 +43,14 @@ type Config struct {
 	Mode string
 	// Terms is [privacy] of the configuration.
 	Terms config.Privacy
-	// Fixed: the configuration file does not allow the console to change
-	// the settings of personal data ([web.admin] console_edit without
-	// privacy, SPEC §32.11). The values and the texts kept in the store
-	// then do not apply: the terms come from the configuration and a
-	// notice is published with the default texts.
+	// Fixed: the console changes nothing ([web.admin] console_read_only,
+	// SPEC §32.11). The values and the texts kept in the store then do not
+	// apply: the terms come from the configuration and a notice is
+	// published with the default texts.
 	Fixed bool
+	// Applies reports whether the value the store keeps for a key of
+	// [privacy] applies (config.ConsoleDecides); nil: every value does.
+	Applies func(key string) bool
 }
 
 // Validate checks the configuration of the service.
@@ -302,6 +304,33 @@ func (o TermsOverride) valid() TermsOverride {
 	return o
 }
 
+// Only returns o with the values that apply (SPEC §32.11); without applies
+// every value does.
+func (o TermsOverride) Only(applies func(key string) bool) TermsOverride {
+	if applies == nil {
+		return o
+	}
+	for _, f := range []struct {
+		key string
+		v   **string
+	}{{"controller_name", &o.ControllerName}, {"controller_address", &o.ControllerAddress}, {"contact", &o.Contact}} {
+		if !applies(keyPrefix + f.key) {
+			*f.v = nil
+		}
+	}
+	days := make(map[string]int, len(o.Days))
+	for k, n := range o.Days {
+		if applies(keyPrefix + k) {
+			days[k] = n
+		}
+	}
+	o.Days = days
+	return o
+}
+
+// keyPrefix starts every key of [privacy].
+const keyPrefix = "privacy."
+
 // Apply returns base with the set values of o.
 func (o TermsOverride) Apply(base config.Privacy) config.Privacy {
 	if v := o.ControllerName; v != nil {
@@ -355,7 +384,7 @@ func (s *Service) TermsOverride() (TermsOverride, error) {
 }
 
 // Terms returns the values in force: the configuration with the values of
-// the store on top.
+// the store that apply on top.
 func (s *Service) Terms() (config.Privacy, error) {
 	c := s.config()
 	if c.Fixed {
@@ -365,7 +394,7 @@ func (s *Service) Terms() (config.Privacy, error) {
 	if err != nil {
 		return config.Privacy{}, err
 	}
-	return o.Apply(c.Terms), nil
+	return o.Only(c.Applies).Apply(c.Terms), nil
 }
 
 // SetTermsOverride replaces the values kept in the store. An empty

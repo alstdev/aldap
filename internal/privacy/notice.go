@@ -397,8 +397,8 @@ type NoticeState struct {
 	People int `json:"people"`
 	// Preview is the next version in every language, keyed by language.
 	Preview map[string]Doc `json:"preview"`
-	// Fixed tells that the configuration file does not allow the console
-	// to change the texts (SPEC §32.11): Draft is empty, the next version
+	// Fixed tells that the console changes nothing (SPEC §32.11,
+	// console_read_only): Draft is empty, the next version
 	// has the default texts, and Saved holds the texts kept in the store
 	// that do not apply.
 	Fixed bool   `json:"fixed,omitempty"`

@@ -360,38 +360,16 @@ func (o PageOverride) CheckHint(base Page) error {
 	return nil
 }
 
-// Only returns o with the values of the groups that apply: the generator
-// and the page of the portal (SPEC §32.11).
-func (o PageOverride) Only(generator, portal bool) PageOverride {
-	var out PageOverride
-	if generator {
-		out.Generator = o.Generator
-	}
-	if portal {
-		out.OrgName, out.SupportContacts, out.TermsURL, out.SubtitleUK, out.SubtitleEN = o.OrgName, o.SupportContacts, o.TermsURL, o.SubtitleUK, o.SubtitleEN
-		out.Password, out.Style, out.Color, out.Background = o.Password, o.Style, o.Color, o.Background
-		out.DirectoryPasswordName, out.UsernameHint, out.UsernameHintUK, out.UsernameHintEN = o.DirectoryPasswordName, o.UsernameHint, o.UsernameHintUK, o.UsernameHintEN
-		out.Install = o.Install
-	}
-	return out
-}
-
-// GeneratorSet reports set values of the password generator.
-func (o PageOverride) GeneratorSet() bool {
-	return o.Generator.Kind != nil || o.Generator.Words != nil || o.Generator.Length != nil
-}
-
-// PortalSet reports set values of the page of the portal.
-func (o PageOverride) PortalSet() bool {
-	return o.OrgName != nil || o.SupportContacts != nil || o.TermsURL != nil || o.SubtitleUK != nil || o.SubtitleEN != nil || o.Password != nil ||
-		o.Style != nil || o.Color != nil || o.Background != nil ||
-		o.DirectoryPasswordName != nil || o.UsernameHint != nil || o.UsernameHintUK != nil || o.UsernameHintEN != nil ||
-		o.Install != nil
+// Only returns o with the values that apply (SPEC §32.11).
+func (o PageOverride) Only(applies Applies) PageOverride {
+	dropOthers(&o.Generator, GeneratorKey, applies)
+	dropOthers(&o, PageKey, applies)
+	return o
 }
 
 // Empty reports an override that changes nothing.
 func (o PageOverride) Empty() bool {
-	return !o.GeneratorSet() && !o.PortalSet()
+	return o == PageOverride{}
 }
 
 // Page returns the page settings in force: the configuration with the
@@ -402,7 +380,7 @@ func (v *Vault) Page() (Page, error) {
 		return Page{}, err
 	}
 	c := v.config()
-	return s.page.Only(c.Applies.Generator, c.Applies.Portal).Apply(c.Page), nil
+	return s.page.Only(c.Applies).Apply(c.Page), nil
 }
 
 // PageOverride returns the page settings kept in the store.

@@ -491,6 +491,8 @@ type applyResult struct {
 	OK     bool   `json:"ok"`
 	DryRun bool   `json:"dry_run,omitempty"`
 	Backup string `json:"backup,omitempty"`
+	// Overridden are the changed keys the admin panel decides.
+	Overridden []string `json:"overridden,omitempty"`
 }
 
 type learnResult struct {

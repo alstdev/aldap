@@ -8,6 +8,24 @@ import (
 	"aldap/internal/web/core"
 )
 
+// TestOverview_Twice: the overview names the keys the admin panel decides
+// although the configuration file gives them too, and only then has the card.
+func TestOverview_Twice(t *testing.T) {
+	t.Parallel()
+	for _, lang := range []string{"en", "uk"} {
+		e := newEnv(t)
+		e.lang = langHeader[lang]
+		e.signIn()
+		e.hasNot(e.get(pathHome), "overview.twice.title")
+		e.core.set(func(f *fakeCore) { f.overview.Twice = []string{"vault.policy.min_length", "profile.a<b>.title"} })
+		r := e.get(pathHome)
+		e.has(r, "overview.twice.title")
+		if !strings.Contains(r.body, "vault.policy.min_length") || !strings.Contains(r.body, "profile.a&lt;b&gt;.title") {
+			t.Errorf("%s: the card does not name the keys", lang)
+		}
+	}
+}
+
 // TestOverview_WebContainers covers TESTING.md 474 for the console: the
 // card tells for each web container whether its outgoing connections are
 // limited; without an answer of the core there is no card.

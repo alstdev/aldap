@@ -63,7 +63,7 @@ func (p *cliPrivacy) NoticeFile(lang string) ([]byte, int, error) { return p.s.N
 
 func (p *cliPrivacy) PrivacySettings() (api.PrivacySettings, error) {
 	stored, err := p.s.TermsOverride()
-	return api.NewPrivacySettings(p.cfg, stored, true), err
+	return api.NewPrivacySettings(p.cfg, stored, nil), err
 }
 
 func (p *cliPrivacy) SetPrivacySettings(o privacy.TermsOverride, _, _ string) (api.PrivacySettings, []string, error) {

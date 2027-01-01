@@ -60,7 +60,7 @@ func (f *cliSettings) view() api.Settings {
 	if f.stored.Privacy != nil {
 		terms = *f.stored.Privacy
 	}
-	ps := api.NewPrivacySettings(config.DefaultPrivacy(), terms, true)
+	ps := api.NewPrivacySettings(config.DefaultPrivacy(), terms, nil)
 	out.Privacy = &ps
 	return out
 }

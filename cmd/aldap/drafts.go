@@ -27,6 +27,7 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/record"
+	"aldap/internal/vault"
 	"aldap/internal/webapi"
 )
 
@@ -60,6 +61,19 @@ func configVersion(cfg *config.Config) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// originInForce says where the value of valueInForce comes from.
+func originInForce(cfg *config.Config, v *vaultState, key string) string {
+	if v == nil || v.Locked() || !cfg.ConsoleDecides(key) {
+		return cfg.KeyOrigin(key)
+	}
+	if other, err := v.otherValues(cfg); err == nil {
+		if _, ok := other[key]; ok {
+			return config.OriginConsole
+		}
+	}
+	return cfg.KeyOrigin(key)
+}
+
 // keyDigest is the digest of the value of key in force and of where it
 // comes from, as a draft keeps it.
 func keyDigest(cfg *config.Config, v *vaultState, key string) string {
@@ -72,19 +86,51 @@ func keyDigest(cfg *config.Config, v *vaultState, key string) string {
 
 // keptApart reports a key whose value in force is kept in the store apart
 // from the values of the console.
-func keptApart(v *vaultState, key string) bool {
-	if key != keyCapture || v == nil || v.pw == nil {
+func keptApart(cfg *config.Config, v *vaultState, key string) bool {
+	if v == nil || v.pw == nil {
+		return false
+	}
+	if name, ok := transitionOf(cfg, key); ok {
+		_, ok, err := v.pw.TransitionOverride(name)
+		return ok && err == nil
+	}
+	if key != keyCapture {
 		return false
 	}
 	_, ok, err := v.pw.CaptureOverride()
 	return ok && err == nil
 }
 
+// transitionOf names the profile whose end of the transition period is key.
+func transitionOf(cfg *config.Config, key string) (profile string, ok bool) {
+	for name := range cfg.Profiles {
+		if key == vault.TransitionKey(name) {
+			return name, true
+		}
+	}
+	return "", false
+}
+
 // valueInForce is the value of key in force as JSON text: the end of
-// keeping passwords may be kept apart from the configuration (SPEC
-// §26.3).
+// keeping passwords (SPEC §26.3) and that of a transition period may be
+// kept apart from the configuration.
 func valueInForce(cfg *config.Config, v *vaultState, key string) (string, error) {
-	if key != keyCapture || v == nil || v.pw == nil {
+	if v == nil || v.pw == nil {
+		return cfg.KeyValue(key)
+	}
+	if name, ok := transitionOf(cfg, key); ok {
+		return transitionText(cfg, v, name)
+	}
+	if config.GroupOf(key) != "" && cfg.ConsoleDecides(key) {
+		stored, err := v.readStored()
+		if err != nil {
+			return "", err
+		}
+		if text, ok := stored[key]; ok {
+			return text, nil
+		}
+	}
+	if key != keyCapture {
 		return cfg.KeyValue(key)
 	}
 	until, ok, err := v.pw.CaptureOverride()
@@ -352,7 +398,7 @@ func (c *controller) saveDraft(d *daemon, v *vaultState, account, name string, d
 		if err != nil {
 			return cfgstore.Draft{}, err
 		}
-		if _, had := values[key]; !had && !keptApart(v, key) {
+		if _, had := values[key]; !had && !keptApart(d.cfg, v, key) {
 			return cfgstore.Draft{}, &webapi.FieldError{Field: "key", Err: fmt.Errorf("%w: %s has no value of the admin panel", api.ErrBadRequest, key)}
 		}
 		dr.Values[key] = ""
@@ -547,15 +593,33 @@ func (c *controller) applyDraft(ctx context.Context, account, by, ip string, che
 		c.restoreValues(v, old, dr)
 		return webapi.DraftApplied{}, fmt.Errorf("%w: the draft could not be applied: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
 	}
-	if _, ok := dr.Values[keyCapture]; ok && v.pw != nil {
-		// The confirmed end takes the place of the one set on the page.
-		if err := v.pw.ResetCaptureUntil(); err != nil {
-			return webapi.DraftApplied{}, fmt.Errorf("%w: the earlier end of keeping passwords stays in force: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
-		}
+	if err := confirmEnds(d.cfg, v, dr); err != nil {
+		return webapi.DraftApplied{}, err
 	}
 	keys := dr.Keys()
 	c.configChanged(v, changedByConsole, keys, before, secret, true, by, ip)
 	return webapi.DraftApplied{Keys: keys, Restart: restart}, nil
+}
+
+// confirmEnds lets the ends confirmed with a draft, of a transition period
+// and of keeping passwords, take the place of those set on the pages.
+func confirmEnds(cfg *config.Config, v *vaultState, dr cfgstore.Draft) error {
+	if v.pw == nil {
+		return nil
+	}
+	for key := range dr.Values {
+		if name, ok := transitionOf(cfg, key); ok {
+			if err := v.pw.ResetTransition(name); err != nil {
+				return fmt.Errorf("%w: the earlier end of the transition period stays in force: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
+			}
+		}
+	}
+	if _, ok := dr.Values[keyCapture]; ok {
+		if err := v.pw.ResetCaptureUntil(); err != nil {
+			return fmt.Errorf("%w: the earlier end of keeping passwords stays in force: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
+		}
+	}
+	return nil
 }
 
 // valuesBefore are the values in force of the keys of a draft, but for the
@@ -761,6 +825,13 @@ func (c *controller) checkReset(d *daemon, v *vaultState, req api.ResetRequest) 
 	if err != nil {
 		return api.ResetResult{}, err
 	}
+	other, err := v.otherValues(c.daemon().cfg)
+	if err != nil {
+		return api.ResetResult{}, err
+	}
+	for key, o := range other {
+		vals[key] = o.text
+	}
 	keys := sortedKeys(vals)
 	if !req.All {
 		keys = slices.DeleteFunc(keys, func(k string) bool { return !slices.Contains(req.Keys, k) })
@@ -808,27 +879,36 @@ func (c *controller) resetValues(ctx context.Context, req api.ResetRequest, by, 
 	if len(check.Closes) > 0 && req.Confirm != check.Confirm {
 		return api.ResetResult{}, &api.ResetConfirmError{Check: check}
 	}
-	var had []string
-	if req.All {
-		had, err = v.cfgs.ResetAll()
-	} else {
-		had, err = v.cfgs.Reset(check.Keys)
-	}
-	if err != nil {
-		return api.ResetResult{}, err
-	}
-	out := api.ResetResult{Keys: had}
 	d := c.daemon()
+	had := check.Keys
 	before := make(map[string]string, len(had))
 	secret := map[string]bool{}
 	for _, k := range had {
 		if text, err := valueInForce(d.cfg, v, k); err == nil {
 			before[k] = text
 		}
-		if ck, err := d.fileConfig().ConsoleKey(k); err == nil {
+		if ck, err := d.fileConfig().LookupKey(k); err == nil {
 			secret[k] = ck.Secret
 		}
 	}
+	other, err := v.otherValues(d.cfg)
+	if err != nil {
+		return api.ResetResult{}, err
+	}
+	level3, err := storedValues(v)
+	if err != nil {
+		return api.ResetResult{}, err
+	}
+	// A key may have a value of level 3 and one kept apart: both go.
+	if keys := keysIn(had, level3); len(keys) > 0 {
+		if _, err := v.cfgs.Reset(keys); err != nil {
+			return api.ResetResult{}, err
+		}
+	}
+	if err := v.dropOthers(keysIn(had, other), by); err != nil {
+		return api.ResetResult{}, err
+	}
+	out := api.ResetResult{Keys: had}
 	err = c.reloadAs(ctx, by, ip)
 	c.configChanged(v, changedToFile, had, before, secret, err == nil, by, ip)
 	if err != nil {
@@ -846,7 +926,7 @@ func (c *controller) configChanged(v *vaultState, origin string, keys []string, 
 	list := make([]changes.Change, 0, len(keys))
 	for _, k := range keys {
 		ch := changes.Change{Field: k, Secret: secret[k], Origin: changes.OriginFile}
-		if reloaded && d.cfg.KeyOrigin(k) == config.OriginConsole {
+		if reloaded && originInForce(d.cfg, v, k) == config.OriginConsole {
 			ch.Origin = changes.OriginConsole
 		}
 		if !secret[k] {
@@ -944,7 +1024,8 @@ func (c *controller) DraftDelete(account, by string) error {
 	return nil
 }
 
-// ConsoleValues implements api.Drafts.
+// ConsoleValues implements api.Drafts: the values of level 3, of the
+// groups of settings and of the applications of the file.
 func (c *controller) ConsoleValues() ([]api.ConsoleValue, error) {
 	d := c.daemon()
 	v, err := c.draftVault(d)
@@ -956,16 +1037,11 @@ func (c *controller) ConsoleValues() ([]api.ConsoleValue, error) {
 		return nil, err
 	}
 	file := d.fileConfig()
-	keys := make([]string, 0, len(vals))
-	for k := range vals {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	out := make([]api.ConsoleValue, 0, len(keys))
-	for _, key := range keys {
+	out := make([]api.ConsoleValue, 0, len(vals))
+	for _, key := range sortedKeys(vals) {
 		val := vals[key]
 		shown, _ := file.ShownValue(key, val.Value)
-		cv := api.ConsoleValue{Key: key, Value: config.ShownLinks(key, shown), Changed: val.Changed.UTC(), By: val.By}
+		cv := api.ConsoleValue{Key: key, Value: config.ShownLinks(key, shown), Changed: val.Changed.UTC(), By: val.By, Level3: true, Given: file.GivenBy(key)}
 		k, err := file.ConsoleKey(key)
 		cv.Applies = err == nil && !file.Web.Admin.ConsoleReadOnly && d.console.applies(key)
 		if err == nil && k.Secret {
@@ -973,7 +1049,139 @@ func (c *controller) ConsoleValues() ([]api.ConsoleValue, error) {
 		}
 		out = append(out, cv)
 	}
+	other, err := v.otherValues(d.cfg)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range sortedKeys(other) {
+		o := other[key]
+		out = append(out, api.ConsoleValue{Key: key, Value: config.ShownLinks(key, o.text), Changed: o.changed.UTC(), By: o.by,
+			Applies: d.cfg.ConsoleDecides(key) && (!o.edit || d.console.invalid == ""), Given: d.cfg.GivenBy(key)})
+	}
+	slices.SortStableFunc(out, func(a, b api.ConsoleValue) int { return strings.Compare(a.Key, b.Key) })
 	return out, nil
+}
+
+// keysIn are the keys that in has.
+func keysIn[V any](keys []string, in map[string]V) []string {
+	return slices.DeleteFunc(slices.Clone(keys), func(k string) bool { _, ok := in[k]; return !ok })
+}
+
+// otherValue is a value of the console kept apart from those of level 3.
+type otherValue struct {
+	text    string
+	changed time.Time
+	by      string
+	// edit: a value over an application of the file, in force as part of the
+	// merged configuration.
+	edit bool
+}
+
+// otherValues are the values of the console kept apart from those of level
+// 3: of the groups of settings, over the applications of the file and the
+// ends of transition periods.
+func (v *vaultState) otherValues(cfg *config.Config) (map[string]otherValue, error) {
+	stored, err := v.readStored()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]otherValue, len(stored))
+	for key, text := range stored {
+		out[key] = otherValue{text: text}
+	}
+	if v.apps != nil {
+		edits, err := v.apps.Edits()
+		if err != nil {
+			return nil, err
+		}
+		for name, e := range edits {
+			for _, f := range editFields(name, e, cfg.Profiles[name]) {
+				if f.text != "" {
+					out[f.key] = otherValue{text: f.text, changed: e.Changed, by: e.ChangedBy, edit: true}
+				}
+			}
+		}
+	}
+	ends, err := v.twofa.TransitionOverrides()
+	if err != nil {
+		return nil, vaultAPIError(err)
+	}
+	for name, t := range ends {
+		out[vault.TransitionKey(name)] = otherValue{text: `"` + t.UTC().Format(time.RFC3339) + `"`}
+	}
+	return out, nil
+}
+
+// dropOthers removes the values of keys that otherValues lists.
+func (v *vaultState) dropOthers(keys []string, by string) error {
+	keep := func(key string) bool { return !slices.Contains(keys, key) }
+	var groups []string
+	edits := map[string]bool{}
+	for _, key := range keys {
+		switch {
+		case config.GroupOf(key) != "":
+			groups = append(groups, config.GroupOf(key))
+		case strings.HasSuffix(key, ".transition_until"):
+			if err := v.twofa.ResetTransition(strings.TrimSuffix(strings.TrimPrefix(key, "profile."), ".transition_until")); err != nil {
+				return vaultAPIError(err)
+			}
+		default:
+			edits[strings.TrimPrefix(key[:strings.LastIndexByte(key, '.')], "profile.")] = true
+		}
+	}
+	if err := v.dropGroupValues(groups, keep); err != nil {
+		return err
+	}
+	if len(edits) == 0 {
+		return nil
+	}
+	stored, err := v.apps.Edits()
+	if err != nil {
+		return err
+	}
+	for _, name := range sortedKeys(edits) {
+		if err := v.apps.SetEdit(name, editOnly(name, stored[name], keep), by); err != nil {
+			return appstoreError(err)
+		}
+	}
+	return nil
+}
+
+// dropGroupValues keeps of the values of groups only those keep names.
+func (v *vaultState) dropGroupValues(groups []string, keep func(key string) bool) error {
+	if slices.Contains(groups, config.GroupLink) {
+		if err := v.twofa.ResetLinkTTL(); err != nil {
+			return vaultAPIError(err)
+		}
+	}
+	if slices.Contains(groups, config.GroupPolicy) && v.pw != nil {
+		o, err := v.pw.PolicyOverride()
+		if err == nil {
+			err = v.pw.SetPolicyOverride(o.Only(keep))
+		}
+		if err != nil {
+			return vaultAPIError(err)
+		}
+	}
+	if slices.Contains(groups, config.GroupPortal) || slices.Contains(groups, config.GroupGenerator) {
+		o, err := v.twofa.PageOverride()
+		if err == nil {
+			err = v.twofa.SetPageOverride(o.Only(keep))
+		}
+		if err != nil {
+			return vaultAPIError(err)
+		}
+	}
+	if p := v.section(); p != nil && slices.Contains(groups, config.GroupPrivacy) {
+		o, err := p.TermsOverride()
+		if err == nil {
+			err = p.SetTermsOverride(o.Only(keep))
+		}
+		if err != nil {
+			return privacyAPIError(err)
+		}
+	}
+	return nil
 }
 
 // ResetConsoleValues implements api.Drafts: on the server even

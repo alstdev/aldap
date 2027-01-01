@@ -508,6 +508,12 @@ components:
         ok: { type: boolean }
         dry_run: { type: boolean, description: "true when the body was only validated" }
         backup: { type: string, description: "path of aldap.toml.bak.<ts>" }
+        overridden:
+          type: array
+          items: { type: string }
+          description: |
+            The keys whose value in the file changed while the admin panel decides them (SPEC §32.11): the
+            new value does not apply.
     AdminTOTP:
       type: object
       required: [user, secret, uri]
@@ -748,15 +754,19 @@ components:
         confirm: { type: string, description: confirms exactly this reset }
     ConsoleValue:
       type: object
-      required: [key, changed, by, applies]
-      description: A value of the admin panel over a key of the configuration file.
+      required: [key, applies]
+      description: |
+        A value of the admin panel for a key of the configuration: of level 3, of a group of settings, of an
+        application of the file, or the end of a transition period.
       properties:
         key: { type: string }
         value: { type: string, description: the JSON text; absent for a secret }
         secret: { type: boolean }
-        changed: { type: string, format: date-time }
-        by: { type: string }
-        applies: { type: boolean, description: "false while it does not apply: console_read_only, a table the file no longer has, or a configuration that fails the checks with it" }
+        changed: { type: string, format: date-time, description: absent where the store does not keep it with the value }
+        by: { type: string, description: absent as changed }
+        applies: { type: boolean, description: "false while it does not apply: the file or the environment decides, console_read_only, a table the file no longer has, or a configuration that fails the checks with it" }
+        level3: { type: boolean, description: "set with the permission of the server (SPEC §33.3)" }
+        given: { type: string, enum: [file, environment], description: "what gives the key a value too: it is set in two places" }
     ValueChanges:
       type: object
       required: [days, entries, more]
@@ -2588,6 +2598,12 @@ components:
               attribute: { type: string }
               count: { type: integer }
               total: { type: integer }
+        twice:
+          type: array
+          items: { type: string }
+          description: |
+            The keys set in two places with two values, in the configuration file and in the admin panel, that
+            the admin panel decides (SPEC §32.11); absent for the roles below admin.
         key_exchange:
           type: object
           description: client TLS handshakes of the last 24 hours by kind of key exchange (SPEC §9)
@@ -6094,6 +6110,24 @@ paths:
             schema: { type: object, required: [fingerprint], properties: { fingerprint: { type: string } } }
       responses:
         "204": { description: closed }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/console/notice/reset:
+    post:
+      x-scope: web:admin
+      description: |
+        Removes from the admin panel the values of the notice that are set in two places (the items with
+        origin), for the set the fingerprint names: the file or the environment decides them, so nothing
+        in force changes, and the log of changes keeps what each was. 400 bad_request for another
+        fingerprint or a set without such a value. Role admin; emits admin_action notice_reset.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [fingerprint], properties: { fingerprint: { type: string } } }
+      responses:
+        "204": { description: removed }
         "400": { $ref: "#/components/responses/Err" }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }

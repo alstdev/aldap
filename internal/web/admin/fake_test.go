@@ -1661,8 +1661,8 @@ func sampleOverview() core.Overview {
 		Blocks:   7, Locks: 8, LockAccounts: 3, LockAddresses: 5,
 		Users: 1248, WithPassword: ptr(1102), GuardPercent: 20,
 		Apps: []core.App{
-			{Name: "chat", Listen: []string{":6636"}, Auth: "local", SecondFactor: "none", Transition: &core.Transition{Until: ptr(testNow.Add(30 * 24 * time.Hour)), Active: true}, NoPassword: ptr(146), LoginsToday: 412},
-			{Name: "wiki", Listen: []string{"0.0.0.0:6637"}, Auth: "local", SecondFactor: "totp", Transition: &core.Transition{Until: ptr(testNow.Add(-24 * time.Hour))}, NoPassword: ptr(0), LoginsToday: 87},
+			{Name: "chat", Listen: []string{":6636"}, Auth: "local", SecondFactor: "none", Transition: &core.Transition{Until: ptr(testNow.Add(30 * 24 * time.Hour)), Active: true, Editable: true, Later: true}, NoPassword: ptr(146), LoginsToday: 412},
+			{Name: "wiki", Listen: []string{"0.0.0.0:6637"}, Auth: "local", SecondFactor: "totp", Transition: &core.Transition{Until: ptr(testNow.Add(-24 * time.Hour)), Editable: true, Later: true}, NoPassword: ptr(0), LoginsToday: 87},
 			{Name: "crm", Listen: []string{"[::]:6638"}, Auth: "upstream", SecondFactor: "none", LoginsToday: 53},
 		},
 		Events: []core.Event{

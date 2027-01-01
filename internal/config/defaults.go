@@ -240,7 +240,7 @@ func DefaultProfile() *Profile {
 		AppPassword:        AppPasswordGenerated,
 		Console:            ConsoleRead,
 		RDNAttr:            "cn",
-		UserBind:           UserBind{Allow: true},
+		UserBind:           UserBind{Allow: true, RequireMembership: true},
 		NestedDepth:        10,
 		HoneytokenInGroups: true,
 		Cache:              Cache{Mode: "none", TTL: d(60 * time.Second), MaxEntries: 10000, StaleWhileDown: true, StaleMax: d(time.Hour), SyncInterval: d(5 * time.Minute), SyncJitter: 0.2},

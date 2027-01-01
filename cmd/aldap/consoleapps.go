@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/secret"
 	"aldap/internal/store"
+	"aldap/internal/vault"
 	"aldap/internal/webapi"
 )
 
@@ -141,6 +143,9 @@ func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, l
 		st.invalid = "the values of the admin panel cannot be read from the store"
 		return file, st
 	}
+	for name, e := range set.edits {
+		set.edits[name] = editOnly(name, e, func(key string) bool { return !isLeft(left, key) })
+	}
 	if !ok && len(values) == 0 {
 		return file, st
 	}
@@ -235,7 +240,7 @@ func heldNames(file *config.Config, v *vaultState) (keys, apps []string, err err
 		}
 		for _, r := range records {
 			name, edit, ok := appstore.AppName(r)
-			if !ok || edit && (file.Profiles[name] == nil || !file.ConsoleMayEdit(name)) || !edit && !file.ConsoleMayCreate() {
+			if !ok || edit && (file.Profiles[name] == nil || file.Web.Admin.ConsoleReadOnly) || !edit && !file.ConsoleMayCreate() {
 				continue
 			}
 			if name = "profile." + name; !slices.Contains(apps, name) {
@@ -304,10 +309,14 @@ func mergeConsole(file *config.Config, set consoleSet) (*config.Config, error) {
 	changed := false
 	for _, name := range sortedKeys(set.edits) {
 		p := file.Profiles[name]
-		if p == nil || p.FromConsole() || !file.ConsoleMayEdit(name) {
+		if p == nil || p.FromConsole() {
 			continue
 		}
-		pe, err := profileEdit(p, set.edits[name])
+		e := editOnly(name, set.edits[name], file.ConsoleDecides)
+		if e.Empty() {
+			continue
+		}
+		pe, err := profileEdit(p, e)
 		if err != nil {
 			return nil, fmt.Errorf("profile.%s: %w", name, err)
 		}
@@ -344,6 +353,70 @@ func mergeConsole(file *config.Config, set consoleSet) (*config.Config, error) {
 		return file, nil
 	}
 	return &m, nil
+}
+
+// editField is a value of appstore.Edit with the key of the profile it
+// sets: Group is the group of filter.
+type editField struct {
+	key string
+	// text is the value as JSON text; "" when it is not set.
+	text string
+	drop func(e *appstore.Edit)
+}
+
+// editFields lists the values the console may set over an application of
+// the file, in the order of the page.
+// The group is the filter it makes of the one of p, the profile; without p
+// its name alone.
+func editFields(name string, e appstore.Edit, p *config.Profile) []editField {
+	text := func(v any) string {
+		if reflect.ValueOf(v).IsNil() {
+			return ""
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			return ""
+		}
+		return string(b)
+	}
+	filter := text(e.Group)
+	if e.Group != nil && p != nil {
+		if f, err := appstore.WithGroup(p.Filter, *e.Group); err == nil {
+			filter = text(&f)
+		}
+	}
+	maxAge := ""
+	if e.AppPasswordMaxAgeS != nil {
+		maxAge = durationText(time.Duration(*e.AppPasswordMaxAgeS) * time.Second)
+	}
+	out := []editField{
+		{"title", text(e.Title), func(e *appstore.Edit) { e.Title = nil }},
+		{"filter", filter, func(e *appstore.Edit) { e.Group = nil }},
+		{"second_factor", text(e.SecondFactor), func(e *appstore.Edit) { e.SecondFactor = nil }},
+		{"password", text(e.Password), func(e *appstore.Edit) { e.Password = nil }},
+		{"app_password", text(e.AppPassword), func(e *appstore.Edit) { e.AppPassword = nil }},
+		{"app_password_max_age", maxAge, func(e *appstore.Edit) { e.AppPasswordMaxAgeS = nil }},
+		{"inactive_after", text(e.InactiveAfter), func(e *appstore.Edit) { e.InactiveAfter = nil }},
+		{"inactive_warning", text(e.InactiveWarning), func(e *appstore.Edit) { e.InactiveWarning = nil }},
+		{"inactive_restore", text(e.InactiveRestore), func(e *appstore.Edit) { e.InactiveRestore = nil }},
+		{"data_location", text(e.DataLocation), func(e *appstore.Edit) { e.DataLocation = nil }},
+		{"transfer_basis", text(e.TransferBasis), func(e *appstore.Edit) { e.TransferBasis = nil }},
+	}
+	for i := range out {
+		out[i].key = "profile." + name + "." + out[i].key
+	}
+	return out
+}
+
+// editOnly returns e, the values over the application name, with those
+// whose key applies names.
+func editOnly(name string, e appstore.Edit, applies func(key string) bool) appstore.Edit {
+	for _, f := range editFields(name, e, nil) {
+		if !applies(f.key) {
+			f.drop(&e)
+		}
+	}
+	return e
 }
 
 // profileEdit turns the values the console set over a profile of the
@@ -467,41 +540,28 @@ func (c *controller) unapplied(d *daemon) ([]webapi.Unapplied, error) {
 	if v == nil || v.Locked() {
 		return nil, nil
 	}
-	file := d.fileConfig()
-	out, err := unappliedGroups(v, file)
+	stored, err := v.readStored()
 	if err != nil {
 		return nil, err
-	}
-	apps, err := v.apps.Apps()
-	if err != nil {
-		return nil, err
-	}
-	known := func(name string) bool {
-		return file.Profiles[name] != nil || slices.ContainsFunc(apps, func(a appstore.App) bool { return a.Name == name })
-	}
-	if v.twofa != nil {
-		ends, err := v.twofa.TransitionOverrides()
-		if err != nil {
-			return nil, err
-		}
-		for _, name := range sortedKeys(ends) {
-			if known(name) && !file.ConsoleMayEdit(name) {
-				key, ro := permKey(file, appEditKey(file, name))
-				out = append(out, webapi.Unapplied{Kind: webapi.UnappliedTransition, Profile: name, Key: key, ReadOnly: ro})
-			}
-		}
 	}
 	edits, err := v.apps.Edits()
 	if err != nil {
 		return nil, err
 	}
-	for _, name := range sortedKeys(edits) {
-		if p := file.Profiles[name]; p != nil && !file.ConsoleMayEdit(name) {
-			key, ro := permKey(file, editKey(name, p))
-			out = append(out, webapi.Unapplied{Kind: webapi.UnappliedEdit, Profile: name, Key: key, ReadOnly: ro})
-		}
+	out, err := v.unappliedGroups(d.cfg, stored)
+	if err != nil {
+		return nil, err
 	}
-	out = append(out, unappliedApps(file, apps)...)
+	out = append(out, unappliedTwice(d.cfg, stored, edits)...)
+	apps, err := v.apps.Apps()
+	if err != nil {
+		return nil, err
+	}
+	ends, err := v.unappliedTransitions(d, apps)
+	if err != nil {
+		return nil, err
+	}
+	out = append(append(append(out, ends...), unappliedEdits(d.cfg, edits)...), unappliedApps(d.fileConfig(), apps)...)
 	if d.console.invalid != "" {
 		return append(out, webapi.Unapplied{Kind: webapi.UnappliedInvalid, Detail: d.console.invalid}), nil
 	}
@@ -512,26 +572,122 @@ func (c *controller) unapplied(d *daemon) ([]webapi.Unapplied, error) {
 }
 
 // unappliedGroups lists the groups of settings with values kept in the
-// store that the file does not let apply.
-func unappliedGroups(v *vaultState, file *config.Config) ([]webapi.Unapplied, error) {
+// store while console_read_only keeps every one from applying.
+func (v *vaultState) unappliedGroups(cfg *config.Config, stored storedSettings) ([]webapi.Unapplied, error) {
+	if !cfg.Web.Admin.ConsoleReadOnly {
+		return nil, nil
+	}
 	var out []webapi.Unapplied
 	for _, g := range config.ConsoleGroups {
-		if !file.GroupExists(g) || file.ConsoleMayEditGroup(g) {
+		if !cfg.GroupExists(g) {
 			continue
 		}
-		stored, err := groupStored(v, g)
-		if err != nil {
-			return nil, err
-		}
-		if stored {
-			item := webapi.Unapplied{Kind: webapi.UnappliedGroup, Group: g, Key: "[web.admin] console_edit", Value: strconv.Quote(g)}
-			if file.Web.Admin.ConsoleReadOnly {
-				item.Key, item.Value, item.ReadOnly = keyReadOnly, "", true
+		kept := slices.ContainsFunc(config.GroupKeys(g), func(k string) bool { _, ok := stored[k]; return ok })
+		if p := v.section(); !kept && g == config.GroupPrivacy && p != nil {
+			var err error
+			if kept, err = p.DraftSaved(); err != nil { // the texts of the notice
+				return nil, err
 			}
-			out = append(out, item)
+		}
+		if kept {
+			out = append(out, webapi.Unapplied{Kind: webapi.UnappliedGroup, Group: g, Key: keyReadOnly, ReadOnly: true})
 		}
 	}
 	return out, nil
+}
+
+// unappliedTwice lists the keys of the groups and of the applications of
+// the file with another value in the store than the one of the file, or of
+// the environment, which decides: they are set in two places. The end of a
+// transition period has an item of its own.
+func unappliedTwice(cfg *config.Config, stored storedSettings, edits map[string]appstore.Edit) []webapi.Unapplied {
+	if cfg.Web.Admin.ConsoleReadOnly {
+		return nil
+	}
+	by := map[string][]string{}
+	add := func(key, text string) {
+		if inForce, err := cfg.KeyValue(key); cfg.ConsoleDecides(key) || cfg.GivenBy(key) == "" || err == nil && inForce == text {
+			return // it applies, or both places say the same
+		}
+		by[cfg.GivenBy(key)] = append(by[cfg.GivenBy(key)], key)
+	}
+	for _, g := range config.ConsoleGroups {
+		if !cfg.GroupExists(g) {
+			continue
+		}
+		for _, k := range config.GroupKeys(g) {
+			if text, ok := stored[k]; ok {
+				add(k, text)
+			}
+		}
+	}
+	for _, name := range sortedKeys(edits) {
+		if cfg.Profiles[name] == nil {
+			continue
+		}
+		for _, f := range editFields(name, edits[name], cfg.Profiles[name]) {
+			if f.text != "" {
+				add(f.key, f.text)
+			}
+		}
+	}
+	var out []webapi.Unapplied
+	for _, origin := range sortedKeys(by) {
+		out = append(out, webapi.Unapplied{Kind: webapi.UnappliedTwice, Origin: origin, Keys: by[origin]})
+	}
+	return out
+}
+
+// unappliedTransitions lists the ends of transition periods kept in the
+// store that do not apply, each with the end that does.
+func (v *vaultState) unappliedTransitions(d *daemon, apps []appstore.App) ([]webapi.Unapplied, error) {
+	if v.twofa == nil {
+		return nil, nil
+	}
+	ends, err := v.twofa.TransitionOverrides()
+	if err != nil {
+		return nil, err
+	}
+	var out []webapi.Unapplied
+	for _, name := range sortedKeys(ends) {
+		key, p := vault.TransitionKey(name), d.cfg.Profiles[name]
+		if p == nil && !slices.ContainsFunc(apps, func(a appstore.App) bool { return a.Name == name }) || d.cfg.ConsoleDecides(key) {
+			continue
+		}
+		item := webapi.Unapplied{Kind: webapi.UnappliedTransition, Profile: name}
+		switch given := d.cfg.GivenBy(key); {
+		case d.cfg.Web.Admin.ConsoleReadOnly || given == "":
+			item.Key, item.ReadOnly = permKey(d.cfg, appEditKey(d.cfg, name))
+		default:
+			file, stored := p.Transition().UTC(), ends[name].UTC()
+			if item.Origin = given; file.Equal(stored) {
+				continue // the same end in both places
+			}
+			item.File, item.Stored = &file, &stored
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+// unappliedEdits lists the applications of the file with values in the
+// store that the permissions of the file keep from applying: all of them
+// with console_read_only, and who may sign in without console = "edit".
+func unappliedEdits(cfg *config.Config, edits map[string]appstore.Edit) []webapi.Unapplied {
+	var out []webapi.Unapplied
+	for _, name := range sortedKeys(edits) {
+		p := cfg.Profiles[name]
+		if p == nil {
+			continue
+		}
+		key := "profile." + name + ".filter"
+		if cfg.Web.Admin.ConsoleReadOnly || edits[name].Group != nil && cfg.GivenBy(key) == "" && !cfg.ConsoleDecides(key) {
+			item := webapi.Unapplied{Kind: webapi.UnappliedEdit, Profile: name}
+			item.Key, item.ReadOnly = permKey(cfg, editKey(name, p))
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 // unappliedApps lists the applications of the console that do not apply.
@@ -561,38 +717,6 @@ func appEditKey(file *config.Config, name string) string {
 	return keyConsoleApps
 }
 
-// groupStored reports values of the group g kept in the store.
-func groupStored(v *vaultState, g string) (bool, error) {
-	switch g {
-	case config.GroupLink:
-		_, ok, err := v.twofa.LinkTTLOverride()
-		return ok, err
-	case config.GroupPolicy:
-		if v.pw == nil {
-			return false, nil
-		}
-		o, err := v.pw.PolicyOverride()
-		return !o.Empty(), err
-	case config.GroupPortal, config.GroupGenerator:
-		o, err := v.twofa.PageOverride()
-		if g == config.GroupPortal {
-			return o.PortalSet(), err
-		}
-		return o.GeneratorSet(), err
-	case config.GroupPrivacy:
-		p := v.section()
-		if p == nil {
-			return false, nil
-		}
-		o, err := p.TermsOverride()
-		if err != nil || !o.Empty() {
-			return !o.Empty(), err
-		}
-		return p.DraftSaved()
-	}
-	return false, nil
-}
-
 // CloseNotice implements webapi.Panel.
 func (c *controller) CloseNotice(fp, by string) error {
 	d := c.daemon()
@@ -608,6 +732,56 @@ func (c *controller) CloseNotice(fp, by string) error {
 		return fmt.Errorf("%w: the notice changed; open the page again", api.ErrBadRequest)
 	}
 	return v.apps.CloseNotice(fp, by)
+}
+
+// ResetNotice implements webapi.Panel: the values set in two places leave
+// the store. None of them applies, so nothing in force changes; the log of
+// values keeps what each was.
+func (c *controller) ResetNotice(fp, by, ip string) error {
+	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
+	d := c.daemon()
+	v, err := c.consoleVault(d)
+	if err != nil {
+		return err
+	}
+	items, err := c.unapplied(d)
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 || fingerprint(items) != fp {
+		return fmt.Errorf("%w: the notice changed; open the page again", api.ErrBadRequest)
+	}
+	var keys []string
+	for _, it := range items {
+		switch {
+		case it.Origin == "":
+		case it.Kind == webapi.UnappliedTransition:
+			keys = append(keys, vault.TransitionKey(it.Profile))
+		default:
+			keys = append(keys, it.Keys...)
+		}
+	}
+	if len(keys) == 0 {
+		return fmt.Errorf("%w: no value of the notice is set in two places", api.ErrBadRequest)
+	}
+	other, err := v.otherValues(d.cfg)
+	if err != nil {
+		return err
+	}
+	if err := v.dropOthers(keys, by); err != nil {
+		return err
+	}
+	list := make([]changes.Change, 0, len(keys))
+	for _, k := range keys {
+		to, err := d.cfg.KeyValue(k)
+		if err != nil {
+			to = ""
+		}
+		list = append(list, valueChange(k, other[k].text, to, changes.OriginFile))
+	}
+	v.logValues(by, ip, list)
+	return nil
 }
 
 // consoleVault returns the store of the values of the console, unlocked.
@@ -963,6 +1137,9 @@ func (c *controller) editApp(ctx context.Context, name string, build func(stored
 	if err := e.Validate(); err != nil {
 		return webapi.App{}, badValue(err)
 	}
+	if err := mayEditKeys(file, name, p, e, set.edits[name]); err != nil {
+		return webapi.App{}, err
+	}
 	edits := make(map[string]appstore.Edit, len(set.edits)+1)
 	for k, x := range set.edits {
 		edits[k] = x
@@ -993,6 +1170,19 @@ func (c *controller) editApp(ctx context.Context, name string, build func(stored
 		return webapi.App{}, err
 	}
 	return c.appByName(name), nil
+}
+
+// mayEditKeys refuses a change from the values was to e of an application of
+// the file whose key the console does not decide: one an environment variable
+// gives. Taking a value out is always allowed.
+func mayEditKeys(file *config.Config, name string, p *config.Profile, e, was appstore.Edit) error {
+	old := editFields(name, was, p)
+	for i, f := range editFields(name, e, p) {
+		if f.text != "" && f.text != old[i].text && !file.ConsoleDecides(f.key) {
+			return closedKey(file, f.key, editKey(name, p))
+		}
+	}
+	return nil
 }
 
 // PatchApp implements api.ConsoleApps (aldapctl app set): the values the

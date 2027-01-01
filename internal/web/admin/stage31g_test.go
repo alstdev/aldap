@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"aldap/internal/web/core"
 	"aldap/internal/web/webtest"
@@ -339,9 +340,12 @@ func TestConsoleApps_ReissueDeleteExport(t *testing.T) {
 func TestPinnedNotice(t *testing.T) {
 	t.Parallel()
 	e := consoleEnv(t, core.RoleAdmin)
+	inFile, stored := time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)
 	e.core.set(func(f *fakeCore) {
 		f.con.info.Notice = &core.ConsoleNotice{Fingerprint: "abc123", Items: []core.Unapplied{
-			{Kind: core.UnappliedGroup, Group: core.GroupPolicy, Key: "[web.admin] console_edit", Value: `"policy"`},
+			{Kind: core.UnappliedTwice, Origin: core.OriginFile, Keys: []string{"vault.policy.min_length", "web.portal.org_name"}},
+			{Kind: core.UnappliedTwice, Origin: core.OriginEnvironment, Keys: []string{"vault.link.ttl"}},
+			{Kind: core.UnappliedTransition, Profile: "chat", Origin: core.OriginFile, File: &inFile, Stored: &stored},
 			{Kind: core.UnappliedEdit, Profile: "crm", Key: "[web.admin] console_read_only = true", ReadOnly: true},
 			{Kind: core.UnappliedAppListen, Profile: "helpdesk", Key: "[web.admin] console_listen", Value: `":6650"`},
 			{Kind: "future", Detail: "x"},
@@ -349,8 +353,9 @@ func TestPinnedNotice(t *testing.T) {
 	})
 	for _, path := range []string{pathHome + "?notice=saved", pathApps, pathSettings, appHref("wiki") + "&notice=saved"} {
 		r := e.get(path)
-		e.has(r, "console.pinned.title", "console.pinned.close")
-		for _, want := range []string{`<code>[web.admin] console_edit</code>`, `<code>&#34;policy&#34;</code>`, `<code>crm</code>`,
+		e.has(r, "console.pinned.title", "console.pinned.close", "console.pinned.reset")
+		for _, want := range []string{`<code>vault.policy.min_length, web.portal.org_name</code>`, `<code>vault.link.ttl</code>`, `<code>crm</code>`,
+			`<code>chat</code>`, "1 Feb 2027", "1 Mar 2027",
 			`<code>[web.admin] console_read_only = true</code>`, `<code>&#34;:6650&#34;</code>`, `name="fingerprint" value="abc123"`} {
 			if !strings.Contains(r.body, want) {
 				t.Errorf("%s lacks %s", path, want)
@@ -372,9 +377,11 @@ func TestPinnedNotice(t *testing.T) {
 	})
 	r := v.get(pathHome)
 	v.has(r, "console.pinned.title")
-	v.hasNot(r, "console.pinned.close")
-	if r := v.act(pathNoticeClose, url.Values{"fingerprint": {"abc123"}}); r.Code != http.StatusForbidden {
-		t.Errorf("closed by a viewer: %d", r.Code)
+	v.hasNot(r, "console.pinned.close", "console.pinned.reset")
+	for _, path := range []string{pathNoticeClose, pathNoticeReset} {
+		if r := v.act(path, url.Values{"fingerprint": {"abc123"}}); r.Code != http.StatusForbidden {
+			t.Errorf("%s by a viewer: %d", path, r.Code)
+		}
 	}
 
 	// A list that changed meanwhile; a return address of another site.
@@ -396,9 +403,113 @@ func TestPinnedNotice(t *testing.T) {
 		t.Fatalf("closed: %d %q", r.Code, r.Header().Get("Location"))
 	}
 	e.hasNot(e.get(pathHome), "console.pinned.title")
+
+	// Nothing set in two places: no button to take it out. With it, the core
+	// is asked for the set shown.
+	notice := func(it core.Unapplied) {
+		e.core.set(func(f *fakeCore) {
+			f.con.info.Notice = &core.ConsoleNotice{Fingerprint: "def456", Items: []core.Unapplied{it}}
+		})
+	}
+	notice(core.Unapplied{Kind: core.UnappliedApp, Profile: "helpdesk", Key: "k"})
+	e.hasNot(e.get(pathHome), "console.pinned.reset")
+	notice(core.Unapplied{Kind: core.UnappliedTwice, Origin: core.OriginFile, Keys: []string{"vault.link.ttl"}})
+	r = e.act(pathNoticeReset, url.Values{"fingerprint": {"def456"}, "back": {"/apps"}})
+	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != "/apps?notice=notice-reset" || e.core.called("notice-reset def456") != 1 {
+		t.Errorf("taken out: %d %q", r.Code, r.Header().Get("Location"))
+	}
 }
 
-// TestSettings_ReadOnlyGroups: a group the file does not let the console
+// closeKeys makes the keys of a group ones the console may not change,
+// given by origin.
+func closeKeys(f *fakeCore, origin string, prefixes ...string) {
+	if f.settings.Closed == nil {
+		f.settings.Closed = map[string]string{}
+	}
+	for _, key := range fieldKeys {
+		for _, p := range prefixes {
+			if strings.HasPrefix(key, p) {
+				f.settings.Closed[key] = origin
+			}
+		}
+	}
+}
+
+// TestSettings_ClosedKeys: a value the file or the environment gives has no
+// field among the ones of its group, says where it is changed, and what a
+// browser sends for it is not taken (SPEC §32.11).
+func TestSettings_ClosedKeys(t *testing.T) {
+	t.Parallel()
+	e := actionEnv(t, core.RoleAdmin)
+	stored := 14
+	e.core.set(func(f *fakeCore) {
+		f.settings.Closed = map[string]string{"vault.policy.min_length": core.OriginFile, "web.portal.org_name": core.OriginEnvironment}
+		f.settings.Policy.Stored.MinLength = &stored
+	})
+	r := e.get(pathSettings)
+	if strings.Contains(r.body, `name="min_length"`) || strings.Contains(r.body, `name="org_name"`) || !strings.Contains(r.body, `name="max_length"`) ||
+		!strings.Contains(r.body, `name="support_contacts"`) {
+		t.Error("the fields do not follow the keys")
+	}
+	e.has(r, "settings.origin.file_only", "settings.origin.environment_only")
+	e.hasNot(r, "settings.read_only")
+	if !strings.Contains(r.body, e.text("settings.saved_here", "value", "14 characters")) {
+		t.Error("the value saved earlier is not named")
+	}
+	form := settingsValues()
+	form.Set("min_length", "20")
+	form.Set("org_name", "New Org")
+	form.Set("history", "7")
+	if r := e.act(pathSettings, form); r.Code != http.StatusSeeOther {
+		t.Fatalf("%d\n%s", r.Code, r.body)
+	}
+	put := e.core.put
+	if put.Policy == nil || put.Policy.MinLength == nil || *put.Policy.MinLength != 14 || put.Policy.History == nil || *put.Policy.History != 7 {
+		t.Errorf("the policy sent: %+v", put.Policy)
+	}
+	if put.Page != nil && put.Page.OrgName != nil {
+		t.Errorf("the name of the environment was sent: %q", *put.Page.OrgName)
+	}
+}
+
+// TestFieldNames_Complete: every key of the page has its field in the form,
+// so that a closed one keeps its value whatever the browser sends.
+func TestFieldNames_Complete(t *testing.T) {
+	t.Parallel()
+	fields := (&settingsForm{}).fields()
+	for name, key := range fieldKeys {
+		if _, ok := fields[name]; !ok && !strings.HasPrefix(key, "privacy.") {
+			t.Errorf("%s (%s) is no field of the form", name, key)
+		}
+	}
+	for name := range fields {
+		if fieldKeys[name] == "" {
+			t.Errorf("%s has no key", name)
+		}
+	}
+}
+
+// TestTransition_OnlyEarlier: without console = "edit" the page says that
+// only an earlier end is set there; an end the file gives has no form.
+func TestTransition_OnlyEarlier(t *testing.T) {
+	t.Parallel()
+	e := actionEnv(t, core.RoleAdmin)
+	e.core.set(func(f *fakeCore) { f.apps[0].Transition.Later = false })
+	r := e.get(appHref("chat"))
+	if !strings.Contains(r.body, `<code>profile.chat.console = &#34;edit&#34;</code>`) || !strings.Contains(r.body, `aria-describedby="td-hint td-only"`) ||
+		!strings.Contains(r.body, `action="/apps/transition"`) {
+		t.Error("the page does not say that a later end needs a permission")
+	}
+	e.core.set(func(f *fakeCore) { f.apps[0].Transition.Editable, f.apps[0].Transition.Overridden = false, true })
+	r = e.get(appHref("chat"))
+	e.has(r, "apps.date.configured")
+	e.hasNot(r, "apps.date.stored")
+	if strings.Contains(r.body, `action="/apps/transition"`) {
+		t.Error("an end the file decides has a form")
+	}
+}
+
+// TestSettings_ReadOnlyGroups: a group without a key the console may
 // change is shown, not sent; a value saved earlier is named.
 func TestSettings_ReadOnlyGroups(t *testing.T) {
 	t.Parallel()
@@ -406,6 +517,7 @@ func TestSettings_ReadOnlyGroups(t *testing.T) {
 	minLen := 14
 	e.core.set(func(f *fakeCore) {
 		f.settings.Editable = []string{core.GroupPortal}
+		closeKeys(f, core.OriginFile, "vault.", "privacy.")
 		f.settings.Policy.Stored.MinLength = &minLen
 	})
 	r := e.get(pathSettings)
@@ -446,7 +558,7 @@ func TestSettings_ReadOnlyGroups(t *testing.T) {
 	}
 }
 
-// TestNotice_Fixed: without the group privacy the texts are shown, not
+// TestNotice_Fixed: while the console only shows, the texts are shown, not
 // changed, and the page names the key.
 func TestNotice_Fixed(t *testing.T) {
 	t.Parallel()
@@ -460,7 +572,7 @@ func TestNotice_Fixed(t *testing.T) {
 		t.Fatalf("%d", r.Code)
 	}
 	e.hasNot(r, "privacy.notice.save")
-	if !strings.Contains(r.body, "readonly>Saved intro</textarea>") || !strings.Contains(r.body, "<code>[web.admin] console_edit</code>") {
+	if !strings.Contains(r.body, "readonly>Saved intro</textarea>") || !strings.Contains(r.body, "<code>[web.admin] console_read_only = true</code>") {
 		t.Error("the saved texts are not shown read only with the key")
 	}
 }

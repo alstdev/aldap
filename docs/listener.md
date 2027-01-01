@@ -156,14 +156,14 @@ reason in `bind_fail` (`locked_in_ad` at level medium), except a refusal of the
 directory's own (`BindError.DirectoryFault`: `protocolError`,
 `authMethodNotSupported`, `strongerAuthRequired`, `confidentialityRequired`) →
 `unavailable` with `upstream_error`; `ErrUnavailable` → `unavailable`.
-`user_bind.require_membership` runs the profile filter against the
-authenticated user afterwards (`bind_fail{not_member}`). `user_bind.allow
-= false` refuses every non-client bind with `unknown_account`. Without
-`require_membership` only the virtual-DN form is restricted to the profile (its
+`user_bind.require_membership` (the default) runs the profile filter against the
+authenticated user afterwards, one more request to the directory (`bind_fail{not_member}`). `user_bind.allow
+= false` refuses every non-client bind with `unknown_account`. With
+`require_membership = false` only the virtual-DN form is restricted to the profile (its
 lookup applies `filter`/`exclude_filter`); a UPN, `DOMAIN\user` or bare name is
 forwarded as is (SPEC §4.3), so an account the profile hides can still bind —
 the configuration check warns when `exclude_filter` or a non-default `filter`
-is set without `require_membership = true`. The password
+is set with `require_membership = false`. The password
 reaches go-ldap as a string copy; the wire buffer is zeroed by the listener.
 
 ## TLS

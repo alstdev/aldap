@@ -143,6 +143,7 @@ type Core interface {
 	AdminAppPassword(ctx context.Context, who core.Caller, name string) (core.AppPassword, error)
 	AdminAppExport(ctx context.Context, who core.Caller, name string) (core.AppExport, error)
 	AdminNoticeClose(ctx context.Context, who core.Caller, fingerprint string) error
+	AdminNoticeReset(ctx context.Context, who core.Caller, fingerprint string) error
 	AdminAdminLink(ctx context.Context, who core.Caller, account string) (core.Link, error)
 	AdminSettingsPut(ctx context.Context, who core.Caller, in core.SettingsUpdate) (core.Settings, error)
 	AdminHeldDecide(ctx context.Context, who core.Caller, profile, decision, id string) error

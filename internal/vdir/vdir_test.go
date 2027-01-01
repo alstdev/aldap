@@ -696,6 +696,10 @@ func TestBind_Policies(t *testing.T) {
 	}
 }
 
+// openBind lets in everyone whose password the directory accepts, as an
+// explicit require_membership = false does.
+func openBind(p *config.Profile) { p.UserBind.RequireMembership = false }
+
 // fakeAlice is the one account the fake upstream finds for "alice".
 var fakeAlice = []upstream.Entry{{DN: "CN=alice,DC=x", Attrs: map[string][]string{"samaccountname": {"alice"}}}}
 
@@ -736,7 +740,7 @@ func TestBind_PinsAccount(t *testing.T) {
 	ctx := context.Background()
 	for _, name := range []string{`TEST\alice`, `OTHER\alice`, "alice"} {
 		up := &fakeUp{entries: fakeAlice}
-		d, ev := fakeDirectory(t, up, nil)
+		d, ev := fakeDirectory(t, up, openBind)
 		if res := d.Bind(ctx, &listener.Conn{}, name, []byte("x")); res.Code != 0 || strings.Join(up.binds, ";") != "CN=alice,DC=x" {
 			t.Errorf("%s: %v, upstream binds %v", name, res, up.binds)
 		}
@@ -759,7 +763,7 @@ func TestBind_PinsAccount(t *testing.T) {
 	}
 	// One account found under two account bases is one account.
 	dup := &fakeUp{entries: []upstream.Entry{fakeAlice[0], {DN: "cn=ALICE, dc=x", Attrs: map[string][]string{"samaccountname": {"Alice"}}}}}
-	d, _ := fakeDirectory(t, dup, nil)
+	d, _ := fakeDirectory(t, dup, openBind)
 	if res := d.Bind(ctx, &listener.Conn{}, "alice", []byte("x")); res.Code != 0 || len(dup.binds) != 1 {
 		t.Errorf("same account twice: %v, binds %v", res, dup.binds)
 	}
@@ -820,11 +824,20 @@ func TestBind_UPNConfusion(t *testing.T) {
 	}
 }
 
-// TestBind_AccountOutsideSubtrees: without require_membership an account
-// under base_dn but outside the profile subtrees binds by its
-// sAMAccountName (base_dn is an account base); one outside base_dn does not.
+// TestBind_AccountOutsideSubtrees: by default only an account the
+// application sees binds, in any form of its name; with an explicit
+// require_membership = false an account under base_dn but outside the
+// profile subtrees binds by its sAMAccountName (base_dn is an account base).
 func TestBind_AccountOutsideSubtrees(t *testing.T) {
 	f := newFixture(t, nil)
+	for _, name := range []string{`TEST\administrator`, "administrator", "Administrator@test.aldap"} {
+		if res := f.d.Bind(context.Background(), testConn("10.0.0.9"), name, []byte("Administrator-pass")); res.Code != ldap.LDAPResultInvalidCredentials {
+			t.Errorf("%s signs in to an application that does not see the account: %v", name, res)
+		} else if got := f.ev.last(events.BindFail).Reason; got != "not_member" {
+			t.Errorf("%s: reason %s", name, got)
+		}
+	}
+	f = newFixture(t, openBind)
 	if res := f.d.Bind(context.Background(), &listener.Conn{}, `TEST\administrator`, []byte("Administrator-pass")); res.Code != 0 {
 		t.Errorf("account under base_dn: %v %+v", res, f.ev.last(events.BindFail))
 	}

@@ -142,11 +142,12 @@ func TestStage37f_ProxyPage(t *testing.T) {
 	})
 	t.Run("not allowed by the file", func(t *testing.T) {
 		p := start(t, "console_edit = []\n")
-		status, body := p.do(t, http.MethodPut, "settings", p.rescue(t), webapi.SettingsRequest{Page: &vault.PageOverride{Color: &color}}, nil)
-		if status/100 == 2 {
-			t.Fatalf("a group the file keeps: %d %s", status, body)
-		}
-		if got := p.look(t); got[1] != "blue" {
+		em := p.rescue(t)
+		status, body := p.do(t, http.MethodPut, "settings", em, webapi.SettingsRequest{Page: &vault.PageOverride{OrgName: &sub}}, nil)
+		want(t, "a key of the file", status, body, http.StatusForbidden, "not_allowed")
+		status, body = p.do(t, http.MethodPut, "settings", em, webapi.SettingsRequest{Page: &vault.PageOverride{Color: &color}}, nil)
+		want(t, "a key the file does not give", status, body, http.StatusOK, "")
+		if got := p.look(t); got[1] != color {
 			t.Fatalf("the page has %q", got)
 		}
 	})

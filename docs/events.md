@@ -438,8 +438,9 @@ draft delete` with `target` naming its account) and `draft_review` (the keys tha
 since they entered the draft taken as its new base; `target` is empty), and for the permissions of the admin panel
 (SPEC §32.11) `app_create`, `app_update`, `app_delete` (an application of the admin panel created,
 changed or deleted), `app_password` (its technical password reissued), `app_edit` (the values of
-the admin panel over an application of the file set; `target` is the profile) and `notice_close` (the
-notice of the values that do not apply closed; `target` is empty), and for the lists of breached
+the admin panel over an application of the file set; `target` is the profile), `notice_close` (the
+notice of the values that do not apply closed; `target` is empty) and `notice_reset` (the values of
+that notice set in two places removed from the admin panel; `target` is empty), and for the lists of breached
 passwords (SPEC §31.8) `breached_update` (the lists by link downloaded now; `target` is empty),
 and for the service (SPEC §33.3) `config_reload` (the configuration file read again; `target` is
 empty), `store_backup` (a copy of the store made at once; `target` is the name of the copy),

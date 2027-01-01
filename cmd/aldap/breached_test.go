@@ -263,8 +263,11 @@ func TestBreached_ShownLinks(t *testing.T) {
 	if got := restoreLinks([]string{"https://[2001:db8::1]:8443/…"}, []string{b}, []string{a}); got[0] != b {
 		t.Errorf("the first base not preferred: %v", got)
 	}
-	cfg := config.Default()
-	cfg.Vault.Policy.BreachedURLs = file
+	text := fmt.Sprintf("[server]\nmode = \"vault\"\n[vault.policy]\nbreached_urls = [%q, %q]\n", c, b)
+	cfg, err := config.Loader{ReadFile: func(string) ([]byte, error) { return []byte(text), nil }, Environ: func() []string { return nil }}.Load("aldap.toml", true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	stored := vault.PolicyOverride{BreachedURLs: &[]string{a}}
 	if got := linkBases(cfg, vault.PolicyOverride{}); len(got) != 1 || got[0][0] != c {
 		t.Errorf("bases without stored links = %v", got)

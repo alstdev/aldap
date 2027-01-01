@@ -940,7 +940,7 @@ func (v *vaultState) vaultConfig(cfg *config.Config) (vault.Config, error) {
 	vc := vaultSettings(cfg.Vault)
 	vc.CodeTolerance = cfg.TOTP.Tolerance
 	vc.Page = pageSettings(cfg)
-	vc.Applies = vaultApplies(cfg)
+	vc.Applies = cfg.ConsoleDecides
 	vc.OrgWords = func() []vault.OrgWord { return v.orgWords(cfg) }
 	if cfg.Server.Mode == "vault" || cfg.Server.Mode == "standalone" {
 		list, err := v.loadBreached(cfg.Vault.Policy.BreachedFile)
@@ -958,13 +958,6 @@ func (v *vaultState) vaultConfig(cfg *config.Config) (vault.Config, error) {
 		return vc, fmt.Errorf("vault: %w", err)
 	}
 	return vc, nil
-}
-
-// vaultApplies names the values kept in the store that apply: the ones
-// the console may change now (SPEC §32.11).
-func vaultApplies(cfg *config.Config) vault.Applies {
-	return vault.Applies{Portal: cfg.ConsoleMayEditGroup(config.GroupPortal), Policy: cfg.ConsoleMayEditGroup(config.GroupPolicy),
-		Generator: cfg.ConsoleMayEditGroup(config.GroupGenerator), Link: cfg.ConsoleMayEditGroup(config.GroupLink), Transition: cfg.ConsoleMayEdit}
 }
 
 // vaultSettings maps [vault] without the breached list. Values outside

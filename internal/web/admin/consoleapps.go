@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -22,6 +24,7 @@ import (
 // Paths of the applications of the console.
 const (
 	pathNoticeClose = "/console/notice/close"
+	pathNoticeReset = "/console/notice/reset"
 	pathAppNew      = "/apps/new"
 	pathAppEdit     = "/apps/edit"
 	pathAppPassword = "/apps/password"
@@ -68,6 +71,7 @@ var appNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 func (h *Handler) consoleRoutes() {
 	h.mux.HandleFunc("POST "+pathNoticeClose, h.noticeClose)
+	h.mux.HandleFunc("POST "+pathNoticeReset, h.noticeReset)
 	h.mux.HandleFunc("GET "+pathAppNew, h.appNew)
 	h.mux.HandleFunc("POST "+pathAppNew, h.appCreate)
 	h.mux.HandleFunc("GET "+pathAppEdit, h.appEdit)
@@ -113,8 +117,9 @@ func (p *panelPage) codeText(key string, code map[string]string, args ...any) []
 type pinnedView struct {
 	Items       [][]textPart
 	Fingerprint string
-	// Close offers to close the notice: the role admin.
-	Close bool
+	// Close offers to close the notice: the role admin. Reset offers to take
+	// out the values the file or the environment gives too.
+	Close, Reset bool
 	// Back is the page the notice returns to once closed.
 	Back string
 }
@@ -122,8 +127,9 @@ type pinnedView struct {
 // unappliedKeys are the texts of the values that do not apply; readOnly
 // marks those with a text for a console that only shows.
 var unappliedKeys = map[string]struct{ key, readOnly string }{
-	core.UnappliedGroup: {"console.pinned.group", "console.pinned.group_ro"}, core.UnappliedTransition: {"console.pinned.transition", "console.pinned.transition_ro"},
-	core.UnappliedEdit: {"console.pinned.edit", "console.pinned.edit_ro"}, core.UnappliedApp: {"console.pinned.app", "console.pinned.app_ro"},
+	core.UnappliedGroup: {"console.pinned.group_ro", "console.pinned.group_ro"}, core.UnappliedTransition: {"console.pinned.transition", "console.pinned.transition_ro"},
+	core.UnappliedTwice: {"console.pinned.twice", ""},
+	core.UnappliedEdit:  {"console.pinned.edit", "console.pinned.edit_ro"}, core.UnappliedApp: {"console.pinned.app", "console.pinned.app_ro"},
 	core.UnappliedAppName: {"console.pinned.app_name", ""}, core.UnappliedAppListen: {"console.pinned.app_listen", ""},
 	core.UnappliedInvalid: {"console.pinned.invalid", ""}, core.UnappliedPlaintext: {"console.pinned.plaintext", ""},
 	core.UnappliedAPIAddress: {"console.pinned.api_address", ""}, core.UnappliedAPIClosed: {"console.pinned.api_closed", ""},
@@ -148,6 +154,7 @@ func (p *panelPage) pinned(r *http.Request) {
 	}
 	for _, it := range c.Notice.Items {
 		v.Items = append(v.Items, p.unappliedText(it))
+		v.Reset = v.Reset || v.Close && it.Twice()
 	}
 	p.Pinned = v
 }
@@ -163,11 +170,38 @@ func (p *panelPage) unappliedText(it core.Unapplied) []textPart {
 	if it.ReadOnly && k.readOnly != "" {
 		key = k.readOnly
 	}
+	if it.Origin == core.OriginEnvironment {
+		key = environmentTexts[it.Kind]
+	} else if it.File != nil && it.Stored != nil {
+		key = "console.pinned.transition_twice"
+	}
 	group := it.Group
 	if gk, ok := groupKeys[it.Group]; ok {
 		group = p.T(gk)
 	}
-	return p.codeText(key, map[string]string{"key": it.Key, "value": it.Value, "app": it.Profile}, "group", group)
+	args := []any{"group", group}
+	if it.File != nil && it.Stored != nil {
+		file, stored := p.endOf(*it.File), p.endOf(*it.Stored)
+		if file == stored { // one day, two times
+			file, stored = p.Catalog().DayTime(*it.File, p.Now), p.Catalog().DayTime(*it.Stored, p.Now)
+		}
+		args = append(args, "file", file, "stored", stored)
+	}
+	return p.codeText(key, map[string]string{"key": it.Key, "value": it.Value, "app": it.Profile, "keys": strings.Join(it.Keys, ", ")}, args...)
+}
+
+// environmentTexts are the texts of the values an environment variable
+// decides.
+var environmentTexts = map[string]string{
+	core.UnappliedTwice: "console.pinned.twice_environment", core.UnappliedTransition: "console.pinned.transition_environment",
+}
+
+// endOf is an end of a transition period for a text; the zero time: none.
+func (p *panelPage) endOf(t time.Time) string {
+	if t.IsZero() {
+		return p.T("console.pinned.no_end")
+	}
+	return p.Catalog().DayYear(t)
 }
 
 // backOf is the address of the page shown, without the message of an
@@ -195,6 +229,16 @@ func localBack(s string) string {
 }
 
 func (h *Handler) noticeClose(w http.ResponseWriter, r *http.Request) {
+	h.noticeAction(w, r, "notice-closed", h.core.AdminNoticeClose)
+}
+
+func (h *Handler) noticeReset(w http.ResponseWriter, r *http.Request) {
+	h.noticeAction(w, r, "notice-reset", h.core.AdminNoticeReset)
+}
+
+// noticeAction does one action with the notice shown and returns to the
+// page it was on.
+func (h *Handler) noticeAction(w http.ResponseWriter, r *http.Request, note string, do func(context.Context, core.Caller, string) error) {
 	p, ok := h.action(w, r, "console.pinned.title")
 	if !ok {
 		return
@@ -205,10 +249,10 @@ func (h *Handler) noticeClose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := localBack(r.PostForm.Get("back"))
-	err := h.core.AdminNoticeClose(r.Context(), p.who, fp)
+	err := do(r.Context(), p.who, fp)
 	switch {
 	case err == nil:
-		web.Redirect(w, withNotice(back, "notice-closed"))
+		web.Redirect(w, withNotice(back, note))
 	case errors.Is(err, core.ErrForbidden):
 		h.Fail(w, r, http.StatusForbidden)
 	case errors.Is(err, core.ErrInvalid):

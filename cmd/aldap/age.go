@@ -109,12 +109,12 @@ func (v *vaultState) ageLimitsOf(cfg *config.Config) (ageLimits, bool) {
 			l.Apps[name] = prof.AppPasswordMaxAge.D()
 		}
 	}
-	if v.pw != nil && cfg.ConsoleMayEditGroup(config.GroupPolicy) {
+	if v.pw != nil && !cfg.Web.Admin.ConsoleReadOnly {
 		o, err := v.pw.PolicyOverride()
 		if err != nil {
 			return l, false
 		}
-		l = withAgeOverride(l, o)
+		l = withAgeOverride(l, o.Only(cfg.ConsoleDecides))
 	}
 	return l, true
 }
@@ -236,15 +236,12 @@ func (v *vaultState) ageOf(kind string, set time.Time) (*time.Time, string) {
 	return &end, state
 }
 
-// ageView is the age of passwords in the settings: the stored values are
-// in force while the console may change the group policy.
+// ageView is the age of passwords in the settings, with the stored values
+// that apply in force.
 func ageView(cfg *config.Config, stored vault.PolicyOverride) api.AgeSettings {
 	p := cfg.Vault.Policy
 	file := ageLimits{Main: p.MaxAge.D(), Console: p.ConsoleMaxAge.D(), Warning: p.ExpireWarning.D()}
-	eff := file
-	if cfg.ConsoleMayEditGroup(config.GroupPolicy) {
-		eff = withAgeOverride(file, stored)
-	}
+	eff := withAgeOverride(file, stored.Only(cfg.ConsoleDecides))
 	return api.AgeSettings{ConfiguredMaxS: seconds(file.Main), ConfiguredConsoleMaxS: seconds(file.Console), ConfiguredWarningS: seconds(file.Warning),
 		MaxS: seconds(eff.Main), ConsoleMaxS: seconds(eff.Console), WarningS: seconds(eff.Warning),
 		MinMaxS: seconds(config.VaultMinMaxAge), MaxMaxS: seconds(config.VaultMaxMaxAge),

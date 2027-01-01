@@ -114,17 +114,14 @@ func (v *Vault) forget() {
 }
 
 // Policy returns the policy in force: the configuration with the values
-// of the store on top.
+// of the store that apply on top.
 func (v *Vault) Policy() (Policy, error) {
 	s, err := v.loaded()
 	if err != nil {
 		return Policy{}, err
 	}
 	c := v.config()
-	if !c.Applies.Policy {
-		return c.Policy, nil
-	}
-	return s.policy.Apply(c.Policy), nil
+	return s.policy.Only(c.Applies).Apply(c.Policy), nil
 }
 
 // CheckConfig reports whether a reloaded configuration can be applied: c
@@ -134,8 +131,8 @@ func (v *Vault) CheckConfig(c Config) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	if s, err := v.loaded(); err == nil && c.Applies.Policy {
-		if err := s.policy.Apply(c.Policy).Validate(); err != nil {
+	if s, err := v.loaded(); err == nil {
+		if err := s.policy.Only(c.Applies).Apply(c.Policy).Validate(); err != nil {
 			return fmt.Errorf("policy together with the values kept in the store: %w", err)
 		}
 	}
@@ -157,7 +154,8 @@ func (v *Vault) SetPolicyOverride(o PolicyOverride) error {
 	if o.Empty() {
 		return v.ResetPolicy()
 	}
-	if err := o.Apply(v.config().Policy).Validate(); err != nil {
+	c := v.config()
+	if err := o.Only(c.Applies).Apply(c.Policy).Validate(); err != nil {
 		return err
 	}
 	raw, err := json.Marshal(o)
@@ -195,7 +193,7 @@ func (v *Vault) Transition(profile string, configured time.Time) time.Time {
 	if err != nil {
 		return time.Time{}
 	}
-	if t, ok := s.transition[profile]; ok && v.config().Applies.transition(profile) {
+	if t, ok := s.transition[profile]; ok && v.config().Applies.has(TransitionKey(profile)) {
 		return t.Until
 	}
 	return configured
@@ -296,7 +294,7 @@ func (v *Vault) ResetCaptureUntil() error {
 // one is set and applies, else [vault.link] ttl. While the settings
 // cannot be read the configuration applies.
 func (v *Vault) LinkTTL() time.Duration {
-	if d, ok, err := v.LinkTTLOverride(); err == nil && ok && v.config().Applies.Link {
+	if d, ok, err := v.LinkTTLOverride(); err == nil && ok && v.config().Applies.has(KeyLinkTTL) {
 		return d
 	}
 	return v.config().LinkTTL
