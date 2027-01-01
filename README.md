@@ -129,14 +129,14 @@ Four Compose examples, each a separate project; the web containers (`aldap/aldap
 
 ## Install from a source archive
 
-No release and no image is published. Download the source of `main` (Code → Download ZIP), check its commit with `unzip -z`, unpack it on the server into a new folder and build the images there with `build.sh`; no `.git` is needed. First installation, update and return to the previous version: `docs/install.md`.
+No release and no image is published. Download the source of `main` (Code → Download ZIP), check its commit with `unzip -z`, unpack it on the server into a new folder and build the images there with `build.sh`; no `.git` is needed. First installation, update and return to the previous version: `docs/install.md`; update from 0.19.3: `docs/update-from-0.19.md`.
 
 ## Documents
 - `SPEC.md` — technical specification (normative); `TASKS.md` — implementation stages; `TESTING.md` — test strategy; `CLAUDE.md` — rules for the implementing agent
 - `docs/config.md` — every configuration key; `aldap.toml.example` — a full example
 - `docs/api.md` (+ `openapi.yaml`), `docs/web-api.md`, `docs/web.md`, `docs/vault.md`, `docs/standalone.md`, `docs/events.md` (+ `events.schema.json`), `docs/aldapctl.md`, `docs/trusted-system.md`
 - `docs/security.md`, `docs/app-stack.md`, `docs/podman.md`, `docs/service.md`, `docs/windows.md`, `docs/proxy-protocol.md`
-- `docs/install.md` — installation from a source archive; `docs/samba.md` — Samba AD test bench; `docs/release.md` — version and manual build; `docs/limitations.md` — known limitations; `docs/operations.md` — connections, keys, classes of data, logs, updates; `docs/DECISIONS.md` — decisions log
+- `docs/install.md` — installation from a source archive; `docs/update-from-0.19.md` — update from 0.19.3; `docs/samba.md` — Samba AD test bench; `docs/release.md` — version and manual build; `docs/limitations.md` — known limitations; `docs/operations.md` — connections, keys, classes of data, logs, updates; `docs/DECISIONS.md` — decisions log
 - `THIRD_PARTY_LICENSES.md`
 
 License: MIT.

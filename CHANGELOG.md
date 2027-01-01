@@ -1,10 +1,14 @@
 # Changelog
 
+## [0.121.0]
+- **The update from 0.19.3 has its own instruction, `docs/update-from-0.19.md`:** what changes, what happens without each step, the steps with commands for Compose and for Podman, and the return to 0.19.3. It was carried out on a store made and filled by the program 0.19.3 itself with Samba AD. 0.19.3 is the only version an update is supported from, so the notes for the versions between left `docs/install.md`.
+
 ## [0.120.0]
 - **What the configuration file gives, the file decides; what it does not give, the admin panel decides.** Each key is looked at alone. A setting the file is silent about can be changed in the admin panel without a permission; a key written in the file is changed there only with `[web.admin] console_edit` or `profile.<name>.console = "edit"`, as before; a variable `ALDAP_*` is never overridden; `console_read_only = true` closes everything. The directory, TLS, the API, its tokens and the receivers of events still need a confirmation on the server. **To keep a setting out of the admin panel, write its key in the file.**
 - **Before the update, compare the settings of the admin panel with the file.** A value that was saved in the admin panel and did not apply, because its group had no permission, applies now when the file does not have the key. `aldap check` and the notice at the top of the admin panel name what is set in two places and which of the two applies; a button removes the values that do not. An end of a transition period saved in the admin panel applies while the file has no `transition_until`.
 - **Only the accounts an application serves sign in to it: `user_bind.require_membership` is `true` by default.** Without the key, an account outside `bases`, `sources` and `filter` of an application signed in with the password of the directory by UPN or `DOMAIN\user`. A written key keeps its value. `aldap check` names the applications without the key: write `true`, or `false` where such sign-ins are needed. A sign-in with the password of the directory makes one more request to it.
 - `aldapctl console values` lists every value of the admin panel, those of its settings and applications too, with what else sets the key; `console reset` removes them by key; `config set` names the keys whose new value does not apply because the admin panel decides them.
+- `aldapctl draft show` prints a text value in one pair of quotes.
 
 ## [0.119.5]
 - The web interface of administrators has one name everywhere: the admin panel («адмінпанель»). Names of other things are the same in the interface, the messages of `aldapctl`, the log and the documentation too; `docs/glossary.md` lists them in both languages. Nothing has to be set for the update: keys of the configuration, commands, paths of the API and values of events keep their names. **A rule of a log collector that looks for the words «admin console» in the log of the web container has to look for «admin panel».**

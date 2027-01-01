@@ -47,6 +47,7 @@ read_by_code=(
   'docs/ui/*               ./internal/privacy  Test(Copy|Render)_Mockups'
   'docs/ui/*               ./internal/web/admin Test.*_Match(es)?Mockups?'
   'docs/ui/*               ./internal/web/portal Test(.*Match(es)?Mockups?|Account_Role|SignIn_NoLinkApp)'
+  'docs/update-from-0.19.md ./cmd/aldap        TestUpdateInstruction_Keys'
   'docs/upstream.md        ./cmd/aldap         TestStage38d_OldestDomainController'
   'docs/vault.md           ./cmd/aldap         TestStage38d_WaysOfDirectoryPasswords'
   'docs/web.md             ./cmd/aldap         Test(Audit25e_SecretFiles_CreatedPrivate|EgressRules_DocsInSync)'

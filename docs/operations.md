@@ -177,8 +177,9 @@ The process as a whole is bounded by `mem_limit` of a container, `MemoryMax=` of
 
 ## The order of an update
 
-The steps with their commands are in [install.md](install.md) «Update». Their order matters: whoever gets data
-of people without a place gets nothing after an update from a version before 0.117.0
+The steps with their commands are in [update-from-0.19.md](update-from-0.19.md) for 0.19.3, and in
+[install.md](install.md) «Update» for every later version. Their order matters: whoever gets data
+of people without a place gets nothing after the update
 ([privacy.md](privacy.md) «Recipients and countries»), so what will close is known before the restart.
 
 1. A copy of the store and the halves of its key.

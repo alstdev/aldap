@@ -1,0 +1,559 @@
+# The Active Directory the store of this folder was filled from: a Samba domain of the test bench (deploy/samba-dc)
+# with the same objectGUIDs. The people are made up. Passwords: userPassword = <sAMAccountName>-pass.
+version: 1
+
+dn: DC=test,DC=aldap
+objectClass: top
+objectClass: domain
+objectClass: domainDNS
+dc: test
+name: test
+objectCategory: CN=Domain-DNS,CN=Schema,CN=Configuration,DC=test,DC=aldap
+distinguishedName: DC=test,DC=aldap
+objectGUID:: QQHRyR2FIEuC1dCW4jBARQ==
+
+dn: CN=Users,DC=test,DC=aldap
+objectClass: top
+objectClass: container
+cn: Users
+name: Users
+objectCategory: CN=Container,CN=Schema,CN=Configuration,DC=test,DC=aldap
+distinguishedName: CN=Users,DC=test,DC=aldap
+objectGUID:: UXekgzEZwkqdeYMP5Ka6cw==
+
+dn: OU=Branch,DC=test,DC=aldap
+objectClass: top
+objectClass: organizationalUnit
+ou: Branch
+name: Branch
+objectCategory: CN=Organizational-Unit,CN=Schema,CN=Configuration,DC=test,DC=aldap
+distinguishedName: OU=Branch,DC=test,DC=aldap
+objectGUID:: cAfqHC6odk+n//irY/RjdQ==
+
+dn: OU=Office,DC=test,DC=aldap
+objectClass: top
+objectClass: organizationalUnit
+ou: Office
+name: Office
+objectCategory: CN=Organizational-Unit,CN=Schema,CN=Configuration,DC=test,DC=aldap
+distinguishedName: OU=Office,DC=test,DC=aldap
+objectGUID:: pTG4oi7MwUGBdEIVCCheqw==
+
+dn: CN=Alice Adams,OU=Office,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Alice Adams
+sn: Adams
+givenName: Alice
+displayName: Alice Adams
+name: Alice Adams
+sAMAccountName: alice.adams
+userPrincipalName: alice.adams@test.aldap
+mail: alice.adams@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+memberOf: CN=Staff,CN=Users,DC=test,DC=aldap
+distinguishedName: CN=Alice Adams,OU=Office,DC=test,DC=aldap
+objectGUID:: 7hHpRqDoVUKzqdst9tRyAw==
+userPassword: alice.adams-pass
+
+dn: CN=Bob Brown,OU=Office,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Bob Brown
+sn: Brown
+givenName: Bob
+displayName: Bob Brown
+name: Bob Brown
+sAMAccountName: bob.brown
+userPrincipalName: bob.brown@test.aldap
+mail: bob.brown@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+memberOf: CN=Staff,CN=Users,DC=test,DC=aldap
+distinguishedName: CN=Bob Brown,OU=Office,DC=test,DC=aldap
+objectGUID:: r/PtuEeRuU+Pa2+xjlcQ7g==
+userPassword: bob.brown-pass
+
+dn: CN=Carol Clark,OU=Office,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Carol Clark
+sn: Clark
+givenName: Carol
+displayName: Carol Clark
+name: Carol Clark
+sAMAccountName: carol.clark
+userPrincipalName: carol.clark@test.aldap
+mail: carol.clark@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+memberOf: CN=Staff,CN=Users,DC=test,DC=aldap
+distinguishedName: CN=Carol Clark,OU=Office,DC=test,DC=aldap
+objectGUID:: 3orO+96mjkSwdv4fZF2+JQ==
+userPassword: carol.clark-pass
+
+dn: CN=Dave Davis,OU=Office,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Dave Davis
+sn: Davis
+givenName: Dave
+displayName: Dave Davis
+name: Dave Davis
+sAMAccountName: dave.davis
+userPrincipalName: dave.davis@test.aldap
+mail: dave.davis@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+memberOf: CN=Managers,CN=Users,DC=test,DC=aldap
+distinguishedName: CN=Dave Davis,OU=Office,DC=test,DC=aldap
+objectGUID:: zQe+4rNrWU67kpg48b0RjA==
+userPassword: dave.davis-pass
+
+dn: CN=Directors,CN=Users,DC=test,DC=aldap
+objectClass: top
+objectClass: group
+cn: Directors
+name: Directors
+sAMAccountName: Directors
+objectCategory: CN=Group,CN=Schema,CN=Configuration,DC=test,DC=aldap
+groupType: -2147483646
+memberOf: CN=Managers,CN=Users,DC=test,DC=aldap
+member: CN=Eve Evans,OU=Office,DC=test,DC=aldap
+distinguishedName: CN=Directors,CN=Users,DC=test,DC=aldap
+objectGUID:: Psg6WCVfPEefSHbHbvZTAw==
+
+dn: CN=Eve Evans,OU=Office,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Eve Evans
+sn: Evans
+givenName: Eve
+displayName: Eve Evans
+name: Eve Evans
+sAMAccountName: eve.evans
+userPrincipalName: eve.evans@test.aldap
+mail: eve.evans@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+memberOf: CN=Directors,CN=Users,DC=test,DC=aldap
+distinguishedName: CN=Eve Evans,OU=Office,DC=test,DC=aldap
+objectGUID:: x/W/aozm0UucjHeat3o9zQ==
+userPassword: eve.evans-pass
+
+dn: CN=Frank Fox,OU=Office,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Frank Fox
+sn: Fox
+givenName: Frank
+displayName: Frank Fox
+name: Frank Fox
+sAMAccountName: frank.fox
+userPrincipalName: frank.fox@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+distinguishedName: CN=Frank Fox,OU=Office,DC=test,DC=aldap
+objectGUID:: WwCM6L51fky6udzhgwrV5w==
+userPassword: frank.fox-pass
+
+dn: CN=Grace Green,OU=Office,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Grace Green
+sn: Green
+givenName: Grace
+displayName: Grace Green
+name: Grace Green
+sAMAccountName: grace.green
+userPrincipalName: grace.green@test.aldap
+mail: grace.green@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+distinguishedName: CN=Grace Green,OU=Office,DC=test,DC=aldap
+objectGUID:: k/4hW8KcRUmRnrYgubdV3A==
+userPassword: grace.green-pass
+
+dn: CN=HD Direct,CN=Users,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: HD Direct
+sn: Direct
+givenName: HD
+displayName: HD Direct
+name: HD Direct
+sAMAccountName: hd.direct
+userPrincipalName: hd.direct@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+memberOf: CN=Helpdesk,CN=Users,DC=test,DC=aldap
+distinguishedName: CN=HD Direct,CN=Users,DC=test,DC=aldap
+objectGUID:: o96a1erOUkuW3gpoy3hg4A==
+userPassword: hd.direct-pass
+
+dn: CN=HD Inner,CN=Users,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: HD Inner
+sn: Inner
+givenName: HD
+displayName: HD Inner
+name: HD Inner
+sAMAccountName: hd.nested
+userPrincipalName: hd.nested@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+memberOf: CN=HD Nested,CN=Users,DC=test,DC=aldap
+distinguishedName: CN=HD Inner,CN=Users,DC=test,DC=aldap
+objectGUID:: t6HhrnjU7ESoVjCMDZXl+g==
+userPassword: hd.nested-pass
+
+dn: CN=HD Nested,CN=Users,DC=test,DC=aldap
+objectClass: top
+objectClass: group
+cn: HD Nested
+name: HD Nested
+sAMAccountName: HD Nested
+objectCategory: CN=Group,CN=Schema,CN=Configuration,DC=test,DC=aldap
+groupType: -2147483646
+memberOf: CN=Helpdesk,CN=Users,DC=test,DC=aldap
+member: CN=HD Inner,CN=Users,DC=test,DC=aldap
+distinguishedName: CN=HD Nested,CN=Users,DC=test,DC=aldap
+objectGUID:: 2I+bJccUWEe5dZfEl13HNA==
+
+dn: CN=Heidi Hill,OU=Office,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Heidi Hill
+sn: Hill
+givenName: Heidi
+displayName: Heidi Hill
+name: Heidi Hill
+sAMAccountName: heidi.hill
+userPrincipalName: heidi.hill@test.aldap
+mail: heidi.hill@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 514
+accountExpires: 9223372036854775807
+memberOf: CN=Staff,CN=Users,DC=test,DC=aldap
+distinguishedName: CN=Heidi Hill,OU=Office,DC=test,DC=aldap
+objectGUID:: BZ71sHfRvUm5R0YfHPoC1A==
+userPassword: heidi.hill-pass
+
+dn: CN=Helpdesk,CN=Users,DC=test,DC=aldap
+objectClass: top
+objectClass: group
+cn: Helpdesk
+name: Helpdesk
+sAMAccountName: Helpdesk
+objectCategory: CN=Group,CN=Schema,CN=Configuration,DC=test,DC=aldap
+groupType: -2147483646
+member: CN=HD Direct,CN=Users,DC=test,DC=aldap
+member: CN=HD Nested,CN=Users,DC=test,DC=aldap
+distinguishedName: CN=Helpdesk,CN=Users,DC=test,DC=aldap
+objectGUID:: L6IRie431kqrfOzj/SYVNw==
+
+dn: CN=Ivan Ivanov,OU=Office,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Ivan Ivanov
+sn: Ivanov
+givenName: Ivan
+displayName: Ivan Ivanov
+name: Ivan Ivanov
+sAMAccountName: ivan.ivanov
+userPrincipalName: ivan.ivanov@test.aldap
+mail: ivan.ivanov@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+distinguishedName: CN=Ivan Ivanov,OU=Office,DC=test,DC=aldap
+objectGUID:: atdL6JkCGUWRmbEVrA8hkg==
+userPassword: ivan.ivanov-pass
+
+dn: CN=Judy Jones,OU=Office,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Judy Jones
+sn: Jones
+givenName: Judy
+displayName: Judy Jones
+name: Judy Jones
+sAMAccountName: judy.jones
+userPrincipalName: judy.jones@test.aldap
+mail: judy.jones@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+distinguishedName: CN=Judy Jones,OU=Office,DC=test,DC=aldap
+objectGUID:: WHauQV89Dkm0kNncPC7ZlQ==
+userPassword: judy.jones-pass
+
+dn: CN=Kim King,OU=Branch,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Kim King
+sn: King
+givenName: Kim
+displayName: Kim King
+name: Kim King
+sAMAccountName: kim.king
+userPrincipalName: kim.king@test.aldap
+mail: kim.king@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+memberOf: CN=Staff,CN=Users,DC=test,DC=aldap
+distinguishedName: CN=Kim King,OU=Branch,DC=test,DC=aldap
+objectGUID:: ZxDOtir5cEe6zxuq0tIrxw==
+userPassword: kim.king-pass
+
+dn: CN=Leo Lee,OU=Branch,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Leo Lee
+sn: Lee
+givenName: Leo
+displayName: Leo Lee
+name: Leo Lee
+sAMAccountName: leo.lee
+userPrincipalName: leo.lee@test.aldap
+mail: leo.lee@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+memberOf: CN=Staff,CN=Users,DC=test,DC=aldap
+distinguishedName: CN=Leo Lee,OU=Branch,DC=test,DC=aldap
+objectGUID:: YjFMXGGx2kigSSv1sPTKvg==
+userPassword: leo.lee-pass
+
+dn: CN=Managers,CN=Users,DC=test,DC=aldap
+objectClass: top
+objectClass: group
+cn: Managers
+name: Managers
+sAMAccountName: Managers
+objectCategory: CN=Group,CN=Schema,CN=Configuration,DC=test,DC=aldap
+groupType: -2147483646
+memberOf: CN=Staff,CN=Users,DC=test,DC=aldap
+member: CN=Mia Moore,OU=Branch,DC=test,DC=aldap
+member: CN=Directors,CN=Users,DC=test,DC=aldap
+member: CN=Dave Davis,OU=Office,DC=test,DC=aldap
+distinguishedName: CN=Managers,CN=Users,DC=test,DC=aldap
+objectGUID:: aAL3a49fm0+/a7cYK3800Q==
+
+dn: CN=Mia Moore,OU=Branch,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Mia Moore
+sn: Moore
+givenName: Mia
+displayName: Mia Moore
+name: Mia Moore
+sAMAccountName: mia.moore
+userPrincipalName: mia.moore@test.aldap
+mail: mia.moore@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+memberOf: CN=Managers,CN=Users,DC=test,DC=aldap
+distinguishedName: CN=Mia Moore,OU=Branch,DC=test,DC=aldap
+objectGUID:: H0imzL0vWkeuyTdA1rDxTQ==
+userPassword: mia.moore-pass
+
+dn: CN=Ned Nash,OU=Branch,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Ned Nash
+sn: Nash
+givenName: Ned
+displayName: Ned Nash
+name: Ned Nash
+sAMAccountName: ned.nash
+userPrincipalName: ned.nash@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+distinguishedName: CN=Ned Nash,OU=Branch,DC=test,DC=aldap
+objectGUID:: SqJLEzOk0EKUPmlyN/FBDg==
+userPassword: ned.nash-pass
+
+dn: CN=Olga Orlova,OU=Branch,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Olga Orlova
+sn: Orlova
+givenName: Olga
+displayName: Olga Orlova
+name: Olga Orlova
+sAMAccountName: olga.orlova
+userPrincipalName: olga.orlova@test.aldap
+mail: olga.orlova@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 514
+accountExpires: 9223372036854775807
+distinguishedName: CN=Olga Orlova,OU=Branch,DC=test,DC=aldap
+objectGUID:: TFfKcS1FQk6PLRyPMeb4dg==
+userPassword: olga.orlova-pass
+
+dn: CN=Outside User,CN=Users,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Outside User
+sn: User
+givenName: Outside
+displayName: Outside User
+name: Outside User
+sAMAccountName: outside.user
+userPrincipalName: outside.user@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+memberOf: CN=Staff,CN=Users,DC=test,DC=aldap
+distinguishedName: CN=Outside User,CN=Users,DC=test,DC=aldap
+objectGUID:: gqzyEOcGLUyCFFk/IWudrw==
+userPassword: outside.user-pass
+
+dn: CN=Pete Price,OU=Branch,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Pete Price
+sn: Price
+givenName: Pete
+displayName: Pete Price
+name: Pete Price
+sAMAccountName: pete.price
+userPrincipalName: pete.price@test.aldap
+mail: pete.price@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+distinguishedName: CN=Pete Price,OU=Branch,DC=test,DC=aldap
+objectGUID:: JGl9fOkY7UWVHk9C/KC2PA==
+userPassword: pete.price-pass
+
+dn: CN=Quinn Quill,OU=Branch,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Quinn Quill
+sn: Quill
+givenName: Quinn
+displayName: Quinn Quill
+name: Quinn Quill
+sAMAccountName: quinn.quill
+userPrincipalName: quinn.quill@test.aldap
+mail: quinn.quill@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+distinguishedName: CN=Quinn Quill,OU=Branch,DC=test,DC=aldap
+objectGUID:: e6/D4LzGfEuPzCeAFlJ5nA==
+userPassword: quinn.quill-pass
+
+dn: CN=Rosa Reed,OU=Branch,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: Rosa Reed
+sn: Reed
+givenName: Rosa
+displayName: Rosa Reed
+name: Rosa Reed
+sAMAccountName: rosa.reed
+userPrincipalName: rosa.reed@test.aldap
+mail: rosa.reed@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+distinguishedName: CN=Rosa Reed,OU=Branch,DC=test,DC=aldap
+objectGUID:: PGl/KxWgLUKF9y3OVgTfgQ==
+userPassword: rosa.reed-pass
+
+dn: CN=Staff,CN=Users,DC=test,DC=aldap
+objectClass: top
+objectClass: group
+cn: Staff
+name: Staff
+sAMAccountName: Staff
+objectCategory: CN=Group,CN=Schema,CN=Configuration,DC=test,DC=aldap
+groupType: -2147483646
+member: CN=Heidi Hill,OU=Office,DC=test,DC=aldap
+member: CN=Leo Lee,OU=Branch,DC=test,DC=aldap
+member: CN=Kim King,OU=Branch,DC=test,DC=aldap
+member: CN=Managers,CN=Users,DC=test,DC=aldap
+member: CN=Outside User,CN=Users,DC=test,DC=aldap
+member: CN=Bob Brown,OU=Office,DC=test,DC=aldap
+member: CN=Carol Clark,OU=Office,DC=test,DC=aldap
+member: CN=Alice Adams,OU=Office,DC=test,DC=aldap
+distinguishedName: CN=Staff,CN=Users,DC=test,DC=aldap
+objectGUID:: kN2DF8swnEm2PrrDkYLtjg==
+
+dn: CN=svc-aldap,CN=Users,DC=test,DC=aldap
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+cn: svc-aldap
+sn: Svc-Aldap
+givenName: Svc-Aldap
+displayName: svc-aldap
+name: svc-aldap
+sAMAccountName: svc-aldap
+userPrincipalName: svc-aldap@test.aldap
+objectCategory: CN=Person,CN=Schema,CN=Configuration,DC=test,DC=aldap
+userAccountControl: 512
+accountExpires: 9223372036854775807
+distinguishedName: CN=svc-aldap,CN=Users,DC=test,DC=aldap
+objectGUID:: XJX6K6mV7E+fH5maTMX/iw==
+userPassword: svc-aldap-pass
