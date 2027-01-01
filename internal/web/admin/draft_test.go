@@ -123,7 +123,7 @@ func TestDraft_EditForm(t *testing.T) {
 	r := e.get(editHref("server.mode"))
 	e.has(r, "draft.edit.refused_title", "draft.edit.refused")
 	if strings.Contains(r.body, `name="value"`) {
-		t.Error("a key the console cannot set has a field")
+		t.Error("a key the admin panel cannot set has a field")
 	}
 	if r := e.get(pathConfigEdit); r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathConfig {
 		t.Errorf("no key: %d %q", r.Code, r.Header().Get("Location"))
@@ -365,7 +365,7 @@ func TestDraft_ConfigPage(t *testing.T) {
 		}
 	}
 	if strings.Contains(r.body, "key=server.mode") {
-		t.Error("a key the console cannot change has a link")
+		t.Error("a key the admin panel cannot change has a link")
 	}
 	r = e.act(pathConfigReset, url.Values{"key": {"server.trusted_proxies"}})
 	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathConfig+"?notice=reset" {
@@ -443,7 +443,7 @@ func TestDraft_Change(t *testing.T) {
 			e.has(r, "draft.change.title", "draft.change.text", "draft.change.ask")
 			e.hasNot(r, "draft.cannot_apply")
 			if strings.Contains(r.body, pathDraftApply) {
-				t.Error("the page offers to apply the draft in the console")
+				t.Error("the page offers to apply the draft in the admin panel")
 			}
 			r = e.act(pathDraftChange, url.Values{"digest": {digest}, "challenge": {"challenge-1"}, "signature": {testActionSignature}})
 			if r.Code != http.StatusSeeOther || r.Header().Get("Location") != pathDraft {

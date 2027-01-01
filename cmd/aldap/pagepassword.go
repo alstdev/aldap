@@ -177,7 +177,7 @@ func (c *controller) UserPasswordRemove(ctx context.Context, account, by string)
 	case err != nil:
 		return err
 	case role != "":
-		return fmt.Errorf("%w: account %q has a role in the console and signs in to the user page with its Insigno password only", api.ErrForbidden, name)
+		return fmt.Errorf("%w: account %q has a role in the admin panel and signs in to the user page with its Insigno password only", api.ErrForbidden, name)
 	}
 	if err := v.pw.RemovePassword(vaultAccount(ca.acct), by); err != nil {
 		if errors.Is(err, vault.ErrNotFound) {

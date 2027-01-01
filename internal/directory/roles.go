@@ -18,7 +18,7 @@ import (
 
 // ErrRole refuses a change of who has a role of the console, or of an
 // entry that has one, to a caller below the role admin.
-var ErrRole = errors.New("the entry gives or has a role of the console: only an administrator changes it")
+var ErrRole = errors.New("the entry gives or has a role of the admin panel: only an administrator changes it")
 
 // RoleError is ErrRole with the DN of the entry of the change and the
 // action the event admin_denied names.

@@ -77,7 +77,7 @@ func howToOpen(r *recipientView) string {
 		return "aldapctl app set " + safeField(r.Name) + " " + flag
 	}
 	if r.Edit != "" {
-		return safeField(r.Key) + " (the console: settings)"
+		return safeField(r.Key) + " (the admin panel: settings)"
 	}
 	return safeField(r.Key) + " (the configuration file)"
 }
@@ -115,7 +115,7 @@ func cmdPrivacyRecipients(s *session, _ []string) error {
 	}
 	_ = t.Flush() //nolint:errcheck // terminal output
 	if v.Unread {
-		putln(s.out(), "the store is locked: the recipients set in the console are not listed")
+		putln(s.out(), "the store is locked: the recipients set in the admin panel are not listed")
 	}
 	if closed > 0 {
 		putf(s.out(), "closed: %d; a closed recipient gets no data until its place is set\n", closed)

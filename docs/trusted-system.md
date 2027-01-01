@@ -74,7 +74,7 @@ approve_by = ["portal", "api:Messenger"]
   `portal` means that the user page shows the request without buttons.
 - Without `portal` nobody signs in to the application while the system does not work: leave `portal` in
   the list unless there is a reason not to.
-- `approve_by`, `identify_by` and `fields` are critical keys: the console changes them only with the
+- `approve_by`, `identify_by` and `fields` are critical keys: the admin panel changes them only with the
   permission of the server.
 
 ### How a person is named

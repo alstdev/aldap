@@ -28,11 +28,11 @@ type Config struct {
 	Directory Directory `toml:"directory" doc:"Directory copy on disk, access state and the sync guard (server.mode = vault); the own directory (server.mode = standalone)."`
 	Vault     Vault     `toml:"vault" doc:"Insigno passwords (server.mode = vault): hash costs, password policy, links for setting a password."`
 	// TOTP holds [totp] (SPEC §43.2).
-	TOTP    TOTP    `toml:"totp" doc:"2FA codes, wherever one is checked: the user page, the administrator panel, applications and the connection of 2FA."`
-	Web     Web     `toml:"web" doc:"Administrator panel and user page."`
-	Privacy Privacy `toml:"privacy" doc:"Personal data (server.mode = vault or standalone, or proxy with a profile that checks a 2FA code before the password of the directory): the controller and the contact of the data processing notice, the terms of keeping and deleting data and the guard of mass actions. An administrator may change them in the console; a value kept in the store takes precedence."`
+	TOTP    TOTP    `toml:"totp" doc:"2FA codes, wherever one is checked: the user page, the admin panel, applications and the connection of 2FA."`
+	Web     Web     `toml:"web" doc:"Admin panel and user page."`
+	Privacy Privacy `toml:"privacy" doc:"Personal data (server.mode = vault or standalone, or proxy with a profile that checks a 2FA code before the password of the directory): the controller and the contact of the data processing notice, the terms of keeping and deleting data and the guard of mass actions. An administrator may change them in the admin panel; a value kept in the store takes precedence."`
 	// Trusted holds [trusted_browsers] (SPEC §39.2).
-	Trusted TrustedBrowsers `toml:"trusted_browsers" doc:"Trusted browsers (needs [store]): the browsers people sign in from to the user page and the console. In the mode learn a sign-in with the password and a 2FA code records the browser and the day; the sign-in itself does not change."`
+	Trusted TrustedBrowsers `toml:"trusted_browsers" doc:"Trusted browsers (needs [store]): the browsers people sign in from to the user page and the admin panel. In the mode learn a sign-in with the password and a 2FA code records the browser and the day; the sign-in itself does not change."`
 	// Approve holds [approve] (SPEC §36.1, §36.2).
 	Approve   Approve   `toml:"approve" doc:"Confirmation of sign-ins by the person (profiles with second_factor = approve or totp_or_approve; needs [store] and the user page): how long a request waits and when requests of an account stop."`
 	Migration Migration `toml:"migration" doc:"Directory server the own directory is moved from (server.mode = standalone): it is only read, for the import and for keeping passwords at sign-in."`
@@ -123,7 +123,7 @@ type Directory struct {
 	RespectLockout bool `toml:"respect_lockout" doc:"Refuse accounts that the directory has temporarily locked out (lockoutTime set at the last sync). Off: password guessing against the directory does not block Insigno passwords."`
 	// OnServiceRefusal decides what happens while the directory refuses
 	// the service account of an upstream (SPEC §32.4).
-	OnServiceRefusal string `toml:"on_service_refusal" doc:"While the directory answers the bind of the service account of an upstream with anything but success: stop (nobody signs in through that upstream; only the emergency administrator signs in to the console) or use_copy (server.mode = vault: the profiles with auth = local, the user page and the console keep working from the copy). A network failure is not a refusal: the copy is used then anyway."`
+	OnServiceRefusal string `toml:"on_service_refusal" doc:"While the directory answers the bind of the service account of an upstream with anything but success: stop (nobody signs in through that upstream; only the emergency administrator signs in to the admin panel) or use_copy (server.mode = vault: the profiles with auth = local, the user page and the admin panel keep working from the copy). A network failure is not a refusal: the copy is used then anyway."`
 	// Local is the own directory of server.mode = standalone (SPEC §25).
 	Local DirectoryLocal `toml:"local" doc:"Own directory (server.mode = standalone): organizational units, users and groups kept in the store."`
 	// Posix are the Linux fields of the own directory (SPEC §25.6).
@@ -156,7 +156,7 @@ type Privacy struct {
 	MassGuard          int     `toml:"mass_guard" doc:"An action or a pass of deletion that disables, marks for deletion or deletes more accounts than this at once (1-1000) runs only after a separate confirmation of the list."`
 	ChangeNoticeDays   int     `toml:"change_notice_days" doc:"Days (1-90) the user page shows a line about a change of the person's data."`
 	SigninHistoryDays  int     `toml:"signin_history_days" doc:"Days (1-365) the store keeps the events: the sign-in history (sign-ins, refusals, locks and their removal) and every other event the page of events shows. Less than 365 is a weaker setting. 0: no events are kept and those kept go at the next pass of deletion. With change_values_days and seal_dir, the only key of [privacy] that proxy takes without such a profile; it needs [store] there, and without [store] only the buffer of events in memory exists."`
-	ChangeValuesDays   int     `toml:"change_values_days" doc:"Days (0-3650, not more than anonymise_after_days) the store keeps the log of values: the value of a setting before and after a change in the console and, in standalone, the data of a user before and after a change, with who changed it and when; a secret is only named. Only administrators read it. The privacy notice of standalone names this term. 0: no log is kept and the log kept goes at the next pass of deletion. In proxy mode it needs [store]."`
+	ChangeValuesDays   int     `toml:"change_values_days" doc:"Days (0-3650, not more than anonymise_after_days) the store keeps the log of values: the value of a setting before and after a change in the admin panel and, in standalone, the data of a user before and after a change, with who changed it and when; a secret is only named. Only administrators read it. The privacy notice of standalone names this term. 0: no log is kept and the log kept goes at the next pass of deletion. In proxy mode it needs [store]."`
 	Hosting            Hosting `toml:"hosting" doc:"The company that hosts the server or its backup copies abroad."`
 	SealDir            string  `toml:"seal_dir" doc:"Directory of the seals of the logs and of the list of deleted, disabled and blocked people: its own mounted volume, not the store directory and not that of its copies; Insigno does not create it. Once an hour, when a log has a new record, and when it stops, the core adds a line to the file of the seals with the number and the hash of the last record of every log: the actions with personal data, the own directory, the sign-in history, the log of values and [events.file]; the list keeps the keys of the records of the people, without names, so that a store restored from an older backup lets none of them in again. Nothing is taken out of either file. Keep a copy of the volume away from the server. Empty (default) = neither, which is an alert for the administrators when there is a store. It needs [store] or [events.file]; without [store] there are only the seals of the file of events."`
 }
@@ -179,8 +179,8 @@ const (
 // TrustedBrowsers holds [trusted_browsers] (SPEC §39.2).
 type TrustedBrowsers struct {
 	Portal        string   `toml:"portal" doc:"Browsers of the user page: off (none is recorded) or learn (a sign-in with the password and a 2FA code records the browser, once the person has read a data processing notice that names it)."`
-	Console       string   `toml:"console" doc:"Browsers of the admin console: off or learn, as above; the line under the sign-in form tells about it. The emergency administrator is not recorded."`
-	MaxPerAccount int      `toml:"max_per_account" doc:"Most browsers (1-20) recorded for an account on the user page and, apart, in the console; further ones sign in as before and are not recorded."`
+	Console       string   `toml:"console" doc:"Browsers of the admin panel: off or learn, as above; the line under the sign-in form tells about it. The emergency administrator is not recorded."`
+	MaxPerAccount int      `toml:"max_per_account" doc:"Most browsers (1-20) recorded for an account on the user page and, apart, in the admin panel; further ones sign in as before and are not recorded."`
 	Idle          Duration `toml:"idle" doc:"A recorded browser without sign-ins for this long is forgotten; whole days, 168h-8760h. The data processing notice names it: people read the notice again after it changes."`
 }
 
@@ -288,17 +288,17 @@ type DirectoryLocal struct {
 	MemberOf   string `toml:"member_of" doc:"memberOf of users and groups: nested (the direct groups and the groups they are members of) or direct (the direct groups only)."`
 	// LDAPPasswordChange lets an account change its own password over
 	// LDAP (SPEC §26.4).
-	LDAPPasswordChange bool `toml:"ldap_password_change" doc:"An account may change its Insigno password over LDAP: Password Modify (RFC 3062) or a replace of userPassword in its own entry, over TLS only, with the password policy and history. Profiles with second_factor = totp refuse it, and so do accounts with a role in the console or with 2FA connected; every other LDAP write stays refused."`
+	LDAPPasswordChange bool `toml:"ldap_password_change" doc:"An account may change its Insigno password over LDAP: Password Modify (RFC 3062) or a replace of userPassword in its own entry, over TLS only, with the password policy and history. Profiles with second_factor = totp refuse it, and so do accounts with a role in the admin panel or with 2FA connected; every other LDAP write stays refused."`
 }
 
 // Vault holds [vault]: the own passwords of server.mode = vault (SPEC §18).
 type Vault struct {
 	Hash   VaultHash   `toml:"hash" doc:"Costs of the argon2id hash of an Insigno password."`
-	Policy VaultPolicy `toml:"policy" doc:"Password policy: the starting values; values changed in the administrator panel are kept in the store and take precedence."`
+	Policy VaultPolicy `toml:"policy" doc:"Password policy: the starting values; values changed in the admin panel are kept in the store and take precedence."`
 	Link   VaultLink   `toml:"link" doc:"Links for setting a password and for connecting 2FA."`
 	// Generator holds the starting values of the password generator of
 	// the user page.
-	Generator VaultGenerator `toml:"generator" doc:"Password generator of the user page: the starting values; values changed in the administrator panel are kept in the store and take precedence."`
+	Generator VaultGenerator `toml:"generator" doc:"Password generator of the user page: the starting values; values changed in the admin panel are kept in the store and take precedence."`
 	// NTHash holds [vault.nt_hash] (SPEC §26.5).
 	NTHash VaultNTHash `toml:"nt_hash" doc:"NT hash of the Insigno passwords of the members of one group."`
 }
@@ -351,7 +351,7 @@ type VaultPolicy struct {
 	DenyUsername  bool `toml:"deny_username" doc:"The password must not contain the user's name (account name, the part of the UPN or mail before @; names shorter than 3 characters are not looked for), ignoring case."`
 	// DenyOrgWords and DenyWords are the words of the organization a
 	// password must not contain (SPEC §42.13).
-	DenyOrgWords  bool     `toml:"deny_org_words" doc:"The password must not contain a word of the organization, ignoring case. The core collects the words itself: insigno and aldap; the words of [web.portal] org_name and [privacy] controller_name; the parts of the host of [web.portal] base_url and of the domain of the person's UPN and mail; the dc= parts of the root of the directory; the names of the profiles and their title. A word is 4-64 letters and digits; the last part of a host, of a domain and of the root (org, com, local) is not taken. Off: the console and the configuration check warn."`
+	DenyOrgWords  bool     `toml:"deny_org_words" doc:"The password must not contain a word of the organization, ignoring case. The core collects the words itself: insigno and aldap; the words of [web.portal] org_name and [privacy] controller_name; the parts of the host of [web.portal] base_url and of the domain of the person's UPN and mail; the dc= parts of the root of the directory; the names of the profiles and their title. A word is 4-64 letters and digits; the last part of a host, of a domain and of the root (org, com, local) is not taken. Off: the admin panel and the configuration check warn."`
 	DenyWords     []string `toml:"deny_words" doc:"More words a password must not contain, ignoring case: a city, the names of products and projects, abbreviations (at most 200). A word is 4-64 letters and digits. With ascii_only a word in Cyrillic letters matches nothing: add it in Latin letters."`
 	History       int      `toml:"history" doc:"A new password must differ from this many last ones (0-24; 0 = no check)."`
 	BreachedFile  string   `toml:"breached_file" doc:"List of breached passwords a new password must not be in: one password or one SHA-1 (40 hex digits, optionally followed by :count) per line, at most 256MiB; held in memory. In vault and standalone mode this, breached_urls or breached_check = \"off\" is required."`
@@ -366,20 +366,20 @@ type VaultPolicy struct {
 	// BreachedCAFile verifies the servers of BreachedURLs.
 	BreachedCAFile string `toml:"breached_ca_file" doc:"PEM file of the certificate authorities that sign the servers of breached_urls, at most 4MiB; empty: the system ones. Certificate verification cannot be turned off."`
 	// BreachedAllowPrivate allows internal addresses for BreachedURLs.
-	BreachedAllowPrivate bool `toml:"breached_allow_private" doc:"Allow breached_urls to reach internal addresses (loopback, private, link-local, shared, reserved, cloud metadata). Only in this file, never from the console; the configuration check warns."`
+	BreachedAllowPrivate bool `toml:"breached_allow_private" doc:"Allow breached_urls to reach internal addresses (loopback, private, link-local, shared, reserved, cloud metadata). Only in this file, never from the admin panel; the configuration check warns."`
 	// MaxAge, ConsoleMaxAge and ExpireWarning are the age of passwords
 	// (SPEC §31.9).
 	MaxAge        Duration `toml:"max_age" doc:"Age after which the Insigno password is no longer accepted (24h-87600h; 0s = no limit, the default). NIST SP 800-63B-4 asks not to require periodic changes, only a change on evidence of compromise; the configuration check warns about a limit."`
-	ConsoleMaxAge Duration `toml:"console_max_age" doc:"Age after which a password of the console is no longer accepted (24h-87600h; 0s = no limit, the default); after it the console lets the administrator in only to change it."`
-	ExpireWarning Duration `toml:"expire_warning" doc:"How long before the end of the age the user page, the console and the attributes shadow* warn (24h-2160h). A limit turned on or shortened ends no password earlier than this after the change."`
+	ConsoleMaxAge Duration `toml:"console_max_age" doc:"Age after which a password of the admin panel is no longer accepted (24h-87600h; 0s = no limit, the default); after it the admin panel lets the administrator in only to change it."`
+	ExpireWarning Duration `toml:"expire_warning" doc:"How long before the end of the age the user page, the admin panel and the attributes shadow* warn (24h-2160h). A limit turned on or shortened ends no password earlier than this after the change."`
 	// BreachedOnSignIn is what a sign-in with a breached password does
 	// (SPEC §31.9).
-	BreachedOnSignIn string `toml:"breached_on_sign_in" doc:"What a successful sign-in with a password of the list of breached passwords does: warn (default: the password is marked once, the person sees a banner and the console shows it, the sign-in is accepted), must_change (the password must be changed before anything else; only from this file, and the console cannot change it then) or off (no check). The console sets warn or off (group policy)."`
+	BreachedOnSignIn string `toml:"breached_on_sign_in" doc:"What a successful sign-in with a password of the list of breached passwords does: warn (default: the password is marked once, the person sees a banner and the admin panel shows it, the sign-in is accepted), must_change (the password must be changed before anything else; only from this file, and the admin panel cannot change it then) or off (no check). The admin panel sets warn or off (group policy)."`
 	// InactiveLockAfter, AppInactiveAfter and InactiveWarning are the lock
 	// for inactivity (SPEC §34).
 	InactiveLockAfter Duration `toml:"inactive_lock_after" doc:"Lock the account in Insigno (every application and the user page) after this long without any action of the person (24h-87600h; 0s = off, the default; server.mode = vault or standalone). Nothing is written to the directory. An operator or administrator gives access back."`
 	AppInactiveAfter  Duration `toml:"app_inactive_after" doc:"Take away access to one application after this long without a sign-in to it (24h-87600h; 0s = off, the default; server.mode = vault or standalone). profile.<name>.inactive_after overrides it for one application. A profile with mode = proxy under the rule needs cache.mode = replica or inactive_after = off."`
-	InactiveWarning   string   `toml:"inactive_warning" doc:"How long before a lock for inactivity the person and the console are warned (24h-2160h; empty = 336h) or off (no warning, only the event). A limit turned on or shortened locks nobody earlier than this after the change."`
+	InactiveWarning   string   `toml:"inactive_warning" doc:"How long before a lock for inactivity the person and the admin panel are warned (24h-2160h; empty = 336h) or off (no warning, only the event). A limit turned on or shortened locks nobody earlier than this after the change."`
 }
 
 // VaultLink holds [vault.link] (SPEC §18.5).
@@ -399,10 +399,10 @@ type VaultGenerator struct {
 // Web holds [web]: the API of the core for the web containers (SPEC
 // §20.2) and the administrators of the panel.
 type Web struct {
-	Listen  string      `toml:"listen" doc:"Listen address of the API for the web containers (administrator panel, user page); empty: off. Served over TLS only."`
+	Listen  string      `toml:"listen" doc:"Listen address of the API for the web containers (admin panel, user page); empty: off. Served over TLS only."`
 	TLS     WebTLS      `toml:"tls" doc:"TLS of the listener; mandatory with listen."`
 	Clients []WebClient `toml:"client" doc:"Web containers allowed to call the API ([[web.client]])."`
-	Admin   WebAdmin    `toml:"admin" doc:"Administrator panel: administrators and their sessions."`
+	Admin   WebAdmin    `toml:"admin" doc:"Admin panel: administrators and their sessions."`
 	Portal  WebPortal   `toml:"portal" doc:"User page: sessions and the texts shown to users."`
 }
 
@@ -431,7 +431,7 @@ type WebPortal struct {
 	Background string `toml:"background" doc:"Background of the user page, drawn in its color: soft, dawn, halo, aurora, sunset, diagonal, pearl, deep or flat. It has an effect with the style plain only."`
 	// DirectoryPasswordName is what people call the password of the
 	// directory (SPEC §40.4): one of PortalPasswordNames.
-	DirectoryPasswordName string `toml:"directory_password_name" doc:"What the user page and the console call the password of the directory: work (work password), computer (computer password), mail (work email password), computer_mail (computer or work email password), remote_desktop (remote desktop password), vpn (VPN password) or wifi (work Wi-Fi password). No effect with server.mode = standalone."`
+	DirectoryPasswordName string `toml:"directory_password_name" doc:"What the user page and the admin panel call the password of the directory: work (work password), computer (computer password), mail (work email password), computer_mail (computer or work email password), remote_desktop (remote desktop password), vpn (VPN password) or wifi (work Wi-Fi password). No effect with server.mode = standalone."`
 	// UsernameHint is the hint under the user name (SPEC §40.5): one of
 	// PortalUsernameHints, "" = by the kind of the directory
 	// (Config.PortalUsernameHint).
@@ -487,7 +487,7 @@ const (
 // WebClient holds one web container ([[web.client]]).
 type WebClient struct {
 	Name       string        `toml:"name" doc:"Unique client name."`
-	Role       string        `toml:"role" doc:"admin (administrator panel) or portal (user page: vault and standalone modes, and proxy mode with a profile that checks a 2FA code before the password of the directory); a token opens the calls of its role only."`
+	Role       string        `toml:"role" doc:"admin (admin panel) or portal (user page: vault and standalone modes, and proxy mode with a profile that checks a 2FA code before the password of the directory); a token opens the calls of its role only."`
 	Token      secret.Inline `toml:"token" doc:"Token value (at least 32 bytes), inline (warned)."`
 	TokenFile  string        `toml:"token_file" doc:"File holding the token."`
 	AllowCIDRs []string      `toml:"allow_cidrs" doc:"Source networks the web container calls from; empty: any source with the token."`
@@ -509,7 +509,7 @@ type WebAdmin struct {
 	ViewerGroup   string `toml:"viewer_group" doc:"DN of the group of the viewer role; needs [store]."`
 	// UserFields are the attributes of a person the console shows (SPEC
 	// §32.10), read from the directory copies only.
-	UserFields []string `toml:"user_fields" doc:"Attributes of a person the console shows, read from the directory copies only: the first two under the user name in the list of users, all of them on the card. An attribute no copy keeps is not shown (aldap check warns). Passwords and their hashes are never shown."`
+	UserFields []string `toml:"user_fields" doc:"Attributes of a person the admin panel shows, read from the directory copies only: the first two under the user name in the list of users, all of them on the card. An attribute no copy keeps is not shown (aldap check warns). Passwords and their hashes are never shown."`
 	// IncludeDisabled keeps in the selection the members of the role
 	// groups that the directory marks as disabled or whose end has passed
 	// (SPEC §32.3).
@@ -518,10 +518,10 @@ type WebAdmin struct {
 	// ConsoleApps, ConsoleEdit and ConsoleReadOnly are what the console may
 	// change (SPEC §32.11); without them it only shows. ConsoleListen are
 	// the addresses an application created in the console may listen on.
-	ConsoleApps     bool     `toml:"console_apps" doc:"The console may create applications; they are kept in the store and apply only while this is true (needs [store])."`
-	ConsoleEdit     []string `toml:"console_edit" doc:"Groups of settings the console may change: portal (organization name, header subtitle, IT contacts, rules of use), policy (password rules), generator (password generator), link (lifetime of links), privacy (data controller, contact, terms of keeping data, texts of the data processing notice). A value of another group saved in the console earlier does not apply."`
-	ConsoleReadOnly bool     `toml:"console_read_only" doc:"The console only shows: it overrides console_apps, console_edit and profile.<name>.console, and no value saved in the console applies."`
-	ConsoleListen   []string `toml:"console_listen" doc:"Addresses (host:port) an application created in the console may listen on; each serves one application. Ports of the file are not offered."`
+	ConsoleApps     bool     `toml:"console_apps" doc:"The admin panel may create applications; they are kept in the store and apply only while this is true (needs [store])."`
+	ConsoleEdit     []string `toml:"console_edit" doc:"Groups of settings the admin panel may change: portal (organization name, header subtitle, IT contacts, rules of use), policy (password rules), generator (password generator), link (lifetime of links), privacy (data controller, contact, terms of keeping data, texts of the data processing notice). A value of another group saved in the admin panel earlier does not apply."`
+	ConsoleReadOnly bool     `toml:"console_read_only" doc:"The admin panel only shows: it overrides console_apps, console_edit and profile.<name>.console, and no value saved in the admin panel applies."`
+	ConsoleListen   []string `toml:"console_listen" doc:"Addresses (host:port) an application created in the admin panel may listen on; each serves one application. Ports of the file are not offered."`
 
 	EmergencyUser             string        `toml:"emergency_user" doc:"Name of the emergency administrator (role admin); works without [store] and without the directory. Set together with the password hash and the 2FA secret."`
 	EmergencyPasswordHash     secret.Inline `toml:"emergency_password_hash" doc:"argon2id hash ($argon2id$...) of the emergency administrator's password, inline (warned). Rendered as *** like a secret."`
@@ -529,15 +529,15 @@ type WebAdmin struct {
 	EmergencyTOTPSecret       secret.Inline `toml:"emergency_totp_secret" doc:"2FA secret of the emergency administrator (base32, at least 160 bits), inline (warned). The code is required at every sign-in."`
 	EmergencyTOTPSecretFile   string        `toml:"emergency_totp_secret_file" doc:"File holding the 2FA secret (aldapctl admin init creates it)."`
 
-	SessionIdle Duration `toml:"session_idle" doc:"A panel session ends after this time without a call (1m-1h)."`
-	SessionMax  Duration `toml:"session_max" doc:"A panel session ends this long after the sign-in, whatever the activity (up to 24h)."`
+	SessionIdle Duration `toml:"session_idle" doc:"An admin panel session ends after this time without a call (1m-1h)."`
+	SessionMax  Duration `toml:"session_max" doc:"An admin panel session ends this long after the sign-in, whatever the activity (up to 24h)."`
 	StepUpAfter Duration `toml:"step_up_after" doc:"A sensitive action asks for a fresh 2FA code when the last check is older than this (1m-1h)."`
 	// SessionProof is how long a console session lives without a signature
 	// of the key its browser created at sign-in (SPEC §33.7).
-	SessionProof Duration `toml:"session_proof" doc:"A console session ends when its browser has not signed a challenge of the core with the key created at sign-in for this long (1m-15m); the page signs at half of it. Set in the file only."`
+	SessionProof Duration `toml:"session_proof" doc:"An admin panel session ends when its browser has not signed a challenge of the core with the key created at sign-in for this long (1m-15m); the page signs at half of it. Set in the file only."`
 	// PermitMax bounds a permission of the server for a console session
 	// (SPEC §33.4).
-	PermitMax Duration `toml:"permit_max" doc:"Longest a permission of the server approved with aldapctl request approve lasts for one console session (1m-1h); it ends earlier with the session. Set in the file only."`
+	PermitMax Duration `toml:"permit_max" doc:"Longest a permission of the server approved with aldapctl request approve lasts for one admin panel session (1m-1h); it ends earlier with the session. Set in the file only."`
 }
 
 // EmergencyHashSource returns the source of the password hash.
@@ -703,7 +703,7 @@ type IPLimits struct {
 	MaxFailures int `toml:"max_failures" doc:"Different accounts (unknown names included) with a wrong password from one IP in one application within window that lock the IP in that application. Repeated wrong passwords of one account do not count again."`
 	// WebMaxFailures is the limit of the pages (SPEC §42.6); profiles have
 	// none.
-	WebMaxFailures int      `toml:"web_max_failures" doc:"Different accounts (unknown names included) with a wrong password from one IP on the user page or in the console within ip.window that close that page to the IP for ip.lock_duration. Applications use max_failures."`
+	WebMaxFailures int      `toml:"web_max_failures" doc:"Different accounts (unknown names included) with a wrong password from one IP on the user page or in the admin panel within ip.window that close that page to the IP for ip.lock_duration. Applications use max_failures."`
 	Window         Duration `toml:"window" doc:"Failure counting window."`
 	LockDuration   Duration `toml:"lock_duration" doc:"How long a locked IP stays locked in the application."`
 	BindRPS        int      `toml:"bind_rps" doc:"Sustained binds per second (token bucket)."`
@@ -841,7 +841,7 @@ type Profile struct {
 	// Title is the name of the application for people (SPEC §32.9). It is
 	// left out of the JSON form, which fingerprints the copy of the
 	// profile: the copy does not depend on it.
-	Title string `toml:"title" json:"-" doc:"Name of the application for people in the admin console; without it the name of the profile."`
+	Title string `toml:"title" json:"-" doc:"Name of the application for people in the admin panel; without it the name of the profile."`
 	// DataLocation and TransferBasis are left out of the JSON form, which
 	// names the copy of the profile: the copy does not depend on them.
 	DataLocation     string        `toml:"data_location" json:"-" doc:"Where the application keeps the data of people it gets: \"own\" (the servers of the organization) or the code of its country (ISO 3166-1, two capital letters, e.g. \"DE\"). Required where the personal data section works (vault, standalone, and proxy with 2FA of people): without it the application answers as if nobody had access to it."`
@@ -865,22 +865,22 @@ type Profile struct {
 	IncludeDisabled bool `toml:"include_disabled" json:",omitempty" doc:"Keep in the copy of the profile the accounts that are disabled in the directory or whose end has passed (needs server.mode = vault). Default false: the copy neither reads nor keeps them, and the application does not see them."`
 	// Console is what the console may change of the profile (SPEC §32.11);
 	// left out of the JSON form, which names the copy of the profile.
-	Console string `toml:"console" json:"-" doc:"read or edit: with edit the console changes the title, the directory group, the second factor and the end of the transition period of the application; its values apply on top of the file. Default read."`
+	Console string `toml:"console" json:"-" doc:"read or edit: with edit the admin panel changes the title, the directory group, the second factor and the end of the transition period of the application; its values apply on top of the file. Default read."`
 	// Password and AppPassword are left out of the JSON form, which names
 	// the copy of the profile: the copy does not depend on them.
-	Password           string            `toml:"password" json:"-" doc:"Which passwords a bind accepts (needs auth = local): main (the Insigno password), per_profile (only the password of this application; the Insigno password is refused) or main_or_per_profile (either; every bind computes two hashes). Default main. A value set in the console takes precedence while console = \"edit\"."`
-	AppPassword        string            `toml:"app_password" json:"-" doc:"Who sets the password of the application: generated (the core draws 24 random characters and shows them once) or own (the person chooses one under [vault.policy], different from the Insigno password). Default generated. A value set in the console takes precedence while console = \"edit\"."`
-	AppPasswordMaxAge  Duration          `toml:"app_password_max_age" json:"-" doc:"Age after which a password of this application is no longer accepted (24h-87600h; 0s = no limit, the default; needs password = per_profile or main_or_per_profile). A value set in the console takes precedence while console = \"edit\"."`
-	InactiveAfter      string            `toml:"inactive_after" json:"-" doc:"Take away access to this application after this long without a sign-in to it (24h-87600h) or off (no rule for this application; server.mode = vault or standalone, mode = proxy). Empty: [vault.policy] app_inactive_after. A limit in force needs cache.mode = replica: the copy lists who has access. The lock of the whole account still applies. A value set in the console takes precedence while console = \"edit\"."`
-	InactiveWarning    string            `toml:"inactive_warning" json:"-" doc:"How long before access to this application is taken away for inactivity the person and the console are warned (24h-2160h) or off. Empty: [vault.policy] inactive_warning. A value set in the console takes precedence while console = \"edit\"."`
-	InactiveRestore    string            `toml:"inactive_restore" json:"-" doc:"Who gives access to this application back after it was taken away for inactivity: self (the person on the user page with a 2FA code; without 2FA, an operator or administrator) or admin (an operator or administrator only). Empty: self. A value set in the console takes precedence while console = \"edit\"."`
+	Password           string            `toml:"password" json:"-" doc:"Which passwords a bind accepts (needs auth = local): main (the Insigno password), per_profile (only the password of this application; the Insigno password is refused) or main_or_per_profile (either; every bind computes two hashes). Default main. A value set in the admin panel takes precedence while console = \"edit\"."`
+	AppPassword        string            `toml:"app_password" json:"-" doc:"Who sets the password of the application: generated (the core draws 24 random characters and shows them once) or own (the person chooses one under [vault.policy], different from the Insigno password). Default generated. A value set in the admin panel takes precedence while console = \"edit\"."`
+	AppPasswordMaxAge  Duration          `toml:"app_password_max_age" json:"-" doc:"Age after which a password of this application is no longer accepted (24h-87600h; 0s = no limit, the default; needs password = per_profile or main_or_per_profile). A value set in the admin panel takes precedence while console = \"edit\"."`
+	InactiveAfter      string            `toml:"inactive_after" json:"-" doc:"Take away access to this application after this long without a sign-in to it (24h-87600h) or off (no rule for this application; server.mode = vault or standalone, mode = proxy). Empty: [vault.policy] app_inactive_after. A limit in force needs cache.mode = replica: the copy lists who has access. The lock of the whole account still applies. A value set in the admin panel takes precedence while console = \"edit\"."`
+	InactiveWarning    string            `toml:"inactive_warning" json:"-" doc:"How long before access to this application is taken away for inactivity the person and the admin panel are warned (24h-2160h) or off. Empty: [vault.policy] inactive_warning. A value set in the admin panel takes precedence while console = \"edit\"."`
+	InactiveRestore    string            `toml:"inactive_restore" json:"-" doc:"Who gives access to this application back after it was taken away for inactivity: self (the person on the user page with a 2FA code; without 2FA, an operator or administrator) or admin (an operator or administrator only). Empty: self. A value set in the admin panel takes precedence while console = \"edit\"."`
 	SecondFactor       string            `toml:"second_factor" doc:"none, totp, approve or totp_or_approve. totp: the bind password is the password followed by the six digits of the 2FA code, with or without the sign @ between them; with auth = upstream the code is checked before the directory sees the password. approve: after the right password the sign-in waits until the person confirms it where approve_by says. totp_or_approve: a password with a code is taken at once, one without waits for the person; with auth = upstream the code is told only by the sign @ before it. With totp an account without 2FA is refused; a confirmation needs 2FA, or a system of approve_by that knows the person. With auth = upstream this needs [store], cache.mode = replica and a [[web.client]] with role = portal, where people connect 2FA."`
 	ApproveMode        string            `toml:"approve_mode" doc:"With second_factor = approve or totp_or_approve: after or ahead. after: every sign-in asks the person and waits for the answer. ahead: the person opens sign-in to this application beforehand, where approve_by says; for approve_ahead every sign-in with the right password gets in at once, and without an open sign-in it is refused. ahead is for applications that wait for an answer only a few seconds."`
 	ApproveBy          []string          `toml:"approve_by" doc:"With second_factor = approve or totp_or_approve: where the answer of the person is taken from. portal is the user page; api:<name> is a trusted system with the API token of that name, which needs the scope approvals:decide. Several values: any of them."`
 	ApproveAhead       Duration          `toml:"approve_ahead" doc:"With approve_mode = ahead: how long a sign-in the person opened stays open (30s-15m); the person can close it earlier."`
 	ApproveTimeout     Duration          `toml:"approve_timeout" doc:"With second_factor = approve or totp_or_approve: how long a sign-in to this application waits for the person (10s-5m). 0s: [approve] timeout. Not with approve_mode = ahead, where nothing waits."`
 	TOTPReuseWindow    Duration          `toml:"totp_reuse_window" doc:"With second_factor = totp or totp_or_approve: how long the same password and code is accepted again from the same client address, for applications that repeat the bind with stored credentials (0s-24h; auth = local only). 0s: every bind needs a fresh code."`
-	TransitionUntil    string            `toml:"transition_until" doc:"End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an Insigno password is checked by the directory. Empty: no transition period. A date set in the console takes precedence while console = \"edit\"."`
+	TransitionUntil    string            `toml:"transition_until" doc:"End of the transition period (RFC 3339, e.g. 2027-03-01T00:00:00Z; needs auth = local): until then an account without an Insigno password is checked by the directory. Empty: no transition period. A date set in the admin panel takes precedence while console = \"edit\"."`
 	Mock               Mock              `toml:"mock" doc:"Mock mode source."`
 	VirtualBase        string            `toml:"virtual_base" doc:"DN the client sees; all DNs are rewritten under it and bases outside it get noSuchObject."`
 	Bases              []string          `toml:"bases" doc:"Real upstream subtrees searched for users."`

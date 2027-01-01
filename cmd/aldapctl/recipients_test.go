@@ -34,10 +34,10 @@ func TestPrivacyRecipients(t *testing.T) {
 			want := []string{
 				"STATE KIND NAME PLACE REFUSED TO DO",
 				"CLOSED application wiki JP Japan 41 the country needs a ground of the transfer: aldapctl app set wiki --transfer-basis",
-				"CLOSED receiver of events siem - 0 no place is set: events.webhook[0].data_location (the console: settings)",
+				"CLOSED receiver of events siem - 0 no place is set: events.webhook[0].data_location (the admin panel: settings)",
 				"CLOSED API token monitor - 0 no place is set: api.token[0].data_location (the configuration file)",
 				`gets data application crm US United States ("DPA 7") 0 -`,
-				"the store is locked: the recipients set in the console are not listed",
+				"the store is locked: the recipients set in the admin panel are not listed",
 				"closed: 3; a closed recipient gets no data until its place is set",
 			}
 			if strings.Join(got, "\n") != strings.Join(want, "\n") {

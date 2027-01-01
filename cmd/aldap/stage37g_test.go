@@ -43,7 +43,7 @@ func TestStage37g_Install(t *testing.T) {
 		return s
 	}
 	if s := set(&vault.PageOverride{Install: new(true)}); !p.install(t) || !s.Page.Effective.Install || s.Page.Configured.Install {
-		t.Fatalf("on by the console: %+v", s.Page)
+		t.Fatalf("on by the admin panel: %+v", s.Page)
 	}
 	if s := set(nil); p.install(t) || !s.Page.Stored.Empty() {
 		t.Fatalf("back to the file: %+v", s.Page)

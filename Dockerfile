@@ -3,7 +3,7 @@
 #   dhi,   dhi-web   — Docker Hardened Images (production):  docker build --target dhi .
 #   plain, plain-web — public golang + scratch (local tests): docker build --target plain .
 # dhi and plain hold the core (aldap, aldapctl); dhi-web and plain-web hold the
-# web container (aldap-web: administrator panel, user page) and nothing of the core.
+# web container (aldap-web: admin panel, user page) and nothing of the core.
 # Verify DHI tags in https://hub.docker.com/hardened-images/catalog/ ; `docker login dhi.io` is required.
 
 # Pinned (docs/DECISIONS.md «DHI tags»), same defaults as build.sh (TestDHITagsPinned).
@@ -96,7 +96,7 @@ LABEL org.opencontainers.image.title="Insigno web" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.base.name="dhi.io/static:${DHI_STATIC_TAG}" \
       org.opencontainers.image.base.digest="${DHI_STATIC_DIGEST}" \
-      org.opencontainers.image.description="Administrator panel and user page of Insigno" \
+      org.opencontainers.image.description="Admin panel and user page of Insigno" \
       org.opencontainers.image.licenses="MIT"
 COPY --from=build-dhi --chown=65532:65532 /out/aldap-web /usr/local/bin/aldap-web
 USER 65532:65532

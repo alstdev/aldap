@@ -31,7 +31,7 @@ import (
 
 // Sentinel errors, matched with errors.Is.
 var (
-	ErrNotFound = errors.New("no such application of the console")
+	ErrNotFound = errors.New("no such application of the admin panel")
 	ErrExists   = errors.New("an application with this name exists")
 	ErrInvalid  = errors.New("invalid value")
 )

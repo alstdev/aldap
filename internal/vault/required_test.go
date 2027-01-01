@@ -140,7 +140,7 @@ func TestRequireChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := f.v.RequireChange(alice, AgeConsole, "anna.admin"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("no console password: %v", err)
+		t.Fatalf("no admin panel password: %v", err)
 	}
 	if err := f.v.RequireChange(alice, "other", "anna.admin"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("an unknown kind: %v", err)
@@ -191,7 +191,7 @@ func TestSeparator(t *testing.T) {
 	}
 	// The console has a field of its own for the code.
 	if _, err := f.v.ConsoleHash(ctx, alice, bad); err != nil {
-		t.Fatalf("console password: %v", err)
+		t.Fatalf("admin panel password: %v", err)
 	}
 	for range 200 {
 		pw, err := generateChars(12)

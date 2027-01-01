@@ -211,7 +211,7 @@ func TestCopy_Use(t *testing.T) {
 		}
 		return strings.Join(copyLines(string(raw)), "\n")
 	}
-	for _, s := range []string{"Last action", "Last sign-in to", "administrator console"} {
+	for _, s := range []string{"Last action", "Last sign-in to", "admin panel"} {
 		if strings.Contains(page(), s) {
 			t.Errorf("a copy without it says %q", s)
 		}
@@ -221,7 +221,7 @@ func TestCopy_Use(t *testing.T) {
 	d.Role, d.ConsolePasswordSet = RoleOperator, &set
 	got := page()
 	for _, want := range []string{"Last action with the account\n14 Dec 2026\nLast sign-in to VPN\n10 Dec 2026\n",
-		"Role in the administrator console\nOperator\nActions in the administrator console\nRecorded with your name. The contact for personal data questions gives you these records.\nPassword of the administrator console changed\n3 Nov 2026\n"} {
+		"Role in the admin panel\nOperator\nActions in the admin panel\nRecorded with your name. The contact for personal data questions gives you these records.\nPassword of the admin panel changed\n3 Nov 2026\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the copy lacks %q:\n%s", want, got)
 		}

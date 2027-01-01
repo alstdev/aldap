@@ -74,7 +74,7 @@ func TestRecipients_PlaceOfTheConsole(t *testing.T) {
 			status, raw := l.do(t, http.MethodPost, "apps", l.em, helpdeskRequest(addr), nil)
 			want(t, "a new application", status, raw, http.StatusCreated, "")
 			status, raw = ipcCall(t, l.sock, http.MethodPatch, "/v1/profiles/helpdesk", api.AppPatch{Title: &title}, nil)
-			want(t, "the title of an application of the console", status, raw, http.StatusNoContent, "")
+			want(t, "the title of an application of the admin panel", status, raw, http.StatusNoContent, "")
 			status, raw = ipcCall(t, l.sock, http.MethodPatch, "/v1/profiles/helpdesk", api.AppPatch{DataLocation: &none}, nil)
 			want(t, "an application without a place", status, raw, http.StatusBadRequest, "")
 			status, raw = ipcCall(t, l.sock, http.MethodDelete, "/v1/profiles/helpdesk", nil, nil)

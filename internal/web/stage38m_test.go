@@ -138,7 +138,7 @@ var limitedLines = []string{
 	"the core did not describe the user page", "link not checked", "work password not checked", "2FA secret not shown",
 	"the description of the application not built", "copy of data not handed over",
 	// The console.
-	"the core did not say who can sign in", "the core did not serve a call of the script", "console link not checked",
+	"the core did not say who can sign in", "the core did not serve a call of the script", "admin panel link not checked",
 	"QR code of a 2FA secret not drawn",
 }
 
@@ -165,7 +165,7 @@ var otherLines = map[string]string{
 	"outgoing connections are limited to the port of the core":                                "start",
 	// The console: after the core confirmed the session of the request.
 	"held update not read":                                          "session",
-	"console sign-in of the card not read":                          "session",
+	"admin panel sign-in of the card not read":                      "session",
 	"applications not read for the list of the age of passwords":    "session",
 	"applications not read for the list of the lock for inactivity": "session",
 	"state of the lists of breached passwords not read":             "session",

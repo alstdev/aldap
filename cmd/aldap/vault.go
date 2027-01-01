@@ -681,7 +681,7 @@ func (v *vaultState) mergeTOTP() {
 	rep, err := v.twofa.MergeTOTP(func(key string) string { return names[key] })
 	log := v.logger()
 	if err != nil {
-		log.Error("2FA records not moved to one per account: the console refuses the 2FA not moved", "err", err)
+		log.Error("2FA records not moved to one per account: the admin panel refuses the 2FA not moved", "err", err)
 		return
 	}
 	if rep.Changed() {

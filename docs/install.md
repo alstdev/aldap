@@ -90,7 +90,7 @@ Podman with Quadlet: `docs/podman.md`.
 2. Check and unpack the new archive into a new folder and build it, as in the first
    installation. The images of the previous version stay under their version tag.
 3. Check the settings in force with the new image while the old version runs: the check asks the running core
-   for what is set in the console, so it needs the socket of the core, which is in a volume of its container.
+   for what is set in the admin panel, so it needs the socket of the core, which is in a volume of its container.
 
    ```sh
    cd /opt/aldap/run
@@ -103,8 +103,8 @@ Podman with Quadlet: `docs/podman.md`.
    The exit code 1 names every application, receiver of events and token that gets no data after the update,
    with the key to set ([operations.md](operations.md) «The order of an update»).
    The command was tried with Docker; `podman run` has the same options (`--volumes-from`). The Quadlet units keep the socket in the memory
-   of the container, so there the check warns that the recipients of the console were not checked: look the
-   applications up in the console.
+   of the container, so there the check warns that the recipients of the admin panel were not checked: look the
+   applications up in the admin panel.
 
 4. Read the `CHANGELOG.md` section of the new version. Compare the Compose example of the new
    source with the one in use and carry over the changes:
@@ -115,7 +115,7 @@ Podman with Quadlet: `docs/podman.md`.
    ```
 
    **An update from a version before 0.98.0:** does a system without HTTPS stand below the name of the
-   user page or of the console, such as a printer at `http://printer.intranet.example.org` for a page at
+   user page or of the admin panel, such as a printer at `http://printer.intranet.example.org` for a page at
    `https://intranet.example.org`? Then set `hsts_include_subdomains = false` in the `web.toml` of that
    page before step 6. Otherwise the browsers of the people stop opening that system for up to a year
    (`docs/web.md` «HTTPS for the names below the page»).
@@ -134,7 +134,7 @@ Podman with Quadlet: `docs/podman.md`.
      `require_symbol` of `[vault.policy]` to `true`.
 
    **An update from a version before 0.101.0:**
-   - the pages stand behind a reverse proxy: after the update, sign in to the console and look at the
+   - the pages stand behind a reverse proxy: after the update, sign in to the admin panel and look at the
      overview. The alert «The address of a proxy is seen instead of people's addresses» names the proxy
      to correct (`docs/web.md`);
    - `trusted_proxies` of a web container holds a network, such as `192.0.2.0/24`: replace it with the
@@ -142,12 +142,12 @@ Podman with Quadlet: `docs/podman.md`.
    - update the core and the web containers together.
 
    **An update from a version before 0.102.0:**
-   - update the core and the console together: an older console does not take the new identifier the
+   - update the core and the admin panel together: an older admin panel does not take the new identifier the
      core gives a session after each 2FA code, so 10 seconds later the session ends with an alert about a
      taken cookie;
    - a rule of a monitoring system that looks for `api_call` with the status `401` or `403` looks for
      `api_denied` instead; the event comes at the end of the minute, with the number of the refusals;
-   - an operator no longer blocks or unblocks an account with a role in the console, and a system with a
+   - an operator no longer blocks or unblocks an account with a role in the admin panel, and a system with a
      token of `locks:write` neither. The blocks that exist are lifted by the role `admin`;
    - a system that writes dates of birth into the own directory needs a token with the scope `admin`.
 
@@ -155,7 +155,7 @@ Podman with Quadlet: `docs/podman.md`.
    - every file the configuration names is a regular file: certificates, keys and CA bundles of at most
      4 MiB, the file of a mock application of at most 16 MiB, templates of `template_dir` of at most
      64 KiB each. A larger file, a pipe or a device stops the start with its name;
-   - after the update, look at the notices of the console: values of the console that do not apply are
+   - after the update, look at the notices of the admin panel: values of the admin panel that do not apply are
      listed there, each group with its reason.
 
    **An update from a version before 0.104.0:**
@@ -197,7 +197,7 @@ Podman with Quadlet: `docs/podman.md`.
      `[profile.<name>]` with `mode = "proxy"`, in `[events.stdout]`, `[events.syslog]` and `[[events.webhook]]` that
      are on, and in every `[[api.token]]` with a scope besides `status:read` (`docs/privacy.md` «Recipients and
      countries»). Without it nobody signs in to the application, no event is sent and the token answers `403`;
-   - an application created in the console is closed after the update until its place is set, in its form or with
+   - an application created in the admin panel is closed after the update until its place is set, in its form or with
      `aldapctl app set <name> --data-location own`. Set it right after step 6;
    - the old version refuses the new keys: add them right before the restart.
 
@@ -208,7 +208,7 @@ Podman with Quadlet: `docs/podman.md`.
      cannot sign in there (`docs/legal.md` «The contact and the printed notice»).
 
 5. Check the changed configuration with the command of step 3 until no error is left but those of applications
-   created in the console: their place is set after the restart. Without such applications the exit code is 0.
+   created in the admin panel: their place is set after the restart. Without such applications the exit code is 0.
 6. Restart:
 
    ```sh

@@ -162,7 +162,7 @@ func TestStage38d_LinksOfDraft(t *testing.T) {
 	}
 	vals, err := l.ctl.ConsoleValues()
 	if err != nil || len(vals) != 1 || !strings.Contains(vals[0].Value, short) {
-		t.Fatalf("values of the console: %+v, %v", vals, err)
+		t.Fatalf("values of the admin panel: %+v, %v", vals, err)
 	}
 	hidden("the list of the values", vals[0].Value, word)
 }
@@ -333,7 +333,7 @@ func TestStage38d_StartWithoutProtection(t *testing.T) {
 		t.Errorf("the event names %q", got)
 	}
 	if got := time.Duration(r2.d.cfg.Server.ShutdownTimeout); got != 7*time.Second {
-		t.Errorf("another value of the console is left out too: %v", got)
+		t.Errorf("another value of the admin panel is left out too: %v", got)
 	}
 	if next, _ := reloadConsole(r2.d.fileConfig(), r2.d.state, r2.d.opts, r2.d.log); next.API.Enabled {
 		t.Error("a reload says that the API is open")

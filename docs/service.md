@@ -33,7 +33,7 @@ listeners over** (`cmd/aldap/sockets.go`, `daemon.takeOver`):
    open connections; a reload changes only their limits (`max_connections`, `max_conns_per_ip`) —
    a lower limit never cuts open connections, it refuses new ones.
 5. **Technical login.** When the password of `[profile.<name>.client_bind]` changes, in the file or
-   in the console, connections signed in with the former one are ended with a Notice of
+   in the admin panel, connections signed in with the former one are ended with a Notice of
    Disconnection (`unavailable`, "the technical login changed") after their current request; the
    application signs in again. Connections of people are not touched.
 6. **Receivers of events and notifications** take the new settings once the new configuration
@@ -125,7 +125,7 @@ aldap service run       [--config FILE] [--name aldap] [--log-file FILE]
 - `run` is what the SCM starts: the daemon starts, the start is reported only when it serves (a
   configuration that does not start fails the service start with the cause in the log); stop
   drains as above. The log, and the events with `[events.stdout]`, go to `--log-file` (created `0600`);
-  warnings and errors also go to the Event Log. Interactively (`aldap service run` in a console) it behaves like
+  warnings and errors also go to the Event Log. Interactively (`aldap service run` in an admin panel) it behaves like
   `aldap run` with `Ctrl+C`.
 - `status` prints `running` (exit 0), `stopped` or `not installed` (exit 3).
 - Exit codes: 0 done, 1 failed, 2 usage, 3 status not running.

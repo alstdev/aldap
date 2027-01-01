@@ -207,11 +207,11 @@ func pagesExample(t *testing.T, example string) *config.Config {
 	// The two web containers share no secret and no network but "web".
 	for _, s := range admin.list("secrets") {
 		if slices.Contains(portal.list("secrets"), s) {
-			t.Errorf("the panel and the user page share the secret %s", s)
+			t.Errorf("the admin panel and the user page share the secret %s", s)
 		}
 	}
 	if strings.Contains(portal.key("networks"), "      panel:") || strings.Contains(admin.key("networks"), "      users:") {
-		t.Error("the panel and the user page share a network of browsers")
+		t.Error("the admin panel and the user page share a network of browsers")
 	}
 
 	// The address of the user page: the core gives links to the address

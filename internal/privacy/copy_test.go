@@ -212,12 +212,12 @@ func TestCopy_SignIns(t *testing.T) {
 		d          CopyData
 		want, not  []string
 	}{
-		{"not kept", LangEN, CopyData{SignIns: []CopySignin{one}}, []string{"Your sign-ins\nThe sign-in history is not kept."}, []string{"Lock scope", "Admin console"}},
+		{"not kept", LangEN, CopyData{SignIns: []CopySignin{one}}, []string{"Your sign-ins\nThe sign-in history is not kept."}, []string{"Lock scope", "Admin panel"}},
 		{"none", LangUK, CopyData{SigninDays: 1}, []string{"строк зберігання — 1 день", "Входів немає."}, []string{"Де діє блокування"}},
 		{"names", LangEN, CopyData{SigninDays: 90, Logins: []string{"jdoe", "jroe"}}, []string{"by which these entries are found: jdoe; jroe."}, nil},
 		{"names", LangUK, CopyData{SigninDays: 90, Logins: []string{"jdoe"}}, []string{"теперішні й колишні, за якими знаходять ці записи: jdoe."}, nil},
 		{"cut", LangEN, CopyData{SigninDays: 365, SigninsCut: true, SignIns: []CopySignin{one}},
-			[]string{"kept for 1 year", "only the latest are listed", "10 Dec 2026, 10:00\nAdmin console\nSign-in refused\nThe account is locked\nAll applications"}, nil},
+			[]string{"kept for 1 year", "only the latest are listed", "10 Dec 2026, 10:00\nAdmin panel\nSign-in refused\nThe account is locked\nAll applications"}, nil},
 		{"no other events", LangEN, CopyData{SigninDays: 90}, nil, []string{"Events of your account"}},
 		{"other events", LangUK, CopyData{SigninDays: 90, Events: []CopyEvent{
 			{First: at.Add(time.Hour), Last: at.Add(2 * time.Hour), Count: 3, Kind: events.AppPasswordSet, App: "Mail"}, {First: at, Last: at, Count: 1, Kind: "newer_kind"}}},
@@ -289,7 +289,7 @@ func TestCopy_SigninReasons(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(web.SignIns.Reason) == 0 {
-			t.Fatalf("%s: no reasons in the catalog of the console", lang)
+			t.Fatalf("%s: no reasons in the catalog of the admin panel", lang)
 		}
 		for reason := range web.SignIns.Reason {
 			if !c.has("copy.signin_reason." + reason) {

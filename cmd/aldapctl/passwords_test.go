@@ -296,7 +296,7 @@ func (f *cliOnSignInSettings) SetSettings(req api.SettingsRequest, _, _ string) 
 	defer f.mu.Unlock()
 	f.last = &req
 	if p := req.Policy; p != nil && p.BreachedOnSignIn != nil && f.file == "must_change" {
-		return api.Settings{}, nil, fmt.Errorf("%w: vault.policy.breached_on_sign_in = \"must_change\" in the file: the console cannot change it", api.ErrBadRequest)
+		return api.Settings{}, nil, fmt.Errorf("%w: vault.policy.breached_on_sign_in = \"must_change\" in the file: the admin panel cannot change it", api.ErrBadRequest)
 	}
 	f.stored = req
 	return f.withOnSignIn(f.view()), []string{"changed"}, nil

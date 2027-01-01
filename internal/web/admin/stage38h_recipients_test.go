@@ -188,7 +188,7 @@ func TestRecipients_ClosedMark(t *testing.T) {
 	r := e.get(pathApps)
 	e.has(r, "recipients.state.closed")
 	if !strings.Contains(r.body, set) || strings.Contains(r.body, `name=crm#data_location`) {
-		t.Error("the list does not lead to the place of the application the console may change")
+		t.Error("the list does not lead to the place of the application the admin panel may change")
 	}
 	r = e.get(appHref("wiki"))
 	e.has(r, "recipients.closed.title", "recipients.problem.no_place")

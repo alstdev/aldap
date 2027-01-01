@@ -386,7 +386,7 @@ func (c *controller) UserLinkAs(ctx context.Context, account, by, role string) (
 	if !ca.local && !ca.admin {
 		return api.UserLink{}, fmt.Errorf("%w: account %q is in no profile with auth = \"local\"", api.ErrBadRequest, ca.acct.Name())
 	}
-	if err := d.adminOnly(&ca.acct, role, "creates its password link in the console"); err != nil {
+	if err := d.adminOnly(&ca.acct, role, "creates its password link in the admin panel"); err != nil {
 		return api.UserLink{}, err
 	}
 	l, err := v.pw.CreateLink(vaultAccount(ca.acct), vault.PurposePassword, by)
@@ -431,7 +431,7 @@ func (c *controller) UserTOTPResetAs(ctx context.Context, account, by, role stri
 	if err != nil {
 		return err
 	}
-	if err := d.adminOnly(&ca.acct, role, "resets its 2FA in the console"); err != nil {
+	if err := d.adminOnly(&ca.acct, role, "resets its 2FA in the admin panel"); err != nil {
 		return err
 	}
 	if err := v.twofa.ResetTOTP(vaultAccount(ca.acct), by); err != nil {

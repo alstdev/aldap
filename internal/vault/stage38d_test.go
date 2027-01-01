@@ -25,18 +25,18 @@ func TestStage38d_ThreeKindsOfPassword(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err := f.v.ConsoleHash(ctx, alice, []byte(consolePW))
-		refused(t, "the password of an application for the console", err, RuleAppPassword)
+		refused(t, "the password of an application for the admin panel", err, RuleAppPassword)
 		if _, err := f.v.ConsoleHash(ctx, alice, []byte(other)); err != nil {
-			t.Errorf("another password for the console: %v", err)
+			t.Errorf("another password for the admin panel: %v", err)
 		}
 		if _, err := f.v.ConsoleHash(ctx, bob, []byte(consolePW)); err != nil {
 			t.Errorf("the password of somebody else: %v", err)
 		}
 	})
-	t.Run("application after the console", func(t *testing.T) {
+	t.Run("application after the admin panel", func(t *testing.T) {
 		f := newFixture(t)
 		setConsole(t, f, alice, consolePW)
-		refused(t, "the password of the console for an application", f.v.SetAppPassword(ctx, alice, "mail", []byte(consolePW), nil), RuleOtherPassword)
+		refused(t, "the password of the admin panel for an application", f.v.SetAppPassword(ctx, alice, "mail", []byte(consolePW), nil), RuleOtherPassword)
 		if o, err := f.v.CheckApp(ctx, alice.Key, "mail", []byte(consolePW)); o == OK {
 			t.Errorf("kept all the same: %v %v", o, err)
 		}

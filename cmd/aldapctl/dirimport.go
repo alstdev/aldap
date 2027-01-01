@@ -285,7 +285,7 @@ func (s *session) printReport(r *migrate.Report) error {
 		putf(w, "ignored: %d entries (the root, containers, system entries)\n", r.Ignored)
 	}
 	if len(r.Roles) > 0 {
-		putln(w, "roles of the console:")
+		putln(w, "roles of the admin panel:")
 		for _, it := range r.Roles {
 			putf(w, "  %s: %s of %s\n", it.Name, reason(it.Reason), it.Field)
 		}

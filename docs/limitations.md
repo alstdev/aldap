@@ -121,11 +121,11 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   a profile that checks no 2FA code.
 - **A held snapshot is lost on restart:** the next sync is checked again.
 - **A profile named `review`, `approve` or `reject`** cannot use the short form `aldapctl sync
-  <profile>`; use the API (`POST /v1/profiles/{name}/sync`) or the console.
-- **A link created in the panel is shown as its code alone:** the panel does not know the
+  <profile>`; use the API (`POST /v1/profiles/{name}/sync`) or the admin panel.
+- **A link created in the admin panel is shown as its code alone:** the admin panel does not know the
   address of the user page, so the administrator passes the code on and the user types it
   (docs/web.md, «Actions»).
-- **A day chosen in a form of the panel ends in the time zone of the web container** (`TZ`, UTC
+- **A day chosen in a form of the admin panel ends in the time zone of the web container** (`TZ`, UTC
   without it), whatever the time zone of the browser.
 - **Without `[store]` the card of a user still offers «Block here»:** the action is refused and
   the page says that the storage is missing.
@@ -150,11 +150,11 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 - **`aldapctl admin totp-show` prints the 2FA secret on the terminal:** it stays in the scrollback
   until the screen is cleared.
 - **Administrators from the directory need `[store]`** in both modes: the members of the role
-  groups and the 2FA of the panel are kept there. Without it only the emergency administrator
+  groups and the 2FA of the admin panel are kept there. Without it only the emergency administrator
   signs in.
-- **A 2FA secret shown for connecting the 2FA of the panel waits in memory for 15 minutes:** after
+- **A 2FA secret shown for connecting the 2FA of the admin panel waits in memory for 15 minutes:** after
   a restart the page is opened again with the same link.
-- **`last_login` and the history of an account in the panel come from the event buffer**
+- **`last_login` and the history of an account in the admin panel come from the event buffer**
   (`events.buffer_size`): older events are not shown, and a restart empties them. The buffer takes at
   most 2 KiB for each event of that number, so with longer ones it reaches less far back.
 - **The store keeps a bounded number of events an hour:** anyone who reaches an address of the server
@@ -166,28 +166,28 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   class for the whole term of 365 days takes at most about 1.6 TiB, about 4.5 GiB a day. The event
   `disk_low` tells in time (`server.disk_free_warn_percent`); `privacy.signin_history_days` shortens the
   term.
-- **The list of users of the panel holds the accounts of the directory copies** (`cache.mode =
+- **The list of users of the admin panel holds the accounts of the directory copies** (`cache.mode =
   "replica"`): an account outside every copy is not listed and can be blocked by name only while
   the directory answers.
 - **The pages are checked in a current Chromium only:** the checklist of `docs/web.md` has not been
   walked through in Chrome 109, Firefox 115 and Safari 16; `scripts/check-web-compat.sh` keeps the
   features these versions lack out of the stylesheet and the script.
 - **Text enlarged to 200 % is checked at a window width of 1280:** in a window of 360 with such
-  text some pages of the panel scroll sideways.
-- **Under rootless Podman with a Compose network the panel sees one address for every browser**
+  text some pages of the admin panel scroll sideways.
+- **Under rootless Podman with a Compose network the admin panel sees one address for every browser**
   (`docs/podman.md`, «Network: keep the client IP»): the sign-in limits by address then count all
-  browsers together; a reverse proxy of `trusted_proxies` in front of the panel gives the address
+  browsers together; a reverse proxy of `trusted_proxies` in front of the admin panel gives the address
   back.
 - **People behind a proxy that does not pass their addresses share one limit of failed sign-ins:** when
   only an address of `trusted_proxies` arrives, the pages go on working, and
   `ratelimit.ip.web_max_failures` counts everybody behind the proxy together, so a stranger can close
-  the page for all of them for `ratelimit.ip.lock_duration`. The console shows an alert with the address
+  the page for all of them for `ratelimit.ip.lock_duration`. The admin panel shows an alert with the address
   of the proxy; such an address opens nothing (`docs/web.md`, «The address of a proxy instead of
   people's addresses»). Accepted until 2027-12-25 (SPEC §43.10).
 - **An application and somebody who types into its sign-in form are one address for Insigno:** the
   technical login tried in the form raises the same alert as a wrong password in the settings of the
   application (`docs/app-stack.md`, «The technical login typed into the form»).
-- **Web sign-in locks are not listed in the panel and cannot be lifted there:** they end after
+- **Web sign-in locks are not listed in the admin panel and cannot be lifted there:** they end after
   `ratelimit.*.lock_duration`.
 - **The answer time of the user page in the transition period depends on the directory:** an
   account without an Insigno password is checked by a bind to the directory beside one hash
@@ -212,9 +212,9 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
 - **The list of countries that need no ground was put together from a web search**, not from the chart of
   signatures of the Council of Europe (`docs/legal.md` «Data sent abroad»). A country that joined Convention No. 108
   later asks for a ground.
-- **An application created in the console before 0.117.0 is closed after the update until its place is set:** the old
+- **An application created in the admin panel before 0.117.0 is closed after the update until its place is set:** the old
   version has no field for the place, so it cannot be set ahead (`docs/operations.md` «The order of an update»).
-- **`aldap check` reads the recipients of the console from the running core only.** Without its socket, or with
+- **`aldap check` reads the recipients of the admin panel from the running core only.** Without its socket, or with
   the store locked, it warns that they were not checked. The Quadlet units of Podman keep the socket in the memory
   of the container, where another container does not reach it.
 - **In `proxy` where the personal data section does not work, a recipient without a place works as before;**
@@ -251,11 +251,11 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   of `trusted_proxies`, the connections of one address (IPv6: of one /64) count against one cap of
   64. About ten browsers behind one NAT address that open pages at the same moment can wait for a
   free connection. A reverse proxy in front of the container counts against the total of 256 only.
-- **The panel and the user page share a network in `deploy/compose/vault.yml`:** the API of the
+- **The admin panel and the user page share a network in `deploy/compose/vault.yml`:** the API of the
   core for the web containers listens on one address (`web.listen`), so both web containers reach
   the core over the one internal network `web`, and the container of the user page also reaches
-  the sign-in of the panel over it. Such a request still needs the password, the 2FA code and the
-  sign-in limits of the panel, and the core accepts each token only from the address of its own
+  the sign-in of the admin panel over it. Such a request still needs the password, the 2FA code and the
+  sign-in limits of the admin panel, and the core accepts each token only from the address of its own
   container. Separate networks need a core that listens on several addresses.
 - **All containers run as user 65532:** after an escape from a container, its process has the host
   user (or the mapped user of rootless Podman) that owns the secret files and the store of the core.
@@ -272,7 +272,7 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   minutes. With a lower threshold or a longer reset, lower `max_failures` or raise `window` and
   `lock_duration`; Insigno does not read the policy of the directory. Wrong passwords typed outside
   Insigno (Windows sign-in, mail) are not seen by its counter.
-- **The sessions of the panel and of the user page share one table of 10 000:** when it is full,
+- **The sessions of the admin panel and of the user page share one table of 10 000:** when it is full,
   new sign-ins of both are refused until sessions end. Filling it takes the passwords of hundreds of
   accounts: one account holds at most 16 sessions of an app.
 - **LDAP bind limits count an IPv6 client per address, the web limits per /64:** in the `vault` mode
@@ -309,7 +309,7 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   attribute whose values never repeat (`docs/vault.md`).
 - **The copy of data leaves out sign-ins it cannot tie to the account:** a record of the sign-in
   history made before version 0.89.0, and one of a name no copy of the directory knew, has a name
-  only, and the login may have been another person's. The console shows such records by the name;
+  only, and the login may have been another person's. The admin panel shows such records by the name;
   they go after `privacy.signin_history_days`. When a person asks for them, an administrator checks
   whose they are and answers in the request.
 - **A wrong password for a cheaper hash waits instead of computing** (E-7): after the hash costs
@@ -392,8 +392,8 @@ until **2027-12-25** or until the yearly audit, whichever comes first; each is l
 
 | Requirements | What remains | Why |
 |---|---|---|
-| 6.2.4, 6.2.12 | no list of breached passwords comes with Insigno, and the comparison can be switched off | the administrator chooses the source; without a list the console shows an alert, and while the comparison is off `aldap check` warns |
-| 6.3.3 | 2FA is optional for people | a decision of the organisation; the console always asks for it |
+| 6.2.4, 6.2.12 | no list of breached passwords comes with Insigno, and the comparison can be switched off | the administrator chooses the source; without a list the admin panel shows an alert, and while the comparison is off `aldap check` warns |
+| 6.3.3 | 2FA is optional for people | a decision of the organisation; the admin panel always asks for it |
 | 6.5.2, 11.5.1 | the code of a link has 60 random bits and is kept as an HMAC | it is valid for 72 hours at most and for five attempts |
 | 11.2.2 | the data key of the store is replaced only by a new store | the halves of the key above it are replaced on their own |
 | 11.2.3 | an RSA key of 2048 bits is allowed | ECDSA P-256 is the default |
@@ -402,7 +402,7 @@ until **2027-12-25** or until the yearly audit, whichever comes first; each is l
 | 12.2.2 | the built-in certificate authority | for the internal network; a certificate of the organisation is a setting |
 | 12.3.1 | connections without encryption, only with a warning or a permission | some servers of an organisation offer nothing else |
 | 13.2.1 | a change of tokens once a year is advice | a token has scopes, networks and, where needed, a client certificate |
-| 6.3.1 | people behind a proxy that does not pass their addresses share one limit of wrong attempts: a stranger can close the page for everybody for a while | a mistake in the settings of the proxy does not stop the sign-in; the console shows an alert |
+| 6.3.1 | people behind a proxy that does not pass their addresses share one limit of wrong attempts: a stranger can close the page for everybody for a while | a mistake in the settings of the proxy does not stop the sign-in; the admin panel shows an alert |
 | 14.3.1 | a page that lost its connection to the server stays on the screen until it is closed | a sign-out ends the session and replaces the page |
 
 Until the same date:

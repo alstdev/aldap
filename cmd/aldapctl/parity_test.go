@@ -35,7 +35,7 @@ const (
 	parityCols
 )
 
-var parityColNames = [parityCols]string{"API", "Console", "CLI"}
+var parityColNames = [parityCols]string{"API", "Admin panel", "CLI"}
 
 var parityName = regexp.MustCompile("`([^`]+)`")
 
@@ -226,8 +226,8 @@ func TestParityMatrix_Fixtures(t *testing.T) {
 	pc := codeParity(t)
 	pc.names[colConsole]["POST /users/fixture"] = true
 	pc.required[colConsole]["POST /users/fixture"] = true
-	if errs, _ := checkParity(rows, pc); !has(errs, "Console `POST /users/fixture` has no row") {
-		t.Errorf("an action of the console only passes: %v", errs)
+	if errs, _ := checkParity(rows, pc); !has(errs, "Admin panel `POST /users/fixture` has no row") {
+		t.Errorf("an action of the admin panel only passes: %v", errs)
 	}
 
 	pc = codeParity(t)

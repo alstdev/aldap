@@ -181,7 +181,7 @@ func TestStage36c_Purpose(t *testing.T) {
 	status, body = p.page(t, http.MethodPost, "link/check", webapi.PortalLogin{}, webapi.LinkCheckRequest{Username: "bob.brown", Link: link}, nil)
 	want(t, "a link for 2FA sets no password", status, body, http.StatusForbidden, "invalid_link")
 	status, body = p.call2(t, "link/check", webapi.LinkRequest{Username: "bob.brown", Link: link})
-	want(t, "a link for 2FA opens no console", status, body, http.StatusForbidden, "invalid_link")
+	want(t, "a link for 2FA opens no admin panel", status, body, http.StatusForbidden, "invalid_link")
 	p.later()
 	status, body = p.linkCheck(t, "bob.brown", link)
 	want(t, "the link after the others", status, body, http.StatusOK, "")
@@ -293,12 +293,12 @@ func TestStage36c_WhoGetsALink(t *testing.T) {
 	})
 	var l api.UserLink
 	status, body = p.do(t, http.MethodPost, "users/bob.brown/totp-link", em, nil, &l)
-	want(t, "a link in the console", status, body, http.StatusOK, "")
+	want(t, "a link in the admin panel", status, body, http.StatusOK, "")
 	p.wantAction(t, "totp_link_create bob.brown "+tRescueUser+" admin")
 	status, body = p.linkCheck(t, "bob.brown", l.Code)
-	want(t, "the link of the console", status, body, http.StatusOK, "")
+	want(t, "the link of the admin panel", status, body, http.StatusOK, "")
 	status, body = p.do(t, http.MethodDelete, "users/bob.brown/totp-link", em, nil, nil)
-	want(t, "revoke in the console", status, body, http.StatusNoContent, "")
+	want(t, "revoke in the admin panel", status, body, http.StatusNoContent, "")
 	p.connect(t, "bob.brown", bobPass)
 }
 

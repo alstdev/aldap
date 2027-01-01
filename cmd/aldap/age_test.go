@@ -197,7 +197,7 @@ func TestAge_ConsolePassword(t *testing.T) {
 	}
 	clk.add(721 * time.Hour)
 	if got := expiry(t, p.ctl, api.ExpiryQuery{Kind: api.AgeKindConsole}); got.Expired != 1 || len(got.Passwords) != 1 || got.Passwords[0].Kind != api.AgeKindConsole {
-		t.Fatalf("the list of console passwords: %+v", got)
+		t.Fatalf("the list of admin panel passwords: %+v", got)
 	}
 	status, l = p.signIn(t, "alice.adams", consolePass("alice.adams"))
 	if status != http.StatusOK || l.Step != webapi.StepSetPassword {
@@ -228,14 +228,14 @@ func TestAge_ConsolePassword(t *testing.T) {
 	status, raw = p.call(t, http.MethodPost, "/v1/web/admin/account/password", webCall{session: l.Session, csrf: l.CSRF,
 		body: webapi.ConsolePasswordRequest{Current: consolePass("alice.adams"), Code: p.code("alice.adams"), Password: next}})
 	if status != http.StatusNoContent {
-		t.Fatalf("change of the console password after the end: %d %s", status, raw)
+		t.Fatalf("change of the admin panel password after the end: %d %s", status, raw)
 	}
 	status, l = p.signIn(t, "alice.adams", next)
 	if status != http.StatusOK || l.Step != "" {
-		t.Fatalf("sign-in with the new console password: %d %q", status, l.Step)
+		t.Fatalf("sign-in with the new admin panel password: %d %q", status, l.Step)
 	}
 	if status, raw := p.call(t, http.MethodGet, "/v1/web/admin/overview", webCall{session: l.Session, csrf: l.CSRF}); status != http.StatusOK {
-		t.Fatalf("overview with the new console password: %d %s", status, raw)
+		t.Fatalf("overview with the new admin panel password: %d %s", status, raw)
 	}
 }
 
@@ -327,7 +327,7 @@ func TestAge_AppEdit(t *testing.T) {
 	}
 	c := p.ctl.daemon().appConsole("app")
 	if !c.Passwords || c.Stored == nil || c.Stored.Password == nil || *c.Stored.Password != per || c.Stored.AppPasswordMaxAgeS == nil || *c.Stored.AppPasswordMaxAgeS != month {
-		t.Fatalf("the values of the console: %+v", c)
+		t.Fatalf("the values of the admin panel: %+v", c)
 	}
 	waitFor(t, func() bool {
 		cfg := p.ctl.daemon().cfg

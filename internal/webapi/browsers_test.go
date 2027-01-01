@@ -278,14 +278,14 @@ func TestBrowsers_Info(t *testing.T) {
 	}{
 		{"learning", []envOpt{section, withBrowsers(newFakeBrowsers()), withDirectory(newFakeDir())}, 90, 90},
 		{"the user page only", []envOpt{section, withBrowsers(off(browsers.ModeLearn, browsers.ModeOff)), withDirectory(newFakeDir())}, 90, 0},
-		{"the console only", []envOpt{section, withBrowsers(off(browsers.ModeOff, browsers.ModeLearn)), withDirectory(newFakeDir())}, 0, 90},
+		{"the admin panel only", []envOpt{section, withBrowsers(off(browsers.ModeOff, browsers.ModeLearn)), withDirectory(newFakeDir())}, 0, 90},
 		{"only the emergency administrator", []envOpt{section, withBrowsers(newFakeBrowsers())}, 90, 0},
 		{"no section", []envOpt{withBrowsers(newFakeBrowsers()), withDirectory(newFakeDir())}, 0, 0},
 		{"no store", []envOpt{withDirectory(newFakeDir())}, 0, 0},
 	} {
 		e, _ := pageEnv(t, tt.opts...)
 		if page, console := days(e); page != tt.page || console != tt.console {
-			t.Errorf("%s: %d on the user page, %d in the console", tt.name, page, console)
+			t.Errorf("%s: %d on the user page, %d in the admin panel", tt.name, page, console)
 		}
 	}
 }

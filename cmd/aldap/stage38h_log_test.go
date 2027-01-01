@@ -56,7 +56,7 @@ func TestLog_LevelOfConsole(t *testing.T) {
 	held.Info("probe info")
 	held.Warn("probe warn")
 	if s := r.logs.String(); strings.Contains(s, "probe info") || !strings.Contains(s, `level=WARN msg="probe warn"`) {
-		t.Errorf("after a start: the lines are not of the level and the form of the console:\n%s", linesWith(s, "probe"))
+		t.Errorf("after a start: the lines are not of the level and the form of the admin panel:\n%s", linesWith(s, "probe"))
 	}
 
 	set(r, "debug", "json")

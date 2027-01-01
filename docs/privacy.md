@@ -13,11 +13,11 @@ company are in [legal.md](legal.md). This file describes how the section works.
 | `proxy` with `[store]` and a profile that checks a 2FA code before the password of the directory (`auth = "upstream"`, `second_factor = "totp"`) | everything below, with the differences of «In `proxy`» |
 | `vault`, `standalone` | everything below |
 
-Every page and call of the section is for the role `admin` only. In the console it is the menu
+Every page and call of the section is for the role `admin` only. In the admin panel it is the menu
 item «Personal data» with seven tabs: «Requests», «Planned deletion», «Data breaches», «Notice»,
-«Data recipients», «Compliance» and «Check of the logs». Every action of the console is also a command of `aldapctl privacy`
+«Data recipients», «Compliance» and «Check of the logs». Every action of the admin panel is also a command of `aldapctl privacy`
 ([aldapctl.md](aldapctl.md)) and a call of the API ([api.md](api.md) «Privacy»). Every download
-from the console asks for a 2FA code each time.
+from the admin panel asks for a 2FA code each time.
 
 ### In `proxy`
 
@@ -26,7 +26,7 @@ connecting 2FA, the sign-in history — and the user page works, so the whole se
 (SPEC §27.1, §35.5):
 
 - the people of the section are those of the profiles that check a 2FA code and the
-  administrators of the console; about the others the core keeps only the sign-in history and
+  administrators of the admin panel; about the others the core keeps only the sign-in history and
   the blocks;
 - nobody has an Insigno password: the notice, the register and the terms name the authenticator
   app instead, and «Compliance» has no item about the check of passwords against known leaks;
@@ -45,7 +45,7 @@ connecting 2FA, the sign-in history — and the user page works, so the whole se
 ## Settings
 
 The keys of `[privacy]` are listed in [config.md](config.md). `controller_name`, `controller_address`,
-`contact` and the terms can also be changed in the console (Settings) or with `aldapctl privacy settings set`;
+`contact` and the terms can also be changed in the admin panel (Settings) or with `aldapctl privacy settings set`;
 the stored values take precedence over the configuration file. The terms in force are those of
 the published notice; a change of a setting marks the notice out of date until the next
 version is published.
@@ -69,7 +69,7 @@ during an attack, each only where it is on: what is taken for it and how it is l
 introduction, «Where the data are kept» and «Transfer abroad» in Ukrainian and English.
 
 **A version is published only with the name of the controller, its registered address and the contact.**
-The console, the CLI and the API name what is missing. After an update of Insigno the version published before
+The admin panel, the CLI and the API name what is missing. After an update of Insigno the version published before
 stays in force and people sign in as before; «Compliance» shows the gap until the values are set.
 Insigno does not ask where the server and the backup copies are and does not publish it: «Where the data
 are kept» is optional. A company that hosts them in another country is a recipient (below).
@@ -79,9 +79,9 @@ user page or in the flow of a link (for a password or for connecting 2FA), and p
 the record of it is kept until the account is anonymised. `/notice` shows the version in force after the
 sign-in only: without it the answer is that of a page that does not exist.
 
-- **For people who cannot sign in**: «Print or save the current version» in the console, in both
+- **For people who cannot sign in**: «Print or save the current version» in the admin panel, in both
   languages, or `aldapctl privacy notice file --lang en|uk --out FILE`.
-- **Who has not read it**: the list in the console with the address of the user page to send to people,
+- **Who has not read it**: the list in the admin panel with the address of the user page to send to people,
   and the export as CSV with a 2FA code, or `aldapctl privacy notice unread`. The list holds the people
   who have access and can sign in to the user page; the number of those who cannot is next to it. The
   export is an entry of the log of actions with personal data of each of them.
@@ -93,7 +93,7 @@ A recipient is whoever Insigno gives data of people to (SPEC §47.5):
 
 | Recipient | Where its place is set |
 |---|---|
-| an application: a profile with `mode = "proxy"` | `[profile.<name>]`, or the form of the application in the console |
+| an application: a profile with `mode = "proxy"` | `[profile.<name>]`, or the form of the application in the admin panel |
 | a receiver of events: `[events.stdout]`, `[events.syslog]`, `[[events.webhook]]` | the table of the receiver |
 | a token of the API, unless `status:read` is its only scope | `[[api.token]]` |
 | the company that hosts the server or its backup copies in another country | `[privacy.hosting]` |
@@ -122,10 +122,10 @@ The core starts with such a recipient; only that recipient is closed. After an u
 installation in use too, so run `aldap check` of the new version on the settings in force first. The
 administrator sees a closed recipient:
 
-- in the console: an alert, a card of «Overview» with the number, a mark at the application, and the tab «Data
+- in the admin panel: an alert, a card of «Overview» with the number, a mark at the application, and the tab «Data
   recipients» with the cause, the number of refusals and the action «Set»;
 - in `aldap check`: an error with the key, exit code 1. The check asks the running core about the
-  recipients set in the console; when the store is locked or the core does not answer, it says that they were
+  recipients set in the admin panel; when the store is locked or the core does not answer, it says that they were
   not checked. `aldap check --quick`, the health check of the containers, only warns: a closed
   recipient is no reason to restart the core;
 - in `aldapctl privacy recipients` and in `alerts` of `GET /v1/status`;
@@ -133,8 +133,8 @@ administrator sees a closed recipient:
   refusals;
 - as the event `recipient_blocked`.
 
-A new recipient without a place is not saved by the console, the CLI or the API, and the place of an
-application of the console cannot be taken away. When the place is set, the recipient works after
+A new recipient without a place is not saved by the admin panel, the CLI or the API, and the place of an
+application of the admin panel cannot be taken away. When the place is set, the recipient works after
 the reload, without a restart. A change of a place is the event `recipient_changed` and a record of the
 log of values, and it marks the notice out of date.
 
@@ -161,8 +161,8 @@ it would say that nothing is kept.
 
 The copy holds what Insigno keeps about the person: the fields of the record, the unit and the groups, the
 state of access and the locks with their reason, when the password was changed and whether 2FA is
-connected, when the account and each application were last used, the role in the console, when
-the password of the console was set and that the actions there are recorded and given by the contact, SSH keys,
+connected, when the account and each application were last used, the role in the admin panel, when
+the password of the admin panel was set and that the actions there are recorded and given by the contact, SSH keys,
 the passwords of applications without their values, trusted browsers, requests, the versions of the notice that were read. Passwords, their hashes and the
 secrets of 2FA are never in it. `TestPeopleData_Named` fails when the store gets a kind of records with
 data of people that the notice, the register and the copy do not name.
@@ -190,7 +190,7 @@ this person within `privacy.change_values_days`: the time, the field, the value 
 never the employee; of a password only that it changed. It holds the newest 5000 changes.
 
 The section «Your browsers» lists the browsers kept for this person: the page (user page or admin
-console), the kind of the browser and of its system, the dates it was added and used last, and the
+panel), the kind of the browser and of its system, the dates it was added and used last, and the
 days of sign-ins within the last 30 days.
 
 ## Log of actions with personal data
@@ -204,7 +204,7 @@ The core records:
 - exports: the sign-in history (an entry of every person in the file), the lists of password age
   and of inactivity, a recording of requests, a diagnostic file (`aldapctl bundle` included);
 - forming and downloading a copy of data;
-- links for setting a password, for connecting 2FA and for the console (`link`);
+- links for setting a password, for connecting 2FA and for the admin panel (`link`);
 - registering and closing a request (`request`), putting off a deletion (`postpone`).
 
 Every record says when, who, the role, the purpose and the ground. Views of the same data by the
@@ -258,7 +258,7 @@ alone, stay valid.
   Sign-ins go on.
 
 The core checks the logs once a day and at every start. An administrator checks them at once in the
-console («Personal data», «Check of the logs») or with `aldapctl log verify`, which ends with the exit
+admin panel («Personal data», «Check of the logs») or with `aldapctl log verify`, which ends with the exit
 code 1 when something does not match (`aldapctl privacy log verify` is the same command). The first
 record of each log that does not match is named, with its person; the alert stays until a check finds
 nothing. The event `log_mismatch` names nobody; `privacy_log_mismatch` is sent beside it for the log of
@@ -422,7 +422,7 @@ the last 30 days. The purpose is the protection of sign-ins, the ground is the l
   unused browsers are kept»: publish the next one on the page «Personal data». Until then people sign
   in as before, and no browser of the user page is recorded.
 - Turning the mode on or off does not put the notice out of date; another `idle` does.
-- **The admin console** tells about it in a line under its sign-in form. The emergency administrator is
+- **The admin panel** tells about it in a line under its sign-in form. The emergency administrator is
   not a person of the directory and is not recorded.
 - Where the section does not work (`proxy` without a profile that checks a 2FA code, no `[store]`) no
   browser is recorded and the line is not shown.
@@ -442,7 +442,7 @@ The networks a person completed a sign-in to the user page from (at most 8, an I
 not close the page for that person (`docs/web-api.md` «Sign-in limits»). The purpose is the protection
 of sign-ins; nobody is shown them, and they are deleted with the data of the account.
 
-The open sessions of the panel and of the user page are kept in memory with the address of the last
+The open sessions of the admin panel and of the user page are kept in memory with the address of the last
 action, the name of the browser and of its system, the time of the sign-in and of the last action. They
 end with the session, at the latest after `session_max`, or with a restart. The purpose is the protection
 of the account: the person sees where it is open and ends a session (SPEC §42.14). Nobody else is shown
@@ -474,7 +474,7 @@ notifying the supervisory authority and the people, and why.
 - When a breach is recorded, the notification channels get `breach_created`; when less than 24
   hours of the countdown of an open breach are left, `breach_reminder` once. Both are in the
   default events of a channel. No event carries the content of a record. From the time of the
-  reminder until the breach is closed the console and `aldapctl status` show an alert.
+  reminder until the breach is closed the admin panel and `aldapctl status` show an alert.
 - Once the countdown has ended, the page of an open breach asks to notify the authority
   without further delay and to record the reasons for the delay in «Reason for the decision».
 - A breach is closed with a summary: what was done and changed so that it does not happen
@@ -486,8 +486,8 @@ notifying the supervisory authority and the people, and why.
 The register of processing activities is a Markdown document built from the settings: the
 controller with its registered address and the contact, the purposes and the ground, the categories of people and data, the
 recipients, the transfer abroad with the countries and the grounds, the terms (the scheduled copies of the store, the sign-in history while it is kept and the trusted browsers included), the log of actions with personal data and how it is
-kept, the administrators of the console with their roles (the emergency administrator
-included), the security measures. It is exported in the console (in the language of the page,
+kept, the administrators of the admin panel with their roles (the emergency administrator
+included), the security measures. It is exported in the admin panel (in the language of the page,
 with a 2FA code) or with `aldapctl privacy register --lang en|uk`. Every export is recorded;
 the compliance page asks for a new one once the settings change.
 

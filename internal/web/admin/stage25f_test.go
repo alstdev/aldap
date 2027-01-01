@@ -84,9 +84,9 @@ func TestFooter_Panel(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ coreVersion, webVersion, line, banner string }{
-		{"v0.19.0", "v0.18.1", "<span>Insigno ALDAP 0.19.0</span>\n<span>Panel 0.18.1</span>", "Service: 0.19.0. Panel: 0.18.1."},
-		{"v0.18.1", "v0.19.0", "<span>Insigno ALDAP 0.18.1</span>\n<span>Panel 0.19.0</span>", "Service: 0.18.1. Panel: 0.19.0."},
-		{"", "v0.19.0", "<footer class=\"panel-foot\">\n<span>Panel 0.19.0</span>", "Service: unknown. Panel: 0.19.0."},
+		{"v0.19.0", "v0.18.1", "<span>Insigno ALDAP 0.19.0</span>\n<span>Admin panel 0.18.1</span>", "Service: 0.19.0. Admin panel: 0.18.1."},
+		{"v0.18.1", "v0.19.0", "<span>Insigno ALDAP 0.18.1</span>\n<span>Admin panel 0.19.0</span>", "Service: 0.18.1. Admin panel: 0.19.0."},
+		{"", "v0.19.0", "<footer class=\"panel-foot\">\n<span>Admin panel 0.19.0</span>", "Service: unknown. Admin panel: 0.19.0."},
 	} {
 		e := actionEnv(t, core.RoleAdmin)
 		e.core.mu.Lock()

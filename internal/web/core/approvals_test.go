@@ -40,7 +40,7 @@ func TestClient_Approvals(t *testing.T) {
 		t.Errorf("requests of a person: %+v, %v", l, err)
 	}
 	if l, err := c.Approvals(ctx, browser); err != nil || len(l) != 1 || l[0].Account != "kate" {
-		t.Errorf("requests in the console: %+v, %v", l, err)
+		t.Errorf("requests in the admin panel: %+v, %v", l, err)
 	}
 	status = http.StatusNoContent
 	answer := func() error {

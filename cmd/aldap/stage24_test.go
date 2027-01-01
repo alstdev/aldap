@@ -313,9 +313,9 @@ func TestComposeExample_ProxyAdmin(t *testing.T) {
 		t.Errorf("web.listen %q, want port 8637", cfg.Web.Listen)
 	}
 	if !cfg.Web.TLS.Builtin {
-		t.Error("web.tls.builtin is off: the panel trusts the built-in CA")
+		t.Error("web.tls.builtin is off: the admin panel trusts the built-in CA")
 	}
-	panelAddr := match1(t, `ipv4_address: ([0-9.]+)`, admin.key("networks"), "address of the panel")
+	panelAddr := match1(t, `ipv4_address: ([0-9.]+)`, admin.key("networks"), "address of the admin panel")
 	if len(cfg.Web.Clients) != 1 {
 		t.Fatalf("%d web clients, want 1", len(cfg.Web.Clients))
 	}
@@ -343,6 +343,6 @@ func TestComposeExample_ProxyAdmin(t *testing.T) {
 	}
 	// The panel is published on this host only unless the address is set.
 	if !strings.Contains(admin.key("ports"), `"${ALDAP_ADMIN_ADDR:-127.0.0.1}:${ALDAP_ADMIN_PORT:-8443}:8443"`) {
-		t.Errorf("ports of the panel: %s", admin.key("ports"))
+		t.Errorf("ports of the admin panel: %s", admin.key("ports"))
 	}
 }

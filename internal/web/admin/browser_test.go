@@ -364,7 +364,7 @@ func TestBrowser_ConsoleDraft(t *testing.T) {
 	})
 	b.Open(base + pathDraft)
 	if strings.Contains(b.Eval(`document.body.innerHTML`), pathDraftApply) {
-		t.Fatal("the page offers to apply a critical change in the console")
+		t.Fatal("the page offers to apply a critical change in the admin panel")
 	}
 	b.Loaded(func() {
 		b.Eval(`(function(){document.querySelector('form[data-sign="change"] button[type="submit"]').click();return ''})()`)

@@ -1,4 +1,4 @@
-# Insigno in standalone mode, the directory itself, with the administrator
+# Insigno in standalone mode, the directory itself, with the admin
 # panel and the user page (deploy/compose/standalone.yml, docs/standalone.md,
 # docs/web.md "Running in containers"). Edit the lines marked EDIT.
 # Every key: docs/config.md.
@@ -98,7 +98,7 @@ builtin = true
 name        = "admin-panel"
 role        = "admin"
 token_file  = "/run/secrets/web_admin_token"
-allow_cidrs = ["10.89.40.20/32"]                          # the panel only, never the subnet
+allow_cidrs = ["10.89.40.20/32"]                          # the admin panel only, never the subnet
 
 [[web.client]]
 name        = "user-page"
@@ -113,16 +113,16 @@ emergency_user                    = "rescue"              # EDIT: the sign-in na
 emergency_password_hash_file      = "/run/secrets/web_admin_password_hash"
 emergency_totp_secret_file        = "/run/secrets/web_admin_totp_secret"
 # Administrators from the directory: members of these groups of the own
-# directory, nested included. Create the groups in the panel first.
+# directory, nested included. Create the groups in the admin panel first.
 # admin_group    = "cn=aldap-admins,ou=groups,dc=example,dc=org"      # EDIT
 # operator_group = "cn=aldap-operators,ou=groups,dc=example,dc=org"   # EDIT
 # viewer_group   = "cn=aldap-viewers,ou=groups,dc=example,dc=org"     # EDIT
 
 [web.portal]
-# Shown on the user page; both can be changed in the panel later.
+# Shown on the user page; both can be changed in the admin panel later.
 org_name         = "Example Org"                          # EDIT
 support_contacts = "IT support: helpdesk@example.org"     # EDIT
 # The address of the user page as people open it (base_url of
-# standalone/portal/web.toml). With it a password link created in the panel
+# standalone/portal/web.toml). With it a password link created in the admin panel
 # is a full address.
 base_url         = "https://localhost:8444"               # EDIT

@@ -1062,7 +1062,7 @@ func (v *vaultState) ownTOTPAllowed(key string) error {
 	case err != nil:
 		return vaultAPIError(err)
 	case role:
-		return fmt.Errorf("%w: an account with a role in the console connects 2FA with a link from an administrator", api.ErrForbidden)
+		return fmt.Errorf("%w: an account with a role in the admin panel connects 2FA with a link from an administrator", api.ErrForbidden)
 	}
 	return nil
 }

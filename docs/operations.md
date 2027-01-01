@@ -37,7 +37,7 @@ others; the web containers need none but the core ([web.md](web.md) «Outgoing c
 The core is not limited like the web containers, because one of its connections usually goes to the internet:
 the lists of breached passwords, over HTTPS to the hosts of `breached_urls` (port 443 unless the link names
 another) or to the proxy of the variable `HTTPS_PROXY`. A rule of the firewall for the server of Insigno has
-to allow them. When it does not, the core keeps the last good copy and the console shows an alert once the
+to allow them. When it does not, the core keeps the last good copy and the admin panel shows an alert once the
 copy is out of date; sign-ins go on. For a server without a way out use `breached_file`
 ([vault.md](vault.md) «Lists of breached passwords by link»).
 
@@ -49,8 +49,8 @@ copy is out of date; sign-ins go on. For a server without a way out use `breache
 | Person in an application with a password of its own | that password; it opens this application only and changes nothing | by `second_factor` | the same |
 | Technical login of an application | the password of `client_bind` | none | the address in that application; an address the login signs in from stays open when the password has 20 characters or more, and an alert counts the wrong ones |
 | User page | the Insigno password, or the password of the directory where it is allowed ([vault.md](vault.md)) | the code, once the person has 2FA; with the password of the directory always, except in the window of `self_enroll_until` and in the transition period | the account limits above and `ratelimit.ip.web_max_failures` |
-| Admin console, a person of the directory | the password of the console, or in `proxy` that of the directory | always, connected with a console link | the same; the session is tied to a key of the browser |
-| Admin console, the emergency administrator | a password of its own | always | the same |
+| Admin panel, a person of the directory | the password of the admin panel, or in `proxy` that of the directory | always, connected with an admin panel link | the same; the session is tied to a key of the browser |
+| Admin panel, the emergency administrator | a password of its own | always | the same |
 | One-time link | the name and the code of the link | the code of an account that has 2FA | `vault.link.max_attempts`, the page limits |
 | API | a token with its scopes and `allow_cidrs` | none | `api.rate_limit_rps` |
 | `aldapctl` on the server | the account of the server, by the rights of the socket | that of the server itself | none |
@@ -103,7 +103,7 @@ or changes a key, and at the yearly audit.
   AES-GCM or ChaCha20-Poly1305. AES-CBC stays in two places: in connections to directory servers, because a
   domain controller on Windows Server 2012 R2 may offer nothing newer (`aldap check --online` names the suite
   of each server), and on the LDAP listeners and the API with `tls.legacy_ciphers = true`, for an old
-  application; the console and `aldap check` warn while it is on.
+  application; the admin panel and `aldap check` warn while it is on.
 - SHA-256 without a key also names things: the content of a file, a certificate, a DN, a version of the
   settings. It protects nothing there.
 - SHA-1 stays only in the codes of authenticator applications and in the comparison with lists of
@@ -124,8 +124,8 @@ or changes a key, and at the yearly audit.
 | Class | What | Rules |
 |---|---|---|
 | **Secret** | passwords and their hashes, 2FA secrets, NT hashes, keys, tokens, codes of links, session cookies, passwords in secret files | never in a log, an event, an answer of the API, a copy of data or a diagnostic file; sealed in the store; answers are `no-store` |
-| **Personal, restricted** | the sign-in history, addresses, browsers, the log of actions, requests and data breaches, values before and after a change | the sign-in history for every role of the console that helps people, the rest for the role `admin` ([privacy.md](privacy.md)); views and exports are recorded; a term for each |
-| **Personal** | name, login, mail, date of birth, groups, fields of the directory | every role of the console; only the role `admin` changes the date of birth; applications get only the attributes of their profile |
+| **Personal, restricted** | the sign-in history, addresses, browsers, the log of actions, requests and data breaches, values before and after a change | the sign-in history for every role of the admin panel that helps people, the rest for the role `admin` ([privacy.md](privacy.md)); views and exports are recorded; a term for each |
+| **Personal** | name, login, mail, date of birth, groups, fields of the directory | every role of the admin panel; only the role `admin` changes the date of birth; applications get only the attributes of their profile |
 | **Internal** | settings, addresses of servers, events without personal data, states and counters | administrators; part of it opens only with the permission of the server |
 | **Open** | the look of the sign-in page, the CA certificate | shown without a sign-in |
 
@@ -141,7 +141,7 @@ every class: a copy is protected like the store, and its key halves are kept apa
 | Recording of the searches of an application (`[profile.<name>.record]`, off by default) | the searches: base, filter, attributes, the DNs of the answers; names and mail addresses can stand in a filter, passwords are replaced by `***` ([record.md](record.md)) | `max_files` files of `max_size_mb`; made for a check, deleted by hand after it | the account of the server (`0600`) |
 | `[events.file]` | events with names and addresses | with `[store]` a file for every day, deleted after `privacy.signin_history_days`; at most `max_files` files of `max_size_mb`. Without `[store]` only that bound: a term in days is kept by the system that collects them | the account of the server (`0600`) |
 | `[events.stdout]`, `[events.syslog]`, `[[events.webhook]]` | the same events | set by the receiver | by the rules of the receiver |
-| Events in the store, the sign-in history among them | sign-ins, refusals, locks, attacks, actions of administrators, changes of passwords, 2FA and settings, events of the server ([vault.md](vault.md) «Sign-in history») | `privacy.signin_history_days` (365) | the console, every view of a person recorded |
+| Events in the store, the sign-in history among them | sign-ins, refusals, locks, attacks, actions of administrators, changes of passwords, 2FA and settings, events of the server ([vault.md](vault.md) «Sign-in history») | `privacy.signin_history_days` (365) | the admin panel, every view of a person recorded |
 | Log of actions with personal data | who saw, changed, exported or deleted what | until the end of the year after the year of the record | the role `admin` |
 | Changes of settings | values before and after | `privacy.change_values_days` (90) | the role `admin` with the permission of the server |
 
@@ -186,23 +186,23 @@ of people without a place gets nothing after an update from a version before 0.1
 3. **`aldap check` of the new version on the settings in force, while the old version runs.** It exits with 1
    and names every application, receiver of events and token that gets no data after the update.
 4. The new keys in the configuration file, then the check again, until it names no recipient but the
-   applications created in the console (step 6). A place may also be set after the restart, in the console or with
+   applications created in the admin panel (step 6). A place may also be set after the restart, in the admin panel or with
    `aldapctl`: it counts like one of the file, and until then the recipient is closed. The old version does not
    know these keys: it goes on with the settings it has, but refuses a reload and would not start again, so the
    restart follows at once.
 5. The restart with the new images.
-6. The places of the applications created in the console, which the old version has no field for: in the form
+6. The places of the applications created in the admin panel, which the old version has no field for: in the form
    of the application, or `aldapctl app set <name> --data-location own`. Until then nobody signs in to them, so do
    the update when nobody needs them.
 7. `aldap check` exits with 0; «Overview», «Compliance» and `aldapctl privacy recipients` show no closed
    recipient.
 
 **What the check reads.** The configuration file and its secret files, and over the socket `server.ipc_socket` of
-the core that runs: the applications created in the console and the values set there. It changes nothing. Only the
+the core that runs: the applications created in the admin panel and the values set there. It changes nothing. Only the
 running core can open its store, so the check has to reach that socket: in containers it runs with the volumes of
 the container of the core, by the same account. When it cannot reach the socket, or the store is locked, it
-warns «the recipients of data set in the console were not checked», and the exit code speaks of the file alone:
-then look the applications up in the console. `aldap check --quick`, the health
+warns «the recipients of data set in the admin panel were not checked», and the exit code speaks of the file alone:
+then look the applications up in the admin panel. `aldap check --quick`, the health
 check of the containers, does not ask the core.
 
 ## Updates and known vulnerabilities

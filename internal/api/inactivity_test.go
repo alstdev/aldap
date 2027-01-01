@@ -41,7 +41,7 @@ func (f *fakeInactivity) InactivityRestore(_ context.Context, account, profile, 
 	case "nobody":
 		return fmt.Errorf("account nobody: %w", ErrNotFound)
 	case "carol.clark":
-		return fmt.Errorf("carol.clark has a role in the console: %w", ErrForbidden)
+		return fmt.Errorf("carol.clark has a role in the admin panel: %w", ErrForbidden)
 	}
 	f.restore = append(f.restore, strings.Join([]string{account, profile, by, source}, "|"))
 	return nil

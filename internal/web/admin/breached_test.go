@@ -363,7 +363,7 @@ func TestBreached_State(t *testing.T) {
 	})
 	r = e.get(pathSettings)
 	if strings.Contains(r.body, `name="breached_urls"`) || !strings.Contains(r.body, template.HTMLEscapeString(e.text("settings.saved_here", "value", sampleShownLinks[0]))) {
-		t.Error("a group the console may not change: the links are a field or the saved ones are not named")
+		t.Error("a group the admin panel may not change: the links are a field or the saved ones are not named")
 	}
 }
 
@@ -402,7 +402,7 @@ func TestBreached_Download(t *testing.T) {
 	})
 	e.signIn()
 	if r := e.get(pathSettings); strings.Contains(r.body, `action="/settings/breached/update"`) || !strings.Contains(r.body, `aria-labelledby="bp-h"`) {
-		t.Error("a console that only shows offers the button or hides the state")
+		t.Error("an admin panel that only shows offers the button or hides the state")
 	}
 	r := e.act(pathBreachedUpdate, nil)
 	if r.Code != http.StatusSeeOther || r.Header().Get("Location") != "/settings?notice=not-allowed" {

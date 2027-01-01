@@ -1,4 +1,4 @@
-# Insigno in vault mode with the administrator panel and the user page
+# Insigno in vault mode with the admin panel and the user page
 # (deploy/compose/vault.yml, docs/web.md "Running in containers",
 # docs/vault.md). Edit the lines marked EDIT for your directory.
 # Every key: docs/config.md; a full example: aldap.toml.example.
@@ -112,7 +112,7 @@ builtin = true
 name        = "admin-panel"
 role        = "admin"
 token_file  = "/run/secrets/web_admin_token"
-allow_cidrs = ["10.89.30.20/32"]                          # the panel only, never the subnet
+allow_cidrs = ["10.89.30.20/32"]                          # the admin panel only, never the subnet
 
 [[web.client]]
 name        = "user-page"
@@ -132,10 +132,10 @@ emergency_totp_secret_file        = "/run/secrets/web_admin_totp_secret"
 # viewer_group   = "CN=Insigno Viewers,CN=Users,DC=corp,DC=example"     # EDIT
 
 [web.portal]
-# Shown on the user page; both can be changed in the panel later.
+# Shown on the user page; both can be changed in the admin panel later.
 org_name         = "Example Org"                          # EDIT
 support_contacts = "IT support: helpdesk@example.org"     # EDIT
 # The address of the user page as people open it (base_url of
-# vault/portal/web.toml). With it a password link created in the panel is a
+# vault/portal/web.toml). With it a password link created in the admin panel is a
 # full address.
 base_url         = "https://localhost:8444"               # EDIT

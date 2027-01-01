@@ -24,7 +24,7 @@ func TestNotice_HomeCountry(t *testing.T) {
 	}
 	for _, home := range []Place{
 		{Kind: PlaceApp, Name: "Mail"}, {Kind: ReceiverStdout}, {Kind: ReceiverSyslog}, {Kind: ReceiverWebhook, Name: "siem"},
-		{Kind: ReceiverToken, Name: "panel"}, {Kind: PlaceHosting},
+		{Kind: ReceiverToken, Name: "monitor"}, {Kind: PlaceHosting},
 	} {
 		home.Country = LawCountry
 		in := Inputs{Mode: ModeVault, Controller: "Example Org", Fields: sampleBasis().Fields, Places: []Place{home}}

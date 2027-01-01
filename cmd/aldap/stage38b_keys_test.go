@@ -22,7 +22,7 @@ var notAccountBuckets = map[string]string{
 	store.BucketSettings:       "settings of the store itself; the scheme of the keys is one of them",
 	store.BucketWebCounters:    "short counters by the name typed and the address",
 	store.BucketPrivacy:        "notices, breaches and marks; no account",
-	store.BucketConsoleApps:    "applications of the console",
+	store.BucketConsoleApps:    "applications of the admin panel",
 	store.BucketChangeValues:   "by time; people by name",
 	store.BucketReplica:        "copies of the directory; every sync writes them whole",
 	store.BucketDirEntries:     "the own directory: its accounts keep their identifiers",

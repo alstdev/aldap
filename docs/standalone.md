@@ -8,13 +8,13 @@ the profiles); the daemon side is `cmd/aldap/vault.go` and `cmd/aldap/own.go`; t
 In `standalone` Insigno is the directory itself: organizational units, users and groups live in the
 encrypted store, and there is no upstream. One instance has one mode: a directory copied from
 another directory (`vault`) and an own directory (`standalone`) are two instances with separate
-stores, keys and panels.
+stores, keys and admin panels.
 
 ## What works now
 
 | Works | Not yet available |
 |---|---|
-| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, Insigno passwords, links for setting a password, the user page, 2FA, Insigno blocks, the panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; the pages Directory, Groups and Fields of the panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold; the import from an LDAP or AD server (`[migration]`) and keeping its passwords at sign-in; changing the Insigno password over LDAP; NT hashes for the members of one group (docs/vault.md); the Import page of the panel with the passwords of moved users; the states of moved passwords on the card of a user; the state of the NT hashes in the settings of the panel; the personal data section: the data processing notice, the data requests of people and the log of actions with personal data, which reads the history of the own directory (docs/api.md «Privacy»); the planned deletion: the secrets of a disabled user after `privacy.grace_days`, a user or group marked for deletion deleted for good after `privacy.grace_days`, a disabled user anonymised after `privacy.anonymise_after_days`, with «Postpone» and the hold of a mass deletion; the journal of data breaches, the register of processing and the compliance page (docs/privacy.md) | — |
+| organizational units, users and groups through the API (`/v1/dir`) and `aldapctl dir`; the history of every entry; the event `dir_changed`; the encrypted `directory.db`, its backup and restore; profiles (LDAP search and bind of applications), `memberOf`, Insigno passwords, links for setting a password, the user page, 2FA, Insigno blocks, the admin panel sign-in from the groups of the own directory; Linux fields and SSH keys; custom fields; marking users and groups for deletion and restoring them; mass actions with a confirmation; the pages Directory, Groups and Fields of the admin panel; own SSH keys and details on the user page; the import of LDIF and CSV files with the password hashes they hold; the import from an LDAP or AD server (`[migration]`) and keeping its passwords at sign-in; changing the Insigno password over LDAP; NT hashes for the members of one group (docs/vault.md); the Import page of the admin panel with the passwords of moved users; the states of moved passwords on the card of a user; the state of the NT hashes in the settings of the admin panel; the personal data section: the data processing notice, the data requests of people and the log of actions with personal data, which reads the history of the own directory (docs/api.md «Privacy»); the planned deletion: the secrets of a disabled user after `privacy.grace_days`, a user or group marked for deletion deleted for good after `privacy.grace_days`, a disabled user anonymised after `privacy.anonymise_after_days`, with «Postpone» and the hold of a mass deletion; the journal of data breaches, the register of processing and the compliance page (docs/privacy.md) | — |
 
 Without profiles the daemon starts with no LDAP listener; the API and the IPC socket work.
 
@@ -120,16 +120,16 @@ How it works:
   §25.7 allows a profile without it that shows the real DNs; this is an open question
   (docs/DECISIONS.md «`virtual_base` in `standalone`»).
 
-## Passwords, the user page and the panel
+## Passwords, the user page and the admin panel
 
 The functions of `vault` work in `standalone` on the accounts of the whole own directory, not only
-on those a profile serves: password links (`aldapctl user link`, the panel), the user page, 2FA,
-Insigno blocks (`aldapctl block`), the list of users of the panel and the API (`/v1/users`), the
-panel sign-in of administrators. Accounts are named by `uid`, `mail` or the DN of the directory;
+on those a profile serves: password links (`aldapctl user link`, the admin panel), the user page, 2FA,
+Insigno blocks (`aldapctl block`), the list of users of the admin panel and the API (`/v1/users`), the
+admin panel sign-in of administrators. Accounts are named by `uid`, `mail` or the DN of the directory;
 records are keyed by `entryUUID`, so a renamed or moved account keeps its password, 2FA and block.
 The administrator selection is the users with access in the `[web.admin]` role groups, through
 nested groups; it follows every change of the directory. There is no transition period: the own
-directory has no directory passwords, so the panel does not offer one and the API refuses it.
+directory has no directory passwords, so the admin panel does not offer one and the API refuses it.
 `[web.portal] directory_password_name` has no effect here for the same reason, and `aldap check` warns.
 
 The lock for inactivity works as in `vault` (docs/vault.md, «Lock for inactivity») on the accounts
@@ -171,7 +171,7 @@ ldap_password_change = true
 | the connection is bound as the account itself; Password Modify may name it by any of its names. A connection belongs to the account that opened it, also after its login or mail address came to another person | `insufficientAccessRights` |
 | the password that opened the connection is in force: after another one was set in any other way the client binds again | `insufficientAccessRights` |
 | the password is not past its age and no change of it is required: applications refuse it then, and the person sets a new one on the user page | `unwillingToPerform` |
-| the account has no role in the console and no 2FA connected: such an account changes its password on the user page, with a code | `unwillingToPerform` |
+| the account has no role in the admin panel and no 2FA connected: such an account changes its password on the user page, with a code | `unwillingToPerform` |
 | not the service account of the application (`client_bind`) | `insufficientAccessRights` |
 | the account has access and an Insigno password | `insufficientAccessRights`, `unwillingToPerform` |
 | the old password of Password Modify, when sent, is right; a wrong one counts as a failed bind of the account | `invalidCredentials` |
@@ -179,7 +179,7 @@ ldap_password_change = true
 | the connection was opened with the Insigno password, not with the password of an application (`password = "per_profile"` or `"main_or_per_profile"`) | `unwillingToPerform` |
 | the profile has no `second_factor = "totp"`: there the password is changed on the user page | `unwillingToPerform` |
 
-A changed password ends every web session of the account (the user page and the panel) and sends
+A changed password ends every web session of the account (the user page and the admin panel) and sends
 `password_changed` with `via: ldap`; a refused change sends `op_denied` with its reason
 (docs/events.md). The setting is off by default; then, and for every other write, the answer is
 `unwillingToPerform` as before. Password Modify never generates a password: a request without a
@@ -313,7 +313,7 @@ SSH keys (`sshPublicKey`, up to 32 per user) are checked in the form of a line o
 | `ssh-ed25519`, `ecdsa-sha2-nistp256`/`384`/`521`, their security-key forms (`sk-ssh-ed25519`, `sk-ecdsa-sha2-nistp256` with the OpenSSH suffix), `ssh-rsa` of 3072 bits or more | RSA shorter than 3072 bits, DSA, certificates, options before the key (`from=`, `command=`), two keys on one line, a damaged key, any other type |
 
 A key is kept as `type key comment`; the same key twice is refused. Keys are added and removed by
-administrators (API, the panel, `aldapctl dir user set --attr sshPublicKey=…`). With
+administrators (API, the admin panel, `aldapctl dir user set --attr sshPublicKey=…`). With
 `self_service_keys = true` a user also adds and removes the own keys on the user page, confirming
 each change with the password and, with an authenticator app, its code (docs/web.md «User page»).
 
@@ -370,7 +370,7 @@ step brings it back.
 | A marked entry | |
 |---|---|
 | applications (profiles) | do not see it: not in searches, groups, `member`, `memberOf` or `memberUid`; a marked group gives its members nothing, nested groups included |
-| sign-in | refused: LDAP bind, the user page and the panel |
+| sign-in | refused: LDAP bind, the user page and the admin panel |
 | changes | refused (`409 deleted`), and it is not added to a group |
 | kept | every field, its groups and its members, the history, `uid`, `cn` and `mail` (no new entry takes them), the numbers, the Insigno password and 2FA |
 | its unit | is not empty: a unit that holds only marked entries is not deleted |
@@ -382,7 +382,7 @@ step brings it back.
 - A marked entry is kept whole for `privacy.grace_days` from the marking; then the daily pass of
   the planned deletion removes it for good (docs/api.md «Privacy»): the entry leaves the
   directory, and its `entryUUID`, the year it closed and its `uidNumber` stay, so the numbers are
-  not given again and the user name is free. The console page «Planned deletion» and
+  not given again and the user name is free. The admin panel page «Planned deletion» and
   `aldapctl privacy planned` show what the next seven days remove; «Postpone» puts a step off
   with a reason.
 - Lists show entries not marked for deletion; `?deleted=true` (`aldapctl dir user list
@@ -434,7 +434,7 @@ whole import (`422 too_many`). Units go down to 20 levels: a deeper one is skipp
   look like formulas are stored as text, and the exports of Insigno mark them for spreadsheets as text.
 - The report names what the import grants: the members each group gets, the state of every account
   it makes or changes (active, disabled, expired), and the people who get or lose a role of the
-  console through the groups of `[web.admin]`.
+  admin panel through the groups of `[web.admin]`.
 - `dir_import` is sent once per import with the counts (docs/events.md); every created or changed
   entry also sends `dir_changed` and writes its history.
 
@@ -643,7 +643,7 @@ of the server: in the bind of an application (profiles without 2FA) and on the u
 
 ## Import page
 
-SPEC §26.1, §26.2, §25.8. The panel page «Import» does what `aldapctl dir import` does, for a file
+SPEC §26.1, §26.2, §25.8. The admin panel page «Import» does what `aldapctl dir import` does, for a file
 or for the server of `[migration]`. Only the role `admin` has the page; it shows the server (address,
 kind, base DN, filters, where units go, until when passwords are kept) and never the password of the
 reader.
@@ -652,7 +652,7 @@ reader.
    units of the file or all entries in one unit, and with or without updating the entries that
    are already here. «Check the server» reads the server of `[migration]`. Nothing changes.
 2. The report shows the numbers of units, users and groups to create, update, leave as they are
-   and skip, who gets or loses a role of the console, the accounts already here with a login of the
+   and skip, who gets or loses a role of the admin panel, the accounts already here with a login of the
    file, every skipped entry with its reason, the fields that are not moved, the members that
    are not added, the password hashes and the accounts whose hashes are not moved, the entries to
    update with their fields, the entries to create, and for both the new members of a group and the
@@ -703,7 +703,7 @@ password signs in with the password of the server, which then becomes the Insign
   `directory.db` (format 4, with their chain in `dir_values_chain`), for `privacy.change_values_days` days: the fields and the custom fields,
   the login, the unit, the state, the mark for deletion, the group the user was added to or taken
   out of. They are written in the transaction of the change. An SSH key is its fingerprint; a
-  password, 2FA, a password of an application or of the console is only named. A new user has no
+  password, 2FA, a password of an application or of the admin panel is only named. A new user has no
   such records of its fields: the card shows them; renaming a group or a unit is no change of its
   members. Only the role `admin` reads them («Changes of data» on the card, `aldapctl dir user
   changes`). They go with the term, and at once when the user is anonymised or removed.
@@ -713,7 +713,7 @@ password signs in with the password of the server, which then becomes the Insign
 The routes are in docs/api.md and docs/openapi.yaml. Scopes: `dir:read` reads, `dir:write` changes
 (it does not include reading: a change answers only `id`, `dn` and `version`), `admin` does both. Every call to `/v1/dir`, reads included, is
 written to the audit log (`api_call`; a refused one is `api_denied`). The date of birth and whatever
-concerns the roles of the console change with the scope `admin` only. Outside `standalone` every route answers
+concerns the roles of the admin panel change with the scope `admin` only. Outside `standalone` every route answers
 `404 not_standalone`.
 
 A refused change names the field: `{"error": …, "code": "invalid"|"exists", "field": "mail"}`.
@@ -743,8 +743,8 @@ The full list of commands is in docs/aldapctl.md.
 
 ## Running in containers
 
-`deploy/compose/standalone.yml` runs the core in `standalone`, the administrator panel and the user
-page; the first start and the first steps in the panel are in docs/web.md, «Running in containers»,
+`deploy/compose/standalone.yml` runs the core in `standalone`, the admin panel and the user
+page; the first start and the first steps in the admin panel are in docs/web.md, «Running in containers»,
 «Standalone». The configuration of the core is `deploy/compose/standalone/aldap/aldap.toml`: the
 root of the directory, one profile for an application and the API for the web containers.
 
@@ -771,7 +771,7 @@ LDAPTLS_CACERT=./aldap-ca.crt ldapsearch -LLL -H ldaps://127.0.0.1:1636 -x \
 
 - The application sees only what `attrs.allow` of its profile lets through, only the users of its
   `bases` and `filter`, and never the DNs of the directory.
-- A user signs in after setting a password by a link (the card of the user in the panel).
+- A user signs in after setting a password by a link (the card of the user in the admin panel).
 - The certificate names the host by `tls.san` (`aldap`, `localhost` and `127.0.0.1` in the
   example): add the name the application uses.
 - Another application: another `[profile.<name>]` with its own `listen` port, `client_bind` and
@@ -786,7 +786,7 @@ OpenSSH packages of Ubuntu 24.04 LTS (`deploy/linux-client`, `cmd/aldap/linux_te
 
 ### In Insigno
 
-1. Create the group of the people allowed on the servers, `linux-users` in `groups` (the panel,
+1. Create the group of the people allowed on the servers, `linux-users` in `groups` (the admin panel,
    «Groups», or `aldapctl dir group add linux-users --parent groups --member alice`). Nested groups
    count (`member_of = "nested"` in the example).
 2. Add the profile to `standalone/aldap/aldap.toml`. Its groups take the `gidNumber` of the groups

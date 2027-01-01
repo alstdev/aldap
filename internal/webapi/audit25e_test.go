@@ -58,7 +58,7 @@ func TestAudit25e_CountersFull_NewTargetIsCounted(t *testing.T) {
 		c.fail(AppAdmin, "198.51.100.8", "admin1", auditLimits, later)
 	}
 	if !c.blocked(AppAdmin, "192.0.2.9", "admin1", auditLimits, later) {
-		t.Error("the panel account is not locked: the page's flood switched the panel limit off")
+		t.Error("the admin panel account is not locked: the page's flood switched the admin panel limit off")
 	}
 }
 

@@ -194,7 +194,7 @@ func TestPortal_Limits(t *testing.T) {
 	}
 	// The lock of the page does not stop the panel, and the other way round.
 	if e.s.counters.blocked(AppAdmin, browserIP, "uma", e.s.state.Load().lim, e.clk.now()) {
-		t.Error("a lock of the user page locked the panel")
+		t.Error("a lock of the user page locked the admin panel")
 	}
 	e.clk.add(e.rl.Account.LockDuration.D() + time.Second)
 	e.signIn("uma", umaPass)
@@ -314,7 +314,7 @@ func TestPortal_SetPassword(t *testing.T) {
 		t.Error("the sessions of the page must end after the password is set")
 	}
 	if e.s.sessions.get(AppAdmin, panel.Session, browserIP, e.clk.now(), true).ok {
-		t.Error("the panel session of the account must end after the password is set")
+		t.Error("the admin panel session of the account must end after the password is set")
 	}
 	if got := e.signIn("wendy", newPass); got.Step != "" {
 		t.Fatalf("sign-in with the own password: %+v", got.PortalSession)
@@ -383,7 +383,7 @@ func TestPortal_Link(t *testing.T) {
 		t.Error("exactly the sessions of the account must end after the password is set")
 	}
 	if e.s.sessions.get(AppAdmin, panel.Session, browserIP, e.clk.now(), true).ok {
-		t.Error("the panel session of the account must end after the password is set")
+		t.Error("the admin panel session of the account must end after the password is set")
 	}
 	if r := set("uma", linkCode, "Another-Own-Password-6"); r.status != http.StatusForbidden || !bytes.Equal(first, r.body) {
 		t.Fatalf("a used link: %d %s", r.status, r.body)
@@ -440,7 +440,7 @@ func TestPortal_ChangePassword(t *testing.T) {
 		t.Error("the sessions of the page must end after the change")
 	}
 	if e.s.sessions.get(AppAdmin, panel.Session, browserIP, e.clk.now(), true).ok {
-		t.Error("the panel session of the account must end after the change")
+		t.Error("the admin panel session of the account must end after the change")
 	}
 	e.signIn("uma", newPass)
 
@@ -526,7 +526,7 @@ func TestPortal_Session(t *testing.T) {
 	})
 	idle, full := 2*time.Minute, 5*time.Minute
 	if e.web.Admin.SessionIdle.D() == idle || e.web.Admin.SessionMax.D() == full {
-		t.Fatal("the test needs lifetimes that differ from those of the panel")
+		t.Fatal("the test needs lifetimes that differ from those of the admin panel")
 	}
 	l := e.signIn("uma", umaPass)
 	if want := e.clk.now().Add(idle); !l.Expires.Equal(want) {
@@ -563,15 +563,15 @@ func TestPortal_Session(t *testing.T) {
 	a := e.login()
 	e.clk.add(idle + time.Second)
 	if r := e.do(req{method: "GET", path: adminPrefix + "session", token: adminToken, session: a.Session}); r.status != http.StatusOK {
-		t.Fatalf("the idle time of the page ended a panel session: %d", r.status)
+		t.Fatalf("the idle time of the page ended an admin panel session: %d", r.status)
 	}
 	// A session of the page is no session of the panel, with any token.
 	l = e.signIn("uma", umaPass)
 	if r := e.do(req{method: "GET", path: adminPrefix + "session", token: adminToken, session: l.Session}); r.status != http.StatusUnauthorized {
-		t.Errorf("a session of the page opened the panel: %d", r.status)
+		t.Errorf("a session of the page opened the admin panel: %d", r.status)
 	}
 	if r := e.do(req{method: "GET", path: portalPrefix + "session", token: portalToken, session: a.Session}); r.status != http.StatusUnauthorized {
-		t.Errorf("a session of the panel opened the page: %d", r.status)
+		t.Errorf("a session of the admin panel opened the page: %d", r.status)
 	}
 	// A reload applies new lifetimes to the sessions that exist.
 	w := e.web

@@ -46,7 +46,7 @@ const (
 var (
 	// ErrNotConsoleKey reports a key the console cannot give a value: a
 	// key of the start or of a group of console_edit.
-	ErrNotConsoleKey = errors.New("the console cannot set this key")
+	ErrNotConsoleKey = errors.New("the admin panel cannot set this key")
 	// ErrNotValue reports a table: the console sets its keys one by one.
 	ErrNotValue = errors.New("a table, not a value")
 	// ErrNoTable reports a key of a named table the configuration of the
@@ -247,7 +247,7 @@ func (c *Config) ConsoleKey(key string) (ConsoleKey, error) {
 	case KeyStart:
 		return k, fmt.Errorf("%w: only the configuration file sets it", ErrNotConsoleKey)
 	case KeyGroup:
-		return k, fmt.Errorf("%w: it belongs to a group of settings of the console", ErrNotConsoleKey)
+		return k, fmt.Errorf("%w: it belongs to a group of settings of the admin panel", ErrNotConsoleKey)
 	}
 	return k, nil
 }
@@ -269,7 +269,7 @@ func (w *keyWalk) walk(v reflect.Value, key, prefix string, leaf func(reflect.Va
 	case t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Struct:
 		w.pattern += "[]"
 		if tail != "" {
-			return fmt.Errorf("%w: %s is an array of tables: the console sets it as a whole", ErrNotValue, here)
+			return fmt.Errorf("%w: %s is an array of tables: the admin panel sets it as a whole", ErrNotValue, here)
 		}
 		return leaf(f)
 	case t.Kind() == reflect.Pointer && t.Elem().Kind() == reflect.Struct && !envSettable(t.Elem()):

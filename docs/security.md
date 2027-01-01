@@ -37,20 +37,20 @@ Honeytoken hits (`honeytokenHit`) call `Guard.LockIP(ip, now+lock_duration,
 | mechanism | behaviour |
 |---|---|
 | IP failures | sliding window `ip.window` per address and profile; it counts the **different accounts** with a wrong password from the address in that profile (repeated wrong passwords of one account count once, SPEC §38.2). `ip.max_failures` (default 100) → lock for `ip.lock_duration` in that profile only, `lock{target=ip, scope=app, profile, source=ratelimit, failures}`; the same address keeps working in the other profiles. Locks by hand and by the detectors stay `scope=all` |
-| IP failures on the pages | the user page and the console each count the different accounts with a wrong password from one address: `ip.web_max_failures` (default 20, global only) within `ip.window` closes that page to the address for `ip.lock_duration` (SPEC §42.6). `aldap check` warns when it is higher than `ip.max_failures` |
-| technical login of an application (`client_bind`) | wrong passwords are counted per address and application, never for the login itself: `account.max_failures` within `account.window` close the address in that application for `ip.lock_duration` (`lock{target=ip, scope=app, profile}`); the login keeps working from every other address (SPEC §42.7). Addresses of `allow_cidrs` are not closed, nor is an address the login has signed in from in the last 90 days when its password has 20 characters or more: there the wrong passwords are refused and one alert counts them (SPEC §43.7, [app-stack.md](app-stack.md)). In every other application and on the pages the name is unknown. A lock of the login by hand holds from every address. The console, `aldapctl app logins` and `GET /v1/apps/logins` name the addresses with refused sign-ins of the last day; `aldap check` and the start warn about a password shorter than 20 characters |
+| IP failures on the pages | the user page and the admin panel each count the different accounts with a wrong password from one address: `ip.web_max_failures` (default 20, global only) within `ip.window` closes that page to the address for `ip.lock_duration` (SPEC §42.6). `aldap check` warns when it is higher than `ip.max_failures` |
+| technical login of an application (`client_bind`) | wrong passwords are counted per address and application, never for the login itself: `account.max_failures` within `account.window` close the address in that application for `ip.lock_duration` (`lock{target=ip, scope=app, profile}`); the login keeps working from every other address (SPEC §42.7). Addresses of `allow_cidrs` are not closed, nor is an address the login has signed in from in the last 90 days when its password has 20 characters or more: there the wrong passwords are refused and one alert counts them (SPEC §43.7, [app-stack.md](app-stack.md)). In every other application and on the pages the name is unknown. A lock of the login by hand holds from every address. The admin panel, `aldapctl app logins` and `GET /v1/apps/logins` name the addresses with refused sign-ins of the last day; `aldap check` and the start warn about a password shorter than 20 characters |
 | account failures in one application | `account.window` / `account.max_failures` (default 3) count the wrong passwords of an account in one profile → `lock{target=account, scope=app, profile}`; the lock closes that profile only. A profile may override the keys in `[profile.<name>.ratelimit.account]`; `allow_accounts` never lock |
 | account failures in all applications | `account_total.*` (default 10 in 10 min, lock 15 min, global only) count the wrong passwords of an account in every profile and on the user page → `lock{scope=all}`; the lock closes every profile and the user page |
-| account failures in the directory | `account_directory.*` (default 4, window and lock 35 min, global only) count the wrong directory passwords (`invalid_password`, `locked_in_ad` from the directory, profiles with `auth = "upstream"`, transition and capture sign-ins, the directory sign-in of the user page and the console) and the passwords sent to a directory that did not answer (`upstream_error` after the password was sent) → `lock{scope=directory}`; the lock closes every sign-in that checks the directory password, **below the directory lockout** (`aldap check` warns at 5 or more). A directory forgets wrong passwords only some time after the last one (commonly 30 min), so failures less than `window` apart count in a row, however slow, until the directory accepts a right password of the account. The window and the lock last longer than that reset plus a margin, so the directory never counts 5 wrong passwords (`aldap check` warns below 30 min). A directory that is down, or answers `busy` or `unavailable`, counts nothing |
+| account failures in the directory | `account_directory.*` (default 4, window and lock 35 min, global only) count the wrong directory passwords (`invalid_password`, `locked_in_ad` from the directory, profiles with `auth = "upstream"`, transition and capture sign-ins, the directory sign-in of the user page and the admin panel) and the passwords sent to a directory that did not answer (`upstream_error` after the password was sent) → `lock{scope=directory}`; the lock closes every sign-in that checks the directory password, **below the directory lockout** (`aldap check` warns at 5 or more). A directory forgets wrong passwords only some time after the last one (commonly 30 min), so failures less than `window` apart count in a row, however slow, until the directory accepts a right password of the account. The window and the lock last longer than that reset plus a margin, so the directory never counts 5 wrong passwords (`aldap check` warns below 30 min). A directory that is down, or answers `busy` or `unavailable`, counts nothing |
 | attempts in flight | an attempt takes a place in the counters of its account before the password is checked, on the pages and in the applications alike, and gives it back once its outcome is counted: attempts sent at once cannot go past a budget |
 | scopes | a refused bind names the scope that refused it: `bind_blocked{reason=account_locked, scope, profile}`. A success clears the counter of its application only; the counters of all applications and of the directory end with their window, and a password the directory accepted ends the run of failures of the directory counter. Escalation of repeated locks (doubling, at most 24 h) runs per counter |
 | lock expiry | lazily on the next check or by `Sweep` (daemon ticker, 1 s) → `unlock{source=expiry}`; a lock consumes the failure window, counting restarts after expiry |
-| manual unlock | `Unlock(target, key, source)` (API, console, CLI) → one `unlock{scope, source=api|panel}` per lock; removes every lock of the key and clears the windows and the delay. `UnlockScope` with a scope (and the profile for `app`) removes that one lock and the counter behind it; the other locks stay |
+| manual unlock | `Unlock(target, key, source)` (API, admin panel, CLI) → one `unlock{scope, source=api|panel}` per lock; removes every lock of the key and clears the windows and the delay. `UnlockScope` with a scope (and the profile for `app`) removes that one lock and the counter behind it; the other locks stay |
 | negative cache | `(profile, account, sha256(salt‖password))` after a failure whose reason cannot change with a retry (`invalid_password`, `unknown_account`, `disabled`, `locked_in_ad`, `expired`, `must_change`, `not_member`) for `negative_cache_ttl`; the pair is answered `invalidCredentials` without upstream (`bind_blocked{negative_cache}`); `upstream_error` is never cached |
 | token buckets | per IP: `ip.bind_rps`/`bind_burst`, `ip.search_rps`/`search_burst` → `busy` + `bind_blocked{rate_limited}` / `rate_limited` |
 | progressive delay | per source IP: `delay.base × 2^(n−1)` up to `delay.max` after each failure, reset on success |
 | constant-time failure | `constant_time_bind_fail`: every failed bind with a name of one form is answered at one moment, whatever the name is and why it was refused. The pause of the progressive delay is counted from the usual time of a refusal: the requests to the directory of its longest path (each as long as p95 of the last 128 checks of passwords or of the last 128 searches for names, the longer of the two, kept over a reload; the bind and the read of a health check until somebody signs in), the hashes of an own password, one check of the password of the technical login. The answer comes no sooner than p95 of the last 256 successful binds. A refusal that took longer gets the whole pause after it |
-| refusals of the pages | the user page and the console answer every refused sign-in no sooner than the longest check they may make now takes: a hash, or the directory by its measured time (the transition period, the password of the directory with a code, passwords taken over from another server, the console in `proxy`), from the first sign-in after the start |
+| refusals of the pages | the user page and the admin panel answer every refused sign-in no sooner than the longest check they may make now takes: a hash, or the directory by its measured time (the transition period, the password of the directory with a code, passwords taken over from another server, the admin panel in `proxy`), from the first sign-in after the start |
 | `allow_cidrs` | service sources (an application server binding for its users): no limit keyed by the address — no IP lock (also manual or honeytoken), no `ip.*` token bucket, no progressive delay, no tarpit. Account locks, the negative cache, lockdown and every detector still apply: a brute force on one account through the application server locks that account (Stage 12b) |
 | lockdown | `SetLockdown(on, source)` → `lockdown{state, source}`; while on, only `lockdown.allow_cidrs` and `lockdown.allow_accounts` are served, everything else is refused without upstream (`bind_blocked{lockdown}`, searches `unwillingToPerform`); `lockdown.auto` enters it on a high-level `attack_start`; it stays on until switched off |
 | tarpit | sources marked by the detectors (`SetAttack`) wait `tarpit.delay` before every answer while `tarpit.enabled`; at most `tarpit.max_conns` are held, further requests are refused at once; `tarpit{ip, conns}` |
@@ -195,7 +195,7 @@ file (atomic rename) and keeps a backup of the previous one.
   - the container and `aldapctl` are run with `sudo -u <account of the server>`, which writes the
     person to the system log of the host;
   - nobody works in a shell of the account of the server.
-- Day-to-day work belongs in the admin console: its administrators are named, sign in with 2FA, and
+- Day-to-day work belongs in the admin panel: its administrators are named, sign in with 2FA, and
   the log names them.
 - A call over TCP is named in the log by the name of its token. Each system gets its own token with
   the narrowest scope and `allow_cidrs` (docs/api.md).
@@ -213,7 +213,7 @@ findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e
 - **The hash queue** runs at most `vault.hash.max_parallel` computations at once; the calls of the API
   for web containers take at most half of them (at least one), so a flood of sign-ins on the pages
   leaves room for the binds of applications.
-- **Sign-ins of the panel and the user page** are limited by the core, not by the web containers: per
+- **Sign-ins of the admin panel and the user page** are limited by the core, not by the web containers: per
   address (IPv4 as itself, IPv6 by its `/64`; 20 different accounts with a failure in 5 minutes by
   default, each name counted once) and per account
   (name and account key; 3 failures in 10 minutes), with a 15-minute lock. Every check of a password,
@@ -223,14 +223,14 @@ findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e
   `vault.db` shows neither the names nor the addresses. Details: [`web-api.md`](web-api.md).
 - **Password links** give one answer to every wrong pair of name and code, and every refusal costs the
   same work, a write to the store, whether or not the name has a live link.
-- **Sessions** of the panel and the user page share one table of 10 000 in the core. One account holds
+- **Sessions** of the admin panel and the user page share one table of 10 000 in the core. One account holds
   at most 8 sessions of an app, and 8 more that wait for the second step of the sign-in; a new session
   ends the oldest.
 - **People see and end their own sessions** (SPEC §42.14; ASVS 5.0.0, 7.5.2): «Where you are signed in» on
-  the account page of the panel and of the user page. Ending another session needs a fresh 2FA code in
-  the panel, the password and a 2FA code on the user page. A session is named by random bytes, not by its
+  the account page of the admin panel and of the user page. Ending another session needs a fresh 2FA code in
+  the admin panel, the password and a 2FA code on the user page. A session is named by random bytes, not by its
   cookie; an unknown name and that of somebody else's session get one answer.
-- **A session of the panel is bound to its browser** (SPEC §33.7, Stage 34): to the address at sign-in
+- **A session of the admin panel is bound to its browser** (SPEC §33.7, Stage 34): to the address at sign-in
   (IPv6: its `/64`) and to an ECDSA P-256 key the page created and cannot export. The session lives
   only while the browser signs one-time challenges of the core with that key, at least every
   `[web.admin] session_proof`; each signature replaces the session cookie. A call from another
@@ -238,7 +238,7 @@ findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e
   `web_session_ended` of level `high` and a notification. The core checks everything; the web
   container passes the signature on. A cookie taken out of the browser thus stops working at the
   next signature at the latest. What this does not cover is in [`THREAT_MODEL.md`](THREAT_MODEL.md),
-  «3.9 Викрадено сесію консолі».
+  «3.9 Викрадено сесію адмінпанелі».
 - **The user page replaces its session cookie with every page** (SPEC §36.6, Stage 37). The previous
   cookie works for 30 seconds more and extends nothing; its use after that ends the session with
   `web_session_ended` of level `high` and a notification, so a copied cookie and the browser of the
@@ -255,37 +255,37 @@ findings of the audit and their tests are in [`AUDIT.md`](AUDIT.md), «Stage 25e
   says only that somebody with the password and the code sent this public key. The value `on` is refused
   until the protection exists. The key, its thumbprint and the kind of the browser are in no event and
   no log.
-- **Level 3 of the console opens with the permission of the server only** (SPEC §33.3, §33.4, Stage
-  34): the console asks with a request signed by the key of the browser, and the server
+- **Level 3 of the admin panel opens with the permission of the server only** (SPEC §33.3, §33.4, Stage
+  34): the admin panel asks with a request signed by the key of the browser, and the server
   administrator answers it with `aldapctl request approve <code>` on the IPC socket. No token, role
   or setting replaces this; the core takes the full code of 8 characters only and keeps requests and
   permissions in memory. The permission belongs to one session, lasts at most `[web.admin]
   permit_max` (1 h) and ends with the session, a change of address, a refused signature, `revoke`
-  and a restart. Without it the console does not show that secrets, files of secrets and trap
+  and a restart. Without it the admin panel does not show that secrets, files of secrets and trap
   accounts exist; with it a secret still shows only that it is set. Every step is `server_request`.
-- **The draft of the console keeps what was typed, not the right to apply it** (SPEC §33.6, §33.9,
+- **The draft of the admin panel keeps what was typed, not the right to apply it** (SPEC §33.6, §33.9,
   Stage 34). Saving needs a session of the role `admin` only; applying needs the permission of the
   server, a fresh 2FA code and the signature of the key of the browser over the digest of the
   draft, so a draft changed after the page was shown is refused. The keys of the start are never
-  set from the console.
+  set from the admin panel.
 - **A critical change is approved on the server** (SPEC §33.5, Stage 34). The keys that decide
   where the directory is and how it is reached, what an application gives and how a person signs
-  in, the channels of events and notifications, TLS, the permissions of the console and the keys
+  in, the channels of events and notifications, TLS, the permissions of the admin panel and the keys
   of the vault are one list in the code (`internal/config`, `criticalKeys`). A draft with such a
   key applies only by a request of the kind `change`: the browser signs the digest of the draft,
   the core keeps the exact difference (the value in force and the value after for every key), and
   `aldapctl request approve` on the IPC socket applies exactly it, once. A change of the draft
   makes the request invalid; neither the permission of the session nor a token replaces it. A
   secret appears in the difference as «set» or «replaced» only; a secret inside a value shows as
-  `***`, and `***` is never taken for a secret. The digest the console sees without the
+  `***`, and `***` is never taken for a secret. The digest the admin panel sees without the
   permission is made with a random salt kept in the core, so it reveals no value.
-  The value of a secret typed into a draft never comes back: not to the console, not to
+  The value of a secret typed into a draft never comes back: not to the admin panel, not to
   `aldapctl draft show`, not to an event. `console_read_only = true` switches off every value of
-  the console without deleting it, and `aldapctl console reset` on the IPC socket removes them.
-- **Files that leave the server through the console are of level 3** (SPEC §33.3, §33.8, Stage
+  the admin panel without deleting it, and `aldapctl console reset` on the IPC socket removes them.
+- **Files that leave the server through the admin panel are of level 3** (SPEC §33.3, §33.8, Stage
   34). A file of the recording of requests and the diagnostic bundle need the permission of the
   server and a fresh 2FA code. The core reads only a regular file of the recording, never a link,
-  and cuts it at its last whole line; the console picks a file by its number and never sends a
+  and cuts it at its last whole line; the admin panel picks a file by its number and never sends a
   path. The bundle is masked by the rules of `aldapctl bundle` (`internal/diag`). Before either is
   sent, every person it names gets an export entry of the log of actions with personal data; a
   replay is a view of the people it shows. Both come as an attachment under `Content-Security-Policy:

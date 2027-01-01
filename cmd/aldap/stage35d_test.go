@@ -128,7 +128,7 @@ func TestStage35d_WarningAndRestore(t *testing.T) {
 		t.Errorf("the last use in the copy: %v %+v, want %v", cp.LastAction, cp.AppUses, bound)
 	}
 	if cp.Role != config.RoleAdmin || cp.ConsolePasswordSet == nil {
-		t.Errorf("the role in the copy: %q, console password set %v", cp.Role, cp.ConsolePasswordSet)
+		t.Errorf("the role in the copy: %q, admin panel password set %v", cp.Role, cp.ConsolePasswordSet)
 	}
 
 	// The person: without 2FA, a refusal that says so; with a wrong code,

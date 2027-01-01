@@ -79,7 +79,7 @@ func TestMergeTOTP(t *testing.T) {
 		}
 		if tt.secret != nil {
 			if state, _ := f.v.CheckTOTP(tt.key, f.code(tt.secret)); state != CodeGood {
-				t.Fatalf("%s: the console secret does not work", tt.key)
+				t.Fatalf("%s: the admin panel secret does not work", tt.key)
 			}
 		}
 	}

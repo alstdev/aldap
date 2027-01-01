@@ -24,7 +24,7 @@ func TestProxy_Texts(t *testing.T) {
 			[]string{"People with accounts in the directory of the", "Only the people of the applications that need a 2FA code are counted", "the 2FA secret, the links for connecting 2FA and the sign-in counters", "Passwords of people are not kept"},
 			[]string{"own password", "password history", "app password"}},
 		{LangUK, []string{"Пароль не зберігається: під час кожного входу його перевіряє каталог організації", "чи підключено застосунок-автентифікатор", "потім видаляється застосунок-автентифікатор"},
-			[]string{"Враховано лише людей застосунків, що вимагають код 2FA", "секрет 2FA, посилання для підключення 2FA й лічильники входів", "Паролі людей не зберігаються"},
+			[]string{"Враховано лише людей застосунків, що вимагають 2FA-код", "секрет 2FA, посилання для підключення 2FA й лічильники входів", "Паролі людей не зберігаються"},
 			[]string{"історія паролів", "Argon2"}},
 	} {
 		doc, err := render(c.lang, in, Texts{})

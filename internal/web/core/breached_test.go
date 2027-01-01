@@ -119,7 +119,7 @@ func TestClient_BreachedRefusals(t *testing.T) {
 		{http.StatusForbidden, `{"error":"[web.admin] console_read_only = true","code":"not_allowed"}`, ErrNotAllowed},
 		{http.StatusForbidden, `{"error":"forbidden","code":"forbidden"}`, ErrForbidden},
 		{http.StatusConflict, `{"error":"own passwords needed","code":"not_vault"}`, ErrConflict},
-		{http.StatusServiceUnavailable, `{"error":"the panel is not available","code":"unavailable"}`, ErrUnavailable},
+		{http.StatusServiceUnavailable, `{"error":"the admin panel is not available","code":"unavailable"}`, ErrUnavailable},
 	} {
 		_, c := serve(t, func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(tc.status)

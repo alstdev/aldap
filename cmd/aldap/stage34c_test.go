@@ -161,7 +161,7 @@ func TestStage34c_Draft(t *testing.T) {
 	// The IPC socket lists the value of the console.
 	var values []api.ConsoleValue
 	status, raw = ipcCall(t, sock, http.MethodGet, "/v1/console/values", nil, &values)
-	want(t, "values of the console", status, raw, http.StatusOK, "")
+	want(t, "values of the admin panel", status, raw, http.StatusOK, "")
 	if len(values) != 1 || values[0].Key != "server.shutdown_timeout" || values[0].By != tRescueUser || !values[0].Applies {
 		t.Fatalf("values: %s", raw)
 	}
@@ -379,7 +379,7 @@ func TestStage34c_ReadOnly(t *testing.T) {
 		return strings.Replace(s, "[web.admin]\n", "[web.admin]\nconsole_read_only = true\n", 1)
 	})
 	if k := p.configKey(t, em, "server.shutdown_timeout"); k.Origin == config.OriginConsole {
-		t.Fatalf("a value of the console applies with console_read_only: %+v", k)
+		t.Fatalf("a value of the admin panel applies with console_read_only: %+v", k)
 	}
 	var values []api.ConsoleValue
 	status, raw = ipcCall(t, sock, http.MethodGet, "/v1/console/values", nil, &values)

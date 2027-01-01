@@ -175,7 +175,7 @@ func TestSchema_SessionsEndedByUser(t *testing.T) {
 		ok                        bool
 	}{
 		{"ended", "low", "ended_by_user", `{"app":"portal","kind":"user","count":2}`, true},
-		{"ended in the console", "low", "ended_by_user", `{"app":"admin","kind":"emergency","count":1}`, true},
+		{"ended in the admin panel", "low", "ended_by_user", `{"app":"admin","kind":"emergency","count":1}`, true},
 		{"other reason", "high", "old_cookie", `{"app":"portal","kind":"user"}`, true},
 		{"no count", "low", "ended_by_user", `{"app":"portal","kind":"user"}`, false},
 		{"nothing ended", "low", "ended_by_user", `{"app":"portal","kind":"user","count":0}`, false},

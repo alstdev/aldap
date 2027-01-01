@@ -68,7 +68,7 @@ func trapSetup(t *testing.T, mode string) (*levelRun, map[string]string) {
 	waitFor(t, func() bool {
 		return len(l.events(events.Honeytoken, nil)) > 0 && len(l.events(events.ConfigChanged, nil)) > 0
 	})
-	return l, map[string]string{trap: "trap account of the file", trap2: "trap account of the console", `"` + events.Honeytoken + `"`: "sign of a trap",
+	return l, map[string]string{trap: "trap account of the file", trap2: "trap account of the admin panel", `"` + events.Honeytoken + `"`: "sign of a trap",
 		"203.0.113.77": "trusted proxy", "198.51.100.77": "address without limits", "without-limits": "account without limits",
 		"path-of-recording": "path of the recording", l.r.caDir: "path of the CA", filepath.Dir(l.r.path): "path of the configuration"}
 }
@@ -126,8 +126,8 @@ func TestAudit38_StandaloneViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	hidden := map[string]string{"ldap://127.0.0.1": "address of the source server", "DC=test,DC=aldap": "base DN of the source", "capture_until": "end of keeping passwords",
-		`"moved"`: "mark of a moved user", "(objectClass=": "filter of the source", "CN=svc-aldap": "reader of the source", "console_password": "state of the console password",
-		"panel_role": "role in the console", `"data"`: "raw data of an event", "listen": "address of an application", tClientDN: "technical login"}
+		`"moved"`: "mark of a moved user", "(objectClass=": "filter of the source", "CN=svc-aldap": "reader of the source", "console_password": "state of the admin panel password",
+		"panel_role": "role in the admin panel", `"data"`: "raw data of an event", "listen": "address of an application", tClientDN: "technical login"}
 	names := strings.NewReplacer("{account}", "eve", "{profile}", "app", "{name}", "payAccount", "dir/users/{id}", "dir/users/"+ids["eve"], "dir/groups/{id}", "dir/groups/"+ids["admins"])
 	for who, role := range map[string]string{"vera": config.RoleViewer, "oleg": config.RoleOperator} {
 		l := p.signedIn(t, who, role)

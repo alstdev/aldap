@@ -167,6 +167,6 @@ func TestRequests_Answers(t *testing.T) {
 	// Without the console nothing answers.
 	e.s.o.Requests = nil
 	if w := e.ipcSend("GET", "/v1/requests", ""); w.Code != http.StatusNotFound {
-		t.Errorf("without the console: %d", w.Code)
+		t.Errorf("without the admin panel: %d", w.Code)
 	}
 }

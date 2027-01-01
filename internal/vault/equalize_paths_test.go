@@ -33,7 +33,7 @@ func TestEqualize_ConsolePassword_RaisedCosts(t *testing.T) {
 		t.Fatalf("sign-in: %v %v", out, err)
 	}
 	if got := w.take(); len(got) != 0 {
-		t.Fatalf("a correct console password waited: %v", got)
+		t.Fatalf("a correct admin panel password waited: %v", got)
 	}
 }
 
@@ -49,7 +49,7 @@ func TestLearnCosts_ConsoleHashes(t *testing.T) {
 	withCosts(t, f, floorCosts) // the administrator lowers the costs
 	f.v.learnCosts()
 	if got := f.v.h.placeholder(); got != raisedCosts {
-		t.Fatalf("placeholder %+v, want the costs of the console hash %+v", got, raisedCosts)
+		t.Fatalf("placeholder %+v, want the costs of the admin panel hash %+v", got, raisedCosts)
 	}
 	if err := f.v.DeleteConsolePassword(alice.Key); err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestLearnCosts_ConsoleHashes(t *testing.T) {
 	f.clk.add(rescanEvery)
 	f.v.learnCosts()
 	if got := f.v.h.placeholder(); got != floorCosts {
-		t.Fatalf("placeholder %+v after the console password was removed, want %+v", got, floorCosts)
+		t.Fatalf("placeholder %+v after the admin panel password was removed, want %+v", got, floorCosts)
 	}
 }
 

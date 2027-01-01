@@ -53,7 +53,7 @@ func TestStage36e_Page(t *testing.T) {
 	p := &pageRun{panelRun: startPanelProfile(t, "proxy", pageGroups+consoleEdit, pageClient(t)+"base_url = \"https://portal.example.org\"\n"+dataTerms, codeApp)}
 	sess := p.rescue(t)
 	if !sess.Privacy {
-		t.Fatal("the session of the console does not offer the section")
+		t.Fatal("the session of the admin panel does not offer the section")
 	}
 	var st api.PrivacyNotice
 	status, raw := p.do(t, http.MethodGet, "privacy/notice", sess, nil, &st)

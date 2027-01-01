@@ -232,7 +232,7 @@ func TestLink_Lifetime(t *testing.T) {
 		t.Fatalf("password links after the sweep: %+v", all)
 	}
 	if all, _ := f.v.Links(PurposeConsole); len(all) != 1 || all[bob.Key].Purpose != PurposeConsole {
-		t.Fatalf("console links after the sweep: %+v", all)
+		t.Fatalf("admin panel links after the sweep: %+v", all)
 	}
 
 	// The lifetime follows the configuration in force.
@@ -418,10 +418,10 @@ func TestLink_Purpose(t *testing.T) {
 		t.Fatal("a used link is kept")
 	}
 	if _, ok, _ := f.v.LinkOf(alice.Key, PurposePassword); !ok {
-		t.Fatal("the console link removed the password link")
+		t.Fatal("the admin panel link removed the password link")
 	}
 	if err := f.v.SetPasswordByLink(ctx, &alice, pw.Code, []byte(goodPW)); err != nil {
-		t.Fatalf("password link beside a console link: %v", err)
+		t.Fatalf("password link beside an admin panel link: %v", err)
 	}
 
 	l, err = f.v.CreateLink(bob, PurposePassword, "admin")

@@ -102,7 +102,7 @@ func TestStage33_ConsoleAppsCore(t *testing.T) {
 	}
 	mode := "per_profile"
 	status, body = ipcCall(t, core, http.MethodPatch, "/v1/profiles/helpdesk", api.AppPatch{Password: &mode}, nil)
-	want(t, "passwords of an application of the console", status, body, http.StatusBadRequest, "bad_request")
+	want(t, "passwords of an application of the admin panel", status, body, http.StatusBadRequest, "bad_request")
 
 	// A reissue stops the old password at once.
 	var again api.AppPassword
@@ -280,7 +280,7 @@ func TestStage33_AdminLinkIPC(t *testing.T) {
 		return status
 	}
 	if s := check(); s != http.StatusOK {
-		t.Fatalf("the link on the link page of the console: %d", s)
+		t.Fatalf("the link on the link page of the admin panel: %d", s)
 	}
 	waitFor(t, func() bool {
 		return len(p.events(events.PasswordLinkCreated, func(r events.Record) bool { return r.Data["by"] == "ipc" })) == 1

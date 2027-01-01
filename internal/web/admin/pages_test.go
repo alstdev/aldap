@@ -795,7 +795,7 @@ func TestApps_States(t *testing.T) {
 		`<input type="hidden" name="app" value="chat"><button class="btn-plain btn-small" type="submit" aria-label="Update the directory copy now: chat">Update now</button></form></td><td>9 Jan 2027</td><td>Allowed</td></tr>`,
 		`<td>File</td><td>6637</td><td class="right">212</td><td>Answers kept for a while</td><td>Ended</td><td>Allowed</td>`,
 		`<td>File</td><td>6638</td><td class="right">—</td><td>Not kept</td><td>—</td><td>Read only</td>`,
-		`<a href="/apps" aria-current="page">Applications</a>`, `<a href="/apps/logins">Technical accounts</a>`,
+		`<a href="/apps" aria-current="page">Applications</a>`, `<a href="/apps/logins">Technical logins</a>`,
 	} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("the page lacks %s", want)
@@ -878,7 +878,7 @@ func TestAdmins_States(t *testing.T) {
 	})
 	r = e.get(pathAdmins)
 	for _, want := range []string{
-		`<th scope="col">Console password</th>`, `<h2 id="vw-h">Viewers · 2</h2>`,
+		`<th scope="col">Admin panel password</th>`, `<h2 id="vw-h">Viewers · 2</h2>`,
 		`<span class="cell-name mono">j.smith</span></td><td>Set</td><td>Connected</td><td><time datetime="` + today.UTC().Format(time.RFC3339) + `">today, ` + today.Local().Format("15:04") + `</time></td>`,
 		`<span class="cell-name mono">o.koval</span></td><td>Not set</td><td>Connected on the user page only</td><td><time datetime="` + before.UTC().Format(time.RFC3339) + `">20 Nov</time></td>`,
 		`<span class="cell-name mono">m.bondar</span></td><td>Link created, valid until 11:00</td><td>Not connected</td><td>Never</td>`,

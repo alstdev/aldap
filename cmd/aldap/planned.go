@@ -152,7 +152,7 @@ func (v *vaultState) runPass(ctx context.Context, p *privacy.Service, h *planned
 		}
 	}
 	if res.Held > 0 {
-		log.Warn("planned deletion held: an administrator confirms it in the console", "accounts", res.Held)
+		log.Warn("planned deletion held: an administrator confirms it in the admin panel", "accounts", res.Held)
 	}
 	if deleted {
 		v.compact()

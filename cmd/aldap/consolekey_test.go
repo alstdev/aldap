@@ -184,7 +184,7 @@ func TestStage34a_SessionOfTheConsole(t *testing.T) {
 	// Without the key, and with a key that is no P-256 point.
 	for name, key := range map[string][]string{"no key": nil, "not a key": {"BGFub3RoZXIta2V5"}} {
 		a := p.must(name, signIn(key), http.StatusBadRequest)
-		if !strings.Contains(a.body, "This browser cannot sign in to the console securely") || p.cookies["__Host-aldap-admin-session"] != "" {
+		if !strings.Contains(a.body, "This browser cannot sign in to the admin panel securely") || p.cookies["__Host-aldap-admin-session"] != "" {
 			t.Fatalf("%s:\n%s", name, a.body)
 		}
 	}

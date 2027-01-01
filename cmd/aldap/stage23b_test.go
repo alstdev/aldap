@@ -376,10 +376,10 @@ func TestStage23b_DirectoryAdmins_Proxy(t *testing.T) {
 	status, body = step("check", webapi.LinkRequest{Username: "alice.adams", Link: link.Code})
 	want(t, "check", status, body, http.StatusOK, "")
 	if !strings.Contains(body, `"password":false`) {
-		t.Fatalf("a link in proxy asks for a console password: %s", body)
+		t.Fatalf("a link in proxy asks for an admin panel password: %s", body)
 	}
 	status, body = step("password", webapi.LinkRequest{Username: "alice.adams", Link: link.Code, Password: consolePass("alice.adams")})
-	want(t, "a console password in proxy", status, body, http.StatusConflict, "link_step")
+	want(t, "an admin panel password in proxy", status, body, http.StatusConflict, "link_step")
 	status, body = step("app/confirm", webapi.LinkRequest{Username: "alice.adams", Link: link.Code, Code: "123456"})
 	want(t, "confirmation before the app step", status, body, http.StatusConflict, "link_step")
 	status, body = step("app/start", webapi.LinkRequest{Username: "alice.adams", Link: link.Code})
@@ -507,7 +507,7 @@ func TestStage23b_DirectoryAdmins_Vault(t *testing.T) {
 	}
 	p.secrets["dan.davis"] = userSec
 	status, _ := p.signIn(t, "dan.davis", danOwn)
-	p.refused(t, "the 2FA of a user at the panel", "dan.davis", status, webapi.ReasonNotEnrolled)
+	p.refused(t, "the 2FA of a user at the admin panel", "dan.davis", status, webapi.ReasonNotEnrolled)
 	// A link for a password does not connect the 2FA of the panel, and a
 	// link for the 2FA of the panel sets no password.
 	ul, err := p.ctl.UserLinkAs(ctx, "dan.davis", "test", config.RoleAdmin)
@@ -515,14 +515,14 @@ func TestStage23b_DirectoryAdmins_Vault(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, raw := p.call(t, http.MethodPost, "/v1/web/admin/link/check", webCall{body: webapi.LinkRequest{Username: "dan.davis", Link: ul.Code}})
-	want(t, "a password link at the console", status, string(raw), http.StatusForbidden, "invalid_link")
+	want(t, "a password link at the admin panel", status, string(raw), http.StatusForbidden, "invalid_link")
 	al, err := p.ctl.AdminLink(ctx, "hank.hill", "test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	hank := p.r.ownAccount(t, "hank.hill")
 	if err := pw.SetPasswordByLink(ctx, &hank, al.Code, []byte(bobOwn)); err == nil {
-		t.Fatal("a link for the 2FA of the panel set a password")
+		t.Fatal("a link for the 2FA of the admin panel set a password")
 	}
 	delete(p.secrets, "dan.davis")
 
@@ -530,10 +530,10 @@ func TestStage23b_DirectoryAdmins_Vault(t *testing.T) {
 	status, _ = p.signIn(t, "alice.adams", "alice.adams-pass")
 	p.refused(t, "the password of the directory in vault mode", "alice.adams", status, webapi.ReasonInvalid)
 	status, _ = p.signIn(t, "alice.adams", aliceOwn)
-	p.refused(t, "the own password at the console", "alice.adams", status, webapi.ReasonInvalid)
+	p.refused(t, "the own password at the admin panel", "alice.adams", status, webapi.ReasonInvalid)
 	status, alice := p.signIn(t, "alice.adams", consolePass("alice.adams"))
 	if status != http.StatusOK || alice.Role != config.RoleAdmin || alice.Kind != webapi.KindDirectory {
-		t.Fatalf("sign-in with the console password: %d %+v", status, alice.SessionInfo)
+		t.Fatalf("sign-in with the admin panel password: %d %+v", status, alice.SessionInfo)
 	}
 	// The app a console link connects replaces the one the user
 	// connected: its codes no longer work.
@@ -568,7 +568,7 @@ func TestStage23b_DirectoryAdmins_Vault(t *testing.T) {
 	}
 	p.secrets["frank.foster"] = frankSec
 	status, _ = p.signIn(t, "frank.foster", "frank.foster-pass")
-	p.refused(t, "no console password", "frank.foster", status, webapi.ReasonNoConsolePassword)
+	p.refused(t, "no admin panel password", "frank.foster", status, webapi.ReasonNoConsolePassword)
 
 	// Without the directory: the selection and the passwords are here.
 	p.r.dc.Stop()
@@ -965,7 +965,7 @@ func TestStage23b_PanelCalls(t *testing.T) {
 	for _, body := range seen {
 		for _, s := range secrets {
 			if strings.Contains(body, s) {
-				t.Fatalf("an answer of the panel carries a secret:\n%s", body)
+				t.Fatalf("an answer of the admin panel carries a secret:\n%s", body)
 			}
 		}
 	}
@@ -1113,9 +1113,9 @@ func TestStage23b_Panel_NoStore(t *testing.T) {
 	// A console link needs the store too: the answer is that of a wrong
 	// link.
 	status, raw := r.call(t, http.MethodPost, "/v1/web/admin/link/check", webCall{body: webapi.LinkRequest{Username: "alice.adams", Link: "0000-0000-0000"}})
-	want(t, "console link without a store", status, string(raw), http.StatusForbidden, "invalid_link")
+	want(t, "admin panel link without a store", status, string(raw), http.StatusForbidden, "invalid_link")
 	if opened != 0 {
-		t.Errorf("the panel opened the store %d times in proxy mode without [store]", opened)
+		t.Errorf("the admin panel opened the store %d times in proxy mode without [store]", opened)
 	}
 	b.noWebSecrets(t, l.Session, l.CSRF)
 }

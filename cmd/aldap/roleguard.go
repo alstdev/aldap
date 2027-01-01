@@ -27,7 +27,7 @@ func (d *daemon) adminOnly(a *dirstate.Account, role, does string) error {
 		return err
 	}
 	if held != "" {
-		return fmt.Errorf("%w: account %q has a role in the console; only an administrator with the role admin %s", api.ErrAdminOnly, a.Name(), does)
+		return fmt.Errorf("%w: account %q has a role in the admin panel; only an administrator with the role admin %s", api.ErrAdminOnly, a.Name(), does)
 	}
 	return nil
 }
@@ -42,7 +42,7 @@ func (d *daemon) adminOnlyKey(key, name, role, does string) error {
 		return err
 	}
 	if roles[key] != "" {
-		return fmt.Errorf("%w: account %q has a role in the console; only an administrator with the role admin %s", api.ErrAdminOnly, name, does)
+		return fmt.Errorf("%w: account %q has a role in the admin panel; only an administrator with the role admin %s", api.ErrAdminOnly, name, does)
 	}
 	return nil
 }
@@ -81,7 +81,7 @@ func (c *controller) LockAllowed(key, role string) error {
 	}
 	for i := range admins {
 		if a := &admins[i].Account; slices.Contains(accountNames(a), ratelimit.AccountKey(key)) {
-			return fmt.Errorf("%w: account %q has a role in the console; only an administrator with the role admin locks it", api.ErrAdminOnly, a.Name())
+			return fmt.Errorf("%w: account %q has a role in the admin panel; only an administrator with the role admin locks it", api.ErrAdminOnly, a.Name())
 		}
 	}
 	return nil

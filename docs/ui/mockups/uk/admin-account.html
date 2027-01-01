@@ -59,25 +59,25 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 </nav>
 <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 24px">
 <div style="display: flex; flex-direction: column; gap: 4px">
-<h1 style="margin: 0; font-size: 28px; line-height: 1.2">Ваш вхід у консоль</h1>
+<h1 style="margin: 0; font-size: 28px; line-height: 1.2">Ваш вхід в адмінпанель</h1>
 <span style="color: var(--muted)">j.smith · Адміністратор</span>
 </div>
 <section aria-labelledby="pw-h" style="padding: 16px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px">
-<h2 id="pw-h" style="margin: 0; font-size: 16px">Пароль консолі</h2>
+<h2 id="pw-h" style="margin: 0; font-size: 16px">Пароль адмінпанелі</h2>
 <span style="font-size: 15px; color: var(--muted)">Змінено 30 днів тому</span>
 <div style="align-self: stretch; max-width: 440px; display: flex; flex-direction: column; gap: 16px">
 <div style="display: flex; flex-direction: column; align-items: stretch; gap: 6px">
-<label for="cur" style="font-weight: 600">Чинний пароль консолі</label>
+<label for="cur" style="font-weight: 600">Чинний пароль адмінпанелі</label>
 <input id="cur" name="cur" type="password" autocomplete="current-password" style="box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
 </div>
 <div style="display: flex; flex-direction: column; align-items: stretch; gap: 6px">
-<label for="c" style="font-weight: 600">Код 2FA</label>
+<label for="c" style="font-weight: 600">2FA-код</label>
 <span id="c-hint" style="font-size: 14px; color: var(--muted)">6 цифр із застосунку-автентифікатора</span>
 <input id="c" name="c" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="box-sizing: border-box; width: 160px; min-height: 48px; padding: 0 12px; font: 20px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: 0.3em; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
 </div>
 <div style="display: flex; flex-direction: column; align-items: stretch; gap: 6px">
-<label for="n" style="font-weight: 600">Новий пароль консолі</label>
-<span id="n-hint" style="font-size: 14px; color: var(--muted)">Не менше 16 знаків; не збігається з паролем Insigno і з попередніми паролями консолі</span>
+<label for="n" style="font-weight: 600">Новий пароль адмінпанелі</label>
+<span id="n-hint" style="font-size: 14px; color: var(--muted)">Не менше 16 знаків; не збігається з паролем Insigno і з попередніми паролями адмінпанелі</span>
 <input id="n" name="n" type="password" autocomplete="new-password" style="box-sizing: border-box; width: 100%; min-height: 48px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
 </div>
 <div style="display: flex; flex-direction: column; align-items: stretch; gap: 6px">
@@ -92,7 +92,7 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 </section>
 <section aria-labelledby="au-h" style="padding: 16px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px">
 <h2 id="au-h" style="margin: 0; font-size: 16px">Застосунок-автентифікатор</h2>
-<span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--ok-bg); color: var(--ok)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>Підключено за посиланням від адміністратора</span><span>Той самий застосунок дає коди для сторінки користувача і застосунків. Щоб перейти на інший телефон, попросіть в адміністратора нове посилання.</span>
+<span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--ok-bg); color: var(--ok)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>Підключено за посиланням від адміністратора</span><span>Той самий застосунок дає 2FA-коди для сторінки користувача і застосунків. Щоб перейти на інший телефон, попросіть в адміністратора нове посилання.</span>
 </section>
 </main>
 </div>

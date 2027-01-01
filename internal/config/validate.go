@@ -2456,7 +2456,7 @@ func warnUserFields(c *Config, rep *Report) {
 	}
 	for _, f := range c.Web.Admin.UserFields {
 		if !kept[strings.ToLower(f)] {
-			rep.warnf("web.admin.user_fields", "%s is not kept in any directory copy (attrs.allow of a profile with cache.mode = replica): the console does not show it", f)
+			rep.warnf("web.admin.user_fields", "%s is not kept in any directory copy (attrs.allow of a profile with cache.mode = replica): the admin panel does not show it", f)
 		}
 	}
 }
@@ -2665,7 +2665,7 @@ func (v Validator) validateDirectoryCodes(c *Config, rep *Report) {
 	if !c.portalServed() {
 		rep.errorf("web.client", "a second_factor with auth = upstream needs a [[web.client]] with role = \"portal\": people connect 2FA on the user page")
 	}
-	rep.warnf("privacy", "Insigno keeps the 2FA of the people who connect it: before you ask them to, tell them how their data are processed and publish the notice in the admin console")
+	rep.warnf("privacy", "Insigno keeps the 2FA of the people who connect it: before you ask them to, tell them how their data are processed and publish the notice in the admin panel")
 }
 
 // portalServed reports a web container of the user page.

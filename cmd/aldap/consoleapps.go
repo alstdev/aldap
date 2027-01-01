@@ -131,14 +131,14 @@ func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, l
 	st.file, st.left = file, left
 	values, err := levelValues(file, v, log, left)
 	if err != nil {
-		log.Error("the values of the console cannot be read: the configuration file applies alone", "err", err)
-		st.invalid = "the values of the console cannot be read from the store"
+		log.Error("the values of the admin panel cannot be read: the configuration file applies alone", "err", err)
+		st.invalid = "the values of the admin panel cannot be read from the store"
 		return file, st
 	}
 	set, ok, err := consoleValues(v)
 	if err != nil {
-		log.Error("the values of the console cannot be read: the configuration file applies alone", "err", err)
-		st.invalid = "the values of the console cannot be read from the store"
+		log.Error("the values of the admin panel cannot be read: the configuration file applies alone", "err", err)
+		st.invalid = "the values of the admin panel cannot be read from the store"
 		return file, st
 	}
 	if !ok && len(values) == 0 {
@@ -154,11 +154,11 @@ func applyConsole(file *config.Config, v *vaultState, secrets secret.Resolver, l
 	if err != nil && merged != nil && refusesPlain(merged) && slices.ContainsFunc(slices.Collect(maps.Keys(values)), isPlainKey) {
 		// A sink or a channel of an older version without the permission of
 		// SPEC §42.9 leaves out these values alone, not the others with them.
-		log.Error("the values of the console for the sinks of events and the notification channels are left out: a connection to another host is not encrypted", "err", err)
+		log.Error("the values of the admin panel for the sinks of events and the notification channels are left out: a connection to another host is not encrypted", "err", err)
 		return applyConsole(file, v, secrets, log, append(slices.Clone(left), leftOut{kind: webapi.UnappliedPlaintext, keys: isPlainKey, why: err.Error()}))
 	}
 	if err != nil {
-		log.Error("the values of the console do not apply: together with the configuration file they fail the checks", "err", err)
+		log.Error("the values of the admin panel do not apply: together with the configuration file they fail the checks", "err", err)
 		st.invalid = err.Error()
 		return file, st
 	}
@@ -176,13 +176,13 @@ func heldBack(file *config.Config, v *vaultState, log *slog.Logger) (cfg *config
 	keys, apps, err := heldNames(file, v)
 	switch {
 	case err != nil:
-		log.Error("the names of the values of the console cannot be read", "err", err)
-		st.invalid = "the store is locked, and the names of the values of the console cannot be read"
+		log.Error("the names of the values of the admin panel cannot be read", "err", err)
+		st.invalid = "the store is locked, and the names of the values of the admin panel cannot be read"
 		st.waitsAPI = true
 	case len(keys)+len(apps) == 0:
 		return file, st
 	default:
-		st.invalid = "the store is locked: until it opens, the configuration file applies without the values the console holds for " + shortList(slices.Concat(keys, apps))
+		st.invalid = "the store is locked: until it opens, the configuration file applies without the values the admin panel holds for " + shortList(slices.Concat(keys, apps))
 		st.waitsAPI = slices.ContainsFunc(keys, apiStartKey)
 	}
 	st.waits = true
@@ -261,7 +261,7 @@ func levelValues(file *config.Config, v *vaultState, log *slog.Logger, left []le
 	out := make(map[string]string, len(stored))
 	for key, val := range stored {
 		if _, err := file.ConsoleKey(key); err != nil {
-			log.Warn("a value of the console does not apply", "key", key, "err", err)
+			log.Warn("a value of the admin panel does not apply", "key", key, "err", err)
 			continue
 		}
 		if !isLeft(left, key) {
@@ -279,7 +279,7 @@ func levelValues(file *config.Config, v *vaultState, log *slog.Logger, left []le
 func (d *daemon) under() (*config.Config, error) {
 	values, err := levelValues(d.fileConfig(), d.state.vault, slog.New(slog.DiscardHandler), d.console.left)
 	if err != nil {
-		return nil, fmt.Errorf("%w: the values of the console cannot be read: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
+		return nil, fmt.Errorf("%w: the values of the admin panel cannot be read: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
 	}
 	cfg, err := d.fileConfig().WithConsoleValues(values)
 	if err != nil {
@@ -401,7 +401,7 @@ func appEnv(cfg *config.Config) (appstore.Env, error) {
 	name := cfg.Web.Admin.UpstreamName(cfg)
 	u := cfg.Upstreams[name]
 	if u == nil {
-		return env, errors.New("the applications of the console need [web.admin] upstream: the configuration has several upstreams")
+		return env, errors.New("the applications of the admin panel need [web.admin] upstream: the configuration has several upstreams")
 	}
 	env.Upstream, env.Kind = name, u.Kind
 	if u.Kind == "ad" {
@@ -434,7 +434,7 @@ func (c *controller) Console() webapi.ConsoleInfo {
 	out := webapi.ConsoleInfo{Apps: file.ConsoleMayCreate(), Groups: editableGroups(file), ReadOnly: file.Web.Admin.ConsoleReadOnly}
 	items, err := c.unapplied(d)
 	if err != nil {
-		d.log.Warn("the values of the console that do not apply cannot be listed", "err", err)
+		d.log.Warn("the values of the admin panel that do not apply cannot be listed", "err", err)
 		return out
 	}
 	if len(items) == 0 {
@@ -770,7 +770,7 @@ func (c *controller) consoleChange(ctx context.Context, name, by, ip string, wri
 	}
 	if err := c.reloadAs(ctx, by, ip); err != nil {
 		if rerr := v.apps.Restore(snap); rerr != nil {
-			c.daemon().log.Error("a change of the console could not be undone", "profile", name, "err", rerr)
+			c.daemon().log.Error("a change of the admin panel could not be undone", "profile", name, "err", rerr)
 		}
 		return fmt.Errorf("%w: the change could not be applied: %v", api.ErrUnavailable, err) //nolint:errorlint // one sentinel, the cause as text
 	}
@@ -801,7 +801,7 @@ func (c *controller) CreateApp(ctx context.Context, req webapi.AppRequest, by, i
 		return webapi.AppPassword{}, err
 	}
 	if slices.ContainsFunc(set.apps, func(a appstore.App) bool { return a.Name == req.Name }) {
-		return webapi.AppPassword{}, fmt.Errorf("%w: %q is an application of the console", api.ErrExists, req.Name)
+		return webapi.AppPassword{}, fmt.Errorf("%w: %q is an application of the admin panel", api.ErrExists, req.Name)
 	}
 	a := appFromRequest(req.Name, req)
 	if err := checkApp(d, withApp(set, a), a, c.o.Secrets); err != nil {
@@ -837,7 +837,7 @@ func (c *controller) updateApp(ctx context.Context, name string, build func(cur 
 	}
 	i := slices.IndexFunc(set.apps, func(a appstore.App) bool { return a.Name == name })
 	if i < 0 {
-		return webapi.App{}, fmt.Errorf("application %q of the console: %w", name, api.ErrNotFound)
+		return webapi.App{}, fmt.Errorf("application %q of the admin panel: %w", name, api.ErrNotFound)
 	}
 	if !file.ConsoleMayCreate() {
 		return webapi.App{}, notAllowed(file, keyConsoleApps)
@@ -872,7 +872,7 @@ func (c *controller) DeleteApp(ctx context.Context, name, by, ip string) error {
 		return err
 	}
 	if !slices.ContainsFunc(set.apps, func(a appstore.App) bool { return a.Name == name }) {
-		return fmt.Errorf("application %q of the console: %w", name, api.ErrNotFound)
+		return fmt.Errorf("application %q of the admin panel: %w", name, api.ErrNotFound)
 	}
 	if !file.ConsoleMayCreate() {
 		return notAllowed(file, keyConsoleApps)
@@ -881,7 +881,7 @@ func (c *controller) DeleteApp(ctx context.Context, name, by, ip string) error {
 		return appstoreError(v.apps.Delete(name))
 	})
 	if err == nil {
-		d.log.Info("application of the console deleted", "profile", name, "by", by)
+		d.log.Info("application of the admin panel deleted", "profile", name, "by", by)
 	}
 	return err
 }
@@ -900,9 +900,9 @@ func (c *controller) ReissueApp(ctx context.Context, name, by, ip string) (webap
 	i := slices.IndexFunc(set.apps, func(a appstore.App) bool { return a.Name == name })
 	if i < 0 {
 		if file.Profiles[name] != nil {
-			return webapi.AppPassword{}, fmt.Errorf("%w: the technical password of %q is set in the configuration file; the console does not change it", api.ErrBadRequest, name)
+			return webapi.AppPassword{}, fmt.Errorf("%w: the technical password of %q is set in the configuration file; the admin panel does not change it", api.ErrBadRequest, name)
 		}
-		return webapi.AppPassword{}, fmt.Errorf("application %q of the console: %w", name, api.ErrNotFound)
+		return webapi.AppPassword{}, fmt.Errorf("application %q of the admin panel: %w", name, api.ErrNotFound)
 	}
 	if !file.ConsoleMayCreate() {
 		return webapi.AppPassword{}, notAllowed(file, keyConsoleApps)
@@ -1003,7 +1003,7 @@ func (c *controller) PatchApp(ctx context.Context, name string, req api.AppPatch
 	defer c.cfgMu.Unlock()
 	if c.daemon().fileConfig().Profiles[name] != nil {
 		if req.Listen != nil || req.Base != nil || req.Filter != nil || req.Attrs != nil || req.BindDN != nil {
-			return fmt.Errorf("%w: %q is an application of the configuration file: the console changes only its title, group, 2FA code and passwords; the rest is set in the file", api.ErrBadRequest, name)
+			return fmt.Errorf("%w: %q is an application of the configuration file: the admin panel changes only its title, group, 2FA code and passwords; the rest is set in the file", api.ErrBadRequest, name)
 		}
 		_, err := c.editApp(ctx, name, func(stored *appstore.Edit) webapi.EditRequest {
 			var out webapi.EditRequest
@@ -1027,10 +1027,10 @@ func (c *controller) PatchApp(ctx context.Context, name string, req api.AppPatch
 	}
 	_, err := c.updateApp(ctx, name, func(cur appstore.App) (webapi.AppRequest, error) {
 		if req.Password != nil || req.AppPassword != nil || req.AppPasswordMaxAgeS != nil || req.Reset {
-			return webapi.AppRequest{}, fmt.Errorf("%w: %q is an application of the console: passwords of applications and a return to the file apply to an application of the configuration file", api.ErrBadRequest, name)
+			return webapi.AppRequest{}, fmt.Errorf("%w: %q is an application of the admin panel: passwords of applications and a return to the file apply to an application of the configuration file", api.ErrBadRequest, name)
 		}
 		if req.InactiveAfter != nil || req.InactiveWarning != nil || req.InactiveRestore != nil {
-			return webapi.AppRequest{}, fmt.Errorf("%w: %q is an application of the console: it follows [vault.policy] app_inactive_after and inactive_warning; an own rule of the lock for inactivity applies to an application of the configuration file", api.ErrBadRequest, name)
+			return webapi.AppRequest{}, fmt.Errorf("%w: %q is an application of the admin panel: it follows [vault.policy] app_inactive_after and inactive_warning; an own rule of the lock for inactivity applies to an application of the configuration file", api.ErrBadRequest, name)
 		}
 		out := webapi.AppRequest{Title: cur.Title, Listen: cur.Listen, Base: cur.Base, Group: cur.Group, Filter: cur.Filter,
 			Attrs: cur.Attrs, SecondFactor: cur.SecondFactor, BindDN: cur.BindDN, DataLocation: cur.DataLocation, TransferBasis: cur.TransferBasis}
@@ -1071,7 +1071,7 @@ func editOf(p *config.Profile, req webapi.EditRequest) (appstore.Edit, error) {
 		g := strings.TrimSpace(*req.Group)
 		switch {
 		case !ok:
-			return e, &webapi.FieldError{Field: "group", Err: fmt.Errorf("%w: the filter of the configuration file names several groups or a group inside OR or NOT; the console does not change the group", api.ErrBadRequest)}
+			return e, &webapi.FieldError{Field: "group", Err: fmt.Errorf("%w: the filter of the configuration file names several groups or a group inside OR or NOT; the admin panel does not change the group", api.ErrBadRequest)}
 		case !strings.EqualFold(g, cur):
 			e.Group = &g
 		}
@@ -1350,7 +1350,7 @@ func (c *controller) applyWaiting() {
 			return // another reload applied them
 		}
 		if err := c.Reload(ctx); err != nil {
-			c.daemon().log.Error("the values of the console are not applied after the unlock", "err", err)
+			c.daemon().log.Error("the values of the admin panel are not applied after the unlock", "err", err)
 		}
 	}()
 }

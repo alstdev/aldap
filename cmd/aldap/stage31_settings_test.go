@@ -66,9 +66,9 @@ func TestStage31_SettingsCoreMatchesConsole(t *testing.T) {
 	status, body := ipcCall(t, sock, http.MethodGet, "/v1/settings", nil, &core)
 	want(t, "core settings", status, body, http.StatusOK, "")
 	status, body = p.do(t, http.MethodGet, "settings", em, nil, &console)
-	want(t, "console settings", status, body, http.StatusOK, "")
+	want(t, "admin panel settings", status, body, http.StatusOK, "")
 	if !reflect.DeepEqual(core, console) {
-		t.Fatalf("the core and the console read different settings:\ncore    %+v\nconsole %+v", core, console)
+		t.Fatalf("the core and the admin panel read different settings:\ncore    %+v\nconsole %+v", core, console)
 	}
 
 	minLen, ttl, tooShort, org := 30, int64(2*3600), int64(1), "Example Org"
@@ -99,7 +99,7 @@ func TestStage31_SettingsCoreMatchesConsole(t *testing.T) {
 	status, body = p.do(t, http.MethodGet, "settings", em, nil, &console)
 	want(t, "console after the core", status, body, http.StatusOK, "")
 	if !reflect.DeepEqual(core, console) {
-		t.Fatalf("the console does not see the change of the core:\ncore    %+v\nconsole %+v", core, console)
+		t.Fatalf("the admin panel does not see the change of the core:\ncore    %+v\nconsole %+v", core, console)
 	}
 	status, body = p.do(t, http.MethodPut, "settings", em, change, nil)
 	want(t, "console: the same values", status, body, http.StatusOK, "")
@@ -109,11 +109,11 @@ func TestStage31_SettingsCoreMatchesConsole(t *testing.T) {
 	waitFor(t, func() bool { return len(p.events(events.SettingsChanged, nil)) == 2 })
 	ev = p.events(events.SettingsChanged, nil)[1]
 	if fmt.Sprint(ev.Data["keys"]) != "[vault.policy.min_length vault.link.ttl web.portal.org_name]" || ev.Data["by"] != tRescueUser {
-		t.Fatalf("settings_changed of the console: %+v", ev)
+		t.Fatalf("settings_changed of the admin panel: %+v", ev)
 	}
 	var after webapi.Settings
 	status, body = ipcCall(t, sock, http.MethodGet, "/v1/settings", nil, &after)
-	want(t, "core after the console", status, body, http.StatusOK, "")
+	want(t, "core after the admin panel", status, body, http.StatusOK, "")
 	if after.Link.StoredS != nil || !after.Policy.Stored.Empty() || !after.Page.Stored.Empty() {
 		t.Fatalf("the core still has stored values: %s", body)
 	}

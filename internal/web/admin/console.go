@@ -60,7 +60,7 @@ func (h *Handler) console(r *http.Request, p *userPage, card *core.UserCard) {
 	}
 	list, err := h.core.AdminAdmins(r.Context(), p.who)
 	if err != nil {
-		h.log.Warn("console sign-in of the card not read", "err", err)
+		h.log.Warn("admin panel sign-in of the card not read", "err", err)
 		return
 	}
 	var a *core.Admin

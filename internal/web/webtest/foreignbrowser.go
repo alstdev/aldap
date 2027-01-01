@@ -226,6 +226,6 @@ func (f *Foreign) CheckForeign(t *testing.T, b *Browser, base, style, script, im
 	}
 	b.Open(site + "/planted")
 	if said := strings.Join(b.Said(), "\n"); !strings.Contains(said, "Unrecognized feature: 'bluetooth'") {
-		t.Errorf("the console does not report an unknown name: %q", said)
+		t.Errorf("the admin panel does not report an unknown name: %q", said)
 	}
 }

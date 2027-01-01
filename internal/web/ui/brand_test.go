@@ -104,7 +104,7 @@ func TestBrand_FollowsDocument(t *testing.T) {
 	for sel, row := range map[string]string{
 		".portal .card-name .logo": "| user page, both steps of sign-in: first line of the card | «Insigno» | 28 px | %s × %s px |",
 		".logo":                    "| user page, header of every other page | «Insigno» | 13.5 px | %s × %s px |",
-		".logo-console":            "| console: sign-in page and header after sign-in | two lines | 13 px | %s × %s px |",
+		".logo-console":            "| admin panel: sign-in page and header after sign-in | two lines | 13 px | %s × %s px |",
 		".mark":                    "| header of the user page after sign-in | full | %s px |",
 	} {
 		size := []any{css["|"+sel]["width"], css["|"+sel]["height"]}
@@ -147,7 +147,7 @@ func TestIcons_FollowDocument(t *testing.T) {
 	t.Parallel()
 	doc, blocks := brandDoc(t)
 	for set, tile := range iconColors {
-		where := map[string]string{IconsPortal: "tab icon of the user page", IconsConsole: "tab icon of the console"}[set]
+		where := map[string]string{IconsPortal: "tab icon of the user page", IconsConsole: "tab icon of the admin panel"}[set]
 		if row := "| " + where + " | simplified | see «Icons» | `" + tile + "` | `#ffffff` |"; !strings.Contains(doc, row) {
 			t.Errorf("the document does not say %s", row)
 		}

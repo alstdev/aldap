@@ -98,7 +98,7 @@ func TestWebClient_PrivacyContract(t *testing.T) {
 	who.Session, who.CSRF = login.Session, login.CSRF
 	got, err := ac.AdminNotice(ctx, who)
 	if err != nil || !reflect.DeepEqual(generic(t, got), generic(t, p.admin)) {
-		t.Fatalf("notice of the console differs: %v\n got %+v\nwant %+v", err, got, p.admin)
+		t.Fatalf("notice of the admin panel differs: %v\n got %+v\nwant %+v", err, got, p.admin)
 	}
 	texts := core.NoticeTexts{Intro: core.NoticeLang{EN: "Intro.", UK: "Вступ."}, Where: core.NoticeLang{UK: "В Україні."}}
 	if _, err := ac.AdminNoticeDraft(ctx, who, texts); err != nil {

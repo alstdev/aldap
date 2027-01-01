@@ -784,7 +784,7 @@ func (d *daemon) unappliedApps() []webapi.App {
 	}
 	apps, err := v.apps.Apps()
 	if err != nil {
-		d.log.Warn("the applications of the console cannot be read", "err", err)
+		d.log.Warn("the applications of the admin panel cannot be read", "err", err)
 		return nil
 	}
 	var out []webapi.App

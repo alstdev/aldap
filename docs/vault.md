@@ -38,8 +38,8 @@ checks:
 - the schema version is not newer than the binary knows (no downgrade); an older schema is
   migrated on open (schema 2 adds the administrator selection, schema 3 the buckets of Insigno
   passwords, schema 10 the marks of activity and the records of lost access, schema 11 the
-  applications of the console, schema 12 the passwords of applications, schema 13 the drafts and the
-  values of the admin console in the bucket `console_config`, schema 14 the lock for inactivity in
+  applications of the admin panel, schema 12 the passwords of applications, schema 13 the drafts and the
+  values of the admin panel in the bucket `console_config`, schema 14 the lock for inactivity in
   the bucket `inactivity`, schema 15 the sign-in history in the bucket `signin_history`, schema 16 the
   links for connecting 2FA in the bucket `totp_links`, schema 17 the trusted browsers in the bucket
   `browsers`, schema 18 the systems people connected to their accounts in the bucket `systems`, schema 19 the
@@ -120,18 +120,18 @@ At start the store stays locked until the second half arrives:
 - any other answer (refused, wrong certificate, an answer that does not open): no retry; the store
   stays locked until `aldapctl store unlock` (one more request).
 
-While the store is locked, the values the admin console set over the configuration file cannot be
+While the store is locked, the values the admin panel set over the configuration file cannot be
 read, only their names. The file then applies without them, with one exception: the API gives nobody
-more than the console may have left.
+more than the admin panel may have left.
 
-- When the console holds a value of `api.token`, the API accepts no token over the network.
+- When the admin panel holds a value of `api.token`, the API accepts no token over the network.
 - When it holds a value for the addresses or the protection of the API (`api.enabled`,
   `api.listen`, `api.metrics.listen`, `api.tls.*`, `api.client_auth`, `api.client_ca`), the API is not
   open on the network at all.
 
 `aldapctl` on the server works in both cases, `aldapctl store unlock` included. The event
-`config_reload` with `ok = false` and a notice in the console name what waits. Once the store opens,
-Insigno reads the configuration again by itself, and the API opens with the values of the console; no
+`config_reload` with `ok = false` and a notice in the admin panel name what waits. Once the store opens,
+Insigno reads the configuration again by itself, and the API opens with the values of the admin panel; no
 restart is needed.
 
 A Keyholder slot has a daily release limit: every start, every `store unlock` and every reload that
@@ -234,7 +234,7 @@ keep  = 14                     # 1–365
 - A copy named with a time after the clock of the server (more than a minute ahead) is left by a run
   with a wrong clock. It does not count: the schedule, `backup-now`, `keep` and the warning about late
   copies look at the others only, and it is not removed. `aldapctl store status`, `GET /v1/store`
-  (`ahead`), the log and the alarm of the console name it until the next copy after it is gone:
+  (`ahead`), the log and the alarm of the admin panel name it until the next copy after it is gone:
   check the clock, then delete the file.
 - Data of a deleted person stays in the copies for up to `keep` × `every` (14 days by default);
   the data processing notice and the register of processing name this term while copies are on.
@@ -294,7 +294,7 @@ renames or moves («Renamed entries»).
 | Block | `POST /v1/blocks {"account", "reason", "until"}` | `aldapctl user block <account> --reason TEXT [--for 24h]` |
 | Unblock | `DELETE /v1/blocks/{account}` | `aldapctl user unblock <account>` |
 
-An account with a role in the console is blocked and unblocked by the role `admin`, a token with the
+An account with a role in the admin panel is blocked and unblocked by the role `admin`, a token with the
 scope `admin` or `aldapctl` only, and so is the block an administrator set lifted (SPEC §43.11). A
 block set before version 0.102.0 counts as an administrator's.
 
@@ -373,12 +373,12 @@ table above; the register of processing names such profiles. The selection of ad
 follows `[web.admin] include_disabled` the same way, in every mode.
 
 The store keeps a mark of activity of each account (bucket `activity`): the first and the last
-action and the last sign-in to the console. A bind with the Insigno password, a sign-in and a change
-on the user page or in the console mark it; reads do not. The time of the last action is written
+action and the last sign-in to the admin panel. A bind with the Insigno password, a sign-in and a change
+on the user page or in the admin panel mark it; reads do not. The time of the last action is written
 at most once an hour.
 
 An account has traces of activity when the store keeps any record of it: an Insigno password, 2FA, a
-link or a console password, an Insigno block, a lock for inactivity, an acknowledgement of the
+link or an admin panel password, an Insigno block, a lock for inactivity, an acknowledgement of the
 notice, a mark of activity, a request about personal data, or an entry of the log of actions with
 personal data other than the automatic collection.
 
@@ -392,7 +392,7 @@ the records of an upstream move to new keys (`id_attribute`): then no absence is
 - An account with traces gets a record of lost access (bucket `access_lost`) with the
   applications or the role it lost. The core looks up its state in the directory at once and
   again once a day: disabled, past its end, or absent. Its binds are refused with `disabled` or
-  `expired`, or with `unknown_account` while the state is not known or the account is absent. The console lists it on «Users» and, when it lost a
+  `expired`, or with `unknown_account` while the state is not known or the account is absent. The admin panel lists it on «Users» and, when it lost a
   role, on «Administrators» («Lost access»).
 - An account that returns to a copy or to the selection loses the record. A record of a lost
   role alone leaves after `privacy.grace_days`; the planned deletion counts the lost access of
@@ -432,7 +432,7 @@ inactive_restore = "self"       # self (default) or admin
   `inactive_after = "off"` there. Profiles with `mode = honeypot` or `mock` have no rule.
 - Not counted and never locked: the technical logins of the applications (`client_bind`), the
   service account of an upstream (`bind_dn`, when a copy holds it) and the emergency
-  administrator (not an account of the directory; the console is not locked).
+  administrator (not an account of the directory; the admin panel is not locked).
 - The counting starts no earlier than the account got access: an account present when a limit is
   turned on counts from its last action, or from the change without one; an account that enters a
   selection later, or comes back to it, counts from then. A limit turned on or shortened locks
@@ -462,12 +462,12 @@ SPEC §34.3–§34.5.
 
 - **Warning.** For `inactive_warning` before the lock the account or its access to an application
   is in the state `inactive_soon`: the user page shows a banner and the date on the account screen;
-  the console lists it on «Users → Lock for inactivity», counts it on the tile of the overview and
+  the admin panel lists it on «Users → Lock for inactivity», counts it on the tile of the overview and
   shows it on the card. The value of an application (`profile.<name>.inactive_warning`: a duration,
   `"off"`, or empty for the general value) overrides the general one for that application. With
   `"off"` nobody is listed before the lock, and the lock comes at the next pass with its event only.
 - **List.** `GET /v1/inactivity` (scope `admin`, or `inactivity:read` with `allow_cidrs` for an
-  external notification system), `aldapctl inactivity`, the console list: the account, its
+  external notification system), `aldapctl inactivity`, the admin panel list: the account, its
   identifier in the directory, the kind (`account`, `app` with the profile), the state
   (`inactive_soon`, `inactive_locked`), the date and who gives the access to the application back.
   Without a filter, the coming locks within the warning period of each rule and the locks set;
@@ -481,21 +481,21 @@ SPEC §34.3–§34.5.
 
   | what | who |
   |---|---|
-  | the whole account | an operator or an administrator in the console (a fresh 2FA code), `aldapctl user restore-access`, `POST /v1/users/{account}/restore-access`; an account with a role in the console — only the role `admin` in the console |
+  | the whole account | an operator or an administrator in the admin panel (a fresh 2FA code), `aldapctl user restore-access`, `POST /v1/users/{account}/restore-access`; an account with a role in the admin panel — only the role `admin` in the admin panel |
   | access to an application, `inactive_restore = "self"` | the person on the user page with a code of a 2FA connected before the access was taken away (no password), and an operator or an administrator |
   | access to an application, `inactive_restore = "admin"` | an operator or an administrator only |
 
   The user page offers the return only to a person whose 2FA was connected before the access was
-  taken away (an account with a role in the console: connected with a link); otherwise it says to
+  taken away (an account with a role in the admin panel: connected with a link); otherwise it says to
   contact IT support. A wrong code counts as a failed attempt of the user page. Each return sends
   `account_inactive_restored{by,source}` or `app_access_restored{by,source}` (`source`: `panel`,
   `api`, `cli`, `portal`) and an entry of the log of actions with personal data.
-- **Console.** The keys `inactive_lock_after`, `app_inactive_after` and `inactive_warning` are in
-  the group `policy` of the Settings page (in days, `0` = off) while the console may change it.
+- **Admin panel.** The keys `inactive_lock_after`, `app_inactive_after` and `inactive_warning` are in
+  the group `policy` of the Settings page (in days, `0` = off) while the admin panel may change it.
   An application of the file with `console = "edit"` and `mode = "proxy"` has its own days without a
   sign-in, its warning (an empty field takes the general value, `0` turns it off) and who gives the
   access back on its change form; `aldapctl app set --inactive-after`, `--inactive-warning`,
-  `--inactive-restore` set the same. An application created in the console follows the general
+  `--inactive-restore` set the same. An application created in the admin panel follows the general
   rule. The users list has the filter «Locked for inactivity» while it counts someone; the people
   of an application show an access taken away, and its page links to the users list with that
   filter and the application while it counts someone.
@@ -512,7 +512,7 @@ SPEC §38.5.
 - With `[store]`, in every mode, the core keeps the events for `privacy.signin_history_days` days
   (default `365`, `1`–`365`): attacks, actions of administrators, changes of passwords, 2FA and
   settings, events of the server. The sign-in history is the part of them about sign-ins and their
-  refusals through LDAP, the user page and the admin console, the locks and their removal (`bind_ok`,
+  refusals through LDAP, the user page and the admin panel, the locks and their removal (`bind_ok`,
   `bind_fail`, `bind_blocked`, `web_login_ok`, `web_login_fail`, `web_blocked`, `lock`, `unlock`).
   Three kinds are not kept: `search` and `session_summary`, one for every request and every connection
   of an application, and `shadow_diff`, the lists of DNs of a comparison. The history reads the event bus
@@ -525,7 +525,7 @@ SPEC §38.5.
   `rate_limited`) are joined the same way, by the reason and where the lock acts as well. In one
   application, from one address and for one reason 100 names an hour have records of their own; the
   refusals of the others are one record without a name and with `data.others` = `true`. The sign-ins to
-  the user page and the console refused before the password or the code was looked at (`blocked`,
+  the user page and the admin panel refused before the password or the code was looked at (`blocked`,
   `no_session_key`, `service_refused`, `unavailable`, `no_access` and the like) are joined in the same
   way. Every wrong password, every other refusal, a lock and its removal are a record each. The records of the history
   have no sequence number (`seq` = `0`).
@@ -536,11 +536,11 @@ SPEC §38.5.
 
   | Class | Records an hour | Of one |
   |---|---|---|
-  | refusals before the password or the code is checked: LDAP, the user page, the console | 5000 | address: 1000 |
+  | refusals before the password or the code is checked: LDAP, the user page, the admin panel | 5000 | address: 1000 |
   | wrong passwords for names that no copy of a directory has | 10 000 | address: 2000 |
   | wrong passwords of the accounts there are | 20 000 | account: 200 |
   | locks and their removal | 5000 | — |
-  | locks of the web sign-in (`web_blocked`) | 5000 for the console and 5000 for the user page | — |
+  | locks of the web sign-in (`web_blocked`) | 5000 for the admin panel and 5000 for the user page | — |
   | successful sign-ins, joined | 100 000 | — |
   | any other kind that anyone who reaches an address of the server can cause (attacks, `rate_limited`, `op_denied`, `api_denied` and the like) | 1000 each | — |
   | any other kind that names who acted (actions of administrators, changes of the directory) | 20 000 each | person and action: 5000 |
@@ -559,14 +559,14 @@ SPEC §38.5.
   too.
 - While the store is locked the records wait in memory (at most 10 000; the rest are lost: the event
   `log_records_lost`) and a selection answers from the buffer.
-- **After a restart** the page of events of the console, `aldapctl events` and `GET /v1/events` without
+- **After a restart** the page of events of the admin panel, `aldapctl events` and `GET /v1/events` without
   `after` show the same events as before it.
 - **Selection.** `GET /v1/events` with `account`, `address` (an IP address or a network),
   `app` (the profile), `result` (`ok`, `fail`, `blocked`, `lock`, `unlock`), `since` and `until`
   (RFC 3339, or a duration back from now: `30m`, `24h`, `7d`), with `types` and `limit`;
   `aldapctl events` with the same flags (`docs/api.md`, `docs/aldapctl.md`). The answer holds the
   newest `limit` records, oldest first; the header `ALDAP-Events-Source` says `history` or
-  `buffer` (no history kept). A sign-in to the user page or the console has no application: it is
+  `buffer` (no history kept). A sign-in to the user page or the admin panel has no application: it is
   found by the person, the address, the result or `types`.
 - **Whose a record is.** A sign-in of an account of the copies of the directory carries the key of
   the account, so its records stay with the person when the login changes or is given to somebody
@@ -601,7 +601,7 @@ docs/upstream.md):
 - binds of people by any form of the name, Insigno passwords included, and searches answer
   `unavailable` with `bind_fail{reason = service_refused}`; nothing is counted against the account
   or the address;
-- the user page refuses every sign-in, and the console lets in the emergency administrator only;
+- the user page refuses every sign-in, and the admin panel lets in the emergency administrator only;
 - a refusal of the credentials (`52e`, `525`, `532`, `533`, `701`, `773`, `775`) also stops every
   bind of the service account, so the directory does not lock it: binds start again after a reload
   (a changed secret or configuration) or a new check; other refusals clear with the first bind that
@@ -611,7 +611,7 @@ A directory that cannot be reached (DNS, connection, timeout, TLS) is not a refu
 people signing in as described above.
 
 `[directory] on_service_refusal = "use_copy"` keeps every profile with `auth = "local"`, the user
-page and the console working from the copy during a refusal, as if the directory could not be
+page and the admin panel working from the copy during a refusal, as if the directory could not be
 reached: Insigno passwords sign in, an account without one does not. `profile.<name>.on_service_refusal`
 (`stop` or `use_copy`) overrides it for one application in both directions. `use_copy` is valid
 only in `server.mode = "vault"` and in profiles with `auth = "local"`; `aldap check` warns while it
@@ -652,7 +652,7 @@ moved later are not counted.
 ## Record keys
 
 The records of an account in the store (Insigno password with its history, 2FA, password link, Insigno
-block, lock for inactivity, browsers and systems, personal data actions and requests, console draft)
+block, lock for inactivity, browsers and systems, personal data actions and requests, admin panel draft)
 are kept under a key of the account, never under its name:
 
 | Directory | Key |
@@ -672,7 +672,7 @@ its binds of an `auth = "local"` profile are refused, and the overview counts su
 Setting, changing or removing `id_attribute` moves the records:
 
 1. After the change (a restart or a reload), the binds of the `auth = "local"` profiles of that
-   upstream, the user page and the sign-in of its panel administrators answer `unavailable`
+   upstream, the user page and the sign-in of its admin panel administrators answer `unavailable`
    (`bind_fail` reason `keys_moving`) until the move is done. The emergency administrator signs in
    as usual.
 2. The move waits for the first complete sync of every copy of that upstream with the new
@@ -707,7 +707,7 @@ the directory itself; when it does not answer, the move is tried again after a m
 
 A record key belongs to one person. When somebody of one generic directory has the same value of
 `id_attribute`, or the same DN, as somebody of another one, Insigno cannot tell the two apart and keeps
-no records for either: sign-in with an Insigno password, 2FA, the user page and a role in the panel are
+no records for either: sign-in with an Insigno password, 2FA, the user page and a role in the admin panel are
 refused to both. An Insigno block under that key holds for both. The alert «Account records without an
 owner» names the directories and the number of such keys, and the server log names the people.
 
@@ -757,7 +757,7 @@ stays for the term of the sign-in history at least, and as long as a record of a
 key, such as a request about personal data.
 
 Only what the core reads can be compared: the copies of the directories, the administrators of the
-panel and the account an application without a copy asks about. Where neither directory has a copy, the
+admin panel and the account an application without a copy asks about. Where neither directory has a copy, the
 people are known from their sign-ins and remembered for 24 hours: the second person with a common key is
 kept from the records at the first sign-in, the first one within seconds, and the alert is there at once.
 
@@ -799,47 +799,47 @@ the highest role. In `standalone` the groups are groups of the own directory, an
 Each account is stored with its service fields (the access state above). Without
 role groups the stored selection is emptied. `aldapctl store status` shows the number of selected accounts.
 
-The selection decides who signs in to the administrator panel and with which role; the sign-in
-and the console link are described in `docs/web-api.md`.
+The selection decides who signs in to the admin panel and with which role; the sign-in
+and the admin panel link are described in `docs/web-api.md`.
 
-### Console sign-in
+### Admin panel sign-in
 
 SPEC §32.1, §32.2.
 
-- An account has one 2FA record with its origin: `link` (connected with a console link), `self`
+- An account has one 2FA record with its origin: `link` (connected with an admin panel link), `self`
   (connected on the user page), `user_link` (connected with a link for connecting 2FA) or `window` (connected by the person while `[web.portal] self_enroll_until` was open). The admin
-  console accepts only `link`. The user page, the
-  applications with `second_factor = "totp"` and the console take the codes of the same app.
-- An account with a role in the console gets its app with a console link only: the user page
+  panel accepts only `link`. The user page, the
+  applications with `second_factor = "totp"` and the admin panel take the codes of the same app.
+- An account with a role in the admin panel gets its app with an admin panel link only: the user page
   connects none for it, refuses its sign-in without one (`totp_required`) and asks for its code
   in a password link. Only the role `admin` resets that app.
-- In `vault` and `standalone` the console is opened by the console password: an argon2id hash in
-  its own bucket, with its own history, set by the person with a console link or on the page
-  «Your console sign-in», never by an administrator. It has at least 16 characters, follows the
+- In `vault` and `standalone` the admin panel is opened by the admin panel password: an argon2id hash in
+  its own bucket, with its own history, set by the person with an admin panel link or on the page
+  «Your admin panel sign-in», never by an administrator. It has at least 16 characters, follows the
   rest of the password policy and differs from the Insigno password of the account (both ways: a new
-  Insigno password equal to the console password is refused too). Event `console_password_set`.
-- An account that leaves the role groups loses its console password and its console link at the
+  Insigno password equal to the admin panel password is refused too). Event `console_password_set`.
+- An account that leaves the role groups loses its admin panel password and its admin panel link at the
   sync of the selection that no longer has it (`console_password_removed`, `password_link_revoked`
-  with reason `role`); a role given again needs a new console link. Without role groups every
-  console password goes. While the records of the upstream move to new keys (`id_attribute`) the
+  with reason `role`); a role given again needs a new admin panel link. Without role groups every
+  admin panel password goes. While the records of the upstream move to new keys (`id_attribute`) the
   removal waits for the sync after the move.
   Erasing the secrets of a person (SPEC §27) removes it with the 2FA secret, the Insigno password and
   both kinds of links.
-- Before this version the store kept the 2FA of the console apart from the 2FA of the user page.
-  At the first unlock after the upgrade the record of the console becomes the one record of the
+- Before this version the store kept the 2FA of the admin panel apart from the 2FA of the user page.
+  At the first unlock after the upgrade the record of the admin panel becomes the one record of the
   account, with origin `link`; a record of the user page next to it is dropped and the user page
-  says once that the codes come from the app of the console now (`totp_merged`).
-- After the upgrade the administrators from the directory have no console password yet and cannot
+  says once that the codes come from the app of the admin panel now (`totp_merged`).
+- After the upgrade the administrators from the directory have no admin panel password yet and cannot
   sign in (`no_console_password`): the emergency administrator, or another administrator with the
-  role `admin` who already has one, creates a console link for each of them in the console (card
-  of the user, «Console sign-in»), or `aldapctl admin link <account>` on the host of aldap over the
-  IPC socket (docs/aldapctl.md). A console link of an account that has an app connected with a
+  role `admin` who already has one, creates an admin panel link for each of them in the admin panel (card
+  of the user, «Admin panel sign-in»), or `aldapctl admin link <account>` on the host of aldap over the
+  IPC socket (docs/aldapctl.md). An admin panel link of an account that has an app connected with a
   link asks for a code of it and sets only the password.
 
 ## Insigno passwords
 
 A profile with `auth = "local"` checks the password a user set in Insigno, the **Insigno password**:
-the user page, the console and `aldapctl` call it so too. The directory is the
+the user page, the admin panel and `aldapctl` call it so too. The directory is the
 source of accounts and of their state, not of passwords: **the password of the directory is never
 stored, neither in the clear nor as a hash, also not in the transition period**
 (`TestDirectoryPasswordNeverStored`).
@@ -893,14 +893,14 @@ exception: in the transition period an account without an Insigno password is ch
 directory and no hash is computed; the usual time of a refusal holds that request too, so the
 answer comes with the others while the directory answers as usual (docs/limitations.md). When a stored hash
 still has higher costs than those in force (the costs were lowered and its owner has not signed
-in since), the placeholder uses the costs of the slowest stored hash: an Insigno password, a console
+in since), the placeholder uses the costs of the slowest stored hash: an Insigno password, an admin panel
 password or an imported `{ARGON2}` hash; the stored hashes are read
 after the start, after every reload and, while hashes are written, at most once a minute, so the
 placeholder comes down once the slower hashes were computed anew. A wrong password for a hash
 cheaper than the placeholder (after the costs are raised, a hash not yet computed anew; after they
 are lowered, one already computed anew) is answered no sooner than the placeholder: the core
 waits the average time of the placeholder and computes nothing more. The same holds for a wrong
-console password and for a wrong password of an imported hash (docs/standalone.md «Password
+admin panel password and for a wrong password of an imported hash (docs/standalone.md «Password
 hashes»): after the imported hash is checked, the core waits the rest of the time of the
 placeholder. While a stored moved hash (`{CRYPT}`) takes longer than the placeholder, every refusal
 waits the time of the slowest one, so it does not stand out either. The password is
@@ -945,7 +945,7 @@ directory password is refused without asking the directory. After the time, and 
 an account without an Insigno password is refused (`no_local_password`).
 
 A value kept in the store wins over the configuration (`internal/vault`: `SetTransition`,
-`ResetTransition`; the panel sets it). While the settings of the store cannot be read there is no
+`ResetTransition`; the admin panel sets it). While the settings of the store cannot be read there is no
 transition period. With `second_factor = "totp"` the transition period does not apply: a bind
 without a code is never accepted (`aldap check` warns). With `[web.portal] password = "directory"` it
 applies with a code, and to a profile with `password = "per_profile"` too
@@ -1032,7 +1032,7 @@ every broken one.
 | `require_upper`, `require_lower`, `require_digit`, `require_symbol` | `false`: a long password that is in no list of leaked ones is stronger than one with a character of every kind | same as the key |
 | `ascii_only` | `true`: printable ASCII only. `false`: any valid UTF-8 (`encoding` for invalid bytes) | `ascii_only` |
 | `deny_username` | `true`: the password must not contain the account name or the part of the UPN (mail) before `@`, ignoring case; names shorter than three characters are not looked for | `deny_username` |
-| `deny_org_words` | `true`: the password must not contain a word of the organization (below), ignoring case. `false` is warned by the console and by `aldap check` | `org_words` |
+| `deny_org_words` | `true`: the password must not contain a word of the organization (below), ignoring case. `false` is warned by the admin panel and by `aldap check` | `org_words` |
 | `deny_words` | `[]`: more words the password must not contain, at most 200 | `org_words` |
 | — | always: the password does not end with `@`, the separator of the 2FA code | `separator` |
 | `history` | 5 (0–24): the new password differs from the last `history` passwords, the one in force included | `history` |
@@ -1068,7 +1068,7 @@ guessed. The core collects the words from the settings in force; nothing is type
 - `deny_words` is for what no setting names: a city, products, projects, abbreviations. With
   `ascii_only` passwords have Latin letters only, so the words are written in them.
 - The refusal names the words found to the person who typed the password, on the user page and in
-  the console. Events, logs and the answer over LDAP name the rule `org_words` only.
+  the admin panel. Events, logs and the answer over LDAP name the rule `org_words` only.
 - Passwords in use are not checked again. A password moved from another server that contains a word
   signs in to the applications, and the user page asks to change it.
 - The settings page and `aldapctl settings` show the words collected and the setting each comes
@@ -1125,7 +1125,7 @@ breached_max_entries = 0       # 0: every entry; N: the first N entries of each 
   check applies to an address in the link, to every redirect and to every address the name
   resolves to; the connection goes to the address checked, the name is not resolved again.
   `breached_allow_private = true` allows the internal network, and `aldap check` warns; only the
-  file sets it and `breached_ca_file`, never the console.
+  file sets it and `breached_ca_file`, never the admin panel.
 - `HTTPS_PROXY` (the standard variable) sends the downloads through a proxy. The core then cannot
   see the address the proxy connects to: it resolves the name of the link and of each redirect
   itself and refuses the download when any address is internal. A proxy that resolves the name to
@@ -1145,7 +1145,7 @@ breached_max_entries = 0       # 0: every entry; N: the first N entries of each 
 - A stored copy that cannot be read, or whose content is not what was downloaded (`damaged`; the
   SHA-256 of each copy is kept and compared), counts as never downloaded: the whole list is
   downloaded again, at the latest an hour after the last download.
-- While the check is on and no list is here yet, new passwords are accepted without it. The console
+- While the check is on and no list is here yet, new passwords are accepted without it. The admin panel
   shows an alert until the first list arrives, and the event `breached_list_missing{sources}` is
   sent once.
 - Limits: 256 MiB for each list and for all lists together with `breached_file`. A list that
@@ -1153,14 +1153,14 @@ breached_max_entries = 0       # 0: every entry; N: the first N entries of each 
   `breached_max_entries` keeps the first N entries of each list by link (lists usually begin with
   the most frequent passwords). `breached_file` is always read whole.
 - A link may carry a token. It never appears in the log, the events or the errors: they name the
-  host only. The console and `GET /v1/settings` show a link as `https://<host>/…`; a line left in
+  host only. The admin panel and `GET /v1/settings` show a link as `https://<host>/…`; a line left in
   that form keeps the link in force at its position, so a list is changed without pasting the
   tokens again.
 - Events: `breached_list_updated{source_host, entries}` for a new copy and
   `breached_list_failed{source_host, reason}` for a failure (in the default `events` of
-  `[[notify.channel]]`). `aldap check` and the console overview warn when a list is older than
+  `[[notify.channel]]`). `aldap check` and the admin panel overview warn when a list is older than
   twice `breached_refresh`, or did not arrive in that time.
-- The console (group `policy` of `[web.admin] console_edit`) changes `breached_urls`,
+- The admin panel (group `policy` of `[web.admin] console_edit`) changes `breached_urls`,
   `breached_refresh` and `breached_max_entries`, shows the state of every link (last successful
   download, entries, size, error) and downloads them at once; `aldapctl breached status|update`
   and `GET /v1/breached`, `POST /v1/breached/update` do the same.
@@ -1184,7 +1184,7 @@ offline check then warn. `deploy/compose/vault.yml` starts that way, so that the
 without third-party data.
 
 Each value can be overridden in the store (`internal/vault`: `SetPolicyOverride`, `ResetPolicy`; the
-panel sets it): a stored value wins over the configuration, the others follow the file, and a reset
+admin panel sets it): a stored value wins over the configuration, the others follow the file, and a reset
 returns to the configuration. An override that would make the policy invalid is refused, and so
 is a reload whose `[vault.policy]` would make it invalid together with the stored values; the
 settings in force stay.
@@ -1200,25 +1200,25 @@ changed»). A limit is a setting per kind of password, in `vault` and `standalon
 ```toml
 [vault.policy]
 max_age = "0s"            # the Insigno password; 24h-87600h, 0s = no limit
-console_max_age = "0s"    # the password of the console
+console_max_age = "0s"    # the password of the admin panel
 expire_warning = "336h"   # how long before the end people are warned; 24h-2160h
 
 [profile.wiki]
 app_password_max_age = "0s"   # the passwords of this application
 ```
 
-- Every limit turned on is a warning of `aldap check` and of the console Settings page, with a
+- Every limit turned on is a warning of `aldap check` and of the admin panel Settings page, with a
   reference to NIST. A limit outside `vault` and `standalone`, or `app_password_max_age` of a
   profile without `password = "per_profile"` or `"main_or_per_profile"`, is an error.
 - The age counts from the time the password was set. The store records, for each kind, the limit
   in force and since when; a limit turned on or shortened ends no password earlier than
   `expire_warning` after that record. A longer limit keeps the earlier record.
-- The console (group `policy` of `[web.admin] console_edit`, `aldapctl settings set
+- The admin panel (group `policy` of `[web.admin] console_edit`, `aldapctl settings set
   vault.policy.max_age=…`) changes `max_age`, `console_max_age` and `expire_warning`; the page of
   an application with `console = "edit"` changes `password`, `app_password` and
   `app_password_max_age`.
 - Within `expire_warning` of the end: a banner on the user page and the date beside each password
-  of an application; in the console the list «Password age» under Users (`/users/password-age`,
+  of an application; in the admin panel the list «Password age» under Users (`/users/password-age`,
   filters by kind and state; `aldapctl passwords expiry`) and the tile of the overview; in profiles `auth = "local"`
   that name them in `attrs.allow`, the attributes `shadowLastChange`, `shadowMax` and
   `shadowWarning` (days, shadow(5)) of the password the profile accepts, so SSSD with
@@ -1226,8 +1226,8 @@ app_password_max_age = "0s"   # the passwords of this application
   the password that stays valid longer. Insigno sends no mail to people.
 - After the end: an application refuses the password (`invalidCredentials`,
   `bind_fail{reason=password_expired}` with `data.password`); the user page lets the person in
-  with the password and the 2FA code, but only to change the password; the console lets an
-  administrator in only to change the password of the console. A password of an application past
+  with the password and the 2FA code, but only to change the password; the admin panel lets an
+  administrator in only to change the password of the admin panel. A password of an application past
   its age is set or generated anew on the user page.
 - `GET /v1/passwords/expiry` (scope `passwords:read`, which needs `allow_cidrs`; `admin` includes
   it) lists the end of every password of the accounts of the directory copy for an external
@@ -1271,32 +1271,32 @@ code. The format is stable:
 ### Passwords that must be changed
 
 A password in the state «must change» acts as one past its age (above): applications refuse it
-(`bind_fail{reason=must_change}`, the account is not locked), the user page and the console let the
+(`bind_fail{reason=must_change}`, the account is not locked), the user page and the admin panel let the
 person in only to change it, and a new password clears the state. Two things put a password in it:
 
-- «Require a change» on the card of a user in the console (roles `operator` and `admin`; for an
-  account with a role in the console only `admin`), `aldapctl user require-change <account>
+- «Require a change» on the card of a user in the admin panel (roles `operator` and `admin`; for an
+  account with a role in the admin panel only `admin`), `aldapctl user require-change <account>
   <main|console|app> [<profile>]` or `POST /v1/users/{account}/require-change`: event
   `password_must_change{kind, cause: admin, by}`; a repeated request changes nothing.
 - A sign-in with a password of the list of breached passwords. After each accepted sign-in (a bind
-  of an application, the user page after the password, the console after the 2FA code) the core
+  of an application, the user page after the password, the admin panel after the 2FA code) the core
   compares the password with the list in force; a generated password of an application is not
   compared. A match marks the password once (`password_breached{kind}`, no password or hash), and
   `[vault.policy] breached_on_sign_in` decides what follows:
-  - `"warn"` (default): nothing is refused. The person sees a banner on the user page; the console
+  - `"warn"` (default): nothing is refused. The person sees a banner on the user page; the admin panel
     shows the mark on the card, the filter «In the breached list» of the list of passwords and a
     tile on the overview; «Require a change» then puts the password in the state «must change». The
     default warns because a person may not open the user page while the applications work.
   - `"must_change"`: the password is put in the state «must change» at once
-    (`password_must_change{cause: breached}`); the sign-in of the user page or the console that
+    (`password_must_change{cause: breached}`); the sign-in of the user page or the admin panel that
     found it opens only the change, a bind is refused from the next one. Only from the
-    configuration file: the console cannot set it, and cannot change it while the file sets it.
+    configuration file: the admin panel cannot set it, and cannot change it while the file sets it.
   - `"off"`: no comparison.
 
   The channels of `[notify]` get only `breached_passwords_found{count}` (first match at once, the
   rest of the hour at its end); `password_breached` and `password_must_change` name a person and
   are an error of `aldap check` in the `events` of a channel.
-- The console changes `breached_on_sign_in` (`warn` or `off`) in the group `policy`.
+- The admin panel changes `breached_on_sign_in` (`warn` or `off`) in the group `policy`.
 
 ### Links for setting a password
 
@@ -1314,15 +1314,15 @@ name and the code of the link. `[vault.link]`: `ttl` (30 minutes; 5 minutes–72
 - A wrong account name, a wrong code, an expired, used or revoked link and a link of another
   purpose give the same answer; a wrong name costs the same work as a wrong code.
 - A link has a purpose: `password` (set an Insigno password) or `console` (sign in to the admin
-  console: set the console password and connect the authenticator app, SPEC §32.1); a link of one
-  purpose does not work for the other. Console links are kept apart from password links.
-- The lifetime of new links can be changed in the panel; the stored value takes precedence over
+  panel: set the admin panel password and connect the authenticator app, SPEC §32.1); a link of one
+  purpose does not work for the other. Admin panel links are kept apart from password links.
+- The lifetime of new links can be changed in the admin panel; the stored value takes precedence over
   `[vault.link] ttl`, and links that exist keep their time.
 - A link is created only for an account that a profile with `auth = "local"` serves.
-- A link for an account that holds a role in the panel is created only by an administrator with the
-  role `admin`: the panel offers an operator no link for it, and `POST /v1/users/{account}/link`
+- A link for an account that holds a role in the admin panel is created only by an administrator with the
+  role `admin`: the admin panel offers an operator no link for it, and `POST /v1/users/{account}/link`
   (an API token, `aldapctl user link`) answers `403` for it. The link sets the password the
-  account also signs in to the panel with.
+  account also signs in to the admin panel with.
 
 ### 2FA for applications
 
@@ -1374,7 +1374,7 @@ state of accounts into its copy, so `[directory] respect_lockout` applies to it.
 | the code was used already | `totp_replayed` | address |
 | the answer of the directory | as without a code | as without a code |
 
-The console and the CLI show who still has no 2FA: the filter «Without 2FA» on «Users»
+The admin panel and the CLI show who still has no 2FA: the filter «Without 2FA» on «Users»
 (`no_totp`), a link with the number of people on the page of the application and the column
 `WITHOUT 2FA` of `aldapctl profile users`. When an application repeats a sign-in with a used code
 within 10 minutes after a successful one of the same person from the same address, the page of the
@@ -1410,7 +1410,7 @@ pause = "15m"
 - **The term must be shorter than the application waits for an answer.** An application that gives up
   after 10 seconds needs a shorter term or a code; a closed connection ends its request.
 - **Who confirms**: only the person, on the user page, in a session with a 2FA code, or in a trusted
-  system that passes the answer on. Nobody else can: the console, `aldapctl` and the scope `admin` see
+  system that passes the answer on. Nobody else can: the admin panel, `aldapctl` and the scope `admin` see
   the requests and cancel them, which refuses the sign-in.
 - **Where the answer is taken from** is `approve_by`: `portal` is the user page, `api:<name>` the system
   with the API token of that name and the scope `approvals:decide` ([trusted-system.md](trusted-system.md)).
@@ -1428,7 +1428,7 @@ pause = "15m"
   refused at once. A request whose connection the application closed is one without an answer; one ended by an
   administrator or by the stop of the service counts for neither.
 - **«This was not me»** refuses the sign-in, is an event of level `high` with a notification and counts as
-  a failed sign-in of the address. The event in the console leads to the card of the person, where a new
+  a failed sign-in of the address. The event in the admin panel leads to the card of the person, where a new
   password can be required: the password is known to somebody else.
 - **`totp_or_approve` with the password of the directory** takes a code only after the sign `@`:
   `password@123456`. Six digits without the sign are part of the password. A wrong code after the sign is
@@ -1475,7 +1475,7 @@ application on the user page and then signs in.
 - With `totp_or_approve` a password with a code is accepted whether sign-in is open or not.
 
 The right password shows in the delay of the answer. This is a property of any confirmation; the request
-the person sees and «This was not me» make up for it. In the console the switch «second factor» of an
+the person sees and «This was not me» make up for it. In the admin panel the switch «second factor» of an
 application turns on what the file names; the kind is set in the file only.
 
 #### The secret
@@ -1488,7 +1488,7 @@ confirms it and removed by a reset (`DELETE /v1/users/{account}/totp`,
 
 An account of a profile with `auth = "upstream"` and `second_factor = "totp"` that has no Insigno
 password connects 2FA with a link of the purpose `totp` (SPEC §35.4): the card of the user in the
-console, `aldapctl user totp-link <account>` or `POST /v1/users/{account}/totp-link`. The link lives
+admin panel, `aldapctl user totp-link <account>` or `POST /v1/users/{account}/totp-link`. The link lives
 as long as a password link (`[vault.link] ttl`), works once and does nothing where a link of another
 purpose is asked for. The page `/connect-app` of the user page takes four steps:
 
@@ -1506,10 +1506,10 @@ purpose is asked for. The page `/connect-app` of the user page takes four steps:
    and uses the link up. The secret waits in memory for that code, sealed nowhere and shown in no other
    answer; after a restart, or when it waited too long, the person types the password again.
 
-The password is used for that one bind and kept nowhere. An account with a role in the console gets no
-such link (`403`): its app is connected with a console link. An account with an Insigno password gets none
+The password is used for that one bind and kept nowhere. An account with a role in the admin panel gets no
+such link (`403`): its app is connected with an admin panel link. An account with an Insigno password gets none
 either (`400`): it connects 2FA on the user page. While 2FA is connected the link is refused (`409`):
-reset 2FA first. The new secret has the origin `user_link`, which the console does not accept.
+reset 2FA first. The new secret has the origin `user_link`, which the admin panel does not accept.
 
 #### The window in which people connect 2FA themselves
 
@@ -1529,11 +1529,11 @@ these networks connects their own app to it. Keep the window short and the netwo
 - `aldap check` refuses a window without networks, with a network of every address (`0.0.0.0/0`,
   `::/0`) or without a profile that checks a code before the password of the directory, unless
   `[web.portal] password = "directory"`. While the
-  window is open it warns, and so does «Overview» of the console; it warns too when no channel
+  window is open it warns, and so does «Overview» of the admin panel; it warns too when no channel
   delivers `totp_self_enrolled`.
 - The person leaves the field of the code empty, connects the app and signs in again with a code. The
   session of the first sign-in does nothing else. The window and the address are checked at every step.
-- An account with a role in the console connects its app with a console link only, in the window too.
+- An account with a role in the admin panel connects its app with an admin panel link only, in the window too.
 - Every app connected this way is the events `totp_enrolled` (`origin` `window`) and
   `totp_self_enrolled` with the address of the browser. After the window, and after a reset of 2FA,
   the link is the only way again.
@@ -1547,8 +1547,8 @@ password is kept nowhere. The rules are those of the bind: the code first, one b
 used up, and the same limits. The page then shows the state of 2FA, and in `proxy` also the data
 requests and the changes of the data of the person ([privacy.md](privacy.md)). In `vault` an Insigno
 password is still set with a link or in the transition period; from then on the account signs in with
-it only. People with a role in the console sign in to the page this way in `proxy` only, with the app
-of their console link.
+it only. People with a role in the admin panel sign in to the page this way in `proxy` only, with the app
+of their admin panel link.
 
 #### The user page with the password of the directory
 
@@ -1559,7 +1559,7 @@ of their console link.
 | `"aldap"` (default) | sets one with a link or in the transition period; the password of the directory opens the page only for the people of a profile that checks a code before it (above) |
 | `"directory"` | signs in with the password of the directory and a code, whatever profile the account is in; the page offers an Insigno password and never asks for one |
 
-The key is a setting of the console (group `portal`) and of `aldapctl settings set --set
+The key is a setting of the admin panel (group `portal`) and of `aldapctl settings set --set
 web.portal.password=…`; the value kept there wins over the file. `aldap check` refuses `"directory"`
 outside `vault`.
 
@@ -1571,7 +1571,7 @@ With `"directory"`:
   Changes are confirmed with the password of the directory and a code: the code first, then one bind;
 - an Insigno password, once created, is the only one the page takes, and the only one of the applications
   with `password = "main"`. It must differ from the password of the directory;
-- people with a role in the console sign in with their Insigno password and a code only
+- people with a role in the admin panel sign in with their Insigno password and a code only
   (`web_login_fail`, reason `console_role`);
 - the transition periods of the profiles do not concern the page. They concern the applications: until
   `transition_until` an account without the password an application takes signs in there with the
@@ -1584,14 +1584,14 @@ Removing an Insigno password returns the person to the password of the directory
 `aldapctl user password-remove <account>` or «Remove the password» on the card of the user (role
 `admin`), while `"directory"` is in force. The web sessions of the account end, the passwords of
 applications stay, and the event is `password_removed`. A removed password cannot be restored. The
-person cannot do it, and an account with a role in the console keeps its password (`403`).
+person cannot do it, and an account with a role in the admin panel keeps its password (`403`).
 
 Changing the value deletes nothing. Back at `"aldap"` Insigno passwords open the page as before, and people
 without one need a link or a transition period again.
 
 **The risk.** Whoever knows the password of the directory of a person without an Insigno password and has
 the 2FA of that person can create a password for an application in that person's name, and it works
-until it is revoked, also after the password of the directory is changed. `aldap check`, the console
+until it is revoked, also after the password of the directory is changed. `aldap check`, the admin panel
 and `aldapctl` say so when the value is chosen. After a leak revoke the passwords of applications of
 the account as well.
 
@@ -1619,7 +1619,7 @@ group = "cn=radius,ou=groups,dc=example,dc=org"
   unlocked. The log line `NT hashes removed` gives how many.
 - While the record keys move (docs/vault.md, «Record keys») the members are not read and nothing is
   removed.
-- The settings page of the panel shows the state, the group and the number of accounts with an NT
+- The settings page of the admin panel shows the state, the group and the number of accounts with an NT
   hash, read-only: it is set in the configuration file only.
 
 The NT hash is equivalent to the password: no API answer, event, log line or backup in the clear
@@ -1665,7 +1665,7 @@ order of the rows:
 | sign-in to the page with the password of the directory | `[web.portal] password = "directory"` | `"aldap"` |
 | sign-in of the people of an application that checks a code before the password of the directory | `auth = "upstream"` with `second_factor` | the page is only in the internal network for these people |
 | connecting 2FA by oneself with the password alone | `[web.portal] self_enroll_until` | the window is closed |
-| sign-in of moved people with the password of the former directory (`standalone`) | `[migration] capture_until`, or the day set in the console | the day is over, or `[migration]` is removed |
+| sign-in of moved people with the password of the former directory (`standalone`) | `[migration] capture_until`, or the day set in the admin panel | the day is over, or `[migration]` is removed |
 
 **Not recommended:** opening the user page to the internet through a third-party proxy or CDN that
 decrypts the traffic, for example Cloudflare Tunnel or Cloudflare Access on a public hostname.
@@ -1683,7 +1683,7 @@ The calls a user sets and changes the Insigno password with, and connects 2FA wi
 `/v1/web/portal/` (docs/web-api.md, «User page»). The starting values of the password generator
 (`[vault.generator]`: `kind`, `words`, `length`) and the texts of the page (`[web.portal]`:
 `org_name`, `support_contacts`, `terms_url`, the name of the password of the directory, the hint
-under the user name and the offer to install the page, docs/web.md) can be changed in the panel; the
+under the user name and the offer to install the page, docs/web.md) can be changed in the admin panel; the
 stored values take precedence over the configuration. The generator itself runs in the browser. The length of a password of
 random characters the page offers is never outside `min_length`–`max_length` of the policy in
 force.

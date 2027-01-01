@@ -39,18 +39,18 @@ addresses of its forms are left out. The values of the look are in `docs/portal-
 | `portal-sign-in-code.html` | Sign-in, second step: the 2FA code of an account with a connected authenticator app |
 | `portal-change-password.html` | Change of the password: the current password, the 2FA code, the new password |
 | `portal-connect-app.html` | Connecting an authenticator app: QR code, key, confirmation with the password and a 2FA code |
-| `portal-sign-in-no-code.html` | Sign-in of an account with a role in the console and no authenticator app connected with a link |
+| `portal-sign-in-no-code.html` | Sign-in of an account with a role in the admin panel and no authenticator app connected with a link |
 | `portal-account-admin.html` | Account of an administrator: the app connected with a link, no own connection |
 | `portal-account-merged.html` | The same after the two 2FA records became one: the notice |
-| `admin-sign-in.html` | Console sign-in, directory account in `vault` and `standalone`: the console password, no mode |
-| `admin-sign-in-proxy.html` | Console sign-in, directory account in `proxy`: the work password |
-| `admin-sign-in-emergency.html` | Console sign-in, emergency administrator |
-| `admin-sign-in-stopped.html` | Console sign-in while the directory refuses the service account, after a right console password and 2FA code |
-| `admin-link.html` | Console link: user name and the code from the link |
-| `admin-link-password.html` | Console link, the console password; with an app connected with a link also a 2FA code |
-| `admin-link-app.html` | Console link, the authenticator app |
-| `admin-account.html` | «Your console sign-in»: change of the console password, the authenticator app |
-| `admin-admins.html` | Administrators: a table per role with the console password, the app and the last sign-in; «Lost access» |
+| `admin-sign-in.html` | Admin panel sign-in, directory account in `vault` and `standalone`: the admin panel password, no mode |
+| `admin-sign-in-proxy.html` | Admin panel sign-in, directory account in `proxy`: the work password |
+| `admin-sign-in-emergency.html` | Admin panel sign-in, emergency administrator |
+| `admin-sign-in-stopped.html` | Admin panel sign-in while the directory refuses the service account, after a right admin panel password and 2FA code |
+| `admin-link.html` | Admin panel link: user name and the code from the link |
+| `admin-link-password.html` | Admin panel link, the admin panel password; with an app connected with a link also a 2FA code |
+| `admin-link-app.html` | Admin panel link, the authenticator app |
+| `admin-account.html` | «Your admin panel sign-in»: change of the admin panel password, the authenticator app |
+| `admin-admins.html` | Administrators: a table per role with the admin panel password, the app and the last sign-in; «Lost access» |
 | `admin-overview.html` | Overview with a held directory snapshot |
 | `admin-overview-menu.html` | Overview with the language and theme menu open |
 | `admin-overview-servers.html` | Overview with the cause of each server state and «Check now», backups and the TLS key exchange of the last day |
@@ -58,7 +58,7 @@ addresses of its forms are left out. The values of the look are in `docs/portal-
 | `admin-users.html` | Users list with the link to the list of the age of passwords |
 | `admin-user.html` | User card |
 | `admin-user-actions.html` | User card with the block form open and a created password link |
-| `admin-licenses.html` | Licences of the panel, opened from the bottom line; no menu item is current |
+| `admin-licenses.html` | Licences of the admin panel, opened from the bottom line; no menu item is current |
 | `admin-users-standalone.html` | Users list in mode `standalone`: the link to the list of the age of passwords and the button to create a user |
 | `admin-directory.html` | Directory (`standalone`): the tree of units, the entries of the chosen unit, actions on the selected users |
 | `admin-directory-unit.html` | The same page with the form to rename or move a unit and the warning about the change of the DN |
@@ -109,7 +109,7 @@ addresses of its forms are left out. The values of the look are in `docs/portal-
 | `admin-privacy-breach-closed.html` | A closed data breach: the date and the summary, the facts still correctable (derived from `admin-privacy-breach.html`) |
 | `admin-privacy-compliance.html` | Personal data, «Compliance»: the checklist and the export of the register of processing |
 | `admin-privacy-notice.html` | Personal data, «Notice»: an out-of-date notice, the text of the administrator in two languages, the sections built automatically, publishing, the export of acknowledgements |
-| `admin-privacy-notice-preview.html` | Personal data, preview of the next version of the notice as people will see it, with the choice of language (composed of `portal-notice-read.html` in the frame of the console) |
+| `admin-privacy-notice-preview.html` | Personal data, preview of the next version of the notice as people will see it, with the choice of language (composed of `portal-notice-read.html` in the frame of the admin panel) |
 | `admin-settings-privacy.html` | Settings with the section of personal data; of the editable sections only this one is shown |
 | `admin-user-log.html` | User card with the section «Log of actions with personal data»; of the card only the heading and this section are shown |
 | `portal-account-apps.html` | Account page with the section «Passwords of applications»: an application with a generated password that takes only it, and one with a password the user chooses, not set yet |
@@ -119,7 +119,7 @@ addresses of its forms are left out. The values of the look are in `docs/portal-
 | `portal-app-password-revoke.html` | Revocation of the password of an application, confirmed with the password and the 2FA code |
 | `admin-user-app-passwords.html` | User card with the section «Passwords of applications» as the role `operator` sees it: how each password was set, when it was set and last used, a password the application no longer takes, the revocation of one confirmed open |
 
-In `standalone` the menu of the panel has «Directory», «Groups», «Fields» and «Import» after «Users»; in `proxy` and
+In `standalone` the menu of the admin panel has «Directory», «Groups», «Fields» and «Import» after «Users»; in `proxy` and
 `vault` these pages do not exist. The mockups show the role `admin`: an `operator` sees no actions on units, groups and
 fields and cannot delete or restore a user; a `viewer` sees no actions. An action on the selected users (deleting or
 disabling) and a deletion of a user, a group, a unit or a field ask for a 2FA code when the last 2FA check was more
@@ -146,34 +146,34 @@ header they were drawn with.
 
 `mockups/stage-31/en/` and `mockups/stage-31/uk/` hold the new and changed pages of Stage 31 (`SPEC.md` §32) under the same rules as the other mockups.
 The part that builds a page copies its file into `mockups/en/` and `mockups/uk/`, in place of the file of the same name where there is one, and the tests compare the page with it; the files of 31d, 31e, 31f and 31g are there. The pages of 31f are drawn into the existing mockups with their sample data (`admin-users.html`, `admin-users-standalone.html`, `admin-user.html`, `admin-user-actions.html`), and the date of birth is in every mockup of the form and of the card of a user of `standalone`. The overview of 31e is drawn there as `admin-overview-servers.html`, next to the overview with a held snapshot. The list of applications of 31g is drawn from `admin-apps.html` with the same sample data; its forms have the path at the top, as the page of an application has.
-In the Ukrainian texts the web interface of administrators is «консоль адміністратора» (§32.8).
+In the Ukrainian texts the web interface of administrators is «адмінпанель» (§32.8).
 
 | File | Part | What it shows |
 |---|---|---|
-| `admin-sign-in.html` | 31d | Console sign-in with a directory account in `vault` and `standalone`: no mode before sign-in, the console password (§32.2, §32.6); in place of `admin-sign-in-vault.html` |
+| `admin-sign-in.html` | 31d | Admin panel sign-in with a directory account in `vault` and `standalone`: no mode before sign-in, the admin panel password (§32.2, §32.6); in place of `admin-sign-in-vault.html` |
 | `admin-sign-in-proxy.html` | 31d | The same in `proxy`: the work password |
 | `admin-sign-in-emergency.html` | 31d | Sign-in of the emergency administrator without the mode |
-| `admin-sign-in-stopped.html` | 31e | Sign-in while the directory refuses the service account, after a correct console password and 2FA code (`vault`, `standalone`); `proxy` keeps the common refusal |
+| `admin-sign-in-stopped.html` | 31e | Sign-in while the directory refuses the service account, after a correct admin panel password and 2FA code (`vault`, `standalone`); `proxy` keeps the common refusal |
 | `admin-link.html` | 31d | Sign-in with a link from an administrator: user name and the code from the link |
-| `admin-link-password.html` | 31d | Step 1: the console password; when the authenticator app is already connected, the step also asks for a 2FA code |
+| `admin-link-password.html` | 31d | Step 1: the admin panel password; when the authenticator app is already connected, the step also asks for a 2FA code |
 | `admin-link-app.html` | 31d | Step 2: the authenticator app, one for everything; skipped when an app is connected with a link |
-| `admin-account.html` | 31d | «Your console sign-in», opened from the name in the header: change of the console password, the authenticator app |
+| `admin-account.html` | 31d | «Your admin panel sign-in», opened from the name in the header: change of the admin panel password, the authenticator app |
 | `admin-overview.html` | 31e | Overview: the cause of each server state and «Check now», backups, TLS key exchange, the weaker settings of §32.3, §32.4 and `disabled_filter` |
 | `admin-overview-refused.html` | 31e | Overview of the emergency administrator while the directory refuses the service account |
 | `admin-users.html` | 31e–31f | Users: the column and the filter of applications, the first two fields of `user_fields` under the user name |
 | `admin-user.html` | 31f | User card: data from the directory, applications and how the user is included, the origin of 2FA |
-| `admin-user-admin.html` | 31d–31e | Card of an account with a role and no applications: console sign-in, the link, the reset of the app |
-| `admin-admins.html` | 31d–31e | Administrators: a table per role with the console password and the app, «Lost access» |
-| `admin-apps.html` | 31f | Applications: names lead to the page of an application; the tab of technical accounts |
+| `admin-user-admin.html` | 31d–31e | Card of an account with a role and no applications: admin panel sign-in, the link, the reset of the app |
+| `admin-admins.html` | 31d–31e | Administrators: a table per role with the admin panel password and the app, «Lost access» |
+| `admin-apps.html` | 31f | Applications: names lead to the page of an application; the tab of technical logins |
 | `admin-app.html` | 31f | Page of an application: who is included, people, fields, the transition period, the technical login, every key and where it comes from. The explanation of `approve_mode` (0.72.0), shown until the administrator closes it, is not drawn |
 | `admin-tech-accounts.html` | 31f | Technical logins of all applications |
 | `admin-user-edit.html` | 31f | `standalone`: the date of birth in the form of a user |
 | `admin-user-standalone.html` | 31f | `standalone`: the date of birth on the card |
-| `admin-apps-console.html` | 31g | Applications with `console_apps = true`: creation, where each comes from, what the console may change |
+| `admin-apps-console.html` | 31g | Applications with `console_apps = true`: creation, where each comes from, what the admin panel may change |
 | `admin-app-new.html` | 31g | New application; a stale 2FA check asks for the code on its own page, as every sensitive action does |
 | `admin-app-edit.html` | 31g | Changes of an application of the file with `console = "edit"`: values over the file, the return to the file |
 | `admin-app-password.html` | 31g | The technical password, shown once |
-| `admin-settings.html` | 31g | Settings: groups the console may change and groups read only, a value that does not apply, the pinned notice, the subtitle of the user page. Not copied: the page keeps the layout of `mockups/*/admin-settings*.html` and marks a group the console may not change with «Read only» and the value saved earlier under the value in force |
+| `admin-settings.html` | 31g | Settings: groups the admin panel may change and groups read only, a value that does not apply, the pinned notice, the subtitle of the user page. Not copied: the page keeps the layout of `mockups/*/admin-settings*.html` and marks a group the admin panel may not change with «Read only» and the value saved earlier under the value in force |
 | `portal-sign-in.html` | 31d | User page: the organisation and the subtitle as one link, the subtitle of `vault`, no «Licences» |
 | `portal-sign-in-unavailable.html` | 31e | Sign-in while the directory refuses the service account (`vault`, `on_service_refusal = "stop"`): the same message for every name, before the name is looked up |
 | `portal-sign-in-no-code.html` | 31d | Sign-in of an account with a role and no authenticator app |
@@ -211,7 +211,7 @@ dark values apply when the system theme is dark or the dark theme is chosen.
 - Top bar on every page: the name on the left (the organisation on the user page, the product and the mode in the admin panel), one menu button with three dots on the right. The menu holds the language and the theme and nothing else.
 - User page: one column. A form is a card at most 440 px wide; the account is a column of at most 620 px with groups of rows. The sizes are in `docs/portal-look.md`.
 - Admin panel: navigation on the left, content on the right; on a narrow screen the navigation moves above the content; wide tables scroll inside their own block.
-- Bottom line of the admin panel on every page after sign-in: the version of the service and the «Licences» link, across the whole width under the navigation and the content, 14 px, colour `--muted`, a `--line` border on top. When the panel has another version, it is shown too. The sign-in pages have no bottom line.
+- Bottom line of the admin panel on every page after sign-in: the version of the service and the «Licences» link, across the whole width under the navigation and the content, 14 px, colour `--muted`, a `--line` border on top. When the admin panel has another version, it is shown too. The sign-in pages have no bottom line.
 - Bottom line of the user page: the data processing notice when there is one and «Rules of use» when an address is set. No version and no «Licences».
 - A field has a label, an optional hint between the label and the field and a height of 52 px (44 px in the admin panel). Buttons and links are at least 44 px high.
 - A state is never shown by colour alone: every chip has an icon and a text.
@@ -224,7 +224,7 @@ dark values apply when the system theme is dark or the dark theme is chosen.
 |---|---|
 | password link | посилання для встановлення пароля |
 | code from the link | код із посилання |
-| 2FA code | код 2FA |
+| 2FA code | 2FA-код |
 | authenticator app | застосунок-автентифікатор |
 | directory | каталог |
 | blocked here | заблоковано тут |
@@ -274,7 +274,7 @@ dark values apply when the system theme is dark or the dark theme is chosen.
 | set (a secret, without its value) | задано |
 | draft (of changes of the configuration) | чернетка |
 | apply (a draft) | застосувати |
-| value of the console | значення консолі |
+| value of the admin panel | значення адмінпанелі |
 | value of the file | значення файлу |
 | return to the value of the file | повернути значення файлу |
 | diverged (a key of a draft) | розійшовся |

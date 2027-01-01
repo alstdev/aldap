@@ -86,7 +86,7 @@ func checkOnSignIn(cfg *config.Config, o, cur vault.PolicyOverride) error {
 		return nil
 	}
 	if cfg.Vault.Policy.BreachedOnSignIn == config.BreachedOnSignInMustChange {
-		return fmt.Errorf("%w: vault.policy.breached_on_sign_in = \"must_change\" in the file: the console cannot change it", api.ErrBadRequest)
+		return fmt.Errorf("%w: vault.policy.breached_on_sign_in = \"must_change\" in the file: the admin panel cannot change it", api.ErrBadRequest)
 	}
 	if !consoleOnSignIn("", *o.BreachedOnSignIn) {
 		return fmt.Errorf("%w: vault.policy.breached_on_sign_in: must be warn or off; must_change is set only in the file", api.ErrBadRequest)

@@ -53,7 +53,7 @@ func cmdLicenses(s *session, _ []string) error {
 		fmt.Fprintf(w, "\n%s", own)
 	}
 	writeParts(w, "Third-party parts of aldapctl ("+runtime.GOOS+")", licenses.Ctl(runtime.GOOS), s.o.text)
-	writeParts(w, "Third-party parts of the admin console and the user page (aldap-web)", licenses.Web(), s.o.text)
+	writeParts(w, "Third-party parts of the admin panel and the user page (aldap-web)", licenses.Web(), s.o.text)
 	if !s.o.text {
 		fmt.Fprintln(w, "\naldapctl licenses --text prints the full texts.")
 	}

@@ -194,7 +194,7 @@ func TestWithConsoleValues(t *testing.T) {
 		}
 	}
 	if merged.Upstreams["ad"] != cfg.Upstreams["ad"] {
-		t.Error("a table the console did not change is copied")
+		t.Error("a table the admin panel did not change is copied")
 	}
 	if same, err := cfg.WithConsoleValues(nil); err != nil || same != cfg {
 		t.Errorf("no values: %p %v", same, err)

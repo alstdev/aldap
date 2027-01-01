@@ -213,7 +213,7 @@ func TestAdmin_ServesAndStops(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `name="password"`) || !strings.Contains(string(body), "Admin console password") || strings.Contains(string(body), "vault") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `name="password"`) || !strings.Contains(string(body), "Admin panel password") || strings.Contains(string(body), "vault") {
 		t.Fatalf("sign-in page: %d\n%.300s", resp.StatusCode, body)
 	}
 	if resp.Header.Get("Content-Security-Policy") != web.ConsoleContentSecurityPolicy || resp.Header.Get("Strict-Transport-Security") != "max-age=31536000; includeSubDomains" {
@@ -241,7 +241,7 @@ func TestAdmin_ServesAndStops(t *testing.T) {
 		t.Fatalf("health check of a stopped server: code %d", code)
 	}
 	logs := in.stderr.String()
-	for _, want := range []string{"administrator panel started", "administrator panel stopped", `"tls":true`} {
+	for _, want := range []string{"admin panel started", "admin panel stopped", `"tls":true`} {
 		if !strings.Contains(logs, want) {
 			t.Errorf("the log lacks %q:\n%s", want, logs)
 		}
@@ -579,7 +579,7 @@ func TestAdmin_TokenOnlyToCore(t *testing.T) {
 		}, io.Discard, &stderr)
 	}()
 	deadline := time.Now().Add(10 * time.Second)
-	for !strings.Contains(stderr.String(), "administrator panel started") && time.Now().Before(deadline) {
+	for !strings.Contains(stderr.String(), "admin panel started") && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	cancel()

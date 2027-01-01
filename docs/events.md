@@ -109,12 +109,12 @@ at the start (SPEC §42.9); the message names the key and the line to add. With
 
 - logs a warning at every start,
 - emits `insecure_config{what=plaintext_sink, key}` at the start and after a reload,
-- shows the setting in «Weaker settings» of the overview of the console.
+- shows the setting in «Weaker settings» of the overview of the admin panel.
 
 This host needs no permission: a loopback address (`127.0.0.0/8`, `::1`, `localhost`) and a unix
-socket. The same rule holds for notification channels (`docs/notify.md`). Values of the console kept
+socket. The same rule holds for notification channels (`docs/notify.md`). Values of the admin panel kept
 from before the permission was needed do not apply after an update, while the other values do; the
-console says so on every page.
+admin panel says so on every page.
 
 ## Schema test
 
@@ -154,11 +154,11 @@ SPEC §23.4 (docs/vault.md).
 | `sync_approved`, `sync_rejected` | medium | `profile`, `before`, `lost`, `percent`, `by` |
 | `sync_expiry_warning` | high | `profile`, `before`, `changed`, `percent`, `earliest` (RFC 3339): an applied sync set an end date, or moved one earlier, for more than `directory.guard_percent` of at least `directory.guard_min_users` accounts; the sync is not held, `earliest` is the nearest new date |
 | `store_keys_migrated` | medium | `upstream`, `moved`, `left`: the records of the accounts of a `kind = "generic"` upstream moved to other keys in one transaction: `id_attribute` was changed, or a version before 0.109.0 gave their names another key; `left` counts the records whose account the copy no longer has (they keep the old key and are shown on the overview) |
-| `store_backup_done` | low | `file` (the name of the copy in `[store.backup] dir`), `bytes`, `keep` (how many copies `[store.backup] keep` keeps): a scheduled copy, or one asked for at once (`aldapctl store backup-now`, the console), was written, checked and renamed (SPEC §16.1, §33.3) |
+| `store_backup_done` | low | `file` (the name of the copy in `[store.backup] dir`), `bytes`, `keep` (how many copies `[store.backup] keep` keeps): a scheduled copy, or one asked for at once (`aldapctl store backup-now`, the admin panel), was written, checked and renamed (SPEC §16.1, §33.3) |
 | `store_backup_failed` | high | `reason`: `dir` (the directory of copies is missing or not a directory), `write` (the copy was not written or did not pass the check; nothing is left of it), `rotate` (the copy was made, an older one was not removed). The copies already there stay |
 | `store_backup_downloaded` | medium | `by` (the name of the API token; `local` on the IPC socket), `bytes`, `complete` (false: the copy broke off): a copy of the store was taken through the API (`GET /v1/store/backup`, `aldapctl store backup`); `client_ip` is the address of the caller |
 | `privacy_seal_failed` | medium | `reason`: `not_set` (no `[privacy] seal_dir`) or `unavailable` (the directory cannot be read or written): the logs get no seals; once a day while it lasts. Sign-ins go on (`docs/privacy.md`) |
-| `log_mismatch` | high | `log`: `actions` (the log of actions with personal data), `directory` (the history of the own directory), `signin_history` (the sign-in history), `values` and `card_values` (the values of the settings and of the cards of people), `events` (the file of `[events.file]`) or `seals` (the file of the seals); `reason`: `changed`, `missing`, `extra`, `seal`, `short`, `early`, `damaged`, `ahead`, `gone` or `unreadable` (`docs/privacy.md` «Seals and the check»); `number` of the record and the time of the `seal` when known: a check found a record that does not match. The event names nobody; who and when are in the console and in `aldapctl log verify` |
+| `log_mismatch` | high | `log`: `actions` (the log of actions with personal data), `directory` (the history of the own directory), `signin_history` (the sign-in history), `values` and `card_values` (the values of the settings and of the cards of people), `events` (the file of `[events.file]`) or `seals` (the file of the seals); `reason`: `changed`, `missing`, `extra`, `seal`, `short`, `early`, `damaged`, `ahead`, `gone` or `unreadable` (`docs/privacy.md` «Seals and the check»); `number` of the record and the time of the `seal` when known: a check found a record that does not match. The event names nobody; who and when are in the admin panel and in `aldapctl log verify` |
 | `log_records_lost` | medium | `log`: as in `log_mismatch`, without `directory` and `seals`; `count`: how many records of the log were never written since the last such event; at most once an hour for each log. The next record of the log names them too. Sign-ins go on |
 | `log_unchecked` | medium | `log`: as in `log_mismatch`: a check could not read this log, so nothing is known of it; the other logs were checked and the seals go on. Sent by every such check, once a day or on request; the reason is in the log of the program |
 | `privacy_log_mismatch` | high | the same as `log_mismatch`, for the logs `actions`, `directory` and `seals` only, beside it; `log`: `actions` (the log of actions with personal data), `directory` (the history of the own directory) or `seals` (the file of the seals); `reason`: `changed`, `missing`, `extra`, `seal`, `short`, `early`, `damaged`, `ahead`, `gone` or `unreadable`; `number` and `seal` as there |
@@ -168,7 +168,7 @@ SPEC §23.4 (docs/vault.md).
 | `disk_ok` | low | `volume`, `free_percent`: the volume of a `disk_low` has enough free space again |
 | `breached_list_updated` | low | `source_host` (the host of the link, never the link: it may carry a token), `entries` (the entries the copy gives, after `breached_max_entries`): a list of `[vault.policy] breached_urls` was downloaded, checked and replaced the previous copy (SPEC §31.8). A list the server confirms unchanged (HTTP 304) sends nothing |
 | `breached_list_failed` | high | `source_host`, `reason`: `address` (an address of the internal network, in the link, a redirect or the answer of the name lookup), `redirect` (to another scheme than `https`, or more than three), `tls` (the certificate is not trusted), `status` (the server answered with an error), `too_large` (more than 256 MiB, alone or with the other lists), `format` (not in the format of `breached_file`, or a page), `shrunk` (less than half of the entries of the stored copy), `damaged` (the stored copy cannot be read, or is not what was downloaded: it is downloaded again whole), `timeout`, `network`, `store` (the copy was not written). The previous copy stays in force; the download is tried again after an hour |
-| `breached_list_missing` | medium | `sources`: the number of links. The check of passwords is on and there is no list yet: new passwords are accepted without it. Sent once, at the start or when the last list is gone; the console shows an alert until a list is here |
+| `breached_list_missing` | medium | `sources`: the number of links. The check of passwords is on and there is no list yet: new passwords are accepted without it. Sent once, at the start or when the last list is gone; the admin panel shows an alert until a list is here |
 | `technical_login_failed` | medium | `profile`, `count`; the address is `client_ip` of the envelope: wrong passwords of the technical login (`client_bind`) from an address the login signs in from (SPEC §43.7, [security.md](security.md)). The address is not closed. The first event is sent at `account.max_failures` wrong passwords, the next ones at most once per `account.window`, each with the number since the one before |
 
 The blocked account is the envelope field `account` (hashed to `account_hash` with
@@ -236,21 +236,21 @@ account is the envelope field `account`.
 | `password_set` | low | `via`: `link`, `self_enroll` |
 | `password_changed` | low | `via`: `change` (the user page), `ldap` (Password Modify or a replace of `userPassword`, SPEC §26.4) |
 | `password_captured` | medium | `via`: `ldap` (a bind of an application; `profile` names its profile), `web` (the user page). A password the directory the account was moved from accepted, kept as its Insigno password until `migration.capture_until` (SPEC §26.3) |
-| `password_link_created` | medium | `purpose` (`password`; `console`: a console link, SPEC §32.1; `totp`: a link for connecting 2FA, SPEC §35.4), `by` (`ipc` for a console link of `aldapctl admin link`, SPEC §33.2), `expires` (RFC 3339) |
+| `password_link_created` | medium | `purpose` (`password`; `console`: an admin panel link, SPEC §32.1; `totp`: a link for connecting 2FA, SPEC §35.4), `by` (`ipc` for an admin panel link of `aldapctl admin link`, SPEC §33.2), `expires` (RFC 3339) |
 | `password_link_used` | low | `purpose`, `by` (who created the link), `expires` |
-| `password_link_revoked` | low; medium for `attempts` | `purpose`, `by`, `expires`, `reason`: `replaced`, `attempts`, `expired`, `revoked`, `upgrade` (a link for the 2FA of the admin console made before one 2FA per account), `role` (a console link of an account that lost its role in the admin console) |
-| `totp_enrolled` | low | `by`; `origin`: `link` (a console link), `self` (the user page), `user_link` (a link for connecting 2FA, SPEC §35.4) or `window` (the person, while `[web.portal] self_enroll_until` was open) |
+| `password_link_revoked` | low; medium for `attempts` | `purpose`, `by`, `expires`, `reason`: `replaced`, `attempts`, `expired`, `revoked`, `upgrade` (a link for the 2FA of the admin panel made before one 2FA per account), `role` (an admin panel link of an account that lost its role in the admin panel) |
+| `totp_enrolled` | low | `by`; `origin`: `link` (an admin panel link), `self` (the user page), `user_link` (a link for connecting 2FA, SPEC §35.4) or `window` (the person, while `[web.portal] self_enroll_until` was open) |
 | `totp_reset` | medium | `by`; `origin`: how the 2FA that ended was connected |
-| `totp_merged` | low | `kept`: `link`; `both`: the account had an app of the admin console and one of the user page. At an upgrade the record of the 2FA of the admin console became the one record of the account, connected with a link (SPEC §32.1) |
-| `console_password_set` | medium | `by`: the administrator who created the console link (`ipc` for a link of `aldapctl admin link`), or the account itself on the page «Your console sign-in» (SPEC §32.2) |
-| `console_password_removed` | medium | `reason`: `role` — the account left the role groups of `[web.admin]`; a role given again needs a new console link (SPEC §32.2) |
+| `totp_merged` | low | `kept`: `link`; `both`: the account had an app of the admin panel and one of the user page. At an upgrade the record of the 2FA of the admin panel became the one record of the account, connected with a link (SPEC §32.1) |
+| `console_password_set` | medium | `by`: the administrator who created the admin panel link (`ipc` for a link of `aldapctl admin link`), or the account itself on the page «Your admin panel sign-in» (SPEC §32.2) |
+| `console_password_removed` | medium | `reason`: `role` — the account left the role groups of `[web.admin]`; a role given again needs a new admin panel link (SPEC §32.2) |
 | `self_enrolled` | medium | `profile`: the profile whose transition period let the account sign in to the user page with the password of the directory and set its own; with `[web.portal] password = "directory"` (SPEC §35.7) the first profile of the account with Insigno passwords |
 | `password_removed` | medium | `by`: the administrator who removed the Insigno password of the account; the person signs in to the user page with the password of the directory again (SPEC §35.7) |
 | `totp_self_enrolled` | medium | `profile`: the application that checks a code before the password of the directory; with `[web.portal] password = "directory"` the first one of the account. A person connected an authenticator app after a sign-in with that password alone, in the window of `[web.portal] self_enroll_until`; sent next to `totp_enrolled`, with the address of the browser in `client_ip`. In the default events of a channel of `[notify]` (SPEC §35.6) |
 | `app_password_set` | low | `kind`: `generated` (made by Insigno and shown once) or `own` (chosen by the person); envelope `profile`: the application (SPEC §31) |
 | `app_password_revoked` | medium | `by`: who revoked the password of the application; envelope `profile` |
 | `password_breached` | medium | `kind`: `main`, `console` or `app` (envelope `profile`): a sign-in that was accepted found the password in the list of breached passwords; once per password, a new password clears the mark (SPEC §31.9). Never the password or its hash. Not for channels of `[notify]` |
-| `password_must_change` | medium | `kind`, `cause`: `admin` (with `by`, «Require a change» in the console, `aldapctl user require-change` or the API), `breached` (`breached_on_sign_in = "must_change"`) or `separator` (a password that ends with `@`, the separator of the 2FA code, was used in a profile with 2FA); the password must be changed before its next use. Not for channels of `[notify]` |
+| `password_must_change` | medium | `kind`, `cause`: `admin` (with `by`, «Require a change» in the admin panel, `aldapctl user require-change` or the API), `breached` (`breached_on_sign_in = "must_change"`) or `separator` (a password that ends with `@`, the separator of the 2FA code, was used in a profile with 2FA); the password must be changed before its next use. Not for channels of `[notify]` |
 | `breached_passwords_found` | medium | `count`: passwords newly found in the list of breached passwords; no account. The first one is sent at once, the others of the hour in one event at its end. The only one of the three for channels of `[notify]` |
 | `account_inactive_locked` | medium | `after`: the limit in force (`2160h`); envelope `account`. The account had no action for longer than `[vault.policy] inactive_lock_after`: every application and the user page refuse it (SPEC §34, docs/vault.md) |
 | `app_access_inactive` | medium | `after`: the limit in force; envelope `account`, `profile`. The account did not sign in to the application for longer than its limit: binds in that profile are refused |
@@ -258,7 +258,7 @@ account is the envelope field `account`.
 | `app_access_restored` | medium | `by`, `source` (`panel`, `api`, `cli`, `portal`: the person with a 2FA code); envelope `account`, `profile`. The access to the application was given back |
 
 A refused change of the own password over LDAP sends `op_denied` with `data.op` (`password_modify`,
-`modify`) and `data.reason`: `totp` (a profile with 2FA, an account with a role in the console or with
+`modify`) and `data.reason`: `totp` (a profile with 2FA, an account with a role in the admin panel or with
 2FA connected), `no_tls`, `service_account`, `not_bound`,
 `other_account`, `no_access`, `no_password` (no Insigno password yet), `no_new_password`,
 `other_password` (another password was set after the connection was opened), `password_expired`,
@@ -296,7 +296,7 @@ the address of the sign-in are the envelope fields `account`, `profile` and `cli
 | `event` | level | `data` |
 |---|---|---|
 | `approval_requested` | low | `id`: a sign-in with the right password waits for the person |
-| `approval_decided` | low; medium for `denied`, high for `not_me` | `id`; `decision`: `approved`, `denied`, `not_me` («This was not me»), `timeout` or `canceled`; `by`: `portal` (the user page), `api:<name>` (a trusted system, `docs/trusted-system.md`) or `admin` (a request canceled in the console, with `aldapctl` or over the API); absent when nobody decided: the term ended, the application closed the connection or the service stopped |
+| `approval_decided` | low; medium for `denied`, high for `not_me` | `id`; `decision`: `approved`, `denied`, `not_me` («This was not me»), `timeout` or `canceled`; `by`: `portal` (the user page), `api:<name>` (a trusted system, `docs/trusted-system.md`) or `admin` (a request canceled in the admin panel, with `aldapctl` or over the API); absent when nobody decided: the term ended, the application closed the connection or the service stopped |
 | `approval_paused` | high | `until` (RFC 3339), `cause`: `unanswered` or `denied`. The requests of the account stopped: its sign-ins that need a confirmation are refused until then |
 | `approval_window_opened` | low | `until` (RFC 3339), `by`: `portal` or `api:<name>`. The person opened sign-in to an application with `approve_mode = "ahead"`; opened again, the time starts anew |
 | `approval_window_used` | low | none: the application let the person in because its sign-in was open |
@@ -324,7 +324,7 @@ password, 2FA code, session identifier or token is ever part of an event.
 | `event` | level | `data` |
 |---|---|---|
 | `web_login_ok` | low | `app` (`admin`, `portal`), `kind` (`emergency`, `directory`, `user`) |
-| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `totp_neighbor` (the right 2FA code of the 30 seconds before or after, refused with `[totp] tolerance = 0`; not counted as a failure), `totp_replayed` (user page: the code typed with the password of the directory was used already), `console_role` (user page in `vault`: a person with a role in the admin console typed the password of the directory; such people sign in with their Insigno password only, SPEC §35.7), `blocked`, `unavailable` (this kind of account cannot sign in here, or the directory or the store could not be asked), `step_up_invalid` (a wrong code for a sensitive action), `totp_not_enrolled` (an administrator from the directory without the 2FA of the admin console; user page: an account that signs in with the password of the directory has no 2FA and the window of `[web.portal] self_enroll_until` is closed to it), `no_access` (disabled or expired in the directory, or blocked here), `link_invalid` (a wrong name or code of a link: for connecting the 2FA of the admin console, or for setting a password on the user page), `no_local_password` (user page: the account has no Insigno password and no transition period runs), `no_console_password` (admin console in `vault` and `standalone`: the administrator has no console password yet), `totp_required` (user page: the password was right, but an account with a role in the admin console has no 2FA connected with a link; not counted as a failure), `service_refused` (the directory refuses the service account of Insigno: on the user page for every name, in the admin console in `vault` and `standalone` after a right console password and code; not counted as a failure), `no_session_key` (admin console: the browser sent no key of the session; not counted as a failure) |
+| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `totp_neighbor` (the right 2FA code of the 30 seconds before or after, refused with `[totp] tolerance = 0`; not counted as a failure), `totp_replayed` (user page: the code typed with the password of the directory was used already), `console_role` (user page in `vault`: a person with a role in the admin panel typed the password of the directory; such people sign in with their Insigno password only, SPEC §35.7), `blocked`, `unavailable` (this kind of account cannot sign in here, or the directory or the store could not be asked), `step_up_invalid` (a wrong code for a sensitive action), `totp_not_enrolled` (an administrator from the directory without the 2FA of the admin panel; user page: an account that signs in with the password of the directory has no 2FA and the window of `[web.portal] self_enroll_until` is closed to it), `no_access` (disabled or expired in the directory, or blocked here), `link_invalid` (a wrong name or code of a link: for connecting the 2FA of the admin panel, or for setting a password on the user page), `no_local_password` (user page: the account has no Insigno password and no transition period runs), `no_console_password` (admin panel in `vault` and `standalone`: the administrator has no admin panel password yet), `totp_required` (user page: the password was right, but an account with a role in the admin panel has no 2FA connected with a link; not counted as a failure), `service_refused` (the directory refuses the service account of Insigno: on the user page for every name, in the admin panel in `vault` and `standalone` after a right admin panel password and code; not counted as a failure), `no_session_key` (admin panel: the browser sent no key of the session; not counted as a failure) |
 | `web_blocked` | medium | `app`, `target` (`ip`, `account`), `key` (for `ip`: the address; an IPv6 address as its `/64` network; for `account`: `name/key` — the account name and the account key — when the typed name denotes an account, otherwise the name as typed), `until` (RFC 3339) |
 
 A sign-in to the user page with 2FA emits `web_login_ok` after the code, not after the password.
@@ -339,11 +339,11 @@ of those comes as a `lock` event with `scope = "all"` or `"directory"` and close
 
 | `event` | level | `data` |
 |---|---|---|
-| `web_session_ended` | high; low for `proof_expired` and `ended_by_user` | `app` (`admin`, `portal`), `kind` (`directory`, `emergency`; `user` on the user page), for `ended_by_user` also `count`; envelope `reason`: `address_changed` (console only: a call from another address than at sign-in; IPv6: another `/64` network), `proof_failed` (a wrong signature, or the signature of another key), `old_cookie` (a replaced cookie was used after 30 seconds), `proof_expired` (console only: no signature of the key of the browser for `[web.admin] session_proof`: a closed laptop or a page that was not open), `ended_by_user` (the person ended `count` other sessions on the page of the own account, SPEC §42.14; `client_ip` is the address the person did it from) |
+| `web_session_ended` | high; low for `proof_expired` and `ended_by_user` | `app` (`admin`, `portal`), `kind` (`directory`, `emergency`; `user` on the user page), for `ended_by_user` also `count`; envelope `reason`: `address_changed` (admin panel only: a call from another address than at sign-in; IPv6: another `/64` network), `proof_failed` (a wrong signature, or the signature of another key), `old_cookie` (a replaced cookie was used after 30 seconds), `proof_expired` (console only: no signature of the key of the browser for `[web.admin] session_proof`: a closed laptop or a page that was not open), `ended_by_user` (the person ended `count` other sessions on the page of the own account, SPEC §42.14; `client_ip` is the address the person did it from) |
 | `browser_learned` | low | `place` (`portal`, `console`): a sign-in with the password and a 2FA code recorded a new browser of the account in the mode `learn` of `[trusted_browsers]`. Further sign-ins from it are no events. The event names neither the browser nor its key |
 | `browser_removed` | low | `place`; envelope `reason`: `idle` (no sign-in from the browser for `trusted_browsers.idle`) |
 
-A session of the admin console is kept with a key of the browser (SPEC §33.7). The core ends the
+A session of the admin panel is kept with a key of the browser (SPEC §33.7). The core ends the
 session with `web_session_ended` and the account and address in the envelope; the server
 permission of the session (Stage 34) ends with it. Channels of `[notify]` get the event at level
 `high` only: `proof_expired` and `ended_by_user` stay in the log.
@@ -354,7 +354,7 @@ browser did not make. Both mean that somebody else may have had the cookie.
 
 | `event` | level | `data` |
 |---|---|---|
-| `config_changed` | medium | `origin` (`console`: the console applied values; `file`: values of the console were removed and the value of the file applies again), `keys` (the keys; the values before and after are in the log of values only: «Changes of settings» of the console, `aldapctl config changes`), `by` (the administrator, `ipc` on the IPC socket) |
+| `config_changed` | medium | `origin` (`console`: the admin panel applied values; `file`: values of the admin panel were removed and the value of the file applies again), `keys` (the keys; the values before and after are in the log of values only: «Changes of settings» of the admin panel, `aldapctl config changes`), `by` (the administrator, `ipc` on the IPC socket) |
 | `recipient_blocked` | high | `kind` (`app`, `events`, `token`), `name` (the profile, the receiver of events, the token), `reason` (`no_place`: `data_location` is not set; `unknown_place`: it is neither `own` nor the code of a country; `refused_country`: data goes to the country on no ground; `no_basis`: the country needs `transfer_basis`), `key` (the key to set), `refused` (what was refused since the event before; for a receiver of events also those of its queue, which are not sent). The recipient gets no data of people until the key is set (SPEC §47.5) |
 | `recipient_changed` | medium | `kind` (also `hosting`: the provider of the servers), `name`, `by` (the administrator or the token; absent for a change of the configuration file). The place or the ground of the recipient changed; the values are in the log of values only |
 | `server_request` | high for `approved`; low for `expired`; medium otherwise | `action` (`created`, `approved`, `rejected`, `revoked`, `expired`, `invalidated`), `kind` (`session`, `change`), `by` (the administrator who asked for `created`, `ipc` for an answer on the IPC socket; absent for `expired` and for a request of the kind `change` that a change of its draft made invalid). `invalidated`: the draft of a request of the kind `change` changed, or applying it was refused |
@@ -364,13 +364,13 @@ cause before, then once an hour for those that were refused something in that ho
 closed gets no event of its queue either; a receiver taken out of the settings gets its queue. The log of the
 server repeats every hour all closed recipients with the number of refusals.
 
-`config_changed` follows a draft of the admin console that was applied (`origin` `console`) and
+`config_changed` follows a draft of the admin panel that was applied (`origin` `console`) and
 «Return to the value of the file» or `aldapctl console reset` (`origin` `file`) (SPEC §33.6). The
 envelope names the account and the address of the session; the reset on the IPC socket has no
 address; after a failed reload `to` is absent. A secret is named by its key only. Channels of
 `[notify]` get the origin and the names of the keys.
 
-A request of the admin console for the permission of the server (SPEC §33.4) names in the
+A request of the admin panel for the permission of the server (SPEC §33.4) names in the
 envelope the account and the address of the session that asked, never the code. `expired` follows
 a request without an answer past 10 minutes and a permission that ended with its time or its
 session; the core finds both at its next call or its sweep, so the event can come up to a minute
@@ -396,7 +396,7 @@ SPEC §43.9 (docs/api.md, docs/web-api.md).
 - A refused call has no `api_call`: until version 0.101.0 it was `api_call` with the status `401`, `403`
   or `429`.
 
-## Panel events
+## Admin panel events
 
 SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrator's browser
 (envelope field `client_ip`).
@@ -404,13 +404,13 @@ SPEC §21.1, §21.7 (docs/web-api.md). The address is the one of the administrat
 | `event` | level | `data` |
 |---|---|---|
 | `admin_action` | medium | `action`, `target`, `by` (the administrator), `role` (`viewer`, `operator`, `admin`) |
-| `admin_denied` | medium; high for `console_role` | `action`, `target`, `by` (the administrator, or the name of the API token), `role`. A refusal by the role (SPEC §21.1): `action` is the method and the path of the call, the action itself (`block`, `lock`, `link_create`, `totp_reset`, `require_change` and others) when the account decides, `dir_bulk` with the action of a mass action, `birth_date` for the date of birth, or `console_role` for a change of who has a role in the console |
+| `admin_denied` | medium; high for `console_role` | `action`, `target`, `by` (the administrator, or the name of the API token), `role`. A refusal by the role (SPEC §21.1): `action` is the method and the path of the call, the action itself (`block`, `lock`, `link_create`, `totp_reset`, `require_change` and others) when the account decides, `dir_bulk` with the action of a mass action, `birth_date` for the date of birth, or `console_role` for a change of who has a role in the admin panel |
 | `settings_changed` | medium | `keys` (names of the changed values), `by` |
 
 `action` is one of `block`, `unblock`, `link_create`, `link_revoke`, `totp_reset`,
 `totp_link_create` and `totp_link_revoke` (the link for connecting the 2FA of an account made or
 canceled, SPEC §35.4), `password_remove` (the Insigno password of an account removed, SPEC §35.7),
-`app_password_revoke` (passwords of applications of an account revoked in the console; the
+`app_password_revoke` (passwords of applications of an account revoked in the admin panel; the
 event `app_password_revoked` names each), `require_change` (a new password of an account asked
 for before its next use; the event `password_must_change` names the kind), `unlock`, `transition_set`, `transition_reset`, `admin_link_create`, `settings_change`, `sync_approve`,
 `sync_reject`, and for the own directory (`server.mode = standalone`) `dir_create`, `dir_update`,
@@ -430,21 +430,21 @@ for the protection and the servers `upstream_check` (the directory servers check
 `lock` (an address or an account locked by hand), `lockdown_on` and `lockdown_off` (the
 protection mode turned on or off), `sync_start` (a sync of the copy of a profile started),
 `baseline_learn` (the usual activity learned again) and `app_test` (a test search of an
-application run in the console; `target` is the profile), `config_view` (the configuration in
+application run in the admin panel; `target` is the profile), `config_view` (the configuration in
 force viewed with the permission of the server; `target` is empty, or `changes` for the log of
 values), `draft_delete` (a draft of
-the console deleted: the own one in the console with an empty `target`, any one with `aldapctl
+the admin panel deleted: the own one in the admin panel with an empty `target`, any one with `aldapctl
 draft delete` with `target` naming its account) and `draft_review` (the keys that changed in force
-since they entered the draft taken as its new base; `target` is empty), and for the permissions of the console
-(SPEC §32.11) `app_create`, `app_update`, `app_delete` (an application of the console created,
+since they entered the draft taken as its new base; `target` is empty), and for the permissions of the admin panel
+(SPEC §32.11) `app_create`, `app_update`, `app_delete` (an application of the admin panel created,
 changed or deleted), `app_password` (its technical password reissued), `app_edit` (the values of
-the console over an application of the file set; `target` is the profile) and `notice_close` (the
+the admin panel over an application of the file set; `target` is the profile) and `notice_close` (the
 notice of the values that do not apply closed; `target` is empty), and for the lists of breached
 passwords (SPEC §31.8) `breached_update` (the lists by link downloaded now; `target` is empty),
 and for the service (SPEC §33.3) `config_reload` (the configuration file read again; `target` is
 empty), `store_backup` (a copy of the store made at once; `target` is the name of the copy),
 `store_unlock` (the second key half of the store asked for once more, whatever the result;
-`target` is empty), `admin_link_revoke` (the console link of an administrator canceled; `target`
+`target` is empty), `admin_link_revoke` (the admin panel link of an administrator canceled; `target`
 is the account), `record_start` and `record_stop` (the recording of the requests of an
 application started or stopped; `target` is the profile), `record_download` (a file of the
 recording downloaded) and `record_replay` (a file of the recording replayed against its
@@ -463,7 +463,7 @@ and the numbers of created and updated entries (`ldif: 3 created, 1 updated`), f
 `copy_download` the id of the request, for `deletion_postpone` the account key, for
 `breach_create`, `breach_update` and `breach_close` the id of the breach and for
 `register_export` the language. `admin_action`
-follows every change made in the panel, next to the event of the change itself
+follows every change made in the admin panel, next to the event of the change itself
 (`local_block_set`, `password_link_created`, `sync_approved`, `dir_changed`, `dir_import` and
 others).
 `settings_changed` carries names such as `vault.policy.min_length` and `vault.link.ttl`, never a

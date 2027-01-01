@@ -426,7 +426,7 @@ func TestApprovals_Console(t *testing.T) {
 	}
 	for _, rt := range Routes() {
 		if strings.Contains(rt.Path, "approvals") && rt.App == AppAdmin && rt.Method != http.MethodGet && !strings.HasSuffix(rt.Path, "/cancel") {
-			t.Errorf("the console has %s %s", rt.Method, rt.Path)
+			t.Errorf("the admin panel has %s %s", rt.Method, rt.Path)
 		}
 	}
 }

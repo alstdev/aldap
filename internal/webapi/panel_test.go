@@ -200,7 +200,7 @@ func TestRouteTable_ConsoleAccount(t *testing.T) {
 		}
 	}
 	if n != 3 {
-		t.Errorf("%d routes of the own console sign-in", n)
+		t.Errorf("%d routes of the own admin panel sign-in", n)
 	}
 }
 
@@ -319,7 +319,7 @@ func TestRoles_EveryAction(t *testing.T) {
 	}
 	routes := panelRoutes()
 	if len(routes) < 20 {
-		t.Fatalf("only %d calls of the panel", len(routes))
+		t.Fatalf("only %d calls of the admin panel", len(routes))
 	}
 	run := func(phase string, fresh bool) {
 		for _, rt := range routes {
@@ -588,7 +588,7 @@ func TestPanel_Errors(t *testing.T) {
 	l2 := e2.login()
 	for _, rt := range panelRoutes() {
 		if r := e2.as(l2, rt.Method, concrete(rt.Path), bodyOf(e2, rt)); r.status != http.StatusServiceUnavailable || r.code() != "unavailable" {
-			t.Errorf("%s %s without a panel: %d %s", rt.Method, rt.Path, r.status, r.code())
+			t.Errorf("%s %s without an admin panel: %d %s", rt.Method, rt.Path, r.status, r.code())
 		}
 	}
 }

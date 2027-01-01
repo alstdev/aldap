@@ -17,9 +17,9 @@ func connectForm(username, link string) url.Values {
 
 // Example console passwords of the tests (never real credentials).
 const (
-	consoleNew   = "console password of j.smith 2026"
+	consoleNew   = "admin panel password of j.smith 2026"
 	consoleShort = "short console"
-	consoleOther = "another console password 2027"
+	consoleOther = "another admin panel password 2027"
 )
 
 func linkPasswordForm(password, repeat string) url.Values {
@@ -55,7 +55,7 @@ func TestConnect_Flow(t *testing.T) {
 	for _, want := range []string{"At least 16 characters", `<span class="mono">` + testUser + `</span>`, `action="/connect/password"`,
 		`name="link" value="` + testLink + `"`, `name="username" value="` + testUser + `"`, `name="min_length" value="16"`, `autocomplete="new-password"`} {
 		if !strings.Contains(r.body, want) {
-			t.Errorf("the page of the console password lacks %q", want)
+			t.Errorf("the page of the admin panel password lacks %q", want)
 		}
 	}
 	if strings.Contains(r.body, `name="otp"`) || strings.Contains(r.body, "with_code") {

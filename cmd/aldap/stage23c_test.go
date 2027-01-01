@@ -196,12 +196,12 @@ func TestStage23c_TokenRoles(t *testing.T) {
 	}
 	// The session of the panel is still there: nothing ended it.
 	status, body := p.do(t, http.MethodGet, "session", em, nil, nil)
-	want(t, "session of the panel", status, body, http.StatusOK, "")
+	want(t, "session of the admin panel", status, body, http.StatusOK, "")
 	// A session of the page does not open the panel with the right token.
 	p.r.setOwnPassword(t, "kate.king", kateOwn)
 	l := p.pageSignIn(t, "kate.king", kateOwn)
 	status, raw := p.call(t, http.MethodGet, "/v1/web/admin/users", webCall{session: l.Session, csrf: l.CSRF})
-	want(t, "the panel with a session of the page", status, string(raw), http.StatusUnauthorized, "session_required")
+	want(t, "the admin panel with a session of the page", status, string(raw), http.StatusUnauthorized, "session_required")
 }
 
 // TestStage23c_UserPage walks the user page of SPEC §22 on the daemon:
@@ -639,14 +639,14 @@ func TestStage23c_NameForms(t *testing.T) {
 	}
 	for i := 0; i < limit-1; i++ {
 		if status := panel("alice.adams", "S3CR3T-wrong-guess", "alice.adams"); status != http.StatusUnauthorized {
-			t.Fatalf("wrong password in the panel: %d", status)
+			t.Fatalf("wrong password in the admin panel: %d", status)
 		}
 	}
 	if status := panel(`alice.adams@x\frank.foster`, consolePass("frank.foster"), "frank.foster"); status != http.StatusOK {
-		t.Fatalf("sign-in to the panel under a prefixed name: %d", status)
+		t.Fatalf("sign-in to the admin panel under a prefixed name: %d", status)
 	}
 	if status := panel(`one=\alice.adams`, "S3CR3T-wrong-guess", "alice.adams"); status != http.StatusUnauthorized {
-		t.Fatalf("wrong password in the panel under a prefixed name: %d", status)
+		t.Fatalf("wrong password in the admin panel under a prefixed name: %d", status)
 	}
 	for _, name := range []string{"alice.adams", `two=\alice.adams`, "alice.adams@test.aldap"} {
 		status := panel(name, consolePass("alice.adams"), "alice.adams")

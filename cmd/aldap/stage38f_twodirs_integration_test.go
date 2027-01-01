@@ -369,7 +369,7 @@ func TestStage38f_TwoDirectories_Administrator(t *testing.T) {
 				t.Errorf("the stored selection: %+v, %v", stored, err)
 			}
 			if !hasKey(t, v.st, store.BucketConsolePasswords, key) || !hasKey(t, v.st, store.BucketConsoleConfig, "seen/"+key) || !hasKey(t, v.st, store.BucketConsoleConfig, "draft/"+key) {
-				t.Error("what the console keeps for the administrator is gone")
+				t.Error("what the admin panel keeps for the administrator is gone")
 			}
 			if !hasKey(t, v.st, store.BucketPasswords, key) || !slices.ContainsFunc(d.recordAlerts(), func(a api.Alert) bool { return a.Reason == api.RecordsTwoDirectories }) {
 				t.Error("the records are gone, or no alert")

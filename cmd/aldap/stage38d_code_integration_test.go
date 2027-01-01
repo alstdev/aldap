@@ -156,7 +156,7 @@ func TestStage38d_WiderCode(t *testing.T) {
 		found = found || w.Key == "totp.tolerance"
 	}
 	if !found {
-		t.Errorf("no warning of the console: %+v", ov.Warnings)
+		t.Errorf("no warning of the admin panel: %+v", ov.Warnings)
 	}
 	if n := config.Default().TOTP.Tolerance; n != 0 {
 		t.Errorf("the default tolerance is %d", n)

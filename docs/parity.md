@@ -1,21 +1,21 @@
-# Parity of the admin console and the CLI
+# Parity of the admin panel and the CLI
 
-SPEC §29.9, §33. Every administrator action goes through the API of the core; the admin console
+SPEC §29.9, §33. Every administrator action goes through the API of the core; the admin panel
 (`aldap-web`, role `admin`) and `aldapctl` are clients of that API and can do the same actions.
 This matrix is built from the code: `TestParityMatrix` (`cmd/aldapctl`) reads it and compares it
-with the routes of the API (`internal/api`, `internal/webapi`), the routes of the console
+with the routes of the API (`internal/api`, `internal/webapi`), the routes of the admin panel
 (`internal/web/admin`) and the commands of `aldapctl`.
 
 How to read a row:
 
-- **Level** — the level of protection of the action in the console (SPEC §33.3): `0` — no
-  session (the sign-in itself); `1` — the console session; `2` — a fresh 2FA code and, where the
+- **Level** — the level of protection of the action in the admin panel (SPEC §33.3): `0` — no
+  session (the sign-in itself); `1` — the admin panel session; `2` — a fresh 2FA code and, where the
   configuration file has one, its permission (SPEC §32.11); `3` — the server permission (SPEC
-  §33.4) and the role `admin`. The level is the highest one among the calls of the console in
+  §33.4) and the role `admin`. The level is the highest one among the calls of the admin panel in
   the row (`/v1/web/admin/...`); `—` — the row has no such call.
 - **API** — routes of the core: `/v1/...` for `aldapctl` and API clients, `/v1/web/admin/...` for
-  the console, `/v1/web/portal/...` for the user page.
-- **Console** — routes of the console (`aldap-web`), as its router registers them.
+  the admin panel, `/v1/web/portal/...` for the user page.
+- **Admin panel** — routes of the admin panel (`aldap-web`), as its router registers them.
 - **CLI** — commands of `aldapctl`.
 - **Exception** — why a client has no such action (SPEC §29.9). «Gap» is an action that a client
   still lacks and the stage or the decision that closes it.
@@ -23,17 +23,17 @@ How to read a row:
 
 The rules the test enforces:
 
-- every route of the API and of the console and every command of the CLI is named in some row;
+- every route of the API and of the admin panel and every command of the CLI is named in some row;
 - every name in the matrix exists in the code;
-- a row where the console or the CLI has `—` has a reason in **Exception**;
-- **Level** equals the level the code gives the calls of the console in the row.
+- a row where the admin panel or the CLI has `—` has a reason in **Exception**;
+- **Level** equals the level the code gives the calls of the admin panel in the row.
 
 A pull request that adds an action to one client adds it to the other in the same pull request
 or adds a row with the reason.
 
 ## Status and directory servers
 
-| Action | Level | API | Console | CLI | Exception |
+| Action | Level | API | Admin panel | CLI | Exception |
 |---|---|---|---|---|---|
 | Overview: version, mode, lockdown, profiles, directory servers, store | 1 | `GET /v1/status`, `GET /v1/upstreams`, `GET /v1/profiles`, `GET /v1/web/admin/overview` | `GET /{$}` | `status`, `upstreams`, `profiles` | — |
 | State of the store | — | `GET /v1/store` | `GET /{$}` | `store status` | — |
@@ -42,7 +42,7 @@ or adds a row with the reason.
 
 ## Locks, blocks and attacks
 
-| Action | Level | API | Console | CLI | Exception |
+| Action | Level | API | Admin panel | CLI | Exception |
 |---|---|---|---|---|---|
 | List the locks of addresses and accounts | 1 | `GET /v1/locks`, `GET /v1/web/admin/locks` | `GET /locks` | `locks` | — |
 | Remove a lock (all of a key, or one by scope and application) | 1 | `DELETE /v1/locks/{target}/{key}`, `DELETE /v1/web/admin/locks/{target}/{key}` | `POST /locks/remove` | `unlock` | — |
@@ -57,63 +57,63 @@ or adds a row with the reason.
 | Block an account here | 2 | `POST /v1/blocks`, `POST /v1/web/admin/users/{account}/block` | `POST /users/block` | `user block` | — |
 | Remove an Insigno block | 2 | `DELETE /v1/blocks/{account}`, `DELETE /v1/web/admin/users/{account}/block` | `POST /users/unblock` | `user unblock` | — |
 | Accounts and accesses to applications locked for inactivity or that lose access soon, by kind and state; every coming lock of one account (SPEC §34.3) | 1 | `GET /v1/inactivity`, `GET /v1/web/admin/inactivity` | `GET /users/inactivity` | `inactivity` | — |
-| Give back an account locked for inactivity or its access to one application (of an account with a role in the console: in the console by the role `admin` only; SPEC §34.4) | 2 | `POST /v1/users/{account}/restore-access`, `POST /v1/web/admin/users/{account}/restore-access` | `POST /users/restore-access` | `user restore-access` | — |
+| Give back an account locked for inactivity or its access to one application (of an account with a role in the admin panel: in the admin panel by the role `admin` only; SPEC §34.4) | 2 | `POST /v1/users/{account}/restore-access`, `POST /v1/web/admin/users/{account}/restore-access` | `POST /users/restore-access` | `user restore-access` | — |
 
 ## Accounts, Insigno passwords and 2FA
 
-| Action | Level | API | Console | CLI | Exception |
+| Action | Level | API | Admin panel | CLI | Exception |
 |---|---|---|---|---|---|
 | List the accounts of the directory copies | 1 | `GET /v1/users`, `GET /v1/web/admin/users` | `GET /users` | `user list` | — |
 | Show one account | 1 | `GET /v1/users/{account}`, `GET /v1/web/admin/users/{account}` | `GET /users/card` | `user show` | — |
 | Log of actions with the personal data of a person | 1 | `GET /v1/privacy/log`, `GET /v1/web/admin/users/{account}/log` | `GET /users/card` | `privacy log` | — |
-| Check of the logs and of their seals | 1 | `GET /v1/privacy/log/seals`, `POST /v1/privacy/log/verify`, `GET /v1/web/admin/log-check`, `POST /v1/web/admin/log-check` | `GET /privacy/log`, `POST /privacy/log/verify` | `log verify`, `privacy log verify` | The CLI also checks files of events taken from a server (`log verify --file`): the console has no files to choose, and an investigation happens away from the server |
+| Check of the logs and of their seals | 1 | `GET /v1/privacy/log/seals`, `POST /v1/privacy/log/verify`, `GET /v1/web/admin/log-check`, `POST /v1/web/admin/log-check` | `GET /privacy/log`, `POST /privacy/log/verify` | `log verify`, `privacy log verify` | The CLI also checks files of events taken from a server (`log verify --file`): the admin panel has no files to choose, and an investigation happens away from the server |
 | Create the link for setting an Insigno password | 2 | `POST /v1/users/{account}/link`, `POST /v1/web/admin/users/{account}/link` | `POST /users/link` | `user link` | — |
 | Revoke the link | 2 | `DELETE /v1/users/{account}/link`, `DELETE /v1/web/admin/users/{account}/link` | `POST /users/link/revoke` | `user link-revoke` | — |
 | Create the link for connecting 2FA to an account that signs in with the password of the directory | 2 | `POST /v1/users/{account}/totp-link`, `POST /v1/web/admin/users/{account}/totp-link` | `POST /users/app/link` | `user totp-link` | — |
 | Revoke the link for connecting 2FA | 2 | `DELETE /v1/users/{account}/totp-link`, `DELETE /v1/web/admin/users/{account}/totp-link` | `POST /users/app/link/revoke` | `user totp-link-revoke` | — |
 | Remove the Insigno password of an account while the user page takes the password of the directory: the person signs in to the page with that password and a 2FA code again (SPEC §35.7) | 2 | `DELETE /v1/users/{account}/password`, `DELETE /v1/web/admin/users/{account}/password` | `POST /users/password/remove` | `user password-remove` | — |
-| Disconnect the 2FA of an account (of an account with a role in the console: in the console by the role `admin` only, SPEC §32.1) | 2 | `DELETE /v1/users/{account}/totp`, `DELETE /v1/web/admin/users/{account}/totp` | `POST /users/app/disconnect` | `user totp-reset` | — |
+| Disconnect the 2FA of an account (of an account with a role in the admin panel: in the admin panel by the role `admin` only, SPEC §32.1) | 2 | `DELETE /v1/users/{account}/totp`, `DELETE /v1/web/admin/users/{account}/totp` | `POST /users/app/disconnect` | `user totp-reset` | — |
 | Passwords of the applications of an account: application, how set, when set and last used (SPEC §31.5) | 1 | `GET /v1/users/{account}/app-passwords`, `GET /v1/web/admin/users/{account}` | `GET /users/card` | `user app-passwords` | — |
 | Revoke the password of one application of an account, or of all (SPEC §31.5) | 2 | `DELETE /v1/users/{account}/app-passwords/{profile}`, `DELETE /v1/users/{account}/app-passwords`, `DELETE /v1/web/admin/users/{account}/app-passwords/{profile}`, `DELETE /v1/web/admin/users/{account}/app-passwords` | `POST /users/app-passwords/revoke` | `user app-password-revoke` | — |
-| Require a new password before its next use: the Insigno password, the console password or the password of one application (of an account with a role in the console: in the console by the role `admin` only; SPEC §31.9) | 2 | `POST /v1/users/{account}/require-change`, `POST /v1/web/admin/users/{account}/require-change` | `POST /users/require-change` | `user require-change` | — |
+| Require a new password before its next use: the Insigno password, the admin panel password or the password of one application (of an account with a role in the admin panel: in the admin panel by the role `admin` only; SPEC §31.9) | 2 | `POST /v1/users/{account}/require-change`, `POST /v1/web/admin/users/{account}/require-change` | `POST /users/require-change` | `user require-change` | — |
 | Passwords whose age ends soon or ended and those that must be changed, by kind and state; every password of one account (SPEC §31.9) | 1 | `GET /v1/passwords/expiry`, `GET /v1/web/admin/passwords/expiry` | `GET /users/password-age` | `passwords expiry` | — |
 
 ## Applications, administrators and settings
 
-| Action | Level | API | Console | CLI | Exception |
+| Action | Level | API | Admin panel | CLI | Exception |
 |---|---|---|---|---|---|
 | List the applications (profiles); their names for the filters of the pages about people (SPEC §42.1) | 1 | `GET /v1/profiles`, `GET /v1/web/admin/apps`, `GET /v1/web/admin/app-names` | `GET /apps` | `profiles` | — |
 | Page of an application: who it includes, the fields it gets, its technical login, every key and where it comes from (SPEC §32.9) | 1 | `GET /v1/profiles/{name}`, `GET /v1/web/admin/apps/{profile}` | `GET /apps/app` | `profile show` | — |
 | People of an application and how each is included | 1 | `GET /v1/profiles/{name}/users`, `GET /v1/web/admin/apps/{profile}` | `GET /apps/app` | `profile users` | — |
 | Technical logins of the applications: last sign-in, refused sign-ins and their addresses; never a password | 1 | `GET /v1/apps/logins`, `GET /v1/web/admin/logins` | `GET /apps/logins` | `app logins` | — |
 | Set or reset the end of the transition period of an application (`profile.<name>.console = "edit"`, SPEC §32.11) | 2 | `PUT /v1/profiles/{name}/transition`, `DELETE /v1/profiles/{name}/transition`, `PUT /v1/web/admin/apps/{profile}/transition`, `DELETE /v1/web/admin/apps/{profile}/transition` | `POST /apps/transition` | `app transition` | — |
-| Create an application of the console (`[web.admin] console_apps = true`, SPEC §32.11, §33.2); the technical password is shown once | 2 | `POST /v1/profiles`, `GET /v1/web/admin/console/app-form`, `POST /v1/web/admin/apps` | `GET /apps/new`, `POST /apps/new` | `app add` | — |
-| Change an application of the console, or the title, group, 2FA, passwords (`password`, `app_password`, `app_password_max_age`), lock for inactivity (`inactive_after`, `inactive_warning`, `inactive_restore`) and place of the data (`data_location`, `transfer_basis`) of an application of the file (`profile.<name>.console = "edit"`); return them to the file | 2 | `PATCH /v1/profiles/{name}`, `PUT /v1/web/admin/apps/{profile}`, `PUT /v1/web/admin/apps/{profile}/console` | `GET /apps/edit`, `POST /apps/edit` | `app set` | — |
-| Reissue the technical password of an application of the console; the old one stops at once | 2 | `POST /v1/profiles/{name}/password`, `POST /v1/web/admin/apps/{profile}/password` | `POST /apps/password` | `app password` | — |
-| Delete an application of the console | 2 | `DELETE /v1/profiles/{name}`, `DELETE /v1/web/admin/apps/{profile}` | `POST /apps/delete` | `app delete` | — |
-| Export an application of the console as TOML, to move it into the configuration file | 1 | `GET /v1/profiles/{name}/toml`, `GET /v1/web/admin/apps/{profile}/toml` | `GET /apps/toml` | `app export` | — |
-| Close the notice of the values saved in the console that do not apply | 1 | `POST /v1/web/admin/console/notice/close` | `POST /console/notice/close` | — | The console only (SPEC §32.11): the notice is pinned on the pages of the console; the CLI shows the same values with `settings` and `profile show` |
-| List the administrators of the console: role, access, console password, authenticator app, valid link, last sign-in | 1 | `GET /v1/admins`, `GET /v1/web/admin/admins` | `GET /admins` | `admins` | — |
+| Create an application of the admin panel (`[web.admin] console_apps = true`, SPEC §32.11, §33.2); the technical password is shown once | 2 | `POST /v1/profiles`, `GET /v1/web/admin/console/app-form`, `POST /v1/web/admin/apps` | `GET /apps/new`, `POST /apps/new` | `app add` | — |
+| Change an application of the admin panel, or the title, group, 2FA, passwords (`password`, `app_password`, `app_password_max_age`), lock for inactivity (`inactive_after`, `inactive_warning`, `inactive_restore`) and place of the data (`data_location`, `transfer_basis`) of an application of the file (`profile.<name>.console = "edit"`); return them to the file | 2 | `PATCH /v1/profiles/{name}`, `PUT /v1/web/admin/apps/{profile}`, `PUT /v1/web/admin/apps/{profile}/console` | `GET /apps/edit`, `POST /apps/edit` | `app set` | — |
+| Reissue the technical password of an application of the admin panel; the old one stops at once | 2 | `POST /v1/profiles/{name}/password`, `POST /v1/web/admin/apps/{profile}/password` | `POST /apps/password` | `app password` | — |
+| Delete an application of the admin panel | 2 | `DELETE /v1/profiles/{name}`, `DELETE /v1/web/admin/apps/{profile}` | `POST /apps/delete` | `app delete` | — |
+| Export an application of the admin panel as TOML, to move it into the configuration file | 1 | `GET /v1/profiles/{name}/toml`, `GET /v1/web/admin/apps/{profile}/toml` | `GET /apps/toml` | `app export` | — |
+| Close the notice of the values saved in the admin panel that do not apply | 1 | `POST /v1/web/admin/console/notice/close` | `POST /console/notice/close` | — | The admin panel only (SPEC §32.11): the notice is pinned on the pages of the admin panel; the CLI shows the same values with `settings` and `profile show` |
+| List the administrators of the admin panel: role, access, admin panel password, authenticator app, valid link, last sign-in | 1 | `GET /v1/admins`, `GET /v1/web/admin/admins` | `GET /admins` | `admins` | — |
 | List the accounts that lost their role and keep data here (SPEC §32.3) | 1 | `GET /v1/admins/lost`, `GET /v1/web/admin/admins/lost` | `GET /admins` | `admins lost` | — |
-| Create a link to sign in to the console (console password and authenticator app) | 2 | `POST /v1/admins/{account}/link`, `POST /v1/web/admin/admins/{account}/link` | `POST /admins/link` | `admin link` | — |
-| Revoke the link to sign in to the console | 2 | `DELETE /v1/admins/{account}/link`, `DELETE /v1/web/admin/admins/{account}/link` | `POST /admins/link/revoke` | `admin link-revoke` | — |
-| Settings of the console: password policy, age of passwords, lock for inactivity, sign-in with a breached password, generator, link lifetime, user page with its look, the name of the password of the directory, the hint under the user name and the offer to install it | 2 | `GET /v1/settings`, `PUT /v1/settings`, `GET /v1/web/admin/settings`, `PUT /v1/web/admin/settings` | `GET /settings`, `POST /settings` | `settings`, `settings set` | — |
+| Create a link to sign in to the admin panel (admin panel password and authenticator app) | 2 | `POST /v1/admins/{account}/link`, `POST /v1/web/admin/admins/{account}/link` | `POST /admins/link` | `admin link` | — |
+| Revoke the link to sign in to the admin panel | 2 | `DELETE /v1/admins/{account}/link`, `DELETE /v1/web/admin/admins/{account}/link` | `POST /admins/link/revoke` | `admin link-revoke` | — |
+| Settings of the admin panel: password policy, age of passwords, lock for inactivity, sign-in with a breached password, generator, link lifetime, user page with its look, the name of the password of the directory, the hint under the user name and the offer to install it | 2 | `GET /v1/settings`, `PUT /v1/settings`, `GET /v1/web/admin/settings`, `PUT /v1/web/admin/settings` | `GET /settings`, `POST /settings` | `settings`, `settings set` | — |
 | Settings of personal data | — | `GET /v1/privacy/settings`, `PUT /v1/privacy/settings`, `GET /v1/settings`, `PUT /v1/settings` | `GET /settings`, `POST /settings` | `privacy settings`, `privacy settings set`, `settings`, `settings set` | — |
 | Lists of breached passwords: state and download now (SPEC §31.8) | 1 | `GET /v1/breached`, `POST /v1/breached/update`, `GET /v1/web/admin/breached`, `POST /v1/web/admin/breached/update` | `GET /settings`, `POST /settings/breached/update` | `breached status`, `breached update` | — |
-| Licences of the components of the console | — | — | `GET /licenses` | `licenses` | — |
+| Licences of the components of the admin panel | — | — | `GET /licenses` | `licenses` | — |
 
 ## Events, configuration and diagnostics
 
-| Action | Level | API | Console | CLI | Exception |
+| Action | Level | API | Admin panel | CLI | Exception |
 |---|---|---|---|---|---|
 | Events: list, filter, follow; the sign-ins of a person, an address, an application, a result and a period (SPEC §38.5) | 1 | `GET /v1/events`, `GET /v1/events/stream`, `GET /v1/web/admin/events`, `GET /v1/web/admin/sign-ins` | `GET /events` | `events` | — |
-| Download the selected sign-ins as a file, with a fresh 2FA code for every file (SPEC §38.5); the role `admin`. The console gives a CSV file, the CLI the same selection with `--json` | 1 | `POST /v1/web/admin/sign-ins/export` | `POST /events/export` | `events` | — |
+| Download the selected sign-ins as a file, with a fresh 2FA code for every file (SPEC §38.5); the role `admin`. The admin panel gives a CSV file, the CLI the same selection with `--json` | 1 | `POST /v1/web/admin/sign-ins/export` | `POST /events/export` | `events` | — |
 | View the configuration in force with the origin of every key and the result of its check (SPEC §33.3) | 3 | `GET /v1/config`, `GET /v1/web/admin/config` | `GET /settings/config` | `config get`, `config validate` | — |
 | Values of settings before and after their changes: who, when, from where; a secret has no value (SPEC §42.3) | 3 | `GET /v1/config/changes`, `GET /v1/web/admin/config/changes` | `GET /settings/config/changes` | `config changes` | — |
-| Change the configuration: in the console, keys in the draft of the own account, applied with the server permission (SPEC §33.6) or, with critical keys, by a confirmed request of the kind change (SPEC §33.5); in the CLI, the whole file | 3 | `PUT /v1/config`, `GET /v1/web/admin/config/key`, `GET /v1/web/admin/draft`, `PUT /v1/web/admin/draft`, `POST /v1/web/admin/draft/review`, `POST /v1/web/admin/draft/apply` | `GET /settings/config/edit`, `POST /settings/draft/save`, `GET /settings/draft`, `POST /settings/draft/review`, `POST /settings/draft/apply` | `config set` | — |
-| Delete the own draft | 2 | `DELETE /v1/web/admin/draft` | `POST /settings/draft/delete` | — | The console only (SPEC §33.6): the draft belongs to the account of the session; on the server `draft delete` deletes the draft of any account |
-| See and delete the drafts of every account | — | `GET /v1/drafts`, `GET /v1/drafts/{account}`, `DELETE /v1/drafts/{account}` | — | `draft list`, `draft show`, `draft delete` | The server only (SPEC §33.6, §33.9): the console sees the own draft only |
-| List the values of the console and return a key to the value of the file | 3 | `GET /v1/console/values`, `POST /v1/console/values/reset`, `POST /v1/web/admin/config/reset` | `GET /settings/config`, `POST /settings/config/reset` | `console values`, `console reset` | — |
+| Change the configuration: in the admin panel, keys in the draft of the own account, applied with the server permission (SPEC §33.6) or, with critical keys, by a confirmed request of the kind change (SPEC §33.5); in the CLI, the whole file | 3 | `PUT /v1/config`, `GET /v1/web/admin/config/key`, `GET /v1/web/admin/draft`, `PUT /v1/web/admin/draft`, `POST /v1/web/admin/draft/review`, `POST /v1/web/admin/draft/apply` | `GET /settings/config/edit`, `POST /settings/draft/save`, `GET /settings/draft`, `POST /settings/draft/review`, `POST /settings/draft/apply` | `config set` | — |
+| Delete the own draft | 2 | `DELETE /v1/web/admin/draft` | `POST /settings/draft/delete` | — | The admin panel only (SPEC §33.6): the draft belongs to the account of the session; on the server `draft delete` deletes the draft of any account |
+| See and delete the drafts of every account | — | `GET /v1/drafts`, `GET /v1/drafts/{account}`, `DELETE /v1/drafts/{account}` | — | `draft list`, `draft show`, `draft delete` | The server only (SPEC §33.6, §33.9): the admin panel sees the own draft only |
+| List the values of the admin panel and return a key to the value of the file | 3 | `GET /v1/console/values`, `POST /v1/console/values/reset`, `POST /v1/web/admin/config/reset` | `GET /settings/config`, `POST /settings/config/reset` | `console values`, `console reset` | — |
 | Reload the configuration file | 2 | `POST /v1/reload`, `POST /v1/web/admin/reload` | `POST /settings/reload` | `reload` | — |
 | What a client of a profile would see, with diagnostics | 1 | `POST /v1/profiles/{name}/test`, `POST /v1/web/admin/apps/{profile}/test` | `POST /apps/test` | `test` | — |
 | Force a sync of a directory copy | 1 | `POST /v1/profiles/{name}/sync`, `POST /v1/web/admin/apps/{profile}/sync` | `POST /apps/sync` | `sync` | — |
@@ -126,16 +126,16 @@ or adds a row with the reason.
 
 ## Store and the emergency administrator
 
-| Action | Level | API | Console | CLI | Exception |
+| Action | Level | API | Admin panel | CLI | Exception |
 |---|---|---|---|---|---|
-| Create and re-key the store; download a copy of the store | — | `GET /v1/store/backup` | — | `store init`, `store backup`, `store rekey`, `store keyholder-slot` | The CLI only (SPEC §29.9): it needs access to the server; the console makes a copy that stays on the server (the next row) |
+| Create and re-key the store; download a copy of the store | — | `GET /v1/store/backup` | — | `store init`, `store backup`, `store rekey`, `store keyholder-slot` | The CLI only (SPEC §29.9): it needs access to the server; the admin panel makes a copy that stays on the server (the next row) |
 | Make a copy of the store into the directory of the scheduled copies now | 2 | `POST /v1/store/backup`, `POST /v1/web/admin/store/backup` | `POST /store/backup` | `store backup-now` | — |
 | Ask for the second key half of the store once more | 3 | `POST /v1/store/unlock`, `POST /v1/web/admin/store/unlock` | `POST /store/unlock` | `store unlock` | — |
 | The emergency administrator | — | `GET /v1/admin/totp` | — | `admin init`, `admin totp-show` | The CLI only (SPEC §29.9): it needs access to the server |
 
 ## Own directory (standalone)
 
-| Action | Level | API | Console | CLI | Exception |
+| Action | Level | API | Admin panel | CLI | Exception |
 |---|---|---|---|---|---|
 | Units: list and show | 1 | `GET /v1/dir/ous`, `GET /v1/dir/ous/{id}`, `GET /v1/web/admin/dir/info`, `GET /v1/web/admin/dir/ous`, `GET /v1/web/admin/dir/entries` | `GET /directory` | `dir ou list`, `dir ou show` | — |
 | Create a unit | 2 | `POST /v1/dir/ous`, `POST /v1/web/admin/dir/ous` | `POST /directory/units` | `dir ou add` | — |
@@ -165,7 +165,7 @@ or adds a row with the reason.
 
 ## Personal data
 
-| Action | Level | API | Console | CLI | Exception |
+| Action | Level | API | Admin panel | CLI | Exception |
 |---|---|---|---|---|---|
 | Pages of the section | — | — | `GET /privacy` | — | A page of links to the pages of the section, each of which is a row here; the CLI lists its commands in `help` |
 | The notice: state and preview | 1 | `GET /v1/privacy/notice`, `GET /v1/web/admin/privacy/notice` | `GET /privacy/notice`, `GET /privacy/notice/preview` | `privacy notice` | — |
@@ -189,24 +189,24 @@ or adds a row with the reason.
 
 ## Sessions and the clients themselves
 
-| Action | Level | API | Console | CLI | Exception |
+| Action | Level | API | Admin panel | CLI | Exception |
 |---|---|---|---|---|---|
-| Sign-in, 2FA and session of the console; the key of the browser that keeps the session (SPEC §33.7) | 1 | `GET /v1/web/admin/info`, `POST /v1/web/admin/login`, `GET /v1/web/admin/session`, `POST /v1/web/admin/logout`, `POST /v1/web/admin/step-up`, `POST /v1/web/admin/session/challenge`, `POST /v1/web/admin/session/proof` | `GET /sign-in`, `POST /sign-in`, `POST /sign-out`, `POST /session/challenge`, `POST /session/proof` | — | The CLI is authorised by the IPC socket on the server or by an API token, not by a session |
-| Sign in with a link: the console password and the authenticator app | 0 | `POST /v1/web/admin/link/check`, `POST /v1/web/admin/link/password`, `POST /v1/web/admin/link/app/start`, `POST /v1/web/admin/link/app/confirm` | `GET /connect`, `POST /connect`, `POST /connect/password`, `POST /connect/confirm` | — | One's own console sign-in, set by the person with a link (SPEC §32.1); an administrator never learns the console password |
-| One's own console sign-in: the console password and the app | 1 | `GET /v1/web/admin/account`, `POST /v1/web/admin/account/password` | `GET /account`, `POST /account/password` | — | One's own console sign-in (SPEC §32.2); the CLI signs in by the IPC socket or an API token |
-| One's own open sessions of the console: see them, end one or all the others (SPEC §42.14) | 2 | `GET /v1/web/admin/account`, `POST /v1/web/admin/account/sessions/end` | `GET /account`, `POST /account/sessions/end` | — | One's own sessions in browsers: only the person ends them, from a browser; the CLI has no session. An administrator ends the sessions of an account with `user block` |
-| Ask for the server permission for the console session (SPEC §33.4) or to apply the own draft (SPEC §33.5) | 1 | `POST /v1/web/admin/requests` | `POST /permit`, `POST /settings/draft/change` | — | The console session asks; the server answers with the commands of the next row |
-| Answer the requests of the console: list, show, approve, reject, revoke (SPEC §33.4) | — | `GET /v1/requests`, `GET /v1/requests/{code}`, `POST /v1/requests/{code}/approve`, `POST /v1/requests/{code}/reject`, `POST /v1/requests/{code}/revoke`, `POST /v1/requests/revoke-all` | — | `request list`, `request show`, `request approve`, `request reject`, `request revoke` | On the server only, by the IPC socket (SPEC §33.4, §33.9): no session and no token of the console gives the permission |
-| Close an explanation of the console: `approve_mode` (SPEC §33.10) | 1 | `GET /v1/web/admin/guides`, `POST /v1/web/admin/guides/{name}/seen` | `POST /apps/guide` | — | The interface of the console itself, not an administrator action |
-| Language of the console and its static files | — | — | `POST /preferences`, `GET /assets/` | — | The interface of the console itself, not an administrator action |
+| Sign-in, 2FA and session of the admin panel; the key of the browser that keeps the session (SPEC §33.7) | 1 | `GET /v1/web/admin/info`, `POST /v1/web/admin/login`, `GET /v1/web/admin/session`, `POST /v1/web/admin/logout`, `POST /v1/web/admin/step-up`, `POST /v1/web/admin/session/challenge`, `POST /v1/web/admin/session/proof` | `GET /sign-in`, `POST /sign-in`, `POST /sign-out`, `POST /session/challenge`, `POST /session/proof` | — | The CLI is authorised by the IPC socket on the server or by an API token, not by a session |
+| Sign in with a link: the admin panel password and the authenticator app | 0 | `POST /v1/web/admin/link/check`, `POST /v1/web/admin/link/password`, `POST /v1/web/admin/link/app/start`, `POST /v1/web/admin/link/app/confirm` | `GET /connect`, `POST /connect`, `POST /connect/password`, `POST /connect/confirm` | — | One's own admin panel sign-in, set by the person with a link (SPEC §32.1); an administrator never learns the admin panel password |
+| One's own admin panel sign-in: the admin panel password and the app | 1 | `GET /v1/web/admin/account`, `POST /v1/web/admin/account/password` | `GET /account`, `POST /account/password` | — | One's own admin panel sign-in (SPEC §32.2); the CLI signs in by the IPC socket or an API token |
+| One's own open sessions of the admin panel: see them, end one or all the others (SPEC §42.14) | 2 | `GET /v1/web/admin/account`, `POST /v1/web/admin/account/sessions/end` | `GET /account`, `POST /account/sessions/end` | — | One's own sessions in browsers: only the person ends them, from a browser; the CLI has no session. An administrator ends the sessions of an account with `user block` |
+| Ask for the server permission for the admin panel session (SPEC §33.4) or to apply the own draft (SPEC §33.5) | 1 | `POST /v1/web/admin/requests` | `POST /permit`, `POST /settings/draft/change` | — | The admin panel session asks; the server answers with the commands of the next row |
+| Answer the requests of the admin panel: list, show, approve, reject, revoke (SPEC §33.4) | — | `GET /v1/requests`, `GET /v1/requests/{code}`, `POST /v1/requests/{code}/approve`, `POST /v1/requests/{code}/reject`, `POST /v1/requests/{code}/revoke`, `POST /v1/requests/revoke-all` | — | `request list`, `request show`, `request approve`, `request reject`, `request revoke` | On the server only, by the IPC socket (SPEC §33.4, §33.9): no session and no token of the admin panel gives the permission |
+| Close an explanation of the admin panel: `approve_mode` (SPEC §33.10) | 1 | `GET /v1/web/admin/guides`, `POST /v1/web/admin/guides/{name}/seen` | `POST /apps/guide` | — | The interface of the admin panel itself, not an administrator action |
+| Language of the admin panel and its static files | — | — | `POST /preferences`, `GET /assets/` | — | The interface of the admin panel itself, not an administrator action |
 | Help and version | — | — | — | `help`, `version` | The CLI itself, not an administrator action |
 
 ## User page
 
-A person acts on their own account on the user page only (SPEC §29.9); the console and the CLI
+A person acts on their own account on the user page only (SPEC §29.9); the admin panel and the CLI
 have no such actions.
 
-| Action | Level | API | Console | CLI | Exception |
+| Action | Level | API | Admin panel | CLI | Exception |
 |---|---|---|---|---|---|
 | Sign-in and session of a person | — | `GET /v1/web/portal/info`, `POST /v1/web/portal/login`, `POST /v1/web/portal/login/code`, `GET /v1/web/portal/session`, `POST /v1/web/portal/session/challenge`, `POST /v1/web/portal/logout` | — | — | One's own account: the user page only |
 | Connect 2FA after a sign-in with the password of the directory in the window of `[web.portal] self_enroll_until` | — | `POST /v1/web/portal/login/totp/start`, `POST /v1/web/portal/login/totp/confirm` | — | — | One's own account: the user page only |

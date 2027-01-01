@@ -167,7 +167,7 @@ func (c *controller) setCapture(until *time.Time, by, ip string) error {
 		next = *until
 	}
 	if next.After(captureEnd(cfg, v)) && next.After(vaultClock()) {
-		return fmt.Errorf("%w: a later end of keeping passwords at sign-in: put %s into a draft of the admin console and confirm the change on the server", api.ErrChangeRequired, keyCapture)
+		return fmt.Errorf("%w: a later end of keeping passwords at sign-in: put %s into a draft of the admin panel and confirm the change on the server", api.ErrChangeRequired, keyCapture)
 	}
 	from, ferr := valueInForce(cfg, v, keyCapture)
 	origin := changes.OriginConsole

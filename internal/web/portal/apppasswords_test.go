@@ -133,7 +133,7 @@ func TestApps_Own(t *testing.T) {
 	e.has(r, "portal.apps.own.error_main")
 	e.core.broken = []string{core.RuleOtherPassword}
 	if r = e.actSigned(pathAppPasswordNew, good); r.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("the console password: %d", r.Code)
+		t.Fatalf("the admin panel password: %d", r.Code)
 	}
 	e.has(r, "portal.new.error.console")
 	e.core.broken = nil

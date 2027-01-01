@@ -164,7 +164,7 @@ func TestValidate_WebAccepted(t *testing.T) {
 		}
 	}
 	if rep := validate(mustLoad(t, webListen+webClient("admin"))); !hasIssue(rep.Warnings, "web.admin", "no administrator can sign in") {
-		t.Errorf("a panel nobody can sign in to is not reported: %v", rep.Warnings)
+		t.Errorf("an admin panel nobody can sign in to is not reported: %v", rep.Warnings)
 	}
 	if rep := validate(mustLoad(t, webListen)); !hasIssue(rep.Warnings, "web.client", "nothing can call") {
 		t.Errorf("a listener without clients is not reported: %v", rep.Warnings)

@@ -162,7 +162,7 @@ var ErrAnswered = errors.New("the request has an answer already")
 
 // ErrSessionEnded refuses to apply the change of a session that no longer
 // proves the key of its browser or whose account lost the role admin.
-var ErrSessionEnded = errors.New("the session that asked is no longer confirmed: its browser stopped answering or its account lost the role admin; ask again in the admin console")
+var ErrSessionEnded = errors.New("the session that asked is no longer confirmed: its browser stopped answering or its account lost the role admin; ask again in the admin panel")
 
 // requestError maps the errors of ServerRequests to HTTP answers.
 func requestError(w http.ResponseWriter, err error) {
@@ -179,7 +179,7 @@ func requestError(w http.ResponseWriter, err error) {
 
 func (s *Server) requests(w http.ResponseWriter) (ServerRequests, bool) {
 	if s.o.Requests == nil {
-		writeError(w, http.StatusNotFound, "not_found", "the admin console is not configured")
+		writeError(w, http.StatusNotFound, "not_found", "the admin panel is not configured")
 		return nil, false
 	}
 	return s.o.Requests, true

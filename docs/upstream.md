@@ -61,7 +61,7 @@ default.
 A refusal by any server refuses the whole upstream: searches, user binds,
 the root DSE and the audit return `ErrServiceRefused` without a request to
 the directory, and `Refused()` is true. The virtual directory answers
-`unavailable` with `bind_fail{reason = service_refused}` and the console and
+`unavailable` with `bind_fail{reason = service_refused}` and the admin panel and
 the user page refuse directory sign-in, unless `on_service_refusal =
 "use_copy"` lets people sign in from the copy (`docs/vault.md`). A server
 that cannot be reached is not a refusal: the other servers serve as before.

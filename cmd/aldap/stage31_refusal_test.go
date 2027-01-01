@@ -162,7 +162,7 @@ func TestStage31_ServiceRefusal_Vault(t *testing.T) {
 	// counts; a right password and code learn that the sign-in stopped
 	// (mockup admin-sign-in-stopped), and no session opens.
 	status, _ := p.signIn(t, "alice.adams", "Wrong-Console-2026")
-	p.refused(t, "a wrong console password", "alice.adams", status, webapi.ReasonInvalid)
+	p.refused(t, "a wrong admin panel password", "alice.adams", status, webapi.ReasonInvalid)
 	status, raw := p.call(t, http.MethodPost, "/v1/web/admin/login", webCall{
 		body: webapi.LoginRequest{Kind: webapi.KindDirectory, Username: "alice.adams", Password: consolePass("alice.adams"), Code: p.code("alice.adams"), Key: consoleKey.text}})
 	want(t, "a directory administrator", status, string(raw), http.StatusServiceUnavailable, webapi.ReasonServiceRefused)

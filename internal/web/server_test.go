@@ -210,7 +210,7 @@ func TestHandler_ConsolePolicy(t *testing.T) {
 		t.Error("the user page lets scripts call servers")
 	}
 	if !strings.Contains(ConsoleContentSecurityPolicy, "connect-src 'self';") || strings.Contains(ConsoleContentSecurityPolicy, "*") {
-		t.Error("the console policy is not limited to its own server")
+		t.Error("the admin panel policy is not limited to its own server")
 	}
 	for _, csp := range []string{"default-src *", ContentSecurityPolicy + "; connect-src *"} {
 		if _, err := NewServer(Options{Config: validConfig(), App: &seen{}, CSP: csp}); err == nil {

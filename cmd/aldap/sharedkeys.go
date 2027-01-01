@@ -413,7 +413,7 @@ func (s *sharedKeys) note(w *keyView) {
 	}
 	for pair, names := range fresh {
 		slices.Sort(names)
-		s.v.logger().Warn("people of two directories have the same record key: they have no Insigno password, 2FA or console until the keys differ",
+		s.v.logger().Warn("people of two directories have the same record key: they have no Insigno password, 2FA or admin panel until the keys differ",
 			"upstreams", strings.Join(pair[:], ", "), "keys", len(names), "names", strings.Join(names[:min(len(names), sharedNames)], ", "))
 	}
 }

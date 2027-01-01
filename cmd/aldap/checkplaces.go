@@ -34,7 +34,7 @@ func checkPlaces(cfg *config.Config, quick bool, res *checkResult) {
 		defer cancel()
 		running, apps, err := runningRecipients(ctx, cfg)
 		if err != nil {
-			res.Warnings = append(res.Warnings, config.Issue{Path: "web.admin", Msg: "the recipients of data set in the console were not checked: " + err.Error()})
+			res.Warnings = append(res.Warnings, config.Issue{Path: "web.admin", Msg: "the recipients of data set in the admin panel were not checked: " + err.Error()})
 		} else {
 			in, made = running, apps
 		}
@@ -43,7 +43,7 @@ func checkPlaces(cfg *config.Config, quick bool, res *checkResult) {
 	for _, list := range [][]config.Issue{errs, warnings} {
 		for i := range list {
 			if app := strings.TrimPrefix(list[i].Path, "profile."); made[app[:max(strings.LastIndexByte(app, '.'), 0)]] {
-				list[i].Msg += "; the application was created in the console: set its place there or with aldapctl app set --data-location"
+				list[i].Msg += "; the application was created in the admin panel: set its place there or with aldapctl app set --data-location"
 			}
 		}
 	}
@@ -66,7 +66,7 @@ func runningRecipients(ctx context.Context, cfg *config.Config) (in []config.Rec
 	}
 	merged, err := cfg.WithConsoleValues(values)
 	if err != nil {
-		return nil, nil, fmt.Errorf("the values of the console: %w", err)
+		return nil, nil, fmt.Errorf("the values of the admin panel: %w", err)
 	}
 	in = merged.Recipients()
 	apps, err := consoleRecipients(ctx, cfg)

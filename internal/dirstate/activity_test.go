@@ -33,7 +33,7 @@ func TestActivity_Marks(t *testing.T) {
 	}
 	m, _, _ = a.Get("k1")
 	if !m.Console.Equal(now) || !m.Last.Equal(now) || !m.First.Equal(first) {
-		t.Fatalf("console sign-in: %+v", m)
+		t.Fatalf("admin panel sign-in: %+v", m)
 	}
 	now = now.Add(2 * time.Hour)
 	if err := a.Touch("k1", false); err != nil {

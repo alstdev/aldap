@@ -212,7 +212,7 @@ func TestStage38f_ValuesAfterUnlock(t *testing.T) {
 	inForce := func(t *testing.T, c *waitingCore) {
 		t.Helper()
 		if status := c.api(t, c.port); status != http.StatusUnauthorized {
-			t.Errorf("the token the console took away: %d", status)
+			t.Errorf("the token the admin panel took away: %d", status)
 		}
 		if err := c.plainBind(t, "alice.adams", "alice.adams-pass"); err != nil {
 			t.Errorf("a person the filter lets in: %v", err)
@@ -232,7 +232,7 @@ func TestStage38f_ValuesAfterUnlock(t *testing.T) {
 	t.Run("later", func(t *testing.T) {
 		c := serveWaiting(t, khtest.Refuse, values, "", nil)
 		if status := c.api(t, c.port); status != http.StatusUnauthorized {
-			t.Errorf("while the store is locked, the token the console may have taken away: %d", status)
+			t.Errorf("while the store is locked, the token the admin panel may have taken away: %d", status)
 		}
 		l := c.reloads(t)
 		if len(l) != 1 || l[0].Data["ok"] != false || l[0].Level != events.LevelMedium {
@@ -265,7 +265,7 @@ func TestStage38f_ValueWithoutToken(t *testing.T) {
 	}
 	c.opens(t)
 	if s := c.ipc(t, http.MethodGet, "/v1/profiles", nil); !strings.Contains(s, `"Post"`) {
-		t.Errorf("the title of the console is not in force: %s", s)
+		t.Errorf("the title of the admin panel is not in force: %s", s)
 	}
 }
 
@@ -321,7 +321,7 @@ func TestStage38f_APIWaitsForTheStore(t *testing.T) {
 			default:
 				closed("after the unlock")
 				if status := c.api(t, tc.port); status != tc.status {
-					t.Errorf("the address of the console: %d", status)
+					t.Errorf("the address of the admin panel: %d", status)
 				}
 			}
 			if tc.name == "client certificates" {
@@ -417,7 +417,7 @@ func TestStage38f_ReadOnlyHoldsNothing(t *testing.T) {
 	c.sigs <- syscall.SIGHUP
 	c.applied(t)
 	if status := c.api(t, c.port); status != http.StatusUnauthorized {
-		t.Errorf("the API with a value of the console for its protection: %d", status)
+		t.Errorf("the API with a value of the admin panel for its protection: %d", status)
 	}
 }
 
@@ -530,7 +530,7 @@ func TestStage38f_HeldBack(t *testing.T) {
 	file.Web.Admin.ConsoleApps = true // the change of a profile the file no longer has stays out
 	_, apps, err = heldNames(&file, lv)
 	if slices.Sort(apps); err != nil || !slices.Equal(apps, []string{"profile.app", "profile.made"}) {
-		t.Errorf("applications that wait with those of the console: %v %v", apps, err)
+		t.Errorf("applications that wait with those of the admin panel: %v %v", apps, err)
 	}
 	cfg, cs := heldBack(r.d.fileConfig(), lv, r.d.log)
 	if !cs.waits || cs.waitsAPI || cfg != r.d.fileConfig() {

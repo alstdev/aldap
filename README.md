@@ -1,10 +1,10 @@
 # Insigno
 
-Insigno (technical name `aldap`: the commands, the containers, the settings and this repository) is the sign-in of an organization for its LDAP applications. Applications see only the directory a profile describes; the administrator console is called Insigno ALDAP. `server.mode` chooses how it works:
+Insigno (technical name `aldap`: the commands, the containers, the settings and this repository) is the sign-in of an organization for its LDAP applications. Applications see only the directory a profile describes; the admin panel is called Insigno ALDAP. `server.mode` chooses how it works:
 
 | Mode | What Insigno does |
 |---|---|
-| `proxy` (default) | stands between applications and Active Directory or any LDAPv3 server: a virtual directory, brute-force protection, telemetry for IDS/IPS; optionally 2FA codes in the password, the console and a user page |
+| `proxy` (default) | stands between applications and Active Directory or any LDAPv3 server: a virtual directory, brute-force protection, telemetry for IDS/IPS; optionally 2FA codes in the password, the admin panel and a user page |
 | `vault` | also keeps Insigno passwords and passwords of applications, which people set on the user page, so applications work while the directory does not answer |
 | `standalone` | is the directory itself: users, groups and units, moved from another directory if there is one |
 
@@ -123,9 +123,9 @@ Four Compose examples, each a separate project; the web containers (`aldap/aldap
 | File | What runs |
 |---|---|
 | `proxy.yml` | the core alone, `proxy` mode without a store |
-| `proxy-admin.yml` | the core in `proxy` mode with a store, and the administrator panel on `https://localhost:8443` |
-| `vault.yml` | the core in `vault` mode, the administrator panel on `https://localhost:8443` and the user page on `https://localhost:8444`, where users set their Insigno passwords from a link; the second key half in a file or from a Keyholder (`docs/vault.md`) |
-| `standalone.yml` | the core in `standalone` mode, Insigno as the directory itself (`docs/standalone.md`), with the administrator panel on `https://localhost:8443` and the user page on `https://localhost:8444` |
+| `proxy-admin.yml` | the core in `proxy` mode with a store, and the admin panel on `https://localhost:8443` |
+| `vault.yml` | the core in `vault` mode, the admin panel on `https://localhost:8443` and the user page on `https://localhost:8444`, where users set their Insigno passwords from a link; the second key half in a file or from a Keyholder (`docs/vault.md`) |
+| `standalone.yml` | the core in `standalone` mode, Insigno as the directory itself (`docs/standalone.md`), with the admin panel on `https://localhost:8443` and the user page on `https://localhost:8444` |
 
 ## Install from a source archive
 

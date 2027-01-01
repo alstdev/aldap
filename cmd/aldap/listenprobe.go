@@ -161,7 +161,7 @@ func startConsole(file *config.Config, state *runtimeState, o daemonOptions, log
 	state.apiStart.Store(nil)
 	cfg, st = applyConsole(file, state.vault, o.Secrets, log, nil)
 	if st.waitsAPI {
-		log.Warn("the API is not open on TCP until the store opens: the console holds values for its addresses or its protection")
+		log.Warn("the API is not open on TCP until the store opens: the admin panel holds values for its addresses or its protection")
 		return withoutAPI(cfg), st
 	}
 	if st.invalid != "" || !slices.ContainsFunc(config.ConsoleKeys(), func(k config.ConsoleKey) bool {
@@ -183,7 +183,7 @@ func startConsole(file *config.Config, state *runtimeState, o daemonOptions, log
 			if why == nil || cfg.Origin(a.key) != config.OriginConsole && cfg.Origin(a.on) != config.OriginConsole {
 				continue // it opens, or it is of the file: the file alone cannot start either
 			}
-			log.Error("an address the console set for the API is left out: the core cannot open it", "key", a.key, "err", why)
+			log.Error("an address the admin panel set for the API is left out: the core cannot open it", "key", a.key, "err", why)
 			start.left = append(start.left, leftOut{kind: webapi.UnappliedAPIAddress, keys: a.has, why: why.Error()})
 		}
 	}
@@ -211,7 +211,7 @@ func (s *apiStart) apply(file *config.Config, state *runtimeState, o daemonOptio
 		return cfg, st
 	}
 	log.Error("the API is not open on TCP: its certificate, its key, the CA of its clients or its address cannot be used", "err", s.closed)
-	st.left = append(st.left, leftOut{kind: webapi.UnappliedAPIClosed, keys: apiStartKey, why: "the API is not open on TCP, because without the values of the console it would be less protected: " + s.closed})
+	st.left = append(st.left, leftOut{kind: webapi.UnappliedAPIClosed, keys: apiStartKey, why: "the API is not open on TCP, because without the values of the admin panel it would be less protected: " + s.closed})
 	return withoutAPI(cfg), st
 }
 
@@ -275,7 +275,7 @@ func consoleFailed(state *runtimeState, st consoleState) {
 		return
 	}
 	for i, r := range reasons {
-		reasons[i] = "values of the console do not apply: " + r
+		reasons[i] = "values of the admin panel do not apply: " + r
 	}
 	level := events.LevelHigh
 	if st.waits {

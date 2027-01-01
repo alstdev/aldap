@@ -32,7 +32,7 @@ func TestStage25f_UserLink_PassesRole(t *testing.T) {
 		}
 	}
 	p.mu.Lock()
-	p.err = fmt.Errorf("%w: account olga has a role in the panel", api.ErrForbidden)
+	p.err = fmt.Errorf("%w: account olga has a role in the admin panel", api.ErrForbidden)
 	p.mu.Unlock()
 	if r := e.as(l, "POST", "users/olga/link", nil); r.status != http.StatusForbidden || r.code() != "forbidden" {
 		t.Fatalf("refusal of the daemon: %d %s", r.status, r.body)

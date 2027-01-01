@@ -25,7 +25,7 @@ func TestTrustedBrowsers_Validate(t *testing.T) {
 		want      string
 	}{
 		{"on for the user page", "portal", func(b *TrustedBrowsers) { b.Portal = TrustedOn }, "not supported"},
-		{"on for the console", "console", func(b *TrustedBrowsers) { b.Console = TrustedOn }, "not supported"},
+		{"on for the admin panel", "console", func(b *TrustedBrowsers) { b.Console = TrustedOn }, "not supported"},
 		{"an unknown mode", "portal", func(b *TrustedBrowsers) { b.Portal = "remember" }, "off"},
 		{"no mode", "console", func(b *TrustedBrowsers) { b.Console = "" }, "learn"},
 		{"no browsers", "max_per_account", func(b *TrustedBrowsers) { b.MaxPerAccount = 0 }, "between 1 and 20"},

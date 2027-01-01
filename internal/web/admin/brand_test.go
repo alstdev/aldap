@@ -41,7 +41,7 @@ func TestBrand_Header(t *testing.T) {
 		if r := e.get(l[1]); r.Code != http.StatusOK || !strings.HasPrefix(r.Header().Get("Content-Type"), "image/") {
 			t.Errorf("%s: %d %s", l[1], r.Code, r.Header().Get("Content-Type"))
 		} else if strings.HasSuffix(l[1], ".svg") && (!strings.Contains(r.body, "#1d1d1f") || strings.Contains(r.body, "#2457d6")) {
-			t.Errorf("%s is not the icon of the console: %s", l[1], r.body)
+			t.Errorf("%s is not the icon of the admin panel: %s", l[1], r.body)
 		}
 	}
 	e.core.role = core.RoleAdmin

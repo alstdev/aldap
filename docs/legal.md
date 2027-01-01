@@ -105,7 +105,7 @@ the log and the record of breaches come from the Typical procedure.
 
 ## What a site keeps in a browser: trusted browsers
 
-The user page and the admin console keep a key in the browser (`SPEC.md` §39). For people in the EU
+The user page and the admin panel keep a key in the browser (`SPEC.md` §39). For people in the EU
 this falls under the rules on storing information in a person's device, whatever the kind of storage:
 a key in IndexedDB counts like a cookie.
 
@@ -122,7 +122,7 @@ In Ukraine the ground is the legitimate interest (Art. 11(1)(6) of Law No. 2297-
 told before anything is recorded (Art. 12(2)).
 
 **A text for the own notice of a company.** Where Insigno publishes the notice, the line is in it. The
-people who sign in to the admin console see it under the sign-in form. A company that describes its
+people who sign in to the admin panel see it under the sign-in form. A company that describes its
 systems in a notice of its own can add (with its own term from `[trusted_browsers] idle`):
 
 - «Для захисту входу система доступу може зберігати у вашому браузері ключ і пам'ятати, з яких
@@ -146,7 +146,7 @@ answer.
 | What is taken | The time, the application, the IP address, the result and the cause of a refusal. No password and nothing of what the person did in the application | The number of wrong attempts and the date of the last use | The IP address and the kind of the browser. No city, no coordinates, no route |
 | Least data and time | One term, `privacy.signin_history_days` (365 days: the same year as the log of operations of item 3.11 of the Typical procedure, and the usual term of security logs) | The counters end with the time of the lock; the date of the last use stays with the account | The term of the history |
 | What the person expects | A system of accounts at work keeps a record of the sign-ins; the notice says so before the first use | The page and the notice say that wrong attempts close the sign-in for a time | The notice names the address |
-| Harm to the person and what limits it | A record could be used to watch when somebody works. Only people with a role in the console see it, every view of a person is in the log of actions with personal data, and the purpose does not cover working hours | A person cannot sign in for a time. An administrator lifts the lock; the notice names the contact for objections | An address may tell the network of a home. It leaves the server only to a recipient with a place |
+| Harm to the person and what limits it | A record could be used to watch when somebody works. Only people with a role in the admin panel see it, every view of a person is in the log of actions with personal data, and the purpose does not cover working hours | A person cannot sign in for a time. An administrator lifts the lock; the notice names the contact for objections | An address may tell the network of a home. It leaves the server only to a recipient with a place |
 | For the company | Is the term still needed? Does anybody use the history for another purpose, such as working hours? That needs a ground of its own | Is `vault.policy.inactive_lock_after`, when it is set, long enough for a leave? | Who reads the addresses, and is that needed? |
 
 This version does not look up the country of an address. A company that switches such a check on in a later
@@ -228,12 +228,12 @@ Insigno asks for the place of everyone who gets data of people, and gives nothin
   they are hired, on the internal site or on the board of the office. It is an address or a phone of a role,
   not of one employee, and somebody answers it.
 - The notice opens only after the sign-in to the user page. People who have access to an application and cannot
-  sign in to the page get it printed: the console prints or saves the version in force in Ukrainian and English
-  («Personal data», «Notice»). The console counts these people; that they were told is recorded by
+  sign in to the page get it printed: the admin panel prints or saves the version in force in Ukrainian and English
+  («Personal data», «Notice»). The admin panel counts these people; that they were told is recorded by
   the company, for example with a signature on the printed page.
 - The registered address is required, because the person must know who answers for the data. Where the servers
   stand is neither asked nor published; a company abroad that hosts them is a recipient.
-- Whoever has not read the version in force is listed in the console with an export for a mailing. The sign-in to
+- Whoever has not read the version in force is listed in the admin panel with an export for a mailing. The sign-in to
   applications does not depend on it, so the company reminds people itself.
 
 ## Choices made in Insigno and their limits
@@ -273,7 +273,7 @@ Insigno asks for the place of everyone who gets data of people, and gives nothin
 2. Confirms the legal ground of the processing in its own documents: the assessment above, completed.
 3. Has a written contract with any contractor who maintains the system.
 4. Answers written requests by letter, with the name of the official, the date and the reason
-   of a refusal (Art. 17), and marks the request in the panel.
+   of a refusal (Art. 17), and marks the request in the admin panel.
 5. Appoints a responsible person or unit where the law requires one (Art. 24(2)), and has a
    procedure for a data breach: who decides, who is told and when. Insigno helps with the facts:
    events, the log of actions and the data breaches journal show what was touched.

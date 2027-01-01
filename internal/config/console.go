@@ -103,10 +103,10 @@ func validateConsole(c *Config, rep *Report) {
 		seen[g] = true
 	}
 	if len(a.ConsoleEdit) > 0 && !c.Store.Enabled() {
-		rep.errorf("web.admin.console_edit", "the values of the console are kept in the store: [store] is required")
+		rep.errorf("web.admin.console_edit", "the values of the admin panel are kept in the store: [store] is required")
 	}
 	if a.ConsoleApps && !c.Store.Enabled() {
-		rep.errorf("web.admin.console_apps", "the applications of the console are kept in the store: [store] is required")
+		rep.errorf("web.admin.console_apps", "the applications of the admin panel are kept in the store: [store] is required")
 	}
 	validateConsoleListen(c, rep)
 	edit := false
@@ -117,14 +117,14 @@ func validateConsole(c *Config, rep *Report) {
 		case ConsoleEdit:
 			edit = true
 			if !c.Store.Enabled() {
-				rep.errorf("profile."+name+".console", "the values of the console are kept in the store: [store] is required")
+				rep.errorf("profile."+name+".console", "the values of the admin panel are kept in the store: [store] is required")
 			}
 		default:
 			rep.errorf("profile."+name+".console", "must be read or edit")
 		}
 	}
 	if a.ConsoleReadOnly && (a.ConsoleApps || len(a.ConsoleEdit) > 0 || edit) {
-		rep.warnf("web.admin.console_read_only", "true: the console only shows, whatever console_apps, console_edit and profile.<name>.console allow, and no value saved in the console applies")
+		rep.warnf("web.admin.console_read_only", "true: the admin panel only shows, whatever console_apps, console_edit and profile.<name>.console allow, and no value saved in the admin panel applies")
 	}
 }
 
@@ -142,7 +142,7 @@ func validateConsoleListen(c *Config, rep *Report) {
 	for i, addr := range a.ConsoleListen {
 		path := fmt.Sprintf("web.admin.console_listen[%d]", i)
 		if strings.HasPrefix(addr, ListenSystemdPrefix) {
-			rep.errorf(path, "%q: an application of the console listens on host:port", addr)
+			rep.errorf(path, "%q: an application of the admin panel listens on host:port", addr)
 			continue
 		}
 		if _, _, ok := checkListen(rep, path, addr); !ok {
@@ -152,15 +152,15 @@ func validateConsoleListen(c *Config, rep *Report) {
 		case seen[addr]:
 			rep.errorf(path, "%q is listed twice", addr)
 		case used[addr] != "" && !consoleOrigin(c.Profiles[strings.TrimPrefix(used[addr], "profile.")]):
-			rep.errorf(path, "%q is used by %s: an address of the console serves an application of the console only", addr, used[addr])
+			rep.errorf(path, "%q is used by %s: an address of the admin panel serves an application of the admin panel only", addr, used[addr])
 		}
 		seen[addr] = true
 	}
 	switch {
 	case len(a.ConsoleListen) > 0 && !a.ConsoleApps:
-		rep.warnf("web.admin.console_listen", "set without console_apps = true: no application of the console uses it")
+		rep.warnf("web.admin.console_listen", "set without console_apps = true: no application of the admin panel uses it")
 	case a.ConsoleApps && len(a.ConsoleListen) == 0:
-		rep.warnf("web.admin.console_apps", "true without console_listen: the console has no address for a new application")
+		rep.warnf("web.admin.console_apps", "true without console_listen: the admin panel has no address for a new application")
 	}
 }
 

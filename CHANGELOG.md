@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.119.5]
+- The web interface of administrators has one name everywhere: the admin panel («адмінпанель»). Names of other things are the same in the interface, the messages of `aldapctl`, the log and the documentation too; `docs/glossary.md` lists them in both languages. Nothing has to be set for the update: keys of the configuration, commands, paths of the API and values of events keep their names. **A rule of a log collector that looks for the words «admin console» in the log of the web container has to look for «admin panel».**
+- English texts of the interface follow the British spelling everywhere.
+
 ## [0.119.4]
 - Every answer of the user page and the console tells search engines to leave it out, keeps pages of other sites from loading its files and turns off the functions of the browser no page needs: the camera, the microphone, the position, payments, USB, the serial port, HID, MIDI and the recording of the screen. Nothing has to be set for the update.
 - A line of the log of a web container that anybody can cause without signing in is written at most once a minute for its text. The next one has the field `suppressed` with the number of lines left out. **A rule of a log collector that counts such lines has to add `suppressed`.**

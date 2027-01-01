@@ -41,7 +41,7 @@ func (v *Vault) consolePassword(key string) (*consoleRecord, error) {
 	}
 	var r consoleRecord
 	if err := json.Unmarshal(raw, &r); err != nil || r.Hash == "" {
-		return nil, fmt.Errorf("vault: console password record: %w", store.ErrCorrupted)
+		return nil, fmt.Errorf("vault: admin panel password record: %w", store.ErrCorrupted)
 	}
 	return &r, nil
 }
@@ -94,7 +94,7 @@ func (v *Vault) ConsolePasswords() (map[string]time.Time, error) {
 	err := v.st.ForEach(store.BucketConsolePasswords, func(key string, raw []byte) error {
 		var r consoleRecord
 		if err := json.Unmarshal(raw, &r); err != nil {
-			return fmt.Errorf("vault: console password record: %w", store.ErrCorrupted)
+			return fmt.Errorf("vault: admin panel password record: %w", store.ErrCorrupted)
 		}
 		out[key] = r.Set
 		return nil

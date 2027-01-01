@@ -123,7 +123,7 @@ func TestStage35f_ConsolePages(t *testing.T) {
 
 	page := p.must("sign-ins", p.do(http.MethodGet, "/events?show=sign-ins&account="+tRescueUser, nil), http.StatusOK)
 	if !strings.Contains(page.body, "Sign-in to the web interface") || !strings.Contains(page.body, "Failed sign-in to the web interface") {
-		t.Errorf("no sign-ins of the console:\n%s", page.body)
+		t.Errorf("no sign-ins of the admin panel:\n%s", page.body)
 	}
 	if strings.Contains(page.body, "The sign-in history is not kept") {
 		t.Error("the page says that the history is not kept")

@@ -72,7 +72,7 @@ func TestEveryAnswer_HeadersAndCookies(t *testing.T) {
 				t.Errorf("answer %d: cookie %+v", i, ck)
 			}
 			if strings.Contains(ck.Name, "admin") {
-				t.Errorf("answer %d: cookie of the panel %s", i, ck.Name)
+				t.Errorf("answer %d: cookie of the admin panel %s", i, ck.Name)
 			}
 		}
 		if r.body != "" {

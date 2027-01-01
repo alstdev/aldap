@@ -171,7 +171,7 @@ func TestDirectoryTime(t *testing.T) {
 			t.Errorf("%s: the user page counts %s of the directory, want any: %v", when, got, page)
 		}
 		if got := p.ctl.AdminDirectoryTime(); (got > 0) != console {
-			t.Errorf("%s: the console counts %s of the directory, want any: %v", when, got, console)
+			t.Errorf("%s: the admin panel counts %s of the directory, want any: %v", when, got, console)
 		}
 	}
 	t.Run("own passwords", func(t *testing.T) {

@@ -294,7 +294,7 @@ func TestStage30c_Vault(t *testing.T) {
 		t.Errorf("block and unblock: %+v", entries)
 	}
 	if log.Total != len(entries) {
-		t.Errorf("the page of the panel counts %d, the core %d", log.Total, len(entries))
+		t.Errorf("the page of the admin panel counts %d, the core %d", log.Total, len(entries))
 	}
 	// The copy synchronizes again: no second collection.
 	p.r.syncCopy(t)

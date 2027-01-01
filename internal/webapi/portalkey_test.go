@@ -332,7 +332,7 @@ func TestPortalKey_AppPassword(t *testing.T) {
 				"another key":     func(v string) string { return newBrowserKey(t).sign(t, PageActionMessage(v, SignAppPassword, profile)) },
 				"another action":  func(v string) string { return testKey.sign(t, PageActionMessage(v, "approve", profile)) },
 				"another profile": func(v string) string { return testKey.sign(t, PageActionMessage(v, SignAppPassword, "wiki")) },
-				"a message of the console": func(v string) string {
+				"a message of the admin panel": func(v string) string {
 					return testKey.sign(t, ActionMessage(v, SignAppPassword, profile))
 				},
 				"not a signature": func(string) string { return "AAAA" },

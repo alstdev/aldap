@@ -1,7 +1,7 @@
 # Look of the user page
 
 SPEC §40. This document holds the values of the look: styles, sizes, colours, backgrounds. What may be set and
-what may not is in SPEC §40.1; the texts are in SPEC §40.4 and §40.5. The console keeps its own look.
+what may not is in SPEC §40.1; the texts are in SPEC §40.4 and §40.5. The admin panel keeps its own look.
 
 The mockups `docs/ui/mockups/*/portal-*.html` and the style sheet follow these values. Where a mockup and this
 document differ, this document is right.
@@ -30,7 +30,7 @@ and has the rest in «Glass».
   a card they have the colour of the card.
 - The style, the colour and the background are attributes the server writes on the page from a closed list of
   values. Nothing of them comes from the browser, and there are no inline styles or scripts (SPEC §20.3).
-- The rules apply under a class of the user page only, because the style sheet is shared with the console.
+- The rules apply under a class of the user page only, because the style sheet is shared with the admin panel.
 - A person's choice of the system, light or dark theme (SPEC §20.5) works with every style, colour and background, both
   through `data-theme` and through `prefers-color-scheme`.
 - Allowed CSS is in SPEC §20.6: no `color-mix()`, so the computed colours are listed below as values.

@@ -95,7 +95,7 @@ func TestStage38h_NoticeIncomplete(t *testing.T) {
 		t.Errorf("the page does not say what is missing:\n%s", page.body)
 	}
 	if a := p.post("/privacy/notice/publish", url.Values{"version": {"2"}, "code": {p.code()}}); a.status != http.StatusConflict || !strings.Contains(a.body, names) {
-		t.Errorf("publish in the console: %d\n%s", a.status, a.body)
+		t.Errorf("publish in the admin panel: %d\n%s", a.status, a.body)
 	}
 	if c := p.compliance(privacy.CheckController); c.State != privacy.StateAction || !slices.Equal(c.Missing, missing) {
 		t.Errorf("compliance: %+v", c)

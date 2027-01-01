@@ -38,7 +38,7 @@ func TestConsolePassword_Set(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	if out, err := f.v.CheckConsolePassword(ctx, alice.Key, []byte(consolePW)); out != NoPassword || err != nil {
-		t.Fatalf("no console password: %v, %v", out, err)
+		t.Fatalf("no admin panel password: %v, %v", out, err)
 	}
 	f.ev.take()
 	setConsole(t, f, alice, consolePW)
@@ -48,28 +48,28 @@ func TestConsolePassword_Set(t *testing.T) {
 		t.Fatalf("events: %+v", evs)
 	}
 	if out, _ := f.v.CheckConsolePassword(ctx, alice.Key, []byte(consolePW)); out != OK {
-		t.Fatalf("right console password: %v", out)
+		t.Fatalf("right admin panel password: %v", out)
 	}
 	if out, _ := f.v.CheckConsolePassword(ctx, alice.Key, []byte(goodPW)); out != Wrong {
-		t.Fatalf("wrong console password: %v", out)
+		t.Fatalf("wrong admin panel password: %v", out)
 	}
 	// The console password is not an own password.
 	if out, _ := f.v.Check(ctx, alice.Key, []byte(consolePW)); out != NoPassword {
-		t.Fatalf("own password after a console password: %v", out)
+		t.Fatalf("own password after an admin panel password: %v", out)
 	}
 	if _, ok, _ := f.v.ConsolePasswordSetAt(alice.Key); !ok {
-		t.Fatal("no time of the console password")
+		t.Fatal("no time of the admin panel password")
 	}
 	if all, _ := f.v.ConsolePasswords(); len(all) != 1 {
-		t.Fatalf("console passwords: %v", all)
+		t.Fatalf("admin panel passwords: %v", all)
 	}
 	// The history refuses the one in force.
 	if _, err := f.v.ConsoleHash(ctx, alice, []byte(consolePW)); !slices.Equal(policyRules(err), []Rule{RuleHistory}) {
-		t.Fatalf("repeated console password: %v", err)
+		t.Fatalf("repeated admin panel password: %v", err)
 	}
 	setConsole(t, f, alice, consolePW+"x")
 	if _, err := f.v.ConsoleHash(ctx, alice, []byte(consolePW)); !slices.Equal(policyRules(err), []Rule{RuleHistory}) {
-		t.Fatalf("earlier console password: %v", err)
+		t.Fatalf("earlier admin panel password: %v", err)
 	}
 	if err := f.v.DeleteConsolePassword(alice.Key); err != nil {
 		t.Fatal(err)
@@ -99,12 +99,12 @@ func TestConsolePassword_Policy(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := f.v.ConsoleHash(ctx, alice, []byte(goodPW)); !slices.Equal(policyRules(err), []Rule{RuleOtherPassword}) {
-		t.Fatalf("own password as the console password: %v", err)
+		t.Fatalf("own password as the admin panel password: %v", err)
 	}
 	// Nor the console password the own one.
 	setConsole(t, f, alice, consolePW)
 	if err := f.v.SetPassword(ctx, alice, []byte(consolePW), ViaChange); !slices.Equal(policyRules(err), []Rule{RuleOtherPassword}) {
-		t.Fatalf("console password as the own password: %v", err)
+		t.Fatalf("admin panel password as the own password: %v", err)
 	}
 	if out, _ := f.v.Check(ctx, alice.Key, []byte(goodPW)); out != OK {
 		t.Fatalf("own password changed by a refused one: %v", out)
@@ -133,10 +133,10 @@ func TestConsolePassword_Erased(t *testing.T) {
 		t.Fatal("secrets left")
 	}
 	if _, ok, _ := f.v.ConsolePasswordSetAt(alice.Key); ok {
-		t.Fatal("console password left")
+		t.Fatal("admin panel password left")
 	}
 	if _, ok, _ := f.v.LinkOf(alice.Key, PurposeConsole); ok {
-		t.Fatal("console link left")
+		t.Fatal("admin panel link left")
 	}
 }
 
@@ -182,19 +182,19 @@ func TestConsolePassword_RoleLost(t *testing.T) {
 		t.Fatalf("events %v, want %v", kinds, want)
 	}
 	if _, ok, _ := f.v.ConsolePasswordSetAt(bob.Key); ok {
-		t.Fatal("the console password of an account without a role stays")
+		t.Fatal("the admin panel password of an account without a role stays")
 	}
 	if _, ok, _ := f.v.LinkOf(bob.Key, PurposeConsole); ok {
-		t.Fatal("the console link of an account without a role stays")
+		t.Fatal("the admin panel link of an account without a role stays")
 	}
 	if _, ok, _ := f.v.LinkOf(bob.Key, PurposePassword); !ok {
 		t.Fatal("the password link was removed")
 	}
 	if _, ok, _ := f.v.ConsolePasswordSetAt(alice.Key); !ok {
-		t.Fatal("the console password of an account with a role was removed")
+		t.Fatal("the admin panel password of an account with a role was removed")
 	}
 	if _, ok, _ := f.v.LinkOf(alice.Key, PurposeConsole); !ok {
-		t.Fatal("the console link of an account with a role was removed")
+		t.Fatal("the admin panel link of an account with a role was removed")
 	}
 	// A second pass finds nothing.
 	if n, err := f.v.DropConsole(keep, name); err != nil || n != 0 {

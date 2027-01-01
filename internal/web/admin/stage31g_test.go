@@ -437,7 +437,7 @@ func TestSettings_ReadOnlyGroups(t *testing.T) {
 	e.core.set(func(f *fakeCore) { f.settings.Editable = []string{} })
 	r = e.get(pathSettings)
 	if strings.Contains(r.body, `action="/settings"`) {
-		t.Error("a form without a group the console may change")
+		t.Error("a form without a group the admin panel may change")
 	}
 	before := e.core.called("settings-put")
 	r = e.act(pathSettings, settingsValues())

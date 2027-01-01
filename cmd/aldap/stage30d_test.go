@@ -88,7 +88,7 @@ token_file = %q
 		t.Errorf("the formed request:\n%s", page.body)
 	}
 	if file := p.post("/privacy/requests/copy/file", url.Values{"id": {pageID}, "code": {p.code()}}); file.status != http.StatusSeeOther {
-		t.Errorf("the console downloads a page copy: %d", file.status)
+		t.Errorf("the admin panel downloads a page copy: %d", file.status)
 	}
 
 	// The person downloads it once with the password.

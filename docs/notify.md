@@ -19,7 +19,7 @@ Configurations written for earlier releases keep working without changes
 A message leaves the organisation through a third-party service (a messenger, a push server, a mail
 provider), so it carries no personal data (SPEC §3.4): no account name or account hash, no client address
 or port, no connection id, no DN, no name of a person (an administrator included) and no text typed by a
-person. It tells what happened, where and how much; the details are in the console and in the event log.
+person. It tells what happened, where and how much; the details are in the admin panel and in the event log.
 
 Before any template runs, the record passes `scrub` (`internal/notify/privacy.go`):
 
@@ -41,7 +41,7 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `upstream_service_bind_suspended` | `server`, `reason_code`, `ad_data` |
 | `cert_expiring` | `days_left`, `not_after` |
 | `cert_renewed` | `not_after` |
-| `honeytoken` | `op`; never `by`, the administrator whose test from the console hit the trap |
+| `honeytoken` | `op`; never `by`, the administrator whose test from the admin panel hit the trap |
 | `store_locked`, `store_unlocked` | `reason` |
 | `local_block_set` | `until`, `source` |
 | `local_block_removed` | `source` |
@@ -64,9 +64,9 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `breached_list_updated` | `source_host`, `entries` |
 | `breached_list_failed` | `source_host`, `reason` |
 | `breached_list_missing` | `sources` |
-| `technical_login_failed` | `profile`, `count`; the address is in the event log and the console |
+| `technical_login_failed` | `profile`, `count`; the address is in the event log and the admin panel |
 | `breached_passwords_found` | `count` |
-| `totp_self_enrolled` | `profile` (the application); who connected the app is in the event log and the console |
+| `totp_self_enrolled` | `profile` (the application); who connected the app is in the event log and the admin panel |
 | `dir_changed` | `kind`, `action` |
 | `dir_import` | `format`, `created`, `updated`, `unchanged`, `skipped`, `passwords` |
 | `notice_published` | `version` |
@@ -89,8 +89,8 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `recipient_blocked` | `kind`, `name`, `reason`, `key`, `refused` |
 | `recipient_changed` | `kind`, `name`; never the place, the ground or `by` |
 
-A channel gets `web_session_ended` only at level `high`, whatever its `min_level`, for the console and for
-the user page (`app`): a console session that
+A channel gets `web_session_ended` only at level `high`, whatever its `min_level`, for the admin panel and for
+the user page (`app`): an admin panel session that
 ended for want of a signature (`proof_expired`, level `low`) and the sessions a person ended themselves
 (`ended_by_user`, level `low`) stay in the event log (SPEC §33.7, §42.14).
 
@@ -101,7 +101,7 @@ tells people about their requests reads them over the API ([trusted-system.md](t
 Events that exist only to name a person, `password_breached` and `password_must_change` (SPEC §31.9),
 are refused in `events` of a channel: `aldap check` reports an error. A channel learns about breached
 passwords from `breached_passwords_found`, which counts them: the first one is sent at once, the others of
-the hour in one message at its end (`cmd/aldap/signin.go`). `cooldown` never holds one back. The names are in the console (the overview tile and the filter of the
+the hour in one message at its end (`cmd/aldap/signin.go`). `cooldown` never holds one back. The names are in the admin panel (the overview tile and the filter of the
 list of passwords) and in the event log.
 
 The same holds for the templates of `template_dir`, `subject_template`, `body_template` and the default

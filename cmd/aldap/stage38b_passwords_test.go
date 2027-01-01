@@ -236,7 +236,7 @@ func TestStage38b_ConsoleDirectoryLock(t *testing.T) {
 		}
 	}
 	if _, locked := page.PageLocked(key, true); !locked {
-		t.Error("a wrong password of the console is not counted for the directory")
+		t.Error("a wrong password of the admin panel is not counted for the directory")
 	}
 	if n := p.r.dc.Calls().UserBinds() - binds; n != 1 {
 		t.Errorf("the directory was asked %d times, want 1: then the lock holds", n)

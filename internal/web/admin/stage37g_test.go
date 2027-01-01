@@ -83,6 +83,6 @@ func TestConsole_NoManifest(t *testing.T) {
 		}
 	}
 	if r := e.get("/manifest.webmanifest"); r.Code != http.StatusNotFound {
-		t.Errorf("the console serves a description: %d", r.Code)
+		t.Errorf("the admin panel serves a description: %d", r.Code)
 	}
 }

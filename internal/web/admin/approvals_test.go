@@ -47,7 +47,7 @@ func TestApprovals_Locks(t *testing.T) {
 	}
 	for _, no := range []string{"approve", "confirm\""} {
 		if strings.Contains(r.body, `value="`+no) || strings.Contains(r.body, "/requests/"+no) {
-			t.Errorf("the console offers to confirm a sign-in: %q", no)
+			t.Errorf("the admin panel offers to confirm a sign-in: %q", no)
 		}
 	}
 	form := url.Values{"id": {sampleRequest}}

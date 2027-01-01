@@ -74,7 +74,7 @@ func TestStage38b_PlaintextOfConsole(t *testing.T) {
 	}
 	r2 := l.again(t)
 	if got := time.Duration(r2.d.cfg.Server.ShutdownTimeout); got != 7*time.Second {
-		t.Errorf("another value of the console is left out too: %v", got)
+		t.Errorf("another value of the admin panel is left out too: %v", got)
 	}
 	if n := len(r2.d.cfg.Notify.Channels); n != 0 {
 		t.Errorf("%d channels, want none", n)
@@ -101,7 +101,7 @@ func TestStage38b_PlaintextOfConsole(t *testing.T) {
 	}
 	plainReported(t, r3, "notify.channel[0].allow_plaintext")
 	if !strings.Contains(r3.logs.String(), "notify.channel[0].allow_plaintext") {
-		t.Error("the log has no warning about the connection of the console")
+		t.Error("the log has no warning about the connection of the admin panel")
 	}
 }
 

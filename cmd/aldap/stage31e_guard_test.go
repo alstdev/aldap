@@ -42,7 +42,7 @@ func TestStage31e_ConsoleGuard(t *testing.T) {
 	if !slices.ContainsFunc(locks, func(x webapi.Lock) bool {
 		return x.Target == "account" && x.Key == "alice.adams" && x.Reason == "ticket 7"
 	}) {
-		t.Fatalf("the console does not list the lock: %+v", locks)
+		t.Fatalf("the admin panel does not list the lock: %+v", locks)
 	}
 	status, body = p.do(t, http.MethodDelete, "locks/account/alice.adams", em, nil, nil)
 	want(t, "unlock", status, body, http.StatusNoContent, "")

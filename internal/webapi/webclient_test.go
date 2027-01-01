@@ -442,7 +442,7 @@ func TestWebClient_AdminContract(t *testing.T) {
 		}
 	}
 	if len(noted) != 25 {
-		t.Errorf("%d calls of the panel for 25 actions: %v", len(noted), panel.noted())
+		t.Errorf("%d calls of the admin panel for 25 actions: %v", len(noted), panel.noted())
 	}
 	res, err := c.AdminAppTest(ctx, who, "chat", core.AppTest{Base: "ou=people,dc=example,dc=org", Scope: "one", Filter: "(uid=dan)", Attrs: []string{"mail"}, SizeLimit: 5})
 	if err != nil {
@@ -547,7 +547,7 @@ func TestWebClient_AdminContract(t *testing.T) {
 		t.Fatalf("the diagnostic bundle: %d bytes %v %v", len(gz), err, cerr)
 	}
 	if core.DiagnosticsFileName != diag.FileName {
-		t.Errorf("the console names the bundle %q, aldapctl %q", core.DiagnosticsFileName, diag.FileName)
+		t.Errorf("the admin panel names the bundle %q, aldapctl %q", core.DiagnosticsFileName, diag.FileName)
 	}
 	panel.config = ConfigView{Keys: []config.KeyView{{Key: "server.mode", Value: `"proxy"`, Origin: config.OriginFile}, {Key: "web.admin.emergency_password_hash", Secret: true}},
 		Errors: []config.Issue{{Path: "server.listen", Msg: "bad"}}}
@@ -582,8 +582,8 @@ func TestWebClient_AdminContract(t *testing.T) {
 	if steps, err := c.AdminLinkCheck(ctx, anon, "bob", a.link); err != nil || steps.Account != "bob" || steps.Password {
 		t.Fatalf("check: %+v %v", steps, err)
 	}
-	if _, err := c.AdminLinkPassword(ctx, anon, "bob", a.link, "example console password", ""); !errors.Is(err, core.ErrStep) {
-		t.Fatalf("a console password the link does not take: %v", err)
+	if _, err := c.AdminLinkPassword(ctx, anon, "bob", a.link, "example admin panel password", ""); !errors.Is(err, core.ErrStep) {
+		t.Fatalf("an admin panel password the link does not take: %v", err)
 	}
 	if err := c.AdminLinkAppConfirm(ctx, anon, "bob", a.link, "000000"); !errors.Is(err, core.ErrStep) {
 		t.Fatalf("confirmation before the app step: %v", err)
@@ -663,7 +663,7 @@ func TestWebClient_Bounds(t *testing.T) {
 		"notice text":        {core.NoticeTextMaxLen, privacy.MaxText},
 	} {
 		if pair[0] != pair[1] {
-			t.Errorf("%s: the panel has %d, the core %d", name, pair[0], pair[1])
+			t.Errorf("%s: the admin panel has %d, the core %d", name, pair[0], pair[1])
 		}
 	}
 	if core.GeneratorWords != vault.GeneratorWords || core.GeneratorChars != vault.GeneratorChars {

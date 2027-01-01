@@ -1,9 +1,9 @@
-# Insigno in vault mode with the administrator panel and the user page
+# Insigno in vault mode with the admin panel and the user page
 # (docs/web.md, "Running in containers"; docs/vault.md).
 #  - aldap: the core. LDAPS for the applications on host port ALDAP_LDAPS_PORT.
 #    It checks the own passwords of the users; the store with them is a named
 #    volume of this container only.
-#  - admin: the administrator panel. Published on ALDAP_ADMIN_ADDR (this host
+#  - admin: the admin panel. Published on ALDAP_ADMIN_ADDR (this host
 #    only by default).
 #  - portal: the user page, where people set and change their passwords.
 #    Published on ALDAP_PORTAL_ADDR (this host only by default).
@@ -114,7 +114,7 @@ services:
       web:
         ipv4_address: 10.89.30.20          # = allow_cidrs of the client "admin-panel" in vault/aldap/aldap.toml
     # This host only by default. For an address of the internal network set
-    # ALDAP_ADMIN_ADDR; the panel is not meant for the internet.
+    # ALDAP_ADMIN_ADDR; the admin panel is not meant for the internet.
     ports:
       - "${ALDAP_ADMIN_ADDR:-127.0.0.1}:${ALDAP_ADMIN_PORT:-8443}:8443"
     volumes:
@@ -139,7 +139,7 @@ services:
       options: { max-size: "50m", max-file: "5" }
 
   portal:
-    # The same image as the panel, started in its other role.
+    # The same image as the admin panel, started in its other role.
     image: ${ALDAP_WEB_IMAGE:-aldap/aldap-web:latest}
     pull_policy: never
     command: ["portal"]
@@ -225,14 +225,14 @@ networks:
   # Applications, the directory and, with a Keyholder, its host.
   apps: {}
   # Browsers of the administrators. They come in through the published port;
-  # a connection the panel starts gets no answer from outside. The firewall
+  # a connection the admin panel starts gets no answer from outside. The firewall
   # rules that close the rest: docs/web.md "Outgoing connections". Rootless
   # Podman: replace the two lines of driver_opts with "internal: true"
   # (docs/podman.md).
   panel:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
-  # Browsers of the users; the same as for the panel.
+  # Browsers of the users; the same as for the admin panel.
   users:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"

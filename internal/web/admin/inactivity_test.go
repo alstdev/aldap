@@ -179,8 +179,8 @@ func TestInactivity_Card(t *testing.T) { //nolint:paralleltest // environments a
 	}{
 		{"viewer", core.RoleViewer, "", false, false, false},
 		{"operator", core.RoleOperator, "", true, true, false},
-		{"operator, a console role", core.RoleOperator, core.RoleViewer, false, true, true},
-		{"admin, a console role", core.RoleAdmin, core.RoleViewer, true, true, false},
+		{"operator, an admin panel role", core.RoleOperator, core.RoleViewer, false, true, true},
+		{"admin, an admin panel role", core.RoleAdmin, core.RoleViewer, true, true, false},
 	}
 	for _, lang := range []string{"en", "uk"} {
 		for _, tc := range cases {
@@ -233,8 +233,8 @@ func TestInactivity_Restore(t *testing.T) { //nolint:paralleltest // environment
 	}{
 		{"account", core.RoleOperator, "", url.Values{"account": {dnKoval}}, http.StatusSeeOther, "restore-access " + dnKoval, back},
 		{"app", core.RoleOperator, "", url.Values{"account": {dnKoval}, "profile": {"chat"}}, http.StatusSeeOther, "restore-access " + dnKoval + " chat", back},
-		{"admin, a console role", core.RoleAdmin, core.RoleViewer, url.Values{"account": {dnKoval}}, http.StatusSeeOther, "restore-access " + dnKoval, back},
-		{"operator, a console role", core.RoleOperator, core.RoleViewer, url.Values{"account": {dnKoval}}, http.StatusForbidden, "", ""},
+		{"admin, an admin panel role", core.RoleAdmin, core.RoleViewer, url.Values{"account": {dnKoval}}, http.StatusSeeOther, "restore-access " + dnKoval, back},
+		{"operator, an admin panel role", core.RoleOperator, core.RoleViewer, url.Values{"account": {dnKoval}}, http.StatusForbidden, "", ""},
 		{"not locked", core.RoleOperator, "", url.Values{"account": {dnKoval}, "profile": {"mail"}}, http.StatusSeeOther, "restore-access " + dnKoval + " mail",
 			cardHref(dnKoval) + "&notice=changed"},
 		{"no account", core.RoleOperator, "", url.Values{"profile": {"chat"}}, http.StatusBadRequest, "", ""},

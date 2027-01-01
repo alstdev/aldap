@@ -1138,7 +1138,7 @@ func (s *Server) stillUser(c *call) bool {
 		}
 		// A session opened with the role already goes on.
 		if n := s.sessions.endWhere(func(x *session) bool { return x.app == c.app && x.key == c.sess.key && !x.console }); n > 0 {
-			s.log.Info("user got a role in the console, the sessions opened before it ended", "account", c.sess.account, "sessions", n)
+			s.log.Info("user got a role in the admin panel, the sessions opened before it ended", "account", c.sess.account, "sessions", n)
 		}
 		return false
 	}

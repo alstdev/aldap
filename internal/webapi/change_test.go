@@ -172,7 +172,7 @@ func TestChange_Approve(t *testing.T) {
 		t.Errorf("events: %+v", approved)
 	}
 	if dv := draftOf(t, e.as(l, http.MethodGet, "draft", nil)); dv.Request == nil || dv.Request.State != api.RequestApproved {
-		t.Errorf("the console does not see the answer: %+v", dv.Request)
+		t.Errorf("the admin panel does not see the answer: %+v", dv.Request)
 	}
 	// The answer disappears with its time.
 	e.pass(l, requestTTL+time.Minute)
@@ -212,7 +212,7 @@ func TestChange_Invalidated(t *testing.T) {
 			t.Errorf("%d invalidated events", n)
 		}
 		if dv := draftOf(t, e.as(l, http.MethodGet, "draft", nil)); dv.Request == nil || dv.Request.State != api.RequestInvalid {
-			t.Errorf("the console does not see it: %+v", dv.Request)
+			t.Errorf("the admin panel does not see it: %+v", dv.Request)
 		}
 		// A new request for the new draft replaces the answer.
 		if again := e.changeCode(l, "d2"); again == code {
@@ -279,6 +279,6 @@ func TestChange_Reject(t *testing.T) {
 		}
 	}
 	if dv := draftOf(t, e.as(ls[0], http.MethodGet, "draft", nil)); dv.Request == nil || dv.Request.State != api.RequestRejected {
-		t.Errorf("the console does not see the answer: %+v", dv.Request)
+		t.Errorf("the admin panel does not see the answer: %+v", dv.Request)
 	}
 }

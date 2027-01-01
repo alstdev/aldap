@@ -344,11 +344,11 @@ func TestMatches_LevelsAndAliases(t *testing.T) {
 		// A console session ended by another address, a wrong signature or
 		// an old cookie is told; one without a signature for too long (a
 		// closed laptop) stays in the log (SPEC §33.7).
-		{"console session ended", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelHigh, Reason: "address_changed"}, true},
+		{"admin panel session ended", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelHigh, Reason: "address_changed"}, true},
 		{"session of the user page ended", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelHigh, Reason: "old_cookie", Data: map[string]any{"app": "portal", "kind": "user"}}, true},
-		{"console session expired", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelLow, Reason: "proof_expired"}, false},
+		{"admin panel session expired", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelLow, Reason: "proof_expired"}, false},
 		{"ended by the person", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelLow, Reason: "ended_by_user", Data: map[string]any{"app": "portal", "kind": "user", "count": 2}}, false},
-		{"console session medium", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelMedium, Reason: "proof_expired"}, false},
+		{"admin panel session medium", []string{"web_session_ended"}, "low", events.Event{Event: events.WebSessionEnded, Level: events.LevelMedium, Reason: "proof_expired"}, false},
 		// A sign-in the person confirms, declines or leaves without an
 		// answer is an everyday event; «This was not me» is told, and so
 		// is a pause (SPEC §36.2).

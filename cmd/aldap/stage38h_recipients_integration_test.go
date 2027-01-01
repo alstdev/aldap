@@ -80,13 +80,13 @@ func (l *levelRun) recipient(t *testing.T, kind, name string) api.Recipient {
 	t.Helper()
 	var web, ipc api.Recipients
 	status, raw := l.do(t, http.MethodGet, "privacy/recipients", l.em, nil, &web)
-	want(t, "recipients of the console", status, raw, http.StatusOK, "")
+	want(t, "recipients of the admin panel", status, raw, http.StatusOK, "")
 	status, raw = ipcCall(t, l.sock, http.MethodGet, "/v1/privacy/recipients", nil, &ipc)
 	want(t, "recipients of the CLI", status, raw, http.StatusOK, "")
 	is := func(r api.Recipient) bool { return r.Kind == kind && r.Name == name }
 	i, j := slices.IndexFunc(web.Items, is), slices.IndexFunc(ipc.Items, is)
 	if i < 0 || j < 0 || web.Items[i] != ipc.Items[j] {
-		t.Fatalf("%s %s: the console %+v, the CLI %+v", kind, name, web.Items, ipc.Items)
+		t.Fatalf("%s %s: the admin panel %+v, the CLI %+v", kind, name, web.Items, ipc.Items)
 	}
 	return web.Items[i]
 }
@@ -393,7 +393,7 @@ func checked(t *testing.T, path string, args ...string) (int, checkResult) {
 func aboutPlaces(in []config.Issue) []string {
 	var out []string
 	for _, i := range in {
-		if strings.HasSuffix(i.Path, ".data_location") || strings.HasSuffix(i.Path, ".transfer_basis") || strings.Contains(i.Msg, "set in the console") {
+		if strings.HasSuffix(i.Path, ".data_location") || strings.HasSuffix(i.Path, ".transfer_basis") || strings.Contains(i.Msg, "set in the admin panel") {
 			out = append(out, i.Path+": "+i.Msg)
 		}
 	}
@@ -446,10 +446,10 @@ func TestRecipients_Check(t *testing.T) {
 	// The console sets the place of an application of the file.
 	own := config.PlaceOwn
 	if status, raw := ipcCall(t, l.sock, http.MethodPatch, "/v1/profiles/app", api.AppPatch{DataLocation: &own}, nil); status != http.StatusNoContent {
-		t.Fatalf("the place of the console: %d %s", status, raw)
+		t.Fatalf("the place of the admin panel: %d %s", status, raw)
 	}
 	if code, res = checked(t, path); code != 0 || len(aboutPlaces(res.Errors)) != 0 {
-		t.Errorf("the console gives the place: exit %d, errors %q", code, aboutPlaces(res.Errors))
+		t.Errorf("the admin panel gives the place: exit %d, errors %q", code, aboutPlaces(res.Errors))
 	}
 	if r := l.recipient(t, config.RecipientApp, "app"); r.Problem != "" || !r.Console {
 		t.Errorf("the recipient %+v", r)

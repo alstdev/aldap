@@ -82,7 +82,7 @@ func TestStage31d_PortalRoleAccount(t *testing.T) {
 			Kind: webapi.KindDirectory, Username: "alice.adams", Password: consolePass("alice.adams"), Code: code, Key: consoleKey.text}})
 		return status
 	}
-	p.refused(t, "a code the page used, at the console", "alice.adams", console(now()), webapi.ReasonTOTPInvalid)
+	p.refused(t, "a code the page used, at the admin panel", "alice.adams", console(now()), webapi.ReasonTOTPInvalid)
 	if err := p.r.userBind(t, "alice.adams@test.aldap", aliceOwn+now()); err == nil {
 		t.Fatal("a code the page used opened the application")
 	}
@@ -90,18 +90,18 @@ func TestStage31d_PortalRoleAccount(t *testing.T) {
 	if err := p.r.userBind(t, "alice.adams@test.aldap", aliceOwn+now()); err != nil {
 		t.Fatalf("the application with a fresh code: %v", err)
 	}
-	p.refused(t, "a code the application used, at the console", "alice.adams", console(now()), webapi.ReasonTOTPInvalid)
+	p.refused(t, "a code the application used, at the admin panel", "alice.adams", console(now()), webapi.ReasonTOTPInvalid)
 	p.b.clk.add(totp.Period)
 	if status := console(now()); status != http.StatusOK {
-		t.Fatalf("the console with a fresh code: %d", status)
+		t.Fatalf("the admin panel with a fresh code: %d", status)
 	}
 	// The console password opens neither the application nor the page.
 	p.b.clk.add(totp.Period)
 	if err := p.r.userBind(t, "alice.adams@test.aldap", consolePass("alice.adams")+now()); err == nil {
-		t.Fatal("the console password opened the application")
+		t.Fatal("the admin panel password opened the application")
 	}
 	status, body, _ = p.pageLogin(t, "alice.adams", consolePass("alice.adams"))
-	want(t, "the console password at the page", status, body, http.StatusUnauthorized, "invalid_credentials")
+	want(t, "the admin panel password at the page", status, body, http.StatusUnauthorized, "invalid_credentials")
 
 	// The list of administrators.
 	admins, err := p.ctl.Admins()
@@ -152,10 +152,10 @@ func TestStage31d_RoleLostDropsConsole(t *testing.T) {
 		})) == 1
 	})
 	if _, ok, err := pw.ConsolePasswordSetAt(frank.Key); ok || err != nil {
-		t.Fatalf("console password after the role is lost: %v %v", ok, err)
+		t.Fatalf("admin panel password after the role is lost: %v %v", ok, err)
 	}
 	if _, ok, _ := pw.LinkOf(alice.Key, vault.PurposeConsole); !ok {
-		t.Fatal("the console link of an administrator with a role was removed")
+		t.Fatal("the admin panel link of an administrator with a role was removed")
 	}
 
 	// The role again: the old console password opens nothing.
@@ -174,7 +174,7 @@ func TestStage31d_RoleLostDropsConsole(t *testing.T) {
 		return false
 	})
 	status, _ := p.signIn(t, "frank.foster", consolePass("frank.foster"))
-	p.refused(t, "the console password of a former role", "frank.foster", status, webapi.ReasonNoConsolePassword)
+	p.refused(t, "the admin panel password of a former role", "frank.foster", status, webapi.ReasonNoConsolePassword)
 	schematest.Check(t, p.events("", nil)...)
 }
 
@@ -197,7 +197,7 @@ func TestStage31d_AdminWithoutApps(t *testing.T) {
 	want(t, "link/password", status, body, http.StatusNoContent, "")
 	// Without an app connected with a link the page does not let it in.
 	status, body, _ = p.pageLogin(t, "alice.adams", aliceOwn)
-	want(t, "the page before the console link", status, body, http.StatusForbidden, webapi.ReasonTOTPRequired)
+	want(t, "the page before the admin panel link", status, body, http.StatusForbidden, webapi.ReasonTOTPRequired)
 
 	p.connect2FA(t, "alice.adams")
 	status, l := p.signIn(t, "alice.adams", consolePass("alice.adams"))

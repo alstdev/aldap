@@ -2,7 +2,7 @@
 
 > Insigno on Windows is experimental: it has not been tested on Windows and is not recommended for production.
 
-The same line is in the overview of the console, in `aldap check` and in the log of the start of a core
+The same line is in the overview of the admin panel, in `aldap check` and in the log of the start of a core
 on Windows (SPEC §42.10). CI only cross-compiles `windows/amd64` (`make build`), there is no
 Windows runner. Run this checklist by hand on Windows 10/11 or Server 2019+ before a release and record
 the result (date, Windows build, Insigno version) in the release notes.
@@ -59,7 +59,7 @@ From an **elevated** PowerShell (the pipe ACL admits SYSTEM and Administrators o
       gets `cannot reach aldap at IPC socket \\.\pipe\aldap: ... Access is denied`.
 - [ ] `aldapctl.exe lock 192.0.2.7 --for 1m --yes`, `aldapctl.exe locks`, `aldapctl.exe unlock 192.0.2.7 --yes`.
 - [ ] `aldapctl.exe` without a command prints the help; `aldapctl.exe admin init --dir <dir>` in Windows Terminal
-      and in the classic console (`conhost`) shows neither the password nor a mask, and Ctrl+C restores the console.
+      and in the classic console (`conhost`) shows neither the password nor a mask, and Ctrl+C restores the admin panel.
 - [ ] `aldapctl.exe --url https://<host>:8636 --token-file C:\path\token --ca-file ca.pem status` over TCP.
 
 ## Service (`aldap.exe service`, `kardianos/service`)

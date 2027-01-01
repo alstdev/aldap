@@ -144,15 +144,61 @@ func TestCatalogs_Ukrainian(t *testing.T) {
 			}
 		}
 	}
-	// The web interface of administrators is the admin console, never
-	// a panel, in Ukrainian (SPEC §32.8).
-	for _, text := range b.Catalog(LangUK).Texts() {
-		if strings.Contains(strings.ToLower(text), "панел") {
-			t.Errorf("uk names the console a panel: %q", text)
-		}
-	}
 	if got := b.Catalog(LangUK).T("menu.lang.en"); got != "English" {
 		t.Errorf("menu.lang.en in uk = %q", got)
+	}
+}
+
+// wordsNotInGlossary are the words the interface does not use, with the word
+// of the glossary (docs/glossary.md) that replaces them.
+var wordsNotInGlossary = map[string][]struct {
+	word    *regexp.Regexp
+	instead string
+}{
+	LangUK: {
+		{regexp.MustCompile(`консол`), "адмінпанель, командний рядок"},
+		{regexp.MustCompile(`(^|[^а-яіїєґ])панел`), "адмінпанель"},
+		{regexp.MustCompile(`адмінк`), "адмінпанель"},
+		{regexp.MustCompile(`термінал`), "командний рядок"},
+		{regexp.MustCompile(`код[а-яіїєґ]* 2fa`), "2FA-код"},
+		{regexp.MustCompile(`застосун[а-яіїєґ]* автентифікації`), "застосунок-автентифікатор"},
+		{regexp.MustCompile(`акаунт`), "обліковий запис"},
+		{regexp.MustCompile(`(сервісн|технічн)[а-яіїєґ]* облік`), "службовий обліковий запис"},
+		{regexp.MustCompile(`сесі[яїюйє]`), "сеанс"},
+		{regexp.MustCompile(`тимчасов[а-яіїєґ]* призупин`), "тимчасове блокування"},
+		{regexp.MustCompile(`термін[а-яіїєґ]* дії`), "строк дії"},
+		{regexp.MustCompile(`за замовчуванням`), "типово"},
+	},
+	LangEN: {
+		{regexp.MustCompile(`\bconsoles?\b`), "admin panel"},
+		{regexp.MustCompile(`(^|[^n]|[^i]n|[^m]in) panels?\b`), "admin panel"},
+		{regexp.MustCompile(`\badministrator panel`), "admin panel"},
+		{regexp.MustCompile(`\bemergency admin\b`), "emergency administrator"},
+		{regexp.MustCompile(`\bauthenticator( [^a]|[^ ]|$)`), "authenticator app"},
+		{regexp.MustCompile(`\borganiz|\bcolor|\blicense|\bcatalog\b`), "the British spelling"},
+	},
+}
+
+// reCode is a name of the configuration inside a text: it is written as it is.
+var reCode = regexp.MustCompile(`\{\w+\}|(?:console|color|catalog|license|panel)[_=]\S*|\S*[_.](?:console|color|catalog|license|panel)\S*|\b(?:main|read|edit), console\b|\bconsole (?:or|and|= )`)
+
+// TestCatalogs_Glossary keeps the interface to the words of
+// docs/glossary.md (SPEC §20.4).
+func TestCatalogs_Glossary(t *testing.T) {
+	b, err := LoadBundle(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for lang, words := range wordsNotInGlossary {
+		c := b.Catalog(lang)
+		for _, key := range c.Keys() {
+			text := strings.ToLower(reCode.ReplaceAllString(c.texts[key], ""))
+			for _, w := range words {
+				if w.word.MatchString(text) {
+					t.Errorf("%s: %s = %q: write %s", lang, key, c.texts[key], w.instead)
+				}
+			}
+		}
 	}
 }
 

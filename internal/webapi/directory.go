@@ -506,7 +506,7 @@ func (s *Server) linkDone(c *call, username, key string) {
 // the only kind with a console sign-in to change.
 func (s *Server) consoleSelf(w http.ResponseWriter, c *call) bool {
 	if c.sess.kind != KindDirectory || s.o.Directory == nil {
-		writeError(w, http.StatusNotFound, "not_found", "only an account of the directory has a console sign-in here")
+		writeError(w, http.StatusNotFound, "not_found", "only an account of the directory has an admin panel sign-in here")
 		return false
 	}
 	return true

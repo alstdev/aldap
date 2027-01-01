@@ -164,7 +164,7 @@ func TestLearn_Days(t *testing.T) {
 		t.Errorf("days: %v", days)
 	}
 	if c := f.list(PlaceConsole); len(c) != 1 || c[0].ID != "b" {
-		t.Errorf("browsers of the console: %+v", c)
+		t.Errorf("browsers of the admin panel: %+v", c)
 	}
 	f.now = f.now.AddDate(0, 0, DaysKept-3)
 	f.learn(PlacePortal, "a")
@@ -216,7 +216,7 @@ func TestLearn_Limit(t *testing.T) {
 		t.Error("a known browser is no longer recorded")
 	}
 	if until := f.learn(PlaceConsole, "c"); until.IsZero() {
-		t.Error("the browsers of the user page count in the console")
+		t.Error("the browsers of the user page count in the admin panel")
 	}
 	f.now = f.now.AddDate(0, 0, 30) // «a» is idle for 90 days
 	if until := f.learn(PlacePortal, "c"); until.IsZero() {

@@ -65,7 +65,7 @@ func (f *fakeVault) UserLink(ctx context.Context, account, by string) (UserLink,
 		return UserLink{}, err
 	}
 	if f.panelRoles[u.Account] {
-		return UserLink{}, fmt.Errorf("%w: account %q has a role in the panel", ErrForbidden, account)
+		return UserLink{}, fmt.Errorf("%w: account %q has a role in the admin panel", ErrForbidden, account)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -79,7 +79,7 @@ func (f *fakeVault) UserTOTPLink(ctx context.Context, account, by string) (UserL
 	case err != nil:
 		return UserLink{}, err
 	case f.panelRoles[u.Account]:
-		return UserLink{}, fmt.Errorf("%w: account %q has a role in the console", ErrForbidden, account)
+		return UserLink{}, fmt.Errorf("%w: account %q has a role in the admin panel", ErrForbidden, account)
 	case u.TOTP:
 		return UserLink{}, fmt.Errorf("%w: 2FA of account %q is connected; reset it first", ErrExists, account)
 	}

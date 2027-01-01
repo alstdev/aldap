@@ -688,7 +688,7 @@ type HeldDecision struct {
 // panel returns the Panel or writes the refusal.
 func (s *Server) panel(w http.ResponseWriter) (Panel, bool) {
 	if s.o.Panel == nil {
-		writeError(w, http.StatusServiceUnavailable, "unavailable", "the panel is not available")
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "the admin panel is not available")
 		return nil, false
 	}
 	return s.o.Panel, true
@@ -755,7 +755,7 @@ func (s *Server) denied(c *call, action, target string) {
 	if target != "" {
 		data["target"] = cleanName(target)
 	}
-	s.log.Warn("action refused by the role of the console", "action", action, "account", c.sess.account, "role", c.sess.role, "client_ip", c.ip)
+	s.log.Warn("action refused by the role of the admin panel", "action", action, "account", c.sess.account, "role", c.sess.role, "client_ip", c.ip)
 	s.o.Events.Emit(events.Event{Event: events.AdminDenied, Level: events.LevelMedium, ClientIP: c.ip, Data: data})
 }
 

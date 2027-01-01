@@ -223,7 +223,7 @@ func TestCopy_Portal(t *testing.T) {
 	admin := e.login()
 	e.clk.add(totp.Period)
 	if r := e.as(admin, "POST", "privacy/requests/"+theirs.ID+"/copy/file", CopyFileRequest{Code: e.code()}); r.status != http.StatusNotFound || r.code() != "no_copy" {
-		t.Errorf("the console downloads a page copy: %d %s", r.status, r.body)
+		t.Errorf("the admin panel downloads a page copy: %d %s", r.status, r.body)
 	}
 }
 

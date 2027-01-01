@@ -262,15 +262,15 @@ func TestAdminLinkCommands(t *testing.T) {
 	}
 	res := run(0, "admin", "link", "alice", "--yes")
 	want := "code for alice: " + ctlLinkCode + "\nvalid until 2026-12-20T12:00:00Z, for one use; it is not shown again\n" +
-		"give it to alice: open <address of the admin console>/connect#" + ctlLinkCode + ",\n" +
-		"or open /connect of the admin console and enter the user name alice and the code\n"
+		"give it to alice: open <address of the admin panel>/connect#" + ctlLinkCode + ",\n" +
+		"or open /connect of the admin panel and enter the user name alice and the code\n"
 	if res.stdout != want || strings.Contains(res.stderr, ctlLinkCode) {
 		t.Errorf("link:\n%s\nwant:\n%s\nstderr %s", res.stdout, want, res.stderr)
 	}
-	if res := run(exitError, "admin", "link", "nobody", "--yes"); !strings.Contains(res.stderr, "nobody has no role in the admin console") {
+	if res := run(exitError, "admin", "link", "nobody", "--yes"); !strings.Contains(res.stderr, "nobody has no role in the admin panel") {
 		t.Errorf("link of an account without a role: %+v", res)
 	}
-	if res := run(0, "admin", "link-revoke", "alice", "--yes"); res.stdout != "console link of alice revoked\n" {
+	if res := run(0, "admin", "link-revoke", "alice", "--yes"); res.stdout != "admin panel link of alice revoked\n" {
 		t.Errorf("revoke: %+v", res)
 	}
 	for _, by := range f.by {

@@ -80,9 +80,9 @@ func Export(a App, env Env) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("# Created in the admin console %s by %s; last changed %s by %s.\n"+
+	return fmt.Sprintf("# Created in the admin panel %s by %s; last changed %s by %s.\n"+
 		"# The technical password is kept by the service as a hash. Before this table\n"+
-		"# moves into the configuration file, delete the application in the console\n"+
+		"# moves into the configuration file, delete the application in the admin panel\n"+
 		"# and set client_bind.password_file with a new password.\n%s",
 		a.Created.UTC().Format(time.RFC3339), oneLine(a.CreatedBy), a.Changed.UTC().Format(time.RFC3339), oneLine(a.ChangedBy), t), nil
 }
@@ -144,7 +144,7 @@ func GroupOf(filter string) (group string, ok bool) {
 // term counting nested groups keeps counting them.
 func WithGroup(filter, group string) (string, error) {
 	if _, ok := GroupOf(filter); !ok {
-		return "", fmt.Errorf("%w: the filter of the file names several groups or a group inside OR or NOT; the console does not change it", ErrInvalid)
+		return "", fmt.Errorf("%w: the filter of the file names several groups or a group inside OR or NOT; the admin panel does not change it", ErrInvalid)
 	}
 	term := &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: attrMemberOf, Value: group}
 	if filter == "" {

@@ -246,15 +246,15 @@ func TestStage36d_ConsoleRole(t *testing.T) {
 			secret = enroll(vault.OriginLink)
 			status, body, l, binds := p.codeLogin(t, "alice.adams", "alice.adams-pass", p.stepCode(secret, 0))
 			if mode == "vault" {
-				p.pageRefused(t, "2FA of the console", "alice.adams", status, body, reason)
+				p.pageRefused(t, "2FA of the admin panel", "alice.adams", status, body, reason)
 				if binds != 0 {
-					t.Errorf("2FA of the console: %d binds", binds)
+					t.Errorf("2FA of the admin panel: %d binds", binds)
 				}
 				return
 			}
-			want(t, "2FA of the console", status, body, http.StatusOK, "")
+			want(t, "2FA of the admin panel", status, body, http.StatusOK, "")
 			if binds != 1 || !l.DirectoryPassword {
-				t.Errorf("2FA of the console: %d binds, %+v", binds, l.PortalSession)
+				t.Errorf("2FA of the admin panel: %d binds, %+v", binds, l.PortalSession)
 			}
 		})
 	}

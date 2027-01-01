@@ -77,7 +77,7 @@ event `technical_login_failed` goes out at most once in `ratelimit.account.windo
   password in `client_bind` empties the list.
 - With a shorter password, or from any other address, `account.max_failures` wrong passwords close the
   address in the application, as SPEC §42.7 says.
-- In every other application, on the user page and in the console the name is unknown, and guesses
+- In every other application, on the user page and in the admin panel the name is unknown, and guesses
   there do not touch the technical login.
 
 What to do in the application: limit the attempts in its sign-in form, and give the technical login a

@@ -57,7 +57,7 @@ func TestCatalog_NamePassword(t *testing.T) {
 		{uk.NamePassword("computer").T("portal.applink.password.hint"), "Ваш пароль від компʼютера."},
 		{uk.NamePassword("computer").T("portal.signin.password.hint"), "Пароль Insigno, який ви створили тут. Пароль від компʼютера не підійде."},
 		{uk.NamePassword("vpn").T("portal.new.note.work"), "Він має відрізнятися від вашого пароля від VPN."},
-		{uk.NamePassword("mail").T("portal.account.password.work"), "Ви входите з паролем від робочої пошти і кодом 2FA."},
+		{uk.NamePassword("mail").T("portal.account.password.work"), "Ви входите з паролем від робочої пошти і 2FA-кодом."},
 		{en.NamePassword("wifi").T("portal.applink.password.hint"), "Your work Wi-Fi password."},
 		{en.NamePassword("mail").T("portal.account.lock.directory", "until", "{password}"), "Sign-in with your work email password is locked until {password}."},
 	} {
@@ -129,7 +129,7 @@ func TestCatalogs_ProductName(t *testing.T) {
 					t.Errorf("%s: %s has the old name: %q", lang, key, text)
 				}
 				if strings.Contains(text, "Insigno ALDAP") && !slices.Contains(console, key) {
-					t.Errorf("%s: %s names the console in a sentence: %q", lang, key, text)
+					t.Errorf("%s: %s names the admin panel in a sentence: %q", lang, key, text)
 				}
 				if strings.HasPrefix(key, "portal.") && strings.Contains(strings.ToLower(text), "aldap") {
 					t.Errorf("%s: %s of the user page = %q", lang, key, text)

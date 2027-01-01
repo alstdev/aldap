@@ -67,12 +67,12 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">Назва атрибута</span><span style="font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 15px">room</span><span style="font-size: 14px; color: var(--muted)">Не змінюється</span></div>
 <div style="display: flex; flex-direction: column; gap: 6px">
 <label for="len" style="font-weight: 600">Підпис англійською (обовʼязково)</label>
-<span id="len-hint" style="font-size: 14px; color: var(--muted)">Показується в консолі адміністратора й на сторінці користувача</span>
+<span id="len-hint" style="font-size: 14px; color: var(--muted)">Показується в адмінпанелі й на сторінці користувача</span>
 <input id="len" name="len" type="text" value="Room" autocomplete="off" aria-describedby="len-hint" style="margin-top: auto; box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
 </div>
 <div style="display: flex; flex-direction: column; gap: 6px">
 <label for="luk" style="font-weight: 600">Підпис українською (обовʼязково)</label>
-<span id="luk-hint" style="font-size: 14px; color: var(--muted)">Показується в консолі адміністратора й на сторінці користувача</span>
+<span id="luk-hint" style="font-size: 14px; color: var(--muted)">Показується в адмінпанелі й на сторінці користувача</span>
 <input id="luk" name="luk" type="text" value="Кабінет" autocomplete="off" aria-describedby="luk-hint" style="margin-top: auto; box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
 </div>
 <div style="grid-column: 1 / -1; display: flex; flex-direction: column; align-items: flex-start; gap: 6px">
@@ -122,7 +122,7 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 <input id="self" name="self" type="checkbox" checked aria-describedby="self-hint" style="flex: none; width: 24px; height: 24px; margin: 10px 0; accent-color: var(--accent)">
 <div style="display: flex; flex-direction: column; gap: 2px; padding-top: 10px">
 <label for="self" style="font-weight: 600">Змінює сам користувач</label>
-<span id="self-hint" style="font-size: 14px; color: var(--muted)">Лише для полів користувачів. Користувач змінює значення на своїй сторінці, підтвердивши паролем і кодом 2FA.</span>
+<span id="self-hint" style="font-size: 14px; color: var(--muted)">Лише для полів користувачів. Користувач змінює значення на своїй сторінці, підтвердивши паролем і 2FA-кодом.</span>
 </div>
 </div>
 </div>
@@ -137,7 +137,7 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 
 <section aria-labelledby="dl-h" style="flex: 1 1 420px; min-width: 0; box-sizing: border-box; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px">
 <h2 id="dl-h" style="margin: 0; font-size: 18px">Видалення</h2>
-<span style="font-size: 14px; color: var(--muted)">У 412 користувачів є значення. Значення зберігаються, але приховані від застосунків і консолі; поле можна відновити.</span>
+<span style="font-size: 14px; color: var(--muted)">У 412 користувачів є значення. Значення зберігаються, але приховані від застосунків і адмінпанелі; поле можна відновити.</span>
 <button type="button" aria-expanded="false" style="min-height: 44px; padding: 0 16px; font: inherit; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--bad); background: var(--surface); border: 1px solid var(--bad)">Видалити поле</button>
 </section>
 

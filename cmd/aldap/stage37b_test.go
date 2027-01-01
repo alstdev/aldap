@@ -224,14 +224,14 @@ func TestStage37b_Console(t *testing.T) {
 		t.Helper()
 		var a webapi.AdminInfo
 		status, raw := p.do(t, http.MethodGet, "info", webapi.Login{}, nil, &a)
-		want(t, "info of the console", status, raw, http.StatusOK, "")
+		want(t, "info of the admin panel", status, raw, http.StatusOK, "")
 		var u webapi.PortalInfo
 		status, raw = p.page(t, http.MethodGet, "info", webapi.PortalLogin{}, nil, &u)
 		want(t, "info of the user page", status, raw, http.StatusOK, "")
 		return a.BrowserDays, u.BrowserDays
 	}
 	if console, portal := info(); console != 90 || portal != 90 {
-		t.Errorf("days: %d in the console, %d on the user page", console, portal)
+		t.Errorf("days: %d in the admin panel, %d on the user page", console, portal)
 	}
 	status, l := p.signIn(t, "alice.adams", "alice.adams-pass")
 	if status != http.StatusOK || l.Trusted == nil || l.Trusted.Key != consoleKey.id {
@@ -252,7 +252,7 @@ func TestStage37b_Console(t *testing.T) {
 	}
 	p.reloadFile(t, func(s string) string { return s + "\n[trusted_browsers]\nportal = \"off\"\nconsole = \"off\"\n" })
 	if console, portal := info(); console != 0 || portal != 0 {
-		t.Errorf("days in the mode off: %d in the console, %d on the user page", console, portal)
+		t.Errorf("days in the mode off: %d in the admin panel, %d on the user page", console, portal)
 	}
 	if stale() {
 		t.Error("the mode marks the notice out of date")

@@ -167,7 +167,7 @@ func TestStage34d_Change(t *testing.T) {
 	status, raw = ipcCall(t, sock, http.MethodPost, "/v1/requests/"+first.Code+"/approve", api.ApproveRequest{}, nil)
 	want(t, "approve an invalid request", status, raw, http.StatusConflict, "answered")
 	if d = p.draftNow(t, em); d.Request == nil || d.Request.State != api.RequestInvalid {
-		t.Fatalf("the console does not see the invalid request: %+v", d.Request)
+		t.Fatalf("the admin panel does not see the invalid request: %+v", d.Request)
 	}
 
 	// The request again; a change of a value in force of one of its keys
@@ -202,7 +202,7 @@ func TestStage34d_Change(t *testing.T) {
 	}
 	var values []api.ConsoleValue
 	status, raw = ipcCall(t, sock, http.MethodGet, "/v1/console/values", nil, &values)
-	want(t, "values of the console", status, keep(raw), http.StatusOK, "")
+	want(t, "values of the admin panel", status, keep(raw), http.StatusOK, "")
 	if len(values) != 3 {
 		t.Fatalf("values: %s", raw)
 	}

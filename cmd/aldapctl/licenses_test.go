@@ -23,12 +23,12 @@ func TestLicensesCommand(t *testing.T) {
 	if !strings.HasPrefix(r.stdout, "Insigno: MIT License, "+licenses.Copyright(own)+"\n") {
 		t.Errorf("own license line: %q", firstLine(r.stdout))
 	}
-	for _, h := range []string{"Third-party parts of aldapctl (" + runtime.GOOS + ")", "Third-party parts of the admin console"} {
+	for _, h := range []string{"Third-party parts of aldapctl (" + runtime.GOOS + ")", "Third-party parts of the admin panel"} {
 		if !strings.Contains(r.stdout, "\n"+h) {
 			t.Errorf("no heading %q", h)
 		}
 	}
-	ctl, web, _ := strings.Cut(r.stdout, "Third-party parts of the admin console")
+	ctl, web, _ := strings.Cut(r.stdout, "Third-party parts of the admin panel")
 	for i, section := range []string{ctl, web} {
 		for _, p := range lists[i] {
 			if !strings.Contains(section, partName(p)) || !strings.Contains(section, p.License) {

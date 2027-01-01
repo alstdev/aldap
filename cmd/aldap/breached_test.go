@@ -270,11 +270,11 @@ func TestBreached_ShownLinks(t *testing.T) {
 		t.Errorf("bases without stored links = %v", got)
 	}
 	if got := linkBases(cfg, stored); len(got) != 2 || got[0][0] != c || got[1][0] != a {
-		t.Errorf("bases while the console may not change the policy = %v", got)
+		t.Errorf("bases while the admin panel may not change the policy = %v", got)
 	}
 	cfg.Web.Admin.ConsoleEdit = []string{config.GroupPolicy}
 	if got := linkBases(cfg, stored); len(got) != 2 || got[0][0] != a || got[1][0] != c {
-		t.Errorf("bases while the console may change the policy = %v", got)
+		t.Errorf("bases while the admin panel may change the policy = %v", got)
 	}
 	o := vault.PolicyOverride{BreachedURLs: &[]string{a}}
 	if s := shownOverride(o); (*s.BreachedURLs)[0] != "https://lists.example.org/…" || (*o.BreachedURLs)[0] != a {

@@ -123,7 +123,7 @@ func cmdDraftList(s *session, _ []string) error {
 	}
 	out := s.out()
 	if len(list) == 0 {
-		putln(out, "no drafts of the admin console")
+		putln(out, "no drafts of the admin panel")
 		return nil
 	}
 	tw := table(out)
@@ -252,7 +252,7 @@ func cmdConsoleValues(s *session, _ []string) error {
 	}
 	out := s.out()
 	if len(list) == 0 {
-		putln(out, "no values of the console: the configuration file applies")
+		putln(out, "no values of the admin panel: the configuration file applies")
 		return nil
 	}
 	tw := table(out)
@@ -304,7 +304,7 @@ func cmdConsoleReset(s *session, args []string) error {
 	}
 	what := "return " + joinOr(args, "") + " to the value of the configuration file"
 	if s.o.all {
-		what = "return every key the console set to the value of the configuration file"
+		what = "return every key the admin panel set to the value of the configuration file"
 	}
 	req := resetRequest{Keys: args, All: s.o.all, Check: true}
 	check, err := c.ResetConsoleValues(s.ctx(), req)
@@ -320,7 +320,7 @@ func cmdConsoleReset(s *session, args []string) error {
 		return err
 	}
 	if len(done.Keys) == 0 {
-		putln(s.out(), "no values of the console")
+		putln(s.out(), "no values of the admin panel")
 		return nil
 	}
 	for _, k := range done.Keys {

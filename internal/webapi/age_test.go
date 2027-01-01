@@ -88,7 +88,7 @@ func TestAge_Cause(t *testing.T) {
 	r := e.dirLogin("alice", alicePass, e.codeOf(aliceSecret))
 	var l Login
 	if err := json.Unmarshal(r.body, &l); err != nil || r.status != http.StatusOK || l.Step != StepSetPassword {
-		t.Fatalf("console sign-in with a breached password: %d %s", r.status, r.body)
+		t.Fatalf("admin panel sign-in with a breached password: %d %s", r.status, r.body)
 	}
 	if r := e.as(l, "GET", "overview", nil); r.code() != "wrong_step" {
 		t.Errorf("overview: %d %s", r.status, r.body)

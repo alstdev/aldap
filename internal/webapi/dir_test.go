@@ -261,7 +261,7 @@ func TestRouteTable_SPEC258(t *testing.T) {
 	for _, rt := range dirRoutes() {
 		name := rt.Method + " " + strings.TrimPrefix(rt.Path, adminPrefix)
 		if !rt.Own || !rt.Session || rt.App != AppAdmin {
-			t.Errorf("%s: a call of the own directory of the panel, with a session", name)
+			t.Errorf("%s: a call of the own directory of the admin panel, with a session", name)
 		}
 		if rt.Method == http.MethodGet {
 			want := viewer
@@ -1131,7 +1131,7 @@ func TestDirUserChanges(t *testing.T) {
 	o := newOwnEnv(t)
 	p, ok := o.s.o.Panel.(*fakePanel)
 	if !ok {
-		t.Fatal("no panel")
+		t.Fatal("no admin panel")
 	}
 	p.cards = api.CardChanges{Days: 90, UID: "ivan", Entries: []directory.ValueChange{{ID: "0000000000000009", By: "alice", Field: "mail", To: []string{"ivan@example.org"}}}, More: true}
 	id := o.user(t).ID

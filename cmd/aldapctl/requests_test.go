@@ -161,7 +161,7 @@ func TestRequestCommands(t *testing.T) {
 		}
 	}
 	res = run(0, "request", "show", "abcd-2345")
-	for _, want := range []string{"request " + ctlRequestCode + ": pending", "account:    alice (admin)", "address:    198.51.100.7", "level 3 of the admin console"} {
+	for _, want := range []string{"request " + ctlRequestCode + ": pending", "account:    alice (admin)", "address:    198.51.100.7", "level 3 of the admin panel"} {
 		if !strings.Contains(res.stdout, want) {
 			t.Errorf("show lacks %q: %s", want, res.stdout)
 		}

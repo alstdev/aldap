@@ -1,7 +1,7 @@
 # Web container
 
 SPEC §20, §21. `aldap-web` is a separate program and a separate image. One process serves one role:
-the administrator panel (`aldap-web admin`) or the user page (`aldap-web portal`). The process
+the admin panel (`aldap-web admin`) or the user page (`aldap-web portal`). The process
 holds no store, no key and no connection to
 the directory: every page is built from calls to the web API of the core (`docs/web-api.md`).
 Sessions, sign-in limits, roles and every permission check stay in the core.
@@ -10,7 +10,7 @@ Sessions, sign-in limits, roles and every permission check stay in the core.
 
 | Command | Meaning |
 |---|---|
-| `aldap-web admin` | serves the administrator panel |
+| `aldap-web admin` | serves the admin panel |
 | `aldap-web portal` | serves the user page |
 | `aldap-web healthcheck` | asks the server of the same container whether it answers; exit code 0 or 1 |
 | `aldap-web version` | prints the build information |
@@ -98,7 +98,7 @@ every name of the organization is below it.
 **Turn it off only when a system without HTTPS stands below the name of the page**: in the second row, a
 printer at `http://printer.intranet.example.org`. Its page would no longer open in the browsers that
 opened the page of Insigno, and a certificate those browsers do not trust could not be accepted by hand.
-Then set, for the user page and for the console each in its own file:
+Then set, for the user page and for the admin panel each in its own file:
 
 ```toml
 hsts_include_subdomains = false
@@ -134,7 +134,7 @@ The core limits sign-ins per address of the browser, so the web container must k
 
 ### The address of a proxy instead of people's addresses
 
-The overview of the console and `aldapctl status` show this alert when the only address that arrives
+The overview of the admin panel and `aldapctl status` show this alert when the only address that arrives
 is one of `trusted_proxies`. Usually two proxies stand one behind the other and the outer one does not
 say who connected to it.
 
@@ -157,10 +157,10 @@ sign-in that brings the address of a person, a quarter of an hour after the last
   host is refused.
 - Links, redirects and the accepted `Origin` of a form are built from `base_url`, never from the
   headers of a request.
-- **The console and the user page have different host names** (for example `console.example.org` and
+- **The admin panel and the user page have different host names** (for example `console.example.org` and
   `account.example.org`), and no other application lives at either of them. A browser separates cookies
   by the host name but not by the port: two pages at one name with two ports send their cookies to each
-  other, and a weakness in one page reaches the other. The console is best at a name only the internal
+  other, and a weakness in one page reaches the other. The admin panel is best at a name only the internal
   network knows.
 
 ## What every answer carries
@@ -168,7 +168,7 @@ sign-in that brings the address of a person, a quarter of an hour after the last
 | Header | Value |
 |---|---|
 | `Strict-Transport-Security` | `max-age=31536000; includeSubDomains`; with `hsts_include_subdomains = false` `max-age=31536000` («HTTPS for the names below the page») |
-| `Content-Security-Policy` | user page: `default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`; administrator panel: the same with `connect-src 'self'` (the script keeps the session, see «Session of the console»). With `[web.portal] install = true` the pages of the user page also have `manifest-src 'self'` |
+| `Content-Security-Policy` | user page: `default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`; admin panel: the same with `connect-src 'self'` (the script keeps the session, see «Session of the admin panel»). With `[web.portal] install = true` the pages of the user page also have `manifest-src 'self'` |
 | `Referrer-Policy` | `same-origin` |
 | `X-Content-Type-Options` | `nosniff` |
 | `Cross-Origin-Opener-Policy` | `same-origin` |
@@ -181,7 +181,7 @@ The pages have one stylesheet, one script and the icons of the tab, all served b
 itself under `/assets/<hash>/` without a sign-in; there is no inline script or style and no resource
 of another site. With `[web.portal] install = true` the user page also serves the description of the
 application, `/manifest.webmanifest`, without a sign-in («Installing the user page»). The icon of the
-user page is always blue and the one of the panel always black: the settings of the look and the
+user page is always blue and the one of the admin panel always black: the settings of the look and the
 theme do not change them (`docs/brand.md`).
 
 No answer has a header `Access-Control-*`, so a script of another site reads nothing. There is no
@@ -229,8 +229,8 @@ is kept in `localStorage` or `sessionStorage`.
 The web container keeps nothing between requests: the session lives in the core and ends there by
 its own clock (`session_idle` and `session_max` of `[web.admin]` or `[web.portal]`), whatever the
 browser holds. The user page replaces `__Host-aldap-portal-session` with every page of a signed-in
-person («Session of the user page»). The panel replaces `__Host-aldap-admin-session` at every signature of the key of the
-browser (see «Session of the console»); the token of the session does not change.
+person («Session of the user page»). The admin panel replaces `__Host-aldap-admin-session` at every signature of the key of the
+browser (see «Session of the admin panel»); the token of the session does not change.
 
 ## Forms
 
@@ -279,7 +279,7 @@ address); `base_url` and `allowed_hosts` play no part. After the certificate fil
 check fails until the server is restarted with the new one.
 
 The answer says that the listener works. It does not say that the core answers: without the core
-the panel starts, writes a warning to the log and shows «The service is not available right now» on its pages.
+the admin panel starts, writes a warning to the log and shows «The service is not available right now» on its pages.
 
 ## Outgoing connections
 
@@ -291,7 +291,7 @@ tells the Linux kernel to refuse its new connections to any port but that of `co
 a filter of system calls, which only take rights away, so the container needs none for it. The limit holds
 for the whole process until it ends.
 
-| Linux kernel of the server | New connections over TCP | UDP | «Overview» of the console, `aldapctl status` |
+| Linux kernel of the server | New connections over TCP | UDP | «Overview» of the admin panel, `aldapctl status` |
 |---|---|---|---|
 | older than 6.7, or without Landlock | not limited | not limited | not limited; the log of the container has a warning |
 | from 6.7 | the port of the core | not limited | the port of the core, except UDP |
@@ -349,18 +349,18 @@ with them; CI runs it for every pull request.
 - Times are shown in the time zone of the process: the variable `TZ` (for example
   `TZ=Europe/Kyiv`), UTC without it. The time zone database is built into the program.
 
-## Administrator panel
+## Admin panel
 
 The pages and the role each of them needs are in SPEC §21.3; the calls behind them are in
 `docs/web-api.md`. In `server.mode = "proxy"` everything that concerns Insigno passwords is absent
 from the pages, not merely disabled.
 
-### Session of the console
+### Session of the admin panel
 
-A session of the panel is kept with a key of the browser (SPEC §33.7). The user page protects its
+A session of the admin panel is kept with a key of the browser (SPEC §33.7). The user page protects its
 session in another way: «Session of the user page».
 
-- The panel needs JavaScript. Without it the sign-in page says so, and the form does not sign in.
+- The admin panel needs JavaScript. Without it the sign-in page says so, and the form does not sign in.
 - When the sign-in form is sent, the script creates an ECDSA P-256 key whose private half cannot be
   exported, keeps it in IndexedDB (database `aldap-console`) and sends the public half with the
   form. A browser that cannot create or keep the key gets an explanation above the form and sends
@@ -372,9 +372,9 @@ session in another way: «Session of the user page».
   Another network — a mobile network, a VPN, a NAT with several outside addresses — means signing
   in again.
 - Every page after sign-in carries the time of the next signature on the sign-out form
-  (`data-proof`). At half of `[web.admin] session_proof` the script asks the panel for a one-time
+  (`data-proof`). At half of `[web.admin] session_proof` the script asks the admin panel for a one-time
   challenge (`POST /session/challenge`), signs it and sends the signature
-  (`POST /session/proof`); the panel passes both on and sets the new session cookie. Several tabs
+  (`POST /session/proof`); the admin panel passes both on and sets the new session cookie. Several tabs
   take turns (`navigator.locks`); the core tells a tab that the session is fresh. These calls do not
   count as activity, so an open page does not keep an idle session beyond `session_idle`.
 - A session without a valid signature for `session_proof` ends (`proof_expired`, level `low`, no
@@ -386,13 +386,13 @@ session in another way: «Session of the user page».
 
 ### Permission of the server
 
-Level 3 of the console opens with the permission of the server (SPEC §33.3, §33.4; docs/web-api.md
+Level 3 of the admin panel opens with the permission of the server (SPEC §33.3, §33.4; docs/web-api.md
 «Permission of the server»).
 
 - A page of level 3 without the permission shows why it is needed and the button «Ask for
   permission». The form carries the signature of the key of the browser: the script asks for a
   challenge for the action `request` and signs it before the form is sent. Without the script the
-  form is sent unsigned and the console says that the browser could not sign the request.
+  form is sent unsigned and the admin panel says that the browser could not sign the request.
 - While the request waits, every page shows its code in groups of four (`ABCD-2345`), the command
   for the server (`aldapctl request approve ABCD2345`) with a button that copies it, until when the
   request waits, and the link «Check the answer». A rejected request is shown on the page of level 3.
@@ -407,23 +407,23 @@ Level 3 of the console opens with the permission of the server (SPEC §33.3, §3
   permission a key of secrets, files of secrets and trap accounts shows its name and hint and
   «Shown with the server permission», whether it is set or not.
 - «Settings» says under every value where it comes from: the configuration file, an environment
-  variable, the console or the default.
+  variable, the admin panel or the default.
 - The hints of the keys are in the catalogs (`[keyhint]`, by the key as docs/config.md names it);
   `TestKeyHints_Complete` checks that every key of the configuration has one in both languages.
 
-### Draft of the console
+### Draft of the admin panel
 
 Everything typed for the configuration goes into the draft of the account, kept by the core
-(SPEC §33.6; docs/web-api.md «Draft of the console»).
+(SPEC §33.6; docs/web-api.md «Draft of the admin panel»).
 
-- «Configuration of the service» has «Change» on each key the console sets, and a field that opens
+- «Configuration of the service» has «Change» on each key the admin panel sets, and a field that opens
   any key by its name. A key of an array of tables opens the whole array.
 - The page of a key shows a field for its type: a line, a number, «On»/«Off», one value per line
   for a list, `name = value` per line for a table of texts, and JSON for the other tables and
   arrays of tables. A secret has an empty password field and its value is never shown. Under the
   field the page says when the key is critical and when it applies after a restart of the core.
 - A link of `events.webhook` and `notify.channel` shows its scheme and host only, `https://host/…`,
-  on the page of the key, in the draft and in the list of the values of the console: the rest may
+  on the page of the key, in the draft and in the list of the values of the admin panel: the rest may
   hold a token (SPEC §31.8). A table whose shortened link was not touched keeps the whole one, by
   its `name`. Another link is typed whole.
 - The draft reads the files it names, the way the core does: a CA, a certificate and its key, the
@@ -445,7 +445,7 @@ Everything typed for the configuration goes into the draft of the account, kept 
   server administrator, who sees the exact difference with `request show`. Then the page says
   whether the draft was applied, the request was rejected, or the draft changed after the request
   and it is no longer valid; a changed draft is asked for again.
-- A key set by the console shows the origin «Console» and «Return to the value of the file».
+- A key set by the admin panel shows the origin «Admin panel» and «Return to the value of the file».
 
 A role below `admin` sees the pages about people (SPEC §42.1): «Overview» with the counts about
 people only, «Users» with the pages under it, the cards, «Locks» with the temporary locks, the
@@ -454,7 +454,7 @@ and in `standalone` «Directory», «Groups» and «Fields». The pages about th
 applications, the administrators, the settings, the import, «Personal data») are not in its menu,
 and their addresses answer that an administrator is needed. The role `viewer` does not see the weak
 points of people: 2FA that is not connected and passwords found in the list of breached passwords.
-On the card of a person with a role in the console neither role sees the role, the 2FA and the
+On the card of a person with a role in the admin panel neither role sees the role, the 2FA and the
 links.
 
 An alert (SPEC §42.2) is a state in which the server cannot work as it should or is under attack: no
@@ -469,25 +469,25 @@ link to the page where its cause is removed. The other roles see its name, since
 
 | Page | Address | Shows |
 |---|---|---|
-| Sign-in | `/sign-in` | name, password and 2FA code in one form; the answer to a refused sign-in is the same whatever the cause. An administrator from the directory types the console password in `vault` and `standalone` and the work password in `proxy` |
-| Console link | `/connect` | the name and the code of the one-time link of an administrator; then, in `vault` and `standalone`, the new console password and its repeat (with a code of the authenticator app when one is already connected with a link); then, when no app is connected with a link, the QR code and the key for the authenticator application and the check of the first code |
-| Your console sign-in | `/account` | for an administrator from the directory: when the console password was set, how the authenticator app was connected, and in `vault` and `standalone` the change of the console password (the current one, a code of the app, the new one and its repeat). «Where you are signed in» lists the open sessions of the console of this person, each other one with «End», and «End all others»; both ask for a fresh 2FA code. The name in the top line leads here; the emergency administrator, whose password and app are in the configuration file, sees the sessions only. While the console password is past its age (`console_max_age`) or must be changed (an administrator asked for it, or it was found in the list of breached passwords with `breached_on_sign_in = "must_change"`), the sign-in leads here, every other page and form of the console leads back here, and the page shows only why, the change of the password and the sign-out |
+| Sign-in | `/sign-in` | name, password and 2FA code in one form; the answer to a refused sign-in is the same whatever the cause. An administrator from the directory types the admin panel password in `vault` and `standalone` and the work password in `proxy` |
+| Admin panel link | `/connect` | the name and the code of the one-time link of an administrator; then, in `vault` and `standalone`, the new admin panel password and its repeat (with a code of the authenticator app when one is already connected with a link); then, when no app is connected with a link, the QR code and the key for the authenticator application and the check of the first code |
+| Your admin panel sign-in | `/account` | for an administrator from the directory: when the admin panel password was set, how the authenticator app was connected, and in `vault` and `standalone` the change of the admin panel password (the current one, a code of the app, the new one and its repeat). «Where you are signed in» lists the open sessions of the admin panel of this person, each other one with «End», and «End all others»; both ask for a fresh 2FA code. The name in the top line leads here; the emergency administrator, whose password and app are in the configuration file, sees the sessions only. While the admin panel password is past its age (`console_max_age`) or must be changed (an administrator asked for it, or it was found in the list of breached passwords with `breached_on_sign_in = "must_change"`), the sign-in leads here, every other page and form of the admin panel leads back here, and the page shows only why, the change of the password and the sign-out |
 | Overview | `/` | the alerts that hold now, directory servers with «Check now» for the role `admin`, a warning while the directory refuses the service account and what it stops, a warning while a list of breached passwords by link is out of date, directory copy and an update on hold, password storage, blocks, applications, the ten latest events, settings weaker than recommended, a line that cannot be closed when the core runs on Windows; in `vault` and `standalone`, while a limit of the age of passwords is set, the passwords whose age ends soon and those whose age ended, with a link to their list; while a password must be changed or is in the list of breached passwords, «Passwords to change» with both numbers, each leading to the list with its filter |
 | Users | `/users` | the accounts of the directory copies, 25 on a page: the first two fields of `[web.admin] user_fields` under the name, the applications, access, Insigno password, authenticator app, last sign-in; search by name (`q`), filters (`filter`: `blocked`, `disabled`, `no_password`, `locked`, and `no_totp` while an application asks for a 2FA code; in `standalone` `moved_no_password`, the moved users without a password, while there are any) with the number of accounts behind each, pages (`page`); in `vault` and `standalone` the button «Password age»; for the role `operator`, «Update now» for each application with a copy of the directory (the role `admin` has it on the page of the applications) |
 | Password age | `/users/password-age` | in `vault` and `standalone`, any role: the passwords whose age ends within `expire_warning` or ended, those that must be changed and those found in the list of breached passwords (whatever their age) — the account with a link to its card, the kind (main, console or of an application, with the application), the state, the mark «In the breached list» and the date; the kind (`kind`: `main`, `console`, `app`) and the state (`state`: `expiring`, `expired`, `must_change`, `breached`) filter the list, each state with its number of passwords. Without a limit and without marked passwords the page says so and leads the role `admin` to the settings |
-| Card of a user | `/users/card?account=<DN>` | the fields of `[web.admin] user_fields`, the applications and how the account is included in each, access in the directory and here, who blocked the account and why, temporary locks, Insigno password (where a moved password came from, «Must be changed» for one that breaks the rules or that an administrator or the list of breached passwords asked to change, «In the breached list» for one found in the list of breached passwords, each with what it means, and for a moved user without one until when signing in with the password of the directory server keeps it), the same marks on the console password and on each password of an application, authenticator app, «Sign-ins» — the 20 newest sign-ins of the sign-in history (or of the event buffer while the history is not kept, with a note) with the application, the address, the result, the reason of a refusal and where a lock applies, and a link to all of them on «Events», the history the event buffer still holds; for the role `admin` with `[store]` the log of actions with personal data, five entries on a page (`log=<page>`) |
+| Card of a user | `/users/card?account=<DN>` | the fields of `[web.admin] user_fields`, the applications and how the account is included in each, access in the directory and here, who blocked the account and why, temporary locks, Insigno password (where a moved password came from, «Must be changed» for one that breaks the rules or that an administrator or the list of breached passwords asked to change, «In the breached list» for one found in the list of breached passwords, each with what it means, and for a moved user without one until when signing in with the password of the directory server keeps it), the same marks on the admin panel password and on each password of an application, authenticator app, «Sign-ins» — the 20 newest sign-ins of the sign-in history (or of the event buffer while the history is not kept, with a note) with the application, the address, the result, the reason of a refusal and where a lock applies, and a link to all of them on «Events», the history the event buffer still holds; for the role `admin` with `[store]` the log of actions with personal data, five entries on a page (`log=<page>`) |
 | Held update | `/sync?app=<profile>` | an update of a directory copy that is on hold: the number of users now and after it, the accounts that would lose access (the first 200) |
-| Locks | `/locks` | for the role `admin`, the protection mode with «Turn on» or «Turn off» for the role `admin`; temporary locks of accounts and addresses; the form to lock an address or an account by hand for a chosen time with a reason (`operator`; an account with a role in the console — `admin`); for the role `admin`, suspicious addresses and accounts with their score, last time and a link that fills the form; blocks set here with the reason, the author and the end; while the detector of unusual activity is on, the usual activity and «Learn again» for 1, 3 or 7 days (`admin`) |
+| Locks | `/locks` | for the role `admin`, the protection mode with «Turn on» or «Turn off» for the role `admin`; temporary locks of accounts and addresses; the form to lock an address or an account by hand for a chosen time with a reason (`operator`; an account with a role in the admin panel — `admin`); for the role `admin`, suspicious addresses and accounts with their score, last time and a link that fills the form; blocks set here with the reason, the author and the end; while the detector of unusual activity is on, the usual activity and «Learn again» for 1, 3 or 7 days (`admin`) |
 | Events | `/events` | the 200 newest events, from the store where one exists, so they are there after a restart too ([vault.md](vault.md) «Sign-in history»), else from the buffer in memory; `show` selects a group: `sign-ins`, `blocks`, `passwords`, and for the role `admin` `attacks`, `administrators`, `service`. A row links to the sign-ins of its person and of its address. `sign-ins` selects from the sign-in history by the person (`account`), the address or the network (`address`), the application (`app`), the result (`result`) and the dates (`from`, `to`), or from the buffer with a note while the history is not kept; for the role `admin` the selection is downloaded as a CSV file with a 2FA code |
 | Applications | `/apps` | the application (its name for people and the profile), port, the number of people, the directory copy with «Update now»; in `vault` the end of the transition period of applications with Insigno passwords |
 | Application | `/apps/app?name=<profile>` | the settings with where each value comes from (secrets and decoy accounts hidden), who the application includes, the fields it sees and their rules, the technical login, in `vault` the transition period with its form (`admin`, fresh code); the people of the copy, 25 on a page (`page`), with search (`q`), access and how each is included; with a 2FA code, a link to the people without 2FA and, for passwords of the directory, a card when the application signs in again with a used code; the test of a search (`admin`) |
 | New application | `/apps/new` | with `[web.admin] console_apps = true`, for the role `admin`: the name, the title, the port from `console_listen`, who is included (subtree, group, filter), the fields it sees, the 2FA code after the password (in `proxy` while the configuration file has a client of the user page) and the DN of its technical login |
-| Changes of an application | `/apps/edit?name=<profile>` | for the role `admin`: the form of an application of the console; for an application of the file with `profile.<name>.console = "edit"`, the title, the directory group and the 2FA code after the password, and for `auth = "local"` the passwords it accepts (`password`), how a person gets the password of the application (`app_password`) and its age in days (`app_password_max_age`, 0 for no limit), each with where its value comes from and a button that returns the value of the file |
+| Changes of an application | `/apps/edit?name=<profile>` | for the role `admin`: the form of an application of the admin panel; for an application of the file with `profile.<name>.console = "edit"`, the title, the directory group and the 2FA code after the password, and for `auth = "local"` the passwords it accepts (`password`), how a person gets the password of the application (`app_password`) and its age in days (`app_password_max_age`, 0 for no limit), each with where its value comes from and a button that returns the value of the file |
 | Technical logins | `/apps/logins` | the technical login of each application: DN, where it is set, the last login and the refusals of the last day with the addresses they came from (the 10 latest), recorded since the start of the service; the password is never shown |
-| Administrators | `/admins` | the accounts with a role in the panel, one table per role: access, the console password (in `vault` and `standalone`: set or not), whether an authenticator app is connected with a link or a console link is valid, the last sign-in to the console; «Lost access»: the accounts that lost their role and keep traces of activity, with what happened (removed from the role group, disabled, ended or deleted in the directory), when, and the day their data are deleted |
-| Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the user page and the address of its rules of use (`https://` only), and the state of the NT hashes, read-only (`docs/vault.md` «NT hashes»); the policy has the words of the organization a password must not contain: the rule, the words the core collected with the setting each comes from, read-only, and the field of the own words, one per line (`docs/vault.md` «Words of the organization»); in `vault` and `standalone`, unless `breached_check = "off"`, the policy also has the links to the lists of breached passwords (one per line), the hours between downloads and the entries taken of each list, and under the form the state of each list by its number and site, never its link, with «Download now» for the role `admin` (`docs/vault.md`); the policy also has what a sign-in with a password from the list of breached passwords does (accept it and ask for a new password, or accept it without a warning; while the configuration file asks for a new password at once, the page shows that without a field), the age of the Insigno password and of the console password and how long before the end the warning starts, in days (0 for no limit), and a limit that is on carries the warning of NIST SP 800-63B-4 against regular changes; in `vault` and `standalone` also «Personal data»: the name of the data controller, the contact for questions about personal data and the terms in days, each with its bounds |
-| Configuration of the service | `/settings/config` | for the role `admin`, with the server permission only: the findings of the check of the configuration (errors and warnings), then every key by its table, set or not, with its hint, its value, its origin (file, environment, console, default when absent) and «Change» for a key the console sets; a secret shows «Set» or «Not set». Without the permission the page explains it and asks for it |
-| Change of a key | `/settings/config/edit?key=<key>` | for the role `admin`, with the server permission: the field of the value with its hint, whether the key is critical or applies after a restart, the value in force and its origin, «Save», «Take out of the draft» and, for a value of the console, «Return to the value of the file». After «Save» without the permission: the field with what was typed and the request |
+| Administrators | `/admins` | the accounts with a role in the admin panel, one table per role: access, the admin panel password (in `vault` and `standalone`: set or not), whether an authenticator app is connected with a link or an admin panel link is valid, the last sign-in to the admin panel; «Lost access»: the accounts that lost their role and keep traces of activity, with what happened (removed from the role group, disabled, ended or deleted in the directory), when, and the day their data are deleted |
+| Settings | `/settings` | the values in force, for the role `admin` as a form: lifetime of one-time links; in `vault` and `standalone` also the password policy, the password generator, the texts of the user page and the address of its rules of use (`https://` only), and the state of the NT hashes, read-only (`docs/vault.md` «NT hashes»); the policy has the words of the organization a password must not contain: the rule, the words the core collected with the setting each comes from, read-only, and the field of the own words, one per line (`docs/vault.md` «Words of the organization»); in `vault` and `standalone`, unless `breached_check = "off"`, the policy also has the links to the lists of breached passwords (one per line), the hours between downloads and the entries taken of each list, and under the form the state of each list by its number and site, never its link, with «Download now» for the role `admin` (`docs/vault.md`); the policy also has what a sign-in with a password from the list of breached passwords does (accept it and ask for a new password, or accept it without a warning; while the configuration file asks for a new password at once, the page shows that without a field), the age of the Insigno password and of the admin panel password and how long before the end the warning starts, in days (0 for no limit), and a limit that is on carries the warning of NIST SP 800-63B-4 against regular changes; in `vault` and `standalone` also «Personal data»: the name of the data controller, the contact for questions about personal data and the terms in days, each with its bounds |
+| Configuration of the service | `/settings/config` | for the role `admin`, with the server permission only: the findings of the check of the configuration (errors and warnings), then every key by its table, set or not, with its hint, its value, its origin (file, environment, console, default when absent) and «Change» for a key the admin panel sets; a secret shows «Set» or «Not set». Without the permission the page explains it and asks for it |
+| Change of a key | `/settings/config/edit?key=<key>` | for the role `admin`, with the server permission: the field of the value with its hint, whether the key is critical or applies after a restart, the value in force and its origin, «Save», «Take out of the draft» and, for a value of the admin panel, «Return to the value of the file». After «Save» without the permission: the field with what was typed and the request |
 | Draft of changes | `/settings/draft` | for the role `admin`: without the permission the number of changes, when the draft changed, «Ask to apply on the server» and «Delete the draft»; with it each key with the value typed and in force, the findings of the check, the keys changed in force since, and «Apply» or, with a critical change, «Ask to apply on the server»; the code of a request and the command for the server while it waits, then its answer |
 | Data processing notice | `/privacy/notice` | where the personal data section works (docs/privacy.md «Where it works»), for the role `admin`, under the menu item «Personal data»: the version in force and how many people read it, why it is out of date, the draft texts in Ukrainian and English, the parts that the service fills in itself, what is not set of the name, the registered address and the contact of the controller, the publication of the next version (disabled until they are set), the links to the version to print and to who has not read it, and the export of the records of who read which version |
 | Current version to print | `/privacy/notice/print?lang=uk\|en` | the version in force as people see it, in the chosen language, for people who cannot sign in: «Print» and «Save the file» (`GET /privacy/notice/file`, one HTML file) |
@@ -513,16 +513,16 @@ Without `[store]` the page of locks has no blocks, the page of administrators is
 what administrators from the directory need, and the settings page shows the lifetime of links
 from the configuration file.
 
-An administrator from the directory signs in with an authenticator app connected with a console
-link, and in `vault` and `standalone` with the console password the same link set (SPEC §32.1,
-§32.2). An app connected on the user page does not open the panel; a console link replaces it, and
-the user page then asks for the code of the new one. The console password differs from the work
-password: an administrator never learns it, and a new console link sets a new one. An
-administrator without them cannot sign in; the 2FA of the panel cannot be switched off.
+An administrator from the directory signs in with an authenticator app connected with an admin panel
+link, and in `vault` and `standalone` with the admin panel password the same link set (SPEC §32.1,
+§32.2). An app connected on the user page does not open the admin panel; an admin panel link replaces it, and
+the user page then asks for the code of the new one. The admin panel password differs from the work
+password: an administrator never learns it, and a new admin panel link sets a new one. An
+administrator without them cannot sign in; the 2FA of the admin panel cannot be switched off.
 
-The card of a user with a role in the panel has the block «Console sign-in»: the console password
+The card of a user with a role in the admin panel has the block «Admin panel sign-in»: the admin panel password
 (set or not, in `vault` and `standalone`), how the authenticator app was connected and the valid
-console link. Only the role `admin` creates a console link there and resets the authenticator app of
+admin panel link. Only the role `admin` creates an admin panel link there and resets the authenticator app of
 an account with a role; the link is shown once as the full address of the page `/connect` with the
 code after `#`.
 
@@ -550,7 +550,7 @@ attribute name of a custom field.
 | Report of a check | `/import/check?id=<check>` | what the import would create, update, leave as it is and skip, with the reasons, the fields that are not moved and the password hashes that are not; the form of the import with the confirmation of this check |
 
 Every page after sign-in ends with a bottom line: «Insigno ALDAP» and the version of the core and the link to
-the licences. When `aldap-web` has another version, the bottom line shows it too («Panel
+the licences. When `aldap-web` has another version, the bottom line shows it too («Admin panel
 <version>») and the overview warns: build both images from the same source archive
 (`docs/install.md`). The core tells its version to a signed-in administrator only; the sign-in
 pages have no bottom line.
@@ -562,23 +562,23 @@ role again with every call.
 
 | Action | Where | Form | Role |
 |---|---|---|---|
-| Block here, with a reason and an optional last day | card of a user | `POST /users/block` | operator; admin for an account with a role in the console |
-| Remove the block | card of a user | `POST /users/unblock` | operator; admin for an account with a role in the console and for a block an administrator set |
+| Block here, with a reason and an optional last day | card of a user | `POST /users/block` | operator; admin for an account with a role in the admin panel |
+| Remove the block | card of a user | `POST /users/unblock` | operator; admin for an account with a role in the admin panel and for a block an administrator set |
 | Remove a temporary lock | card of a user, page of locks | `POST /locks/remove` | operator; admin for a lock an administrator set by hand |
 | Create a password link | card of a user (`vault`) | `POST /users/link` | operator |
 | Cancel the valid password link | card of a user (`vault`) | `POST /users/link/revoke` | operator |
 | Disconnect the authenticator app of a user | card of a user | `POST /users/app/disconnect` | operator |
-| Remove the Insigno password of a user, while the user page takes the password of the directory (SPEC §35.7); not offered for an account with a role in the console | card of a user | `POST /users/password/remove` | admin |
+| Remove the Insigno password of a user, while the user page takes the password of the directory (SPEC §35.7); not offered for an account with a role in the admin panel | card of a user | `POST /users/password/remove` | admin |
 | Create a link for connecting the authenticator app | card of a user who signs in with the work password and a 2FA code (SPEC §35.4) | `POST /users/app/link` | operator |
 | Cancel the valid link for connecting the app | card of a user | `POST /users/app/link/revoke` | operator |
-| Require a change of the Insigno password, the console password or the password of an application, with a confirmation (the applications stop accepting the current password at once; on an account with a role in the console, the role `admin` only) | card of a user (`vault`, `standalone`) | `POST /users/require-change` | operator |
+| Require a change of the Insigno password, the admin panel password or the password of an application, with a confirmation (the applications stop accepting the current password at once; on an account with a role in the admin panel, the role `admin` only) | card of a user (`vault`, `standalone`) | `POST /users/require-change` | operator |
 | Approve or reject a held update | page of the held update | `POST /sync` | admin |
 | Set the end of the transition period, or return it to the configuration file | page of applications (`vault`) | `POST /apps/transition` | admin |
 | Create an application; its technical password is shown once | new application | `POST /apps/new` | admin |
-| Change an application of the console, or the values of the console over an application of the file | changes of an application | `POST /apps/edit` | admin |
-| Reissue the technical password of an application of the console, with a confirmation box | page of an application | `POST /apps/password` | admin |
-| Delete an application of the console, with a confirmation box | page of an application | `POST /apps/delete` | admin |
-| Download an application of the console as a table of the configuration file | page of an application | `GET /apps/toml` | admin |
+| Change an application of the admin panel, or the values of the admin panel over an application of the file | changes of an application | `POST /apps/edit` | admin |
+| Reissue the technical password of an application of the admin panel, with a confirmation box | page of an application | `POST /apps/password` | admin |
+| Delete an application of the admin panel, with a confirmation box | page of an application | `POST /apps/delete` | admin |
+| Download an application of the admin panel as a table of the configuration file | page of an application | `GET /apps/toml` | admin |
 | Close the notice of the values that do not apply | every page | `POST /console/notice/close` | admin |
 | Create the link that connects the 2FA of an administrator | page of administrators | `POST /admins/link` | admin |
 | Change the settings | settings page | `POST /settings` | admin |
@@ -587,7 +587,7 @@ role again with every call.
 | Download the diagnostic file, with the permission of the server and a 2FA code | settings page | `POST /settings/diagnostics` | admin |
 | Make a copy of the store now (`[store.backup] dir`) | overview | `POST /store/backup` | admin |
 | Ask for the second key half of the store once more, with the permission of the server | overview, while the store is locked | `POST /store/unlock` | admin |
-| Cancel the console link of an administrator that is not used yet | page of administrators | `POST /admins/link/revoke` | admin |
+| Cancel the admin panel link of an administrator that is not used yet | page of administrators | `POST /admins/link/revoke` | admin |
 | Start or stop the recording of the requests of an application, with the permission of the server | recording of requests (`GET /apps/record?app=<profile>`, from the page of an application) | `POST /apps/record/state` | admin |
 | Download a file of the recording, with the permission of the server and a 2FA code | recording of requests | `POST /apps/record/file` | admin |
 | Replay a file of the recording against its application, with the permission of the server | recording of requests | `POST /apps/record/replay` | admin |
@@ -657,7 +657,7 @@ role again with every call.
   it (shown when the browser can copy). When the core knows the address of the user page
   (`[web.portal] base_url` of the core, `docs/config.md`), a password link is shown and copied as
   a full address that ends with `#` and the code; without that key, as the code alone. A link for
-  an administrator is always a code: it is entered in the panel itself.
+  an administrator is always a code: it is entered in the admin panel itself.
 - The settings form stores only what differs: a value left as it was keeps what the storage
   holds, a value equal to the configuration file is not stored. In `proxy` the form has the
   lifetime of links alone.
@@ -679,19 +679,19 @@ role again with every call.
 - A form of level 3 sent without the permission, from a page opened earlier, changes nothing: the
   page says that the action needs the permission of the server.
 
-Permissions of the console (SPEC §32.11, docs/web-api.md «Permissions of the console»):
+Permissions of the admin panel (SPEC §32.11, docs/web-api.md «Permissions of the admin panel»):
 
-- Without a permission in the configuration file the console only shows. The settings page has
+- Without a permission in the configuration file the admin panel only shows. The settings page has
   «Read only» on each group that is not in `[web.admin] console_edit`, without fields; a value
-  saved in the console earlier is named under the value in force («Saved here: … Does not
-  apply.»). The form holds the groups the console may change; a group outside it keeps what the
+  saved in the admin panel earlier is named under the value in force («Saved here: … Does not
+  apply.»). The form holds the groups the admin panel may change; a group outside it keeps what the
   store holds. With no such group the page has no form.
 - A value kept in the store that does not apply is listed in a notice at the top of every page,
   with the setting of the configuration file that lets it apply. An administrator closes the
   notice; a new such value opens it again. The values themselves are kept.
-- The list of applications says where each comes from and what the console may change in it.
+- The list of applications says where each comes from and what the admin panel may change in it.
   «Create an application» is there with `console_apps = true`, for the role `admin`.
-- The technical password of an application of the console is shown once, on the page that
+- The technical password of an application of the admin panel is shown once, on the page that
   follows the creation or the reissue; the page is not kept by the browser
   (`Cache-Control: no-store`), and no address shows the password again. A password set in the
   configuration file has no reissue.
@@ -722,7 +722,7 @@ Own directory (`standalone`):
   field. When another administrator changed the entry while the form was open, the form keeps the
   values and names the fields that changed; the next save stores them.
 - A rename or a move of a group shows the old and the new DN first, like a change of a user. The
-  group every user is in by `directory.posix.primary_group` is not renamed from the panel.
+  group every user is in by `directory.posix.primary_group` is not renamed from the admin panel.
 - A member is added by the account of a user or the name of a group; the field suggests the users
   and groups of the first pages that are not members yet and not groups this one is in. A name
   that is unknown, belongs to both a user and a group, is a member already or would put a group
@@ -741,7 +741,7 @@ profile that checks a 2FA code before the password of the directory (SPEC §35.5
 sign-in, the connection of the app and its state, and the pages of Insigno passwords, passwords of
 applications and password links are «not found». The calls behind it are in
 `docs/web-api.md`. The pages show the name of the organisation and the contacts of the IT support
-from the settings of the panel, and the name of the product, Insigno.
+from the settings of the admin panel, and the name of the product, Insigno.
 
 The top line holds the lettering «Insigno» with the name of the organisation under it; both lead to
 the account page. On the steps of the sign-in it holds the name of the organisation alone, which
@@ -763,7 +763,7 @@ The default is `plain`, `blue`, `soft`.
 - In `glass` a card is opaque when the browser cannot blur what is behind it, and when the system of
   the person asks for less transparency or more contrast; with more contrast the fields and the
   buttons also have a visible border.
-- An administrator changes the style, the colour and the background in the settings of the panel (group
+- An administrator changes the style, the colour and the background in the settings of the admin panel (group
   `portal` of `[web.admin] console_edit`), where each value has a sample, or with
   `aldapctl settings set`. The page follows within half a minute, without a restart. In `proxy`
   the group works when the mode has a user page.
@@ -775,13 +775,13 @@ The default is `plain`, `blue`, `soft`.
   card. The other pages have the lettering on the left, the name of the organisation under it and
   no strap; after the sign-in the mark stands beside them, in the colours of the main button.
 - Own colours, images, fonts, CSS and HTML are not settings.
-- The rules of the look are in the style sheet of the site under classes the panel does not have.
+- The rules of the look are in the style sheet of the site under classes the admin panel does not have.
 
 ### Installing the user page
 
 `[web.portal] install = true` offers a signed-in person to install the user page as an application of
 a phone or a computer (SPEC §41.5). It is `false` by default; an administrator changes it in the
-settings of the panel («Offer installing as an application», group `portal` of
+settings of the admin panel («Offer installing as an application», group `portal` of
 `[web.admin] console_edit`) or with `aldapctl settings set`. The page follows within half a minute,
 without a restart.
 
@@ -801,7 +801,7 @@ without a restart.
   «not found».
 - The browser may offer the installation in its own menu on every page of the user page, before the
   sign-in too: that belongs to the browser.
-- The panel cannot be installed: it has no description of an application.
+- The admin panel cannot be installed: it has no description of an application.
 - After `install = false` the applications people have installed go on working: each is a window with
   the same address. They are removed on the device.
 
@@ -809,7 +809,7 @@ without a restart.
 
 | Page | Address | Shows |
 |---|---|---|
-| Sign-in | `/sign-in` | name and password; the name a link to «Change password» carries after `#` (docs/vault.md, «The link to «Change password»») is in its field; the hint under the name (`[web.portal] username_hint`, below) and the one under the password, which says which password the page takes now. An account with a role in the panel and no authenticator app connected with a console link gets, after a right password, the page «An authenticator app is needed», which asks to get a link from an administrator; it is not counted as a failed sign-in. Where people sign in with the work password and a 2FA code (SPEC §35.4) the code is on the same screen, with a hint when to leave it empty: in `vault`, when no app is connected; while the window of `self_enroll_until` is open, to connect the app in the next step; otherwise the field is required. Below is the link to «Connecting the authenticator app with a link»; in `proxy` there is no link to setting a password |
+| Sign-in | `/sign-in` | name and password; the name a link to «Change password» carries after `#` (docs/vault.md, «The link to «Change password»») is in its field; the hint under the name (`[web.portal] username_hint`, below) and the one under the password, which says which password the page takes now. An account with a role in the admin panel and no authenticator app connected with an admin panel link gets, after a right password, the page «An authenticator app is needed», which asks to get a link from an administrator; it is not counted as a failed sign-in. Where people sign in with the work password and a 2FA code (SPEC §35.4) the code is on the same screen, with a hint when to leave it empty: in `vault`, when no app is connected; while the window of `self_enroll_until` is open, to connect the app in the next step; otherwise the field is required. Below is the link to «Connecting the authenticator app with a link»; in `proxy` there is no link to setting a password |
 | 2FA code | `/sign-in/code` | the second step of the sign-in of an account with an authenticator app: the code, «Sign in with another account», the contacts of the IT support |
 | Setting a password | `/set-password` | step 1: the name and the code of a password link; a password link leads here with its code after `#` |
 | New password | `/set-password/new`, `/new-password` | the rules of the password policy in force with the full list of symbols and the words of the organization found while the password is typed, the new password and its repeat. The first address is step 2 of a password link; the second one is for an account that signed in with its work password during a transition period, or whose password must be changed (with the reason above the form) |
@@ -830,10 +830,10 @@ name and the code of the link and before the new password (`POST /set-password/n
 published version is read once by each person; a new version is read at the next sign-in.
 
 The bottom line holds «Data processing notice» on the pages after the sign-in while a version is in
-force, and on every page «Rules of use» when `[web.portal] terms_url` (or its value in the settings of the panel) is set.
-The licences are in the panel only. The link to the rules leaves the site
+force, and on every page «Rules of use» when `[web.portal] terms_url` (or its value in the settings of the admin panel) is set.
+The licences are in the admin panel only. The link to the rules leaves the site
 with `rel="noopener noreferrer"`; only an `https://` address is accepted, by the configuration and
-by the form of the panel. The user page shows no version.
+by the form of the admin panel. The user page shows no version.
 
 - A refused sign-in reads the same whatever its cause: a wrong name or password, a lock, a block, a
   disabled account. A refused password link reads the same for a wrong code, another account, a
@@ -852,11 +852,11 @@ by the form of the panel. The user page shows no version.
   password itself is refused as a new one. `/app` stays «not found»: the app is connected with a link
   or in the window.
 - **Names of passwords.** The password of the directory has one name on the user page and in the
-  console, `[web.portal] directory_password_name` («What to call the password of the directory» in the
-  settings of the console): `work` («work password», the default for every directory), `computer`,
+  admin panel, `[web.portal] directory_password_name` («What to call the password of the directory» in the
+  settings of the admin panel): `work` («work password», the default for every directory), `computer`,
   `mail`, `computer_mail`, `remote_desktop`, `vpn` or `wifi`. Choose the place where people already
   type that password. There is no own text: the name stands in many sentences, in two languages. The
-  password Insigno keeps has one name too, on the user page and in the console: the Insigno password
+  password Insigno keeps has one name too, on the user page and in the admin panel: the Insigno password
   (docs/vault.md, «Insigno passwords»); the name has no setting. In `standalone` the key has no
   effect, and the Insigno password is the password of the work account.
 - **The hint under the password** follows the state of the service and has no setting: only the
@@ -909,10 +909,10 @@ by the form of the panel. The user page shows no version.
   password and the first code together. An entry in the application is named «Insigno» and the
   account name. An entry connected under another name keeps that name and works on.
 - An account with a connected authenticator app is not offered a second one; the app is
-  disconnected by an administrator in the panel.
-- An account with a role in the panel connects no app on this page: its app is the one connected
-  with a console link, and the account page says so. A password link of such an account asks for a
-  code of that app. When the apps of the panel and of this page became one at an upgrade, the
+  disconnected by an administrator in the admin panel.
+- An account with a role in the admin panel connects no app on this page: its app is the one connected
+  with an admin panel link, and the account page says so. A password link of such an account asks for a
+  code of that app. When the apps of the admin panel and of this page became one at an upgrade, the
   account page says so once; «Close» (`POST /totp/merged`) removes the notice.
 
 In `server.mode = "standalone"` the account page of a user of the own directory also shows:
@@ -920,16 +920,16 @@ In `server.mode = "standalone"` the account page of a user of the own directory 
 - the display name next to the account name;
 - «SSH keys», with `[directory.posix] self_service_keys = true` only: each key with its kind,
   comment, fingerprint and the day it was added, «Remove» for each and «Add a key»;
-- «Details you can change»: the custom fields of users marked «The user changes it» in the panel
+- «Details you can change»: the custom fields of users marked «The user changes it» in the admin panel
   (`self_service`), with their values and «Change the details». Without such fields the section
   is absent.
 
 Each change is confirmed with the current password and, with an authenticator app, its code; a
 wrong password and a wrong code read the same and count as failed sign-ins. A key or a value that
 is refused is named next to its field, the form keeps what was typed, and the code stays valid
-for the next try. When the entry was changed in the panel while the person was editing, the
+for the next try. When the entry was changed in the admin panel while the person was editing, the
 details form says so, keeps the typed values and shows the current version. The history of the
-entry in the panel names the person. In `vault` these addresses answer «not found», and so do
+entry in the admin panel names the person. In `vault` these addresses answer «not found», and so do
 they for a person whose account is not a user of the own directory.
 
 ### Session of the user page
@@ -963,14 +963,14 @@ person: the name, the password and the 2FA code are asked as before.
 
 - After a sign-in with the password and the code the core records the browser and tells the page that
   the key of this session is kept, and until when. The script notes this next to the key in IndexedDB
-  (`aldap-page` for the user page, `aldap-console` for the console), and the next sign-in sends the
+  (`aldap-page` for the user page, `aldap-console` for the admin panel), and the next sign-in sends the
   same key. Every other key belongs to its session and is removed a day after its last use.
 - One browser has one key at each address; it serves all accounts that sign in from it, and each
   account has its own record.
 - A sign-in without 2FA, without scripts, of the emergency administrator or, on the user page, before
   the person has read the notice records nothing; so does one over `max_per_account`. The sign-in
   itself goes on in every case.
-- The sign-in page of the console says under the form that the browser is kept; it does not for the
+- The sign-in page of the admin panel says under the form that the browser is kept; it does not for the
   emergency administrator and in the mode `off`.
 - A private window, clearing the data of the site and a browser without IndexedDB lose the key: the
   next sign-in is a new browser. ⁉️ Safari may remove the data a script stored for a site that the
@@ -1091,7 +1091,7 @@ browser driven over the DevTools protocol on a pipe, with no library (`internal/
 checks that the name reaches the field and leaves the address through the redirect to the sign-in,
 that the password and the 2FA code lead to «Change password», that the server never sees what
 follows `#`, and the cases of a wrong name, markup, a password in the link, no scripts and the
-password link page. The same target runs the key of the console session (`TestBrowser_Console*`)
+password link page. The same target runs the key of the admin panel session (`TestBrowser_Console*`)
 against a stand-in core that checks the key as the core does: the key in IndexedDB is private and
 cannot be exported, the pages sign and get a new cookie, a refused signature leads to the sign-in,
 a cookie carried to another profile cannot extend the session, the sign-in without scripts and in a
@@ -1124,9 +1124,9 @@ Four examples in `deploy/compose` work with `docker compose` and `podman compose
 | File | Mode | Services | For |
 |---|---|---|---|
 | `proxy.yml` | `proxy`, no store | the core | applications that read the directory through Insigno; nothing is kept but the CA of the core |
-| `proxy-admin.yml` | `proxy` with a store | the core, the administrator panel | the same, with Insigno blocks and the panel |
-| `vault.yml` | `vault` | the core, the administrator panel, the user page | applications that check Insigno passwords of the users, set on the user page |
-| `standalone.yml` | `standalone` | the core, the administrator panel, the user page | Insigno as the directory itself: users, groups and units are kept and changed here, with no other directory (docs/standalone.md) |
+| `proxy-admin.yml` | `proxy` with a store | the core, the admin panel | the same, with Insigno blocks and the admin panel |
+| `vault.yml` | `vault` | the core, the admin panel, the user page | applications that check Insigno passwords of the users, set on the user page |
+| `standalone.yml` | `standalone` | the core, the admin panel, the user page | Insigno as the directory itself: users, groups and units are kept and changed here, with no other directory (docs/standalone.md) |
 
 Each example is a separate Compose project with its own volume and networks; files marked `EDIT`
 hold the addresses of the directory and of the pages. Secrets are files in the directory of the
@@ -1154,25 +1154,25 @@ docker compose -f proxy.yml up -d --wait
 docker compose -f proxy.yml cp aldap:/var/lib/aldap/ca/ca.crt ./aldap-ca.crt   # for the applications
 ```
 
-### Proxy with the administrator panel
+### Proxy with the admin panel
 
-`deploy/compose/proxy-admin.yml` runs the core in `proxy` mode with a store and the administrator
+`deploy/compose/proxy-admin.yml` runs the core in `proxy` mode with a store and the admin
 panel.
 
 | Service | Image | Networks | Holds |
 |---|---|---|---|
-| `aldap` | core | `apps`, `web` | the store (named volume), the key halves, the password of the directory account, the files of the emergency administrator, the token of the panel |
-| `admin` | web container | `panel`, `web` | the token of the panel, its certificate and key, the CA certificate of the core |
+| `aldap` | core | `apps`, `web` | the store (named volume), the key halves, the password of the directory account, the files of the emergency administrator, the token of the admin panel |
+| `admin` | web container | `panel`, `web` | the token of the admin panel, its certificate and key, the CA certificate of the core |
 | `aldapctl` | core | none | nothing of its own: one-time commands that create the store and the files of the emergency administrator; started by `compose run` only |
 
 - A connection the containers start in the networks of the browsers gets no answer from outside; the firewall
   rules of «Outgoing connections» close the way out for good.
-- The network `web` joins the panel and the core and has no route outside. The API of the core
-  for the panel listens on the address of the core in this network alone (`web.listen`, the
+- The network `web` joins the admin panel and the core and has no route outside. The API of the core
+  for the admin panel listens on the address of the core in this network alone (`web.listen`, the
   `ipv4_address` of the service `aldap`): the network `apps` does not reach it, and it is not
-  published on the host. The core accepts the token of the panel from the address of the panel
+  published on the host. The core accepts the token of the admin panel from the address of the admin panel
   alone (`allow_cidrs`).
-- The panel is published on `127.0.0.1:8443`: this host only. `ALDAP_ADMIN_ADDR` and
+- The admin panel is published on `127.0.0.1:8443`: this host only. `ALDAP_ADMIN_ADDR` and
   `ALDAP_ADMIN_PORT` change the address and the port; give it an address of the internal network,
   never a public one. `base_url` and `allowed_hosts` in `proxy-admin/admin/web.toml` name the
   address people type in the browser: a request with another host is answered 400.
@@ -1185,7 +1185,7 @@ panel.
 #### First start
 
 The commands run in `deploy/compose`. Files marked `EDIT` hold the addresses of the directory and
-of the panel.
+of the admin panel.
 
 ```sh
 cd deploy/compose
@@ -1193,7 +1193,7 @@ $EDITOR proxy-admin/aldap/aldap.toml proxy-admin/admin/web.toml
 cp /path/to/your-ad-ca.pem proxy-admin/aldap/ad-ca.pem
 
 # Secrets made by hand, readable by their owner only. The certificate of the
-# panel comes from the CA of the organisation: the chain in admin_cert, the
+# admin panel comes from the CA of the organisation: the chain in admin_cert, the
 # key in admin_key.
 (
   umask 077
@@ -1212,7 +1212,7 @@ docker compose -f proxy-admin.yml --profile tools run --rm aldapctl store init -
 docker compose -f proxy-admin.yml --profile tools run --rm aldapctl admin init --dir /run/secrets
 sudo find proxy-admin/secrets -type f -exec chmod 0400 {} +   # rootless podman: podman unshare find proxy-admin/secrets -type f -exec chmod 0400 {} +
 
-# The core alone first: it creates its CA. The panel trusts that CA only.
+# The core alone first: it creates its CA. The admin panel trusts that CA only.
 docker compose -f proxy-admin.yml up -d --wait aldap
 docker compose -f proxy-admin.yml cp aldap:/var/lib/aldap/ca/ca.crt proxy-admin/admin/aldap-ca.crt
 docker compose -f proxy-admin.yml up -d --wait
@@ -1243,30 +1243,30 @@ changes nothing.
 | `compose up` stops with «bind source path does not exist» | a file of `proxy-admin/secrets` is missing |
 | `aldap` does not become healthy, its log says «permission denied» | the secret files are not owned by user 65532 |
 | `aldap` does not become healthy, its log says «web.listen» and «cannot assign requested address» | `web.listen` is not the `ipv4_address` of the service `aldap`; both change with the subnet of `web` |
-| `admin` restarts, its log says «core_ca_file not read» | `aldap-ca.crt` was not copied out of the core; after the copy the panel starts by itself |
+| `admin` restarts, its log says «core_ca_file not read» | `aldap-ca.crt` was not copied out of the core; after the copy the admin panel starts by itself |
 | the browser shows «400» | the address typed is not in `allowed_hosts` |
-| the panel shows «The service is not available right now» | the core is stopped, or the token or the address of the panel differs from `[[web.client]]` |
+| the admin panel shows «The service is not available right now» | the core is stopped, or the token or the address of the admin panel differs from `[[web.client]]` |
 
 ### Vault with the user page
 
-`deploy/compose/vault.yml` runs the core in `vault` mode, the administrator panel and the user page.
+`deploy/compose/vault.yml` runs the core in `vault` mode, the admin panel and the user page.
 The applications check the Insigno passwords of the users; the users set them on the user page with a
-link from the panel.
+link from the admin panel.
 
 | Service | Image | Networks | Holds |
 |---|---|---|---|
 | `aldap` | core | `apps`, `web` | the store with the Insigno passwords (named volume), the key halves, the password of the directory account, the files of the emergency administrator, the tokens of both web containers |
-| `admin` | web container | `panel`, `web` | the token of the panel, its certificate and key, the CA certificate of the core |
+| `admin` | web container | `panel`, `web` | the token of the admin panel, its certificate and key, the CA certificate of the core |
 | `portal` | web container | `users`, `web` | the token of the user page, its certificate and key, the CA certificate of the core |
 | `aldapctl` | core | none | one-time commands, started by `compose run` only |
 
-- The panel and the user page share no secret and no network of browsers; the core accepts each
+- The admin panel and the user page share no secret and no network of browsers; the core accepts each
   token from the address of its own container alone. The API of the core listens on the address
   of the core in the network `web` alone (`web.listen`) and is not published.
 - The user page is published on `127.0.0.1:8444`. `ALDAP_PORTAL_ADDR` and `ALDAP_PORTAL_PORT`
   change the address and the port. The address people type names three settings that must agree:
   `base_url` and `allowed_hosts` in `vault/portal/web.toml`, and `web.portal.base_url` in
-  `vault/aldap/aldap.toml`, from which the links of the panel are made.
+  `vault/aldap/aldap.toml`, from which the links of the admin panel are made.
 - The profile `app` has `auth = "local"`: a user without an Insigno password cannot bind until a link
   sets one. A transition period (`transition_until`, `docs/vault.md`) lets the directory password
   through meanwhile; it is commented out.
@@ -1308,8 +1308,8 @@ docker compose -f vault.yml up -d --wait
 docker compose -f vault.yml exec aldap /usr/local/bin/aldapctl admin totp-show
 ```
 
-The panel opens at the `base_url` of `vault/admin/web.toml`, the user page at that of
-`vault/portal/web.toml`. A certificate signed by itself, made as for the panel above with the files
+The admin panel opens at the `base_url` of `vault/admin/web.toml`, the user page at that of
+`vault/portal/web.toml`. A certificate signed by itself, made as for the admin panel above with the files
 `portal_key` and `portal_cert`, serves a trial of the user page.
 
 #### Second key half from a Keyholder
@@ -1330,15 +1330,15 @@ from this host.
 
 ### Standalone
 
-`deploy/compose/standalone.yml` runs the core in `standalone` mode, the administrator panel and the
-user page. Insigno is the directory: units, users and groups are created in the panel, with
+`deploy/compose/standalone.yml` runs the core in `standalone` mode, the admin panel and the
+user page. Insigno is the directory: units, users and groups are created in the admin panel, with
 `aldapctl dir` or by an import (docs/standalone.md); there is no directory server and no account
 of one.
 
 | Service | Image | Networks | Holds |
 |---|---|---|---|
 | `aldap` | core | `apps`, `web` | the store with the directory and the Insigno passwords (named volume), the key halves, the files of the emergency administrator, the tokens of both web containers |
-| `admin` | web container | `panel`, `web` | the token of the panel, its certificate and key, the CA certificate of the core |
+| `admin` | web container | `panel`, `web` | the token of the admin panel, its certificate and key, the CA certificate of the core |
 | `portal` | web container | `users`, `web` | the token of the user page, its certificate and key, the CA certificate of the core |
 | `aldapctl` | core | none | one-time commands, started by `compose run` only |
 
@@ -1384,7 +1384,7 @@ docker compose -f standalone.yml up -d --wait
 docker compose -f standalone.yml exec aldap /usr/local/bin/aldapctl admin totp-show
 ```
 
-Then, in the panel, signed in as the emergency administrator:
+Then, in the admin panel, signed in as the emergency administrator:
 
 1. In «Groups», create the group of administrators (for example `aldap-admins` in `groups`), and in
    «Directory» the first users, or import them («Import», docs/standalone.md).
@@ -1400,7 +1400,7 @@ Then, in the panel, signed in as the emergency administrator:
 A published port of a Compose network does not keep the address of the browser
 (`docs/podman.md`, «Network: keep the client IP»), so every sign-in arrives from one address and the limits by
 address count all browsers together. The networks of the pages need one change before the first start:
-`docs/podman.md` «The pages under Podman». A reverse proxy in front of the panel or the user page that
+`docs/podman.md` «The pages under Podman». A reverse proxy in front of the admin panel or the user page that
 gives the address (`trusted_proxies`, PROXY protocol) restores it. Start after a reboot and the
 ownership of files: `docs/podman.md`.
 
@@ -1417,14 +1417,14 @@ checks the script itself against a sample of every forbidden feature.
 ### Checklist
 
 The oldest supported versions, Chrome 109 and Firefox 115, are checked by hand before a release
-that changes the stylesheet, the script or a template. The panel runs from
+that changes the stylesheet, the script or a template. The admin panel runs from
 `deploy/compose/proxy-admin.yml` with a directory behind it; the person signs in as an
 administrator. Every step is done in English and in Ukrainian, at a window width of 1280 and of
 360; step 11 at 1280 only.
 
 | № | Step | Expected |
 |---|---|---|
-| 1 | Open the address of the panel. | The sign-in page; the address bar shows HTTPS. |
+| 1 | Open the address of the admin panel. | The sign-in page; the address bar shows HTTPS. |
 | 2 | Sign in with a wrong 2FA code, then with the right one. | First a message above the form, and the name stays in its field; then «Overview». |
 | 3 | Open the menu «Language and theme» (three dots). Switch the language. Switch the theme to dark and to light. | The menu opens by a click and by Enter, closes by Esc and by a click outside. Every text changes its language. The colours change. Both choices are kept after a reload. |
 | 4 | Open every page of the side menu. | No horizontal scrolling of the page; a wide table scrolls inside its own block. At 360 the side menu is above the content. |
@@ -1433,13 +1433,13 @@ administrator. Every step is done in English and in Ukrainian, at a window width
 | 7 | On «Administrators» create a link for connecting 2FA and press «Copy the code». | The link code is shown; the button says «Copied» and the clipboard holds the code. After the page is opened again the code is gone. |
 | 8 | On «Settings» change a number and save. Then enter a number outside the bounds. | First the message that the settings are saved; then a message under that field, and the other fields keep what was typed. |
 | 9 | After step 6 or 8 press Back, then reload. | Nothing is done twice; the browser does not ask to send the form again. |
-| 10 | Switch scripts off in the browser, open the sign-in page and sign in. Switch scripts on again. | The page says that the console needs JavaScript; the sign-in does not finish and says why the browser cannot sign in. |
+| 10 | Switch scripts off in the browser, open the sign-in page and sign in. Switch scripts on again. | The page says that the admin panel needs JavaScript; the sign-in does not finish and says why the browser cannot sign in. |
 | 11 | Set the text size of the browser to 200 %. Open every page. | No text is cut or covered; no horizontal scrolling of the page. |
 | 12 | Open the developer console and repeat step 4. | No errors and no blocked resources. |
-| 13 | Sign out, then press Back. | The sign-in page; no page of the panel is shown. |
+| 13 | Sign out, then press Back. | The sign-in page; no page of the admin panel is shown. |
 | 14 | Sign in. In the developer tools open the storage of the site: IndexedDB, `aldap-console`, `keys`. | One key per sign-in, of the type `private`, not extractable. |
-| 15 | Sign in in a private window. | Either the panel opens, or the sign-in page says that this browser cannot sign in securely; nothing in between. |
-| 16 | Leave a page of the panel open for longer than `session_proof` (by default 5 minutes), then open another page. | The page opens; the session cookie has changed. |
+| 15 | Sign in in a private window. | Either the admin panel opens, or the sign-in page says that this browser cannot sign in securely; nothing in between. |
+| 16 | Leave a page of the admin panel open for longer than `session_proof` (by default 5 minutes), then open another page. | The page opens; the session cookie has changed. |
 | 17 | Put the computer to sleep for longer than `session_proof`, then wake it and open a page. | The sign-in page with «Your session has ended». |
 
 The style `glass` of the user page (`[web.portal] style = "glass"`) is checked by hand in Safari on an
@@ -1481,11 +1481,11 @@ State of the checks:
 | current Chromium | every step by a script, both languages, widths 1280, 360 and 320 | passed |
 | current Chromium, user page | sign-in, a refused sign-in, a password link, a refused and an accepted password, the account page, the menu, sign-out; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, script of the user page | showing a password, the code of a link taken from the address, the live check of the rules, both kinds of generated password and the copy button, a double click on «Save the password», the page of the licences with its texts open; both languages, both themes, widths 1280, 360 and 320 | passed |
-| current Chromium, pages of a signed-in person | connecting an authenticator app (the QR code is read back by a decoder and holds the address of the key), a refused code, «Start again», a double click on «Connect», Back after connecting, the sign-in with the 2FA code and a refused code, the change of the password with a refused code and a generated password, «Sign in with another account»; the QR code on the page of the panel; both languages, both themes, widths 1280, 360 and 320 | passed |
+| current Chromium, pages of a signed-in person | connecting an authenticator app (the QR code is read back by a decoder and holds the address of the key), a refused code, «Start again», a double click on «Connect», Back after connecting, the sign-in with the 2FA code and a refused code, the change of the password with a refused code and a generated password, «Sign in with another account»; the QR code on the page of the admin panel; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, Import (`standalone`) | a refused kind of file next to the field, choosing «All entries into one unit» through its list, the check of a file, the report, a double click on «Import» (one import), Back after the import; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, passwords of moved users (`standalone`) | the section of the Import page, a refused and a saved last day, a double click on «Save the date» (one change), the return to the configuration file, «Show» to the filtered list of users, the card of a moved user without a password and of a password that must be changed, the NT hashes in Settings; both languages, both themes, widths 1280, 360 and 320 | passed |
 | current Chromium, own entry (`standalone`) | the account page with the SSH keys and the details, adding a key with a refused code, a key that is not accepted and a key that is already added, the removal of a key, the change of the details, Back after a change, the same without the script; the check «The user changes it» in the forms of a field; both languages, both themes, widths 1280, 360 and 320 | passed |
-| current Chromium, session of the console | `make browser`: steps 10, 14 and 16 by a script, a refused signature, a cookie carried to another profile, a browser without IndexedDB | passed |
+| current Chromium, session of the admin panel | `make browser`: steps 10, 14 and 16 by a script, a refused signature, a cookie carried to another profile, a browser without IndexedDB | passed |
 | current Chromium, session of the user page | `make browser`: the cookie of every page, the signed password of an application, a double click, a cookie carried to another profile, no scripts, a browser without IndexedDB, with a faulty and with a silent one | passed |
 | current Chromium, look of the user page | `make browser`: the contrast of every text inside a card and on a button, the size of the buttons and fields and no horizontal scrolling on every page; five looks, both themes, widths 1440 and 390; names of the organisation of 128 characters at 320; the strap on both steps of the sign-in only; the dark theme of the system and of the person are the same; with forced colours the borders stay. The contrast of every colour with every background is counted from the style sheet in every test run | passed |
 | current Chromium, style `glass` of the user page | `make browser`: the place of the label in an empty, focused, filled and autofilled field and after a refused sign-in; the opaque card with less transparency, more contrast, forced colours and without `backdrop-filter`; the wall under a scrolled page with ten applications at 390; the open menu; the same order of Tab, names and hints as in `plain`; a focused field in sight with its hint in a low window. The contrast of every colour is counted layer by layer from the style sheet in every test run | passed |
@@ -1502,4 +1502,4 @@ Chrome 109, Firefox 115 and Safari 16 keep a key that cannot be exported in Inde
 to the bug trackers of the browsers, without a check by hand (`docs/DECISIONS.md`,
 «Non-extractable key in IndexedDB on the supported browsers», DECIDED). Private windows and
 Safari 16 are not checked: steps 14 and 15 stay for the check by hand. A browser that cannot
-keep the key cannot sign in to the panel; the page says so.
+keep the key cannot sign in to the admin panel; the page says so.

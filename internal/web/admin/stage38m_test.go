@@ -198,7 +198,7 @@ func TestRoutes_LogWithoutSession(t *testing.T) {
 	// The refusals did reach the log: nothing was checked otherwise.
 	for _, text := range []string{
 		"the core did not say who can sign in", "the core did not serve a call", "call of the core failed", "the core did not serve a call of the script",
-		"console link not checked", "sign-in not checked", "sign-out not confirmed by the core",
+		"admin panel link not checked", "sign-in not checked", "sign-out not confirmed by the core",
 	} {
 		if !seen[text] {
 			t.Errorf("no line %q: %v", text, seen)

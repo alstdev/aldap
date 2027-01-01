@@ -160,7 +160,7 @@ func TestAudit38_ResetOfCriticalKey(t *testing.T) {
 	l.approve(t, key, `[]`, plain, `"7s"`)
 	l.permitFor(t, l.sock, l.em)
 	if k := l.configKey(t, l.em, key); !k.Empty || k.Origin != config.OriginConsole {
-		t.Fatalf("value of the console: %+v", k)
+		t.Fatalf("value of the admin panel: %+v", k)
 	}
 	status, raw := l.do(t, http.MethodPost, "config/reset", l.em, webapi.ValueReset{Key: key}, nil)
 	want(t, "reset of a critical key", status, raw, http.StatusConflict, "change_required")
@@ -240,7 +240,7 @@ func TestAudit38_ListenAddress(t *testing.T) {
 		t.Errorf("api.enabled %v, reported %q", r2.d.cfg.API.Enabled, r2.d.console.reasons())
 	}
 	if time.Duration(r2.d.cfg.Server.ShutdownTimeout) != 7*time.Second {
-		t.Errorf("the other values of the console are left out too: %v", r2.d.cfg.Server.ShutdownTimeout)
+		t.Errorf("the other values of the admin panel are left out too: %v", r2.d.cfg.Server.ShutdownTimeout)
 	}
 	reported := slices.ContainsFunc(r2.d.state.bus.Last(100), func(e events.Record) bool {
 		return e.Event == events.ConfigReload && e.Data["ok"] == false

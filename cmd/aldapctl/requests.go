@@ -80,9 +80,9 @@ const (
 // problemText explains why a request of the kind change cannot be
 // approved.
 var problemText = map[string]string{
-	"draft_changed": "the draft, or a value in force of one of its keys, changed since the request; the admin console has to ask again",
+	"draft_changed": "the draft, or a value in force of one of its keys, changed since the request; the admin panel has to ask again",
 	"draft_invalid": "the configuration with the draft fails the checks of aldap check",
-	"read_only":     "[web.admin] console_read_only is set in the configuration file: no value of the console applies",
+	"read_only":     "[web.admin] console_read_only is set in the configuration file: no value of the admin panel applies",
 	"no_store":      "the store is closed or locked: the draft cannot be read",
 }
 
@@ -125,7 +125,7 @@ func (c *client) RevokeAll(ctx context.Context) (int, error) {
 func requestCode(cmd, code string) (string, error) {
 	c := strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(strings.TrimSpace(code)))
 	if len(c) != 8 {
-		return "", usagef("%s: give the full code of 8 characters as the admin console shows it", cmd)
+		return "", usagef("%s: give the full code of 8 characters as the admin panel shows it", cmd)
 	}
 	return c, nil
 }
@@ -156,7 +156,7 @@ func cmdRequestList(s *session, _ []string) error {
 	}
 	out := s.out()
 	if len(list) == 0 {
-		putln(out, "no requests of the admin console")
+		putln(out, "no requests of the admin panel")
 		return nil
 	}
 	tw := table(out)
@@ -211,7 +211,7 @@ func writeServerRequest(s *session, r serverRequestView) {
 	}
 	switch r.Kind {
 	case kindSession:
-		putln(out, "what:       level 3 of the admin console for this session until the permission ends")
+		putln(out, "what:       level 3 of the admin panel for this session until the permission ends")
 		putln(out, "it can see: the configuration with the origin of every key, the API tokens without their values, the trap accounts")
 		putln(out, "it can do:  change the keys of the configuration that are not critical, start, stop, download and replay recordings, download the diagnostics, unlock the store")
 	case kindChange:
@@ -345,7 +345,7 @@ func cmdRequestApprove(s *session, args []string) error {
 		case r.State != "pending":
 			return fmt.Errorf("request %s is %s: it cannot be approved", code, safeField(r.State))
 		case r.Diff == nil || r.Diff.Problem != "":
-			return fmt.Errorf("request %s cannot be approved; the admin console has to ask again once the draft can apply", code)
+			return fmt.Errorf("request %s cannot be approved; the admin panel has to ask again once the draft can apply", code)
 		}
 		what = "apply the difference above: request "
 	}

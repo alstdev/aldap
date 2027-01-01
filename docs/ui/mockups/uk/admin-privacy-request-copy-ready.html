@@ -81,10 +81,10 @@ th{font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap}
 <div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Рішення</dt><dd style="margin: 0; overflow-wrap: anywhere"><span style="display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--ok-bg); color: var(--ok)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 5"/></svg>Виконано</span></dd></div>
 <div style="min-width: 0; display: flex; flex-direction: column; gap: 2px"><dt style="font-size: 14px; color: var(--muted)">Копія даних</dt><dd style="margin: 0; overflow-wrap: anywhere">Можна завантажити до 21 груд. 2026</dd></div>
 </dl>
-<span style="font-size: 14px; color: var(--muted)">Кожне завантаження — з кодом 2FA і записується в журнал дій з даними людини. Передайте копію людині тим способом, яким надійшов запит.</span>
+<span style="font-size: 14px; color: var(--muted)">Кожне завантаження — з 2FA-кодом і записується в журнал дій з даними людини. Передайте копію людині тим способом, яким надійшов запит.</span>
 <form style="align-self: stretch; display: flex; flex-direction: column; gap: 12px">
 <div style="display: flex; flex-direction: column; gap: 6px">
-<label for="c" style="font-weight: 600">Код 2FA</label>
+<label for="c" style="font-weight: 600">2FA-код</label>
 <span id="c-hint" style="font-size: 14px; color: var(--muted)">6 цифр із застосунку-автентифікатора</span>
 <input id="c" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="c-hint" style="box-sizing: border-box; width: 160px; min-height: 44px; padding: 0 12px; font: 20px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: 0.3em; color: var(--text); background: var(--surface); border: 1px solid var(--field); border-radius: 8px">
 </div>

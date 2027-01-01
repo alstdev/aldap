@@ -12,11 +12,11 @@ Commands:
   profile show <name>            one application: who it includes, the fields it gets, its technical login and every key with where it comes from
   profile users <name>           the people of the directory copy of an application and how each is included
   app logins                     technical logins of the applications: last sign-in and refused sign-ins of the last day; never a password
-  app add <name>                 create an application of the console (needs [web.admin] console_apps = true); its technical password is shown once *
-  app set <name>                 change the values given of an application of the console, or the title, group, 2FA and passwords of an application of the file with profile.<name>.console = "edit" *
-  app password <name>            reissue the technical password of an application of the console; the old one stops at once, the new one is shown once *
-  app delete <name>              delete an application of the console with its technical password *
-  app export <name>              an application of the console as a table of the configuration file, to move it there; no password
+  app add <name>                 create an application of the admin panel (needs [web.admin] console_apps = true); its technical password is shown once *
+  app set <name>                 change the values given of an application of the admin panel, or the title, group, 2FA and passwords of an application of the file with profile.<name>.console = "edit" *
+  app password <name>            reissue the technical password of an application of the admin panel; the old one stops at once, the new one is shown once *
+  app delete <name>              delete an application of the admin panel with its technical password *
+  app export <name>              an application of the admin panel as a table of the configuration file, to move it there; no password
   app transition <profile> <day>|reset end the transition period of an application with Insigno passwords at the end of a day (YYYY-MM-DD), instead of transition_until; reset returns to it; needs profile.<name>.console = "edit" *
   locks                          active IP and account locks
   unlock <ip|account>            remove the locks of an IP address or an account (all, or one with --profile or --scope) *
@@ -38,14 +38,14 @@ Commands:
   user block <account>           block an account in every profile until removed or --for has passed *
   user restore-access <account> [<profile>] give back an account locked for inactivity or, with a profile, its access to one application; the time of inactivity counts again from now *
   user unblock <account>         remove the Insigno block of an account *
-  admins                         administrators of the admin console from the directory: role, access, console password, 2FA, last sign-in
-  admins lost                    accounts that lost their role in the admin console and keep data here
+  admins                         administrators of the admin panel from the directory: role, access, admin panel password, 2FA, last sign-in
+  admins lost                    accounts that lost their role in the admin panel and keep data here
   lockdown on|off                switch the global lockdown *
   events                         the newest events, or the sign-ins selected by --account, --address, --app, --result, --since or --until; --follow streams new ones
   indicators                     suspicious IPs and accounts with scores
   reload                         reload the configuration file *
   config get                     print the running configuration (secrets masked)
-  config changes [key]           values of settings before and after their changes in the console, the newest first: when, who, from where; of one key or of every key of a section; a secret has no value; over the IPC socket only
+  config changes [key]           values of settings before and after their changes in the admin panel, the newest first: when, who, from where; of one key or of every key of a section; a secret has no value; over the IPC socket only
   config set <file>              validate, back up, write and reload a configuration file *
   config validate <file>         validate a configuration file on the daemon without applying it
   test <profile>                 what a client would see for a search, with diagnostics
@@ -125,28 +125,28 @@ Commands:
   privacy compliance mark-backup mark that the store is backed up: the application cannot see it *
   privacy settings               settings of [privacy] in force and where each comes from
   privacy settings set           change settings of [privacy] kept in the store (--set KEY=VALUE) *
-  settings                       settings of the admin console in force and where each comes from
+  settings                       settings of the admin panel in force and where each comes from
   settings set                   change settings kept in the store (--set KEY=VALUE, an empty value goes back to the configuration) *
   breached status                lists of breached passwords by link: each by its number and host, never the link; last download, entries, size, error
   breached update                download every list of breached passwords by link now *
   passwords expiry [<account>]   passwords whose age ends soon or ended and those that must be changed: account, id, kind, application, state, date; with an account, every password of it; never a password
   inactivity [<account>]         accounts and accesses to applications locked for inactivity or that lose access within the warning period: account, id, kind, application, state, date, who gives access back; with an account, every coming lock of it
-  admin init                     create the password hash and 2FA secret files of the emergency administrator of the panel in --dir (offline)
-  admin link <account>           create the link an administrator from the directory signs in to the admin console with; shown once (IPC socket only) *
-  admin link-revoke <account>    revoke the valid link of an administrator for signing in to the admin console (IPC socket only) *
+  admin init                     create the password hash and 2FA secret files of the emergency administrator of the admin panel in --dir (offline)
+  admin link <account>           create the link an administrator from the directory signs in to the admin panel with; shown once (IPC socket only) *
+  admin link-revoke <account>    revoke the valid link of an administrator for signing in to the admin panel (IPC socket only) *
   admin totp-show                show the 2FA secret of the emergency administrator (IPC socket only)
-  request list                   requests of the admin console for a permission of the server and the permissions in force, without full codes (IPC socket only)
+  request list                   requests of the admin panel for a permission of the server and the permissions in force, without full codes (IPC socket only)
   request show <code>            who asks, from which address, since when signed in and for what (IPC socket only)
-  request approve <code>         approve the request whose full code the admin console shows; the permission lasts until the session ends, at most [web.admin] permit_max or --for (IPC socket only) *
+  request approve <code>         approve the request whose full code the admin panel shows; the permission lasts until the session ends, at most [web.admin] permit_max or --for (IPC socket only) *
   request reject <code>          reject a request without an answer (IPC socket only) *
   request revoke <code>          end the permission of an approved request, or with --all every permission and every request without an answer (IPC socket only) *
-  draft list                     drafts of the admin console: account, number of changes, when it started and changed (IPC socket only)
+  draft list                     drafts of the admin panel: account, number of changes, when it started and changed (IPC socket only)
   draft show <account>           the changes of a draft with the values in force, without the values of secrets (IPC socket only)
   draft delete <account>         delete the draft of an account (IPC socket only) *
-  console values                 values the admin console set over keys of the configuration file, without the values of secrets (IPC socket only)
+  console values                 values the admin panel set over keys of the configuration file, without the values of secrets (IPC socket only)
   console reset [<key>...]       return keys, or with --all every key, to the value of the configuration file (IPC socket only) *
   bundle                         support bundle: config without secrets, events, versions, health, metrics
-  licenses                       the licenses of aldapctl and of the admin console with their third-party parts; --text prints the full texts
+  licenses                       the licenses of aldapctl and of the admin panel with their third-party parts; --text prints the full texts
   version                        print build information
   help [command]                 print this help or the help of a command
 
@@ -175,7 +175,7 @@ Command flags:
   --authority DECISION   the authority: undecided, notified or not_notified
   --base DN              test: the search base (default: the virtual base of the profile); app: the subtree of the people of the application
   --before ID            config changes: the records before this one, by the id the last page printed
-  --bind-dn DN           app: the DN of the technical login of an application of the console
+  --bind-dn DN           app: the DN of the technical login of an application of the admin panel
   --closed               closed requests instead of those waiting for an answer
   --comment TEXT         what the person asks, at most 1000 characters
   --config FILE          configuration file (default $ALDAP_CONFIG or /etc/aldap/aldap.toml)
@@ -202,7 +202,7 @@ Command flags:
   --kind KIND            only this kind: main, console or app (passwords expiry); account or app (inactivity)
   --lang en|uk           the language of the document: the notice, the copy of data or the register
   --limit N              at most N events (1–10000)
-  --listen ADDR          app: the address of an application of the console, one of [web.admin] console_listen
+  --listen ADDR          app: the address of an application of the admin panel, one of [web.admin] console_listen
   --measures TEXT        the measures taken
   --member ENTRY         add a member: a user (uid) or a group (cn), its DN or entryUUID; repeat for more
   --min-score N          only indicators with at least this score
@@ -217,7 +217,7 @@ Command flags:
   --reason TEXT          reason stored with the lock, the block or the postponement
   --received DATE        the day the request came, YYYY-MM-DD (default: today)
   --remove-member ENTRY  remove a member, named like --member; repeat for more
-  --reset                app set: return every value the console set over an application of the file to the file first
+  --reset                app set: return every value the admin panel set over an application of the file to the file first
   --result RESULT        events: sign-ins with this result: ok, fail, blocked, lock or unlock
   --scope SCOPE          test: base, one or sub (default sub); unlock: all or directory, only the lock of all applications or of the directory
   --seals FILE           log verify: copy of the file aldap-privacy-log.seals of privacy.seal_dir to compare the files with

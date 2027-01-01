@@ -45,7 +45,7 @@ func TestStage26d_DeleteRestore(t *testing.T) {
 			t.Errorf("a marked user is seen by the application: %s", uid)
 		}
 		if _, err := r.d.findCopyAccount(uid); err == nil {
-			t.Errorf("a marked user is an account of the panel and the user page: %s", uid)
+			t.Errorf("a marked user is an account of the admin panel and the user page: %s", uid)
 		}
 	}
 	if err := r.userBind(t, "eve", annOwn); ldapCode(err) != ldap.LDAPResultInvalidCredentials {

@@ -78,7 +78,7 @@ func TestSettings_PagePassword(t *testing.T) {
 	r := e.get(pathSettings)
 	e.has(r, prefix+"warning", prefix+"directory")
 	if strings.Contains(r.body, `name="page_password"`) {
-		t.Error("a console that may not change it has the field")
+		t.Error("an admin panel that may not change it has the field")
 	}
 }
 

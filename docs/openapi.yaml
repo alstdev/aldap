@@ -21,7 +21,7 @@ info:
     these calls (headers, sessions, refusals) are in docs/web-api.md. The schemas under
     /v1/web/admin/ describe the answers for the role admin with the permission of the server;
     any other session gets the fields its role and its level see (docs/web-api.md «Calls of the
-    panel», SPEC §42.1), so a field named required may be absent there.
+    admin panel», SPEC §42.1), so a field named required may be absent there.
 servers:
   - url: https://127.0.0.1:8636
 security:
@@ -36,10 +36,10 @@ components:
       properties:
         error: { type: string }
         code: { type: string }
-        field: { type: string, description: "the refused field of the own directory (uid, mail, parent, member…), or of an application of the console (name, title, listen, base, group, filter, attrs, bind_dn, second_factor; config: the values fail the checks together with the configuration file)" }
-        profiles: { type: array, items: { type: string }, description: "in_use of the panel calls: the profiles that search in the unit" }
+        field: { type: string, description: "the refused field of the own directory (uid, mail, parent, member…), or of an application of the admin panel (name, title, listen, base, group, filter, attrs, bind_dn, second_factor; config: the values fail the checks together with the configuration file)" }
+        profiles: { type: array, items: { type: string }, description: "in_use of the admin panel calls: the profiles that search in the unit" }
         names: { type: array, items: { type: string }, description: "confirm of PUT settings: the user names found in the own hint under the user name (SPEC §40.5)" }
-        count: { type: integer, description: "confirm and conflict of the panel calls of custom fields: the number of entries with a value, or in the way of the change" }
+        count: { type: integer, description: "confirm and conflict of the admin panel calls of custom fields: the number of entries with a value, or in the way of the change" }
     Approval:
       type: object
       required: [id, account, profile, client_ip, requested, expires]
@@ -415,7 +415,7 @@ components:
         link:
           type: object
           required: [purpose, by, created, expires]
-          description: the valid link for setting a password or for signing in to the admin console
+          description: the valid link for setting a password or for signing in to the admin panel
           properties:
             purpose: { type: string, enum: [password, console, totp] }
             by: { type: string }
@@ -524,7 +524,7 @@ components:
         password:
           type: string
           enum: [console, directory]
-          description: "what an account of the directory signs in with: the console password (server.mode = vault or standalone) or the password of the directory (proxy)"
+          description: "what an account of the directory signs in with: the admin panel password (server.mode = vault or standalone) or the password of the directory (proxy)"
         directory_password: { $ref: "#/components/schemas/PasswordName" }
         browser_days: { type: integer, description: "days a trusted browser without sign-ins is kept (SPEC §39.2): the sign-in page tells the person and keeps the key of the browser once a session names it in trusted; absent when no browser is recorded" }
     WebLoginRequest:
@@ -571,7 +571,7 @@ components:
         role: { type: string, enum: [viewer, operator, admin] }
         expires: { type: string, format: date-time, description: when the session ends if no further call is made }
         step_up_required: { type: boolean, description: a sensitive action would ask for a 2FA code now }
-        version: { type: string, description: "version of the core, shown in the bottom line of the panel" }
+        version: { type: string, description: "version of the core, shown in the bottom line of the admin panel" }
         directory_password: { $ref: "#/components/schemas/PasswordName" }
         confirm_until: { type: string, format: date-time, description: "server.mode = standalone: until when a deletion or a mass action of the own directory needs no 2FA code; absent once that time passed" }
         privacy: { type: boolean, description: "the personal data section works (vault, standalone, and proxy with a profile that checks a 2FA code before the password of the directory); its pages are for the role admin" }
@@ -584,16 +584,16 @@ components:
           type: string
           enum: [set_password]
           description: >-
-            The console password is past its age or must be changed (SPEC §31.9): the session makes
+            The admin panel password is past its age or must be changed (SPEC §31.9): the session makes
             the calls session, account, account/password and logout only; any other call is refused
             with 403 wrong_step. Absent otherwise.
         cause: { type: string, enum: [expired, admin, breached], description: "with step set_password: the age ended, an administrator asked for a change, or the password was found in the list of breached passwords" }
     WebConsoleInfo:
       type: object
       required: [apps, groups, read_only]
-      description: "What the configuration file lets the console change (SPEC §32.11)."
+      description: "What the configuration file lets the admin panel change (SPEC §32.11)."
       properties:
-        apps: { type: boolean, description: "[web.admin] console_apps: the console may create applications" }
+        apps: { type: boolean, description: "[web.admin] console_apps: the admin panel may create applications" }
         groups: { type: array, items: { type: string, enum: [portal, policy, generator, link, privacy] }, description: "[web.admin] console_edit" }
         read_only: { type: boolean, description: "[web.admin] console_read_only forbids every change" }
         notice:
@@ -643,7 +643,7 @@ components:
         origin: { type: string, enum: [file, environment, console], description: absent for a default }
         secret: { type: boolean, description: "a secret: only whether it is set is shown, never the value" }
         empty: { type: boolean, description: "no value in force: an empty text or list, a key of a table the file does not have, an empty array of tables or table of names; a secret that is not set" }
-        edit: { type: string, description: "the key the console gives a value to change this one: the key itself or the whole array of tables of an element (SPEC §33.6); absent when the console cannot change it" }
+        edit: { type: string, description: "the key the admin panel gives a value to change this one: the key itself or the whole array of tables of an element (SPEC §33.6); absent when the admin panel cannot change it" }
     ConfigIssue:
       type: object
       required: [path, msg]
@@ -653,14 +653,14 @@ components:
     DraftEntry:
       type: object
       required: [key, type]
-      description: One key of a draft of the console (SPEC §33.6).
+      description: One key of a draft of the admin panel (SPEC §33.6).
       properties:
         key: { type: string }
         type: { type: string, description: the type of the key as docs/config.md names it }
         value: { type: string, description: the JSON text of the draft; absent for a secret }
         current: { type: string, description: the JSON text of the value in force; absent for a secret }
         origin: { type: string, enum: [file, environment, console], description: where the value in force comes from; absent for a default }
-        remove: { type: boolean, description: the draft returns a value of the console to the value of the file }
+        remove: { type: boolean, description: the draft returns a value of the admin panel to the value of the file }
         secret: { type: boolean }
         critical: { type: boolean, description: "a change confirmed with a request of the kind change (SPEC §33.5)" }
         restart: { type: boolean, description: the key takes effect after a restart of the core }
@@ -669,7 +669,7 @@ components:
       type: object
       required: [exists, changes]
       description: |
-        The draft of an account. Without the permission of the server the console gets exists,
+        The draft of an account. Without the permission of the server the admin panel gets exists,
         changes, started, changed, digest and request only.
       properties:
         exists: { type: boolean }
@@ -697,7 +697,7 @@ components:
     KeyInfo:
       type: object
       required: [key, type]
-      description: One key the console can change, for the page that changes it.
+      description: One key the admin panel can change, for the page that changes it.
       properties:
         key: { type: string }
         type: { type: string }
@@ -713,7 +713,7 @@ components:
       properties:
         key: { type: string }
         value: { type: string, description: "the JSON text of the value, at most 64 KiB; it is checked as the configuration file would be" }
-        remove: { type: boolean, description: return a value of the console to the value of the file }
+        remove: { type: boolean, description: return a value of the admin panel to the value of the file }
         drop: { type: boolean, description: take the key out of the draft }
     DraftApply:
       type: object
@@ -749,7 +749,7 @@ components:
     ConsoleValue:
       type: object
       required: [key, changed, by, applies]
-      description: A value of the console over a key of the configuration file.
+      description: A value of the admin panel over a key of the configuration file.
       properties:
         key: { type: string }
         value: { type: string, description: the JSON text; absent for a secret }
@@ -804,7 +804,7 @@ components:
       type: object
       required: [prefix, kind, state, account, role, client_ip, signed_in, created, expires]
       description: |
-        A request of the admin console for the permission of the server (SPEC §33.4): of the
+        A request of the admin panel for the permission of the server (SPEC §33.4): of the
         kind session for the session, of the kind change to apply the draft of the account
         (SPEC §33.5).
       properties:
@@ -902,17 +902,17 @@ components:
       required: [username, link]
       properties:
         username: { type: string }
-        link: { type: string, description: the code of the link for signing in to the admin console }
-        password: { type: string, description: "link/password: the new console password" }
+        link: { type: string, description: the code of the link for signing in to the admin panel }
+        password: { type: string, description: "link/password: the new admin panel password" }
         code: { type: string, description: "link/password: a code of the authenticator app connected with a link, when link/check answered code; link/app/confirm: a code of the secret link/app/start returned" }
     WebLinkSteps:
       type: object
       required: [account, password, code]
       properties:
         account: { type: string }
-        password: { type: boolean, description: "the link sets the console password (server.mode = vault or standalone)" }
+        password: { type: boolean, description: "the link sets the admin panel password (server.mode = vault or standalone)" }
         code: { type: boolean, description: "an authenticator app connected with a link exists: link/password asks for its code and the link takes no step for the app" }
-        min_length: { type: integer, description: the least length of a console password }
+        min_length: { type: integer, description: the least length of an admin panel password }
     OpenSession:
       type: object
       required: [address, browser, system, created, seen]
@@ -943,20 +943,20 @@ components:
     WebConsoleAccount:
       type: object
       required: [password_applies]
-      description: "The console sign-in of the signed-in account. For the emergency administrator, whose password and app are in the configuration file, password_applies is false and only sessions is given."
+      description: "The admin panel sign-in of the signed-in account. For the emergency administrator, whose password and app are in the configuration file, password_applies is false and only sessions is given."
       properties:
-        password_applies: { type: boolean, description: "the console asks for a console password (server.mode = vault or standalone)" }
-        password_set: { type: string, format: date-time, description: when the console password was set }
+        password_applies: { type: boolean, description: "the admin panel asks for an admin panel password (server.mode = vault or standalone)" }
+        password_set: { type: string, format: date-time, description: when the admin panel password was set }
         totp_origin: { type: string, enum: [link, self, user_link, window], description: "how the authenticator app was connected; absent without one" }
-        min_length: { type: integer, description: the least length of a console password }
-        sessions: { type: array, items: { $ref: "#/components/schemas/OpenSession" }, description: "the open sessions of the console of the account, that of the call first; absent while the console password must be changed first" }
+        min_length: { type: integer, description: the least length of an admin panel password }
+        sessions: { type: array, items: { $ref: "#/components/schemas/OpenSession" }, description: "the open sessions of the admin panel of the account, that of the call first; absent while the admin panel password must be changed first" }
     WebConsolePasswordRequest:
       type: object
       required: [current, code, password]
       properties:
-        current: { type: string, description: the current console password }
+        current: { type: string, description: the current admin panel password }
         code: { type: string, description: a code of the authenticator app connected with a link }
-        password: { type: string, description: the new console password }
+        password: { type: string, description: the new admin panel password }
     WebEnrolment:
       type: object
       required: [account, secret, uri]
@@ -993,7 +993,7 @@ components:
         lockdown: { type: boolean }
         source: { type: string, description: "who switched the lockdown last: api, panel, or ids when an attack switched it on" }
         anomaly: { type: boolean, description: the detector of unusual activity is on (ids.anomaly.enabled) }
-        approvals: { type: boolean, description: "an application asks people to confirm their sign-ins, so the console shows the requests that wait" }
+        approvals: { type: boolean, description: "an application asks people to confirm their sign-ins, so the admin panel shows the requests that wait" }
         learning_until: { type: string, format: date-time, description: the end of the learning of the baseline; absent when it does not learn }
     WebIndicator:
       type: object
@@ -1013,7 +1013,7 @@ components:
         - type: object
           required: [locked]
           properties:
-            panel_role: { type: string, description: "the role of the account in the panel, for the role admin; absent without one" }
+            panel_role: { type: string, description: "the role of the account in the admin panel, for the role admin; absent without one" }
             restricted: { type: boolean, description: "in place of panel_role for the roles below admin: the 2FA and the links of the account are left out" }
             locked: { type: boolean, description: the account has a temporary lock }
             locked_until: { type: string, format: date-time, description: the end of the temporary lock }
@@ -1078,12 +1078,12 @@ components:
       description: The end of the transition period of a profile.
       properties:
         configured: { type: [string, "null"], format: date-time, description: the value of the configuration }
-        stored: { type: [string, "null"], format: date-time, description: the value set in the panel }
+        stored: { type: [string, "null"], format: date-time, description: the value set in the admin panel }
         until: { type: [string, "null"], format: date-time, description: the value in force }
         overridden: { type: boolean }
         active: { type: boolean }
     WebApp:
-      description: A profile as the panel shows it; no secret and no filter text.
+      description: A profile as the admin panel shows it; no secret and no filter text.
       allOf:
         - $ref: "#/components/schemas/ProfileInfo"
         - type: object
@@ -1096,8 +1096,8 @@ components:
             logins_today: { type: integer, description: successful sign-ins of the current day still in the event buffer }
             people: { type: integer, description: people in the copy of the profile; absent without a copy }
             origin: { type: string, enum: [file, console], description: where the application comes from }
-            editable: { type: boolean, description: "the configuration file lets the console change it now (profile.<name>.console = \"edit\", or console_apps for an application of the console)" }
-            not_applied: { type: boolean, description: an application of the console that does not apply; the notice of the console says why }
+            editable: { type: boolean, description: "the configuration file lets the admin panel change it now (profile.<name>.console = \"edit\", or console_apps for an application of the admin panel)" }
+            not_applied: { type: boolean, description: an application of the admin panel that does not apply; the notice of the admin panel says why }
             closed: { type: string, enum: [no_place, unknown_place, refused_country, no_basis], description: "why the application gets no data of people (SPEC §47.5); absent when it does" }
     ProfileSetting:
       type: object
@@ -1107,7 +1107,7 @@ components:
         value: { type: string, description: "the value as JSON text; a secret is \"***\" (the web API: empty), the trap accounts are \"***\" outside the web API" }
         origin: { type: string, enum: [file, environment, default, console], description: "empty for a hidden key of the web API" }
         secret: { type: boolean, description: a secret; its value is never shown }
-        level3: { type: boolean, description: "the admin console shows the key with the permission of the server only (SPEC §33.3): a secret, the file or the variable that holds one, another path to a file, the trap accounts" }
+        level3: { type: boolean, description: "the admin panel shows the key with the permission of the server only (SPEC §33.3): a secret, the file or the variable that holds one, another path to a file, the trap accounts" }
         pattern: { type: string, description: "the web API only: the key as docs/config.md names it (profile.<name>.cache.ttl), the key of its hint" }
         empty: { type: boolean, description: "the web API only: the key has no value in force" }
         hidden: { type: boolean, description: "the web API only: a key of level 3 without the permission of the server; key, pattern and level3 only, value and origin empty (SPEC §33.10)" }
@@ -1191,7 +1191,7 @@ components:
         stale: { type: boolean, description: "a list is older than twice breached_refresh, or never arrived in that time" }
     PasswordMarks:
       type: object
-      description: "the marks of one password (SPEC §31.9); console_password of a card is absent without a console password"
+      description: "the marks of one password (SPEC §31.9); console_password of a card is absent without an admin panel password"
       properties:
         breached: { type: boolean, description: found in the list of breached passwords at a sign-in; a new password clears it }
         required: { type: string, enum: [admin, breached, separator], description: "the password must be changed before its next use: asked for by an administrator, found in the list of breached passwords, or it ends with the separator of the 2FA code" }
@@ -1237,7 +1237,7 @@ components:
         expiring: { type: integer, description: "passwords whose age ends within expire_warning; every account, whatever the filter" }
         expired: { type: integer, description: "passwords whose age ended; every account, whatever the filter" }
         must_change: { type: integer, description: "passwords that must be changed and whose age has not ended; every account, whatever the filter" }
-        breached: { type: integer, description: "passwords found in the list of breached passwords, every account; the console only, never a token of the API" }
+        breached: { type: integer, description: "passwords found in the list of breached passwords, every account; the admin panel only, never a token of the API" }
         passwords:
           type: array
           description: the passwords that match the filter, the earliest end first
@@ -1258,7 +1258,7 @@ components:
                   breached passwords), date is the end of the age if a limit is set; expired: the age
                   ended at date
               date: { type: string, format: date-time, description: absent without a limit }
-              breached: { type: boolean, description: "found in the list of breached passwords; the console only, never a token of the API" }
+              breached: { type: boolean, description: "found in the list of breached passwords; the admin panel only, never a token of the API" }
     UserAppPassword:
       type: object
       required: [profile, title, kind, set, unused]
@@ -1294,7 +1294,7 @@ components:
         people: { type: integer }
         last: { type: string, format: date-time }
     WebAppPage:
-      description: The page of an application in the panel; no secret and no password.
+      description: The page of an application in the admin panel; no secret and no password.
       allOf:
         - $ref: "#/components/schemas/WebApp"
         - type: object
@@ -1309,27 +1309,27 @@ components:
     WebAppConsole:
       type: object
       required: [origin, editable, totp]
-      description: What the console may do with an application; never a password or its hash.
+      description: What the admin panel may do with an application; never a password or its hash.
       properties:
         origin: { type: string, enum: [file, console] }
         editable: { type: boolean }
-        key: { type: string, description: "the setting of the configuration file that would let the console change it; with read_only, the setting to remove" }
+        key: { type: string, description: "the setting of the configuration file that would let the admin panel change it; with read_only, the setting to remove" }
         read_only: { type: boolean }
         app: { $ref: "#/components/schemas/WebConsoleApp" }
         file: { $ref: "#/components/schemas/WebAppValues" }
         stored: { $ref: "#/components/schemas/WebAppValues" }
-        group_fixed: { type: boolean, description: "the filter of the file names several groups, or one inside OR or NOT: the console does not change the group" }
-        secret_in_file: { type: boolean, description: the technical password is set in the configuration file; the console never reissues it }
-        listen: { type: array, items: { type: string }, description: "the addresses an application of the console may take: its own and the free ones of [web.admin] console_listen" }
+        group_fixed: { type: boolean, description: "the filter of the file names several groups, or one inside OR or NOT: the admin panel does not change the group" }
+        secret_in_file: { type: boolean, description: the technical password is set in the configuration file; the admin panel never reissues it }
+        listen: { type: array, items: { type: string }, description: "the addresses an application of the admin panel may take: its own and the free ones of [web.admin] console_listen" }
         totp: { type: boolean, description: "the application may ask for a 2FA code: it checks Insigno passwords, or the configuration file has what a code before a password of the directory needs (SPEC §35.1)" }
-        second_factor: { type: string, enum: [none, totp, approve, totp_or_approve], description: "second_factor of the configuration file; the console switches the second factor on and off, the kind is that of the file" }
-        passwords: { type: boolean, description: "the application checks the passwords itself (auth = \"local\"): the console sets password, app_password and app_password_max_age_s" }
-        inactivity: { type: boolean, description: "an application of the file with mode = \"proxy\" in server.mode vault or standalone: the console sets inactive_after, inactive_warning and inactive_restore (SPEC §34)" }
-        recipient: { type: boolean, description: "the console sets data_location and transfer_basis (SPEC §47.5)" }
+        second_factor: { type: string, enum: [none, totp, approve, totp_or_approve], description: "second_factor of the configuration file; the admin panel switches the second factor on and off, the kind is that of the file" }
+        passwords: { type: boolean, description: "the application checks the passwords itself (auth = \"local\"): the admin panel sets password, app_password and app_password_max_age_s" }
+        inactivity: { type: boolean, description: "an application of the file with mode = \"proxy\" in server.mode vault or standalone: the admin panel sets inactive_after, inactive_warning and inactive_restore (SPEC §34)" }
+        recipient: { type: boolean, description: "the admin panel sets data_location and transfer_basis (SPEC §47.5)" }
     WebConsoleApp:
       type: object
       required: [name, title, listen, base, attrs, bind_dn, created, created_by, changed, changed_by]
-      description: An application created in the console; the technical password is never in it.
+      description: An application created in the admin panel; the technical password is never in it.
       properties:
         name: { type: string }
         title: { type: string }
@@ -1364,7 +1364,7 @@ components:
     WebAppRequest:
       type: object
       required: [title, listen, base, attrs, bind_dn]
-      description: "Creates or changes an application of the console; the name is given at creation only and never changes."
+      description: "Creates or changes an application of the admin panel; the name is given at creation only and never changes."
       properties:
         name: { type: string, pattern: "^[a-z][a-z0-9-]*$", maxLength: 32 }
         title: { type: string }
@@ -1383,13 +1383,13 @@ components:
       description: "The values to change of an application; an absent value stays."
       properties:
         title: { type: string }
-        listen: { type: string, description: "an application of the console: one address of [web.admin] console_listen that no other application takes" }
-        base: { type: string, description: an application of the console }
+        listen: { type: string, description: "an application of the admin panel: one address of [web.admin] console_listen that no other application takes" }
+        base: { type: string, description: an application of the admin panel }
         group: { type: string }
-        filter: { type: string, description: an application of the console }
-        attrs: { type: array, items: { type: string }, description: "an application of the console: 1 to 64 attributes; * is refused" }
+        filter: { type: string, description: an application of the admin panel }
+        attrs: { type: array, items: { type: string }, description: "an application of the admin panel: 1 to 64 attributes; * is refused" }
         second_factor: { type: boolean }
-        bind_dn: { type: string, description: "an application of the console: the technical login" }
+        bind_dn: { type: string, description: "an application of the admin panel: the technical login" }
         password: { type: string, enum: [main, per_profile, main_or_per_profile], description: "an application of the file with auth = \"local\": the passwords it takes" }
         app_password: { type: string, enum: [generated, own], description: "an application of the file with auth = \"local\": how the password of the application is set" }
         app_password_max_age_s: { type: integer, minimum: 0, maximum: 315360000, description: "an application of the file with auth = \"local\": the age of the passwords of the application in seconds, 0 = no limit, otherwise 86400 or more" }
@@ -1398,7 +1398,7 @@ components:
         inactive_restore: { type: string, enum: [self, admin], description: "an application of the file with mode = \"proxy\": who gives the access back" }
         data_location: { type: string, description: "where the application keeps the data of people: own or the code of a country (SPEC §47.5)" }
         transfer_basis: { type: string, maxLength: 256, description: "the ground of the transfer to a country that needs one" }
-        reset: { type: boolean, description: "an application of the file: return every value the console set over it to the file first" }
+        reset: { type: boolean, description: "an application of the file: return every value the admin panel set over it to the file first" }
     WebAppPassword:
       type: object
       required: [name, bind_dn, password]
@@ -1459,14 +1459,14 @@ components:
         access: { type: string, enum: [ok, disabled, expired, locked_in_ad] }
         blocked: { type: boolean }
         totp: { type: boolean, description: an authenticator app is connected }
-        totp_origin: { type: string, enum: [link, self, user_link, window], description: "link: connected with a console link, the only one the admin console accepts; self: connected on the user page; user_link: connected with a link for connecting 2FA (SPEC §35.4)" }
-        console_password: { type: string, format: date-time, description: "when the console password was set (server.mode = vault or standalone); absent without one" }
-        console_password_applies: { type: boolean, description: "the admin console asks for a console password (server.mode = vault or standalone)" }
-        last_console: { type: string, format: date-time, description: "the last sign-in to the admin console; absent without one" }
+        totp_origin: { type: string, enum: [link, self, user_link, window], description: "link: connected with an admin panel link, the only one the admin panel accepts; self: connected on the user page; user_link: connected with a link for connecting 2FA (SPEC §35.4)" }
+        console_password: { type: string, format: date-time, description: "when the admin panel password was set (server.mode = vault or standalone); absent without one" }
+        console_password_applies: { type: boolean, description: "the admin panel asks for an admin panel password (server.mode = vault or standalone)" }
+        last_console: { type: string, format: date-time, description: "the last sign-in to the admin panel; absent without one" }
     LostAdmin:
       type: object
       required: [account, key, role, since]
-      description: An account that had a role in the admin console and left the selection of administrators with traces of activity here; never a secret.
+      description: An account that had a role in the admin panel and left the selection of administrators with traces of activity here; never a secret.
       properties:
         account: { type: string }
         key: { type: string }
@@ -1479,7 +1479,7 @@ components:
         link:
           type: object
           required: [purpose, by, created, expires]
-          description: the valid link for signing in to the admin console
+          description: the valid link for signing in to the admin panel
           properties:
             purpose: { type: string, enum: [console] }
             by: { type: string }
@@ -1514,9 +1514,9 @@ components:
         breached_refresh_s: { type: integer, minimum: 3600, maximum: 31536000, description: only in stored and in a request }
         breached_max_entries: { type: integer, minimum: 0, description: only in stored and in a request }
         max_age_s: { type: integer, minimum: 0, maximum: 315360000, description: "the age of the main password in seconds, 0 = no limit, otherwise 86400 or more (SPEC §31.9); only in stored and in a request" }
-        console_max_age_s: { type: integer, minimum: 0, maximum: 315360000, description: "the age of the console password in seconds, 0 = no limit, otherwise 86400 or more; only in stored and in a request" }
+        console_max_age_s: { type: integer, minimum: 0, maximum: 315360000, description: "the age of the admin panel password in seconds, 0 = no limit, otherwise 86400 or more; only in stored and in a request" }
         expire_warning_s: { type: integer, minimum: 86400, maximum: 7776000, description: "how long before the end of the age a password is listed and the user page warns, in seconds; only in stored and in a request" }
-        breached_on_sign_in: { type: string, enum: [warn, off], description: "what a sign-in with a breached password does (SPEC §31.9); must_change is set only in the configuration file, and the console cannot change it then; only in stored and in a request" }
+        breached_on_sign_in: { type: string, enum: [warn, off], description: "what a sign-in with a breached password does (SPEC §31.9); must_change is set only in the configuration file, and the admin panel cannot change it then; only in stored and in a request" }
         inactive_lock_after_s: { type: integer, minimum: 0, maximum: 315360000, description: "the lock of an account for inactivity in seconds, 0 = off, otherwise 86400 or more (SPEC §34.1); only in stored and in a request" }
         app_inactive_after_s: { type: integer, minimum: 0, maximum: 315360000, description: "the lock of the access to an application for inactivity in seconds, 0 = off, otherwise 86400 or more; profile.<name>.inactive_after takes precedence; only in stored and in a request" }
         inactive_warning_s: { type: integer, minimum: 0, maximum: 7776000, description: "how long before the lock for inactivity the account is listed and the user page warns, in seconds, 0 = off, otherwise 86400 or more and shorter than each limit in force; only in stored and in a request" }
@@ -1524,7 +1524,7 @@ components:
       type: object
       required: [mode, editable, link]
       description: >-
-        The values the panel may change; they are kept in the store and take precedence over the
+        The values the admin panel may change; they are kept in the store and take precedence over the
         configuration while their group is in [web.admin] console_edit (SPEC §32.11); the stored
         values of the other groups are kept, and effective shows the configuration.
       properties:
@@ -1532,7 +1532,7 @@ components:
         editable:
           type: array
           items: { type: string, enum: [portal, policy, generator, link, privacy] }
-          description: the groups of settings the console and aldapctl may change now
+          description: the groups of settings the admin panel and aldapctl may change now
         policy:
           type: object
           required: [configured, stored, effective, warnings, words]
@@ -1637,7 +1637,7 @@ components:
         origins:
           type: object
           additionalProperties: { type: string, enum: [console, file, environment] }
-          description: "where the value in force of each key of the groups comes from, by the key of the configuration (vault.policy.min_length): console for a value stored in a group the console may change, else file or environment; a key that is not in it has its default (SPEC §33.10)"
+          description: "where the value in force of each key of the groups comes from, by the key of the configuration (vault.policy.min_length): console for a value stored in a group the admin panel may change, else file or environment; a key that is not in it has its default (SPEC §33.10)"
     WebSettingsRequest:
       type: object
       description: The full set of stored values; an absent value goes back to the configuration.
@@ -1805,7 +1805,7 @@ components:
     PasswordName:
       type: string
       enum: [work, computer, mail, computer_mail, remote_desktop, vpn, wifi]
-      description: "web.portal.directory_password_name: what the texts call the password of the directory (SPEC §40.4); absent in standalone, and before the sign-in to the console where that password does not open it"
+      description: "web.portal.directory_password_name: what the texts call the password of the directory (SPEC §40.4); absent in standalone, and before the sign-in to the admin panel where that password does not open it"
     UsernameHint:
       type: string
       enum: [computer, support, apps, none, custom]
@@ -1985,11 +1985,11 @@ components:
         password_age: { type: string, enum: [ok, expiring, expired], description: "expiring: within expire_warning, the page shows a banner; absent without a limit" }
         password_breached: { type: boolean, description: "the Insigno password was found in the list of breached passwords at a sign-in; the page shows a banner (SPEC §31.9)" }
         totp: { type: boolean, description: 2FA is connected }
-        totp_origin: { type: string, enum: [link, self, user_link, window], description: "how 2FA was connected: with a console link, on this page, with a link for connecting 2FA or in the window of web.portal.self_enroll_until; absent without 2FA" }
+        totp_origin: { type: string, enum: [link, self, user_link, window], description: "how 2FA was connected: with an admin panel link, on this page, with a link for connecting 2FA or in the window of web.portal.self_enroll_until; absent without 2FA" }
         directory_password: { type: boolean, description: "the person signed in with the password of the directory; there is no Insigno password to show or change" }
         create_password: { type: boolean, description: "the page offers to create an Insigno password with password/change; nothing waits for it (SPEC §35.7)" }
-        console: { type: boolean, description: "the account has a role in the admin console: its 2FA is connected with a link only" }
-        merged: { type: boolean, description: "show that the 2FA of the admin console and of this page became one; totp/merged closes the notice" }
+        console: { type: boolean, description: "the account has a role in the admin panel: its 2FA is connected with a link only" }
+        merged: { type: boolean, description: "show that the 2FA of the admin panel and of this page became one; totp/merged closes the notice" }
         directory: { $ref: "#/components/schemas/PortalDirectory" }
         privacy: { $ref: "#/components/schemas/PortalPrivacy" }
         app_passwords: { type: array, items: { $ref: "#/components/schemas/PortalAppPassword" }, description: "the applications of the person that take a password of their own; absent without one (SPEC §31.4)" }
@@ -2420,16 +2420,16 @@ components:
         transfer_basis: { type: string }
         problem: { type: string, enum: [no_place, unknown_place, refused_country, no_basis], description: "why the recipient gets no data; absent when it does" }
         key: { type: string, description: the key of the configuration to set }
-        console: { type: boolean, description: "the recipient, or its place, is set in the console" }
-        form: { type: boolean, description: the form of the application in the console sets the place }
-        edit: { type: string, description: "the key the settings of the console set for it; absent when only the configuration file does" }
+        console: { type: boolean, description: "the recipient, or its place, is set in the admin panel" }
+        form: { type: boolean, description: the form of the application in the admin panel sets the place }
+        edit: { type: string, description: "the key the settings of the admin panel set for it; absent when only the configuration file does" }
         refused: { type: integer, description: "what a closed recipient was refused since it is closed or since the start" }
     Recipients:
       type: object
       required: [items]
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/Recipient" } }
-        unread: { type: boolean, description: "the store is locked: the recipients set in the console are not among the items" }
+        unread: { type: boolean, description: "the store is locked: the recipients set in the admin panel are not among the items" }
     WebSigninList:
       type: object
       required: [source, records]
@@ -2741,8 +2741,8 @@ components:
         group_filter: { type: string }
         keep_tree: { type: boolean, description: "the units of the server are repeated; else every entry goes into target_ou" }
         target_ou: { type: string }
-        capture_until: { type: string, format: date-time, description: "passwords are kept at sign-in until then: the day set in the panel, else capture_until; absent when they are not" }
-        capture_stored: { type: boolean, description: "capture_until is the day set in the panel" }
+        capture_until: { type: string, format: date-time, description: "passwords are kept at sign-in until then: the day set in the admin panel, else capture_until; absent when they are not" }
+        capture_stored: { type: boolean, description: "capture_until is the day set in the admin panel" }
     WebDirMovedPasswords:
       type: object
       required: [moved, own, without, must_change]
@@ -3165,7 +3165,7 @@ components:
         message: { type: string }
         fields: { type: array, items: { type: string }, description: "fields an update changes" }
         added: { type: array, items: { type: string }, description: "logins and group names of the members a group gets" }
-        added_more: { type: integer, description: "in the console: how many names added leaves out" }
+        added_more: { type: integer, description: "in the admin panel: how many names added leaves out" }
         state: { type: string, enum: [active, disabled, expired], description: "state of a new user, or of one whose state the import changes, after the import" }
     DirImportReport:
       type: object
@@ -3224,7 +3224,7 @@ components:
         roles:
           type: array
           items: { $ref: "#/components/schemas/DirImportItem" }
-          description: "users who get or lose a role of the console; field is the DN of its group"
+          description: "users who get or lose a role of the admin panel; field is the DN of its group"
     DirImportResult:
       type: object
       required: [report, applied]
@@ -3289,9 +3289,9 @@ paths:
     post:
       x-scope: admin
       description: |
-        Creates an application of the console while [web.admin] console_apps = true (403
+        Creates an application of the admin panel while [web.admin] console_apps = true (403
         not_allowed otherwise or with console_read_only = true; the message names the key, SPEC
-        §32.11, §33.2), for aldapctl app add. The checks are those of the console: the values
+        §32.11, §33.2), for aldapctl app add. The checks are those of the admin panel: the values
         together with the configuration file as aldap check does. The technical password is
         generated and returned once (Cache-Control: no-store); only its hash is kept.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebAppRequest" } } } }
@@ -3301,7 +3301,7 @@ paths:
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
-        "409": { description: "exists: the name is taken by the file or by the console", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "exists: the name is taken by the file or by the admin panel", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { $ref: "#/components/responses/Err" }
   /v1/approvals:
     get:
@@ -3449,7 +3449,7 @@ paths:
       x-scope: locks:write
       description: |
         Locks an address or an account by hand. 403 insufficient_scope for an account with a
-        role in the console without the scope admin (SPEC §43.11).
+        role in the admin panel without the scope admin (SPEC §43.11).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LockRequest" } } } }
       responses:
         "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Lock" } } } }
@@ -3486,7 +3486,7 @@ paths:
         match exactly one account (404 not_found, 409 ambiguous). 409 exists when the account is
         already blocked; 503 store_locked while the store is locked, 503 unavailable when the
         directory cannot be reached; 403 insufficient_scope for an account with a role in the
-        console without the scope admin (SPEC §43.11).
+        admin panel without the scope admin (SPEC §43.11).
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BlockRequest" } } } }
       responses:
         "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/Block" } } } }
@@ -3500,7 +3500,7 @@ paths:
       x-scope: locks:write
       description: |
         Removes the block. 403 insufficient_scope without the scope admin for an account with a
-        role in the console and for a block an administrator set (SPEC §43.11).
+        role in the admin panel and for a block an administrator set (SPEC §43.11).
       parameters:
         - { name: account, in: path, required: true, schema: { type: string }, description: "account name, block key or upstream DN" }
       responses: { "204": { description: removed }, "403": { $ref: "#/components/responses/Err" }, "404": { $ref: "#/components/responses/Err" }, "503": { $ref: "#/components/responses/Err" } }
@@ -3508,8 +3508,8 @@ paths:
     get:
       x-scope: admin
       description: |
-        The accounts that have a role in the admin console by the groups of the directory,
-        with their console sign-in. 404 no_store without [store], 503 store_locked while the
+        The accounts that have a role in the admin panel by the groups of the directory,
+        with their admin panel sign-in. 404 no_store without [store], 503 store_locked while the
         store is locked.
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WebAdmin" } } } } }
@@ -3519,7 +3519,7 @@ paths:
     get:
       x-scope: admin
       description: |
-        The accounts that lost their role in the admin console (removed from the group, disabled,
+        The accounts that lost their role in the admin panel (removed from the group, disabled,
         past their end, deleted in the directory) and keep traces of activity here, the latest
         first. 404 no_store without [store], 503 store_locked while the store is locked.
       responses:
@@ -3557,7 +3557,7 @@ paths:
         Creates the link for setting an Insigno password (SPEC §18.5). A link the account already has
         is revoked. The code is in this answer only (Cache-Control: no-store). 400 when no profile
         with auth = "local" serves the account; 403 (forbidden) for an account with a role in the
-        panel: only an administrator with the role admin creates its link, in the panel.
+        admin panel: only an administrator with the role admin creates its link, in the admin panel.
       responses:
         "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/UserLink" } } } }
         "400": { $ref: "#/components/responses/Err" }
@@ -3587,7 +3587,7 @@ paths:
         §35.4). Such a link the account already has is revoked. The code is in this answer only
         (Cache-Control: no-store). 400 when no such profile serves the account or it has an Insigno
         password and connects 2FA on the user page; 403 (forbidden) for an account with a role
-        in the console, whose 2FA a console link connects; 409 (exists) while 2FA is connected:
+        in the admin panel, whose 2FA an admin panel link connects; 409 (exists) while 2FA is connected:
         reset it first.
       responses:
         "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/UserLink" } } } }
@@ -3629,7 +3629,7 @@ paths:
         with the password of the directory and a 2FA code again and may create a new one there.
         Its web sessions end; the passwords of applications stay. Event password_removed. 400
         unless the user page takes the password of the directory (web.portal.password =
-        directory); 403 for an account with a role in the admin console, which signs in to the
+        directory); 403 for an account with a role in the admin panel, which signs in to the
         user page with its Insigno password only; 404 when the account has no Insigno password.
       responses:
         "204": { description: removed }
@@ -3679,7 +3679,7 @@ paths:
       x-scope: admin
       description: >-
         Asks for a new password of the account before its next use (SPEC §31.9): applications,
-        the user page and the console accept the password only to change it. Repeating it
+        the user page and the admin panel accept the password only to change it. Repeating it
         changes nothing. 404 when the account has no such password; 404 not_vault outside
         server.mode = vault or standalone.
       requestBody:
@@ -3935,12 +3935,12 @@ paths:
       parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
       description: |
         Changes the values given of an application, for aldapctl app set; an absent value stays.
-        An application of the console takes every value but the passwords (403 not_allowed
+        An application of the admin panel takes every value but the passwords (403 not_allowed
         without console_apps = true). An application of the file takes the title, the group, the
         second factor and, with auth = "local", the passwords while profile.<name>.console =
-        "edit" (403 not_allowed otherwise); reset first returns every value the console set over
+        "edit" (403 not_allowed otherwise); reset first returns every value the admin panel set over
         it to the file, and a value equal to that of the file is not kept. The checks are those
-        of the console (SPEC §32.11, §33.2). 400 for a request that changes nothing.
+        of the admin panel (SPEC §32.11, §33.2). 400 for a request that changes nothing.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AppPatch" } } } }
       responses:
         "204": { description: changed }
@@ -3953,7 +3953,7 @@ paths:
       x-scope: admin
       parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
       description: |
-        Deletes an application of the console with its technical password, for aldapctl app
+        Deletes an application of the admin panel with its technical password, for aldapctl app
         delete. An application of the file is not deleted (404). The same permission as post.
       responses:
         "204": { description: deleted }
@@ -3966,7 +3966,7 @@ paths:
       x-scope: admin
       parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
       description: |
-        Reissues the technical password of an application of the console, for aldapctl app
+        Reissues the technical password of an application of the admin panel, for aldapctl app
         password; the old one stops at once, the new one is returned once (Cache-Control:
         no-store). A password set in the configuration file is never reissued (400). The same
         permission as post /v1/profiles.
@@ -3982,7 +3982,7 @@ paths:
       x-scope: admin
       parameters: [{ name: name, in: path, required: true, schema: { type: string } }]
       description: |
-        An application of the console as a table of the configuration file, to move it there, for
+        An application of the admin panel as a table of the configuration file, to move it there, for
         aldapctl app export; no password and no hash.
       responses:
         "200":
@@ -4023,7 +4023,7 @@ paths:
       description: >-
         Keeps the end of the transition period of a profile with Insigno passwords in the store; it
         takes precedence over transition_until. 403 not_allowed without profile.<name>.console =
-        "edit" (an application of the console: without [web.admin] console_apps = true) or with
+        "edit" (an application of the admin panel: without [web.admin] console_apps = true) or with
         console_read_only = true; the message names the key.
       requestBody:
         required: true
@@ -4066,7 +4066,7 @@ paths:
     get:
       x-scope: admin
       description: |
-        The values of the Settings page of the admin console with where each value comes from:
+        The values of the Settings page of the admin panel with where each value comes from:
         the same set as GET /v1/web/admin/settings (SPEC §29.9). 503 store_locked while the store
         is locked.
       responses:
@@ -4076,7 +4076,7 @@ paths:
     put:
       x-scope: admin
       description: |
-        Replaces the stored values with the same checks as the console; an absent value goes back
+        Replaces the stored values with the same checks as the admin panel; an absent value goes back
         to the configuration. Everything is checked before anything is written. Emits
         settings_changed with the names of the changed values, never the values. 404 no_store
         without [store], not_vault for values of vault mode in proxy mode; 403 not_allowed for a
@@ -4141,11 +4141,11 @@ paths:
     post:
       x-scope: ipc
       description: |
-        Creates the link an administrator from the directory sets the console password and
+        Creates the link an administrator from the directory sets the admin panel password and
         connects the authenticator app with (SPEC §32.1), for aldapctl admin link. IPC socket
         only: no token opens it, admin included (403 ipc_only over TCP, SPEC §33.2); the events
         name ipc. A link the account already has is revoked. The code is in this answer only
-        (Cache-Control: no-store); it is used on the link page of the console. 400 for an account
+        (Cache-Control: no-store); it is used on the link page of the admin panel. 400 for an account
         without access; 404 no_store without [store], 404 not_found for an account without a
         role.
       responses:
@@ -4158,7 +4158,7 @@ paths:
     delete:
       x-scope: ipc
       description: |
-        Revokes the valid link of an administrator for signing in to the console, for aldapctl
+        Revokes the valid link of an administrator for signing in to the admin panel, for aldapctl
         admin link-revoke; 404 when it has none. IPC socket only, as post.
       responses:
         "204": { description: revoked }
@@ -4171,7 +4171,7 @@ paths:
     get:
       x-scope: ipc
       description: |
-        The 2FA secret of the emergency administrator of the panel, for aldapctl admin
+        The 2FA secret of the emergency administrator of the admin panel, for aldapctl admin
         totp-show. IPC socket only. 404 when no emergency administrator is configured.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AdminTOTP" } } } }
@@ -4181,7 +4181,7 @@ paths:
     get:
       x-scope: ipc
       description: |
-        The drafts of the console of every account without their values (SPEC §33.6), for
+        The drafts of the admin panel of every account without their values (SPEC §33.6), for
         aldapctl draft list. IPC socket only (403 ipc_only over TCP); 404 no_store without the
         store.
       responses:
@@ -4212,7 +4212,7 @@ paths:
       x-scope: ipc
       description: |
         The log of values (SPEC §42.3): the values of settings before and after the changes made in
-        the console, the newest first. A secret has no value, a link shows its host only. For
+        the admin panel, the newest first. A secret has no value, a link shows its host only. For
         aldapctl config changes. IPC socket only. 404 without [store].
       parameters:
         - { name: key, in: query, schema: { type: string, maxLength: 256 }, description: only this key and the keys under it }
@@ -4227,7 +4227,7 @@ paths:
     get:
       x-scope: ipc
       description: |
-        The values of the console over keys of the configuration file (SPEC §33.6) with who set
+        The values of the admin panel over keys of the configuration file (SPEC §33.6) with who set
         them and whether they apply; never the value of a secret. For aldapctl console values.
         IPC socket only.
       responses:
@@ -4240,7 +4240,7 @@ paths:
       description: |
         Returns the keys, or every key with all, to the values of the file and reloads; for
         aldapctl console reset. IPC socket only; event config_changed with origin file. 400 for
-        both keys and all or neither; 404 when no key has a value of the console. With check
+        both keys and all or neither; 404 when no key has a value of the admin panel. With check
         nothing is reset: the answer names the keys and, in closes, the recipients of data that
         would get none after it, for the configuration file does not say where they keep it (SPEC
         §47.5), and confirm confirms exactly that. A reset that closes recipients without that
@@ -4275,7 +4275,7 @@ paths:
     get:
       x-scope: ipc
       description: |
-        The requests of the admin console without an answer and the permissions in force
+        The requests of the admin panel without an answer and the permissions in force
         (SPEC §33.4), for aldapctl request list; the first two characters of each code only.
         IPC socket only: no token opens it, admin included (403 ipc_only over TCP).
       responses:
@@ -4811,7 +4811,7 @@ paths:
         A change that sets every field to its value writes nothing; a body that names no field is
         400 bad_request, here and for the units, groups and fields. 409 exists, 409 changed.
         403 role_protected: without the scope admin a token does not change an entry with a role in
-        the console, a group of [web.admin] or a group nested in one (SPEC §21.1); the same holds
+        the admin panel, a group of [web.admin] or a group nested in one (SPEC §21.1); the same holds
         for every call of dir:write.
         400 low_number: a uidNumber or gidNumber below uid_min or gid_min needs the scope admin
         (SPEC §25.6).
@@ -5119,7 +5119,7 @@ paths:
   /v1/web/admin/info:
     get:
       x-scope: web:admin
-      description: What the sign-in page of the panel needs; no session.
+      description: What the sign-in page of the admin panel needs; no session.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebAdminInfo" } } } }
   /v1/web/admin/login:
@@ -5263,7 +5263,7 @@ paths:
       parameters:
         - { name: key, in: query, required: true, schema: { type: string } }
       description: |
-        One key the console can change (SPEC §33.6): its type, the value in force (never of a
+        One key the admin panel can change (SPEC §33.6): its type, the value in force (never of a
         secret) and whether its change is critical or takes effect after a restart. Role admin
         and the permission of the server; 400 for a key set only in the file or unknown; 409
         no_store without the store.
@@ -5278,7 +5278,7 @@ paths:
       description: |
         Returns a key to the value of the configuration file and reloads. Role admin, the
         permission of the server and a fresh 2FA code; 403 not_allowed with console_read_only;
-        404 when the key has no value of the console; 409 change_required for a critical key, whose
+        404 when the key has no value of the admin panel; 409 change_required for a critical key, whose
         return a draft with remove carries; event config_changed with origin file.
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [key], properties: { key: { type: string } } } } } }
       responses:
@@ -5313,7 +5313,7 @@ paths:
     get:
       x-scope: web:admin
       description: |
-        The explanations of the console the administrator of the session closed (SPEC §33.10):
+        The explanations of the admin panel the administrator of the session closed (SPEC §33.10):
         approve_mode. Role admin; 409 no_store without the store, 503 while it is locked.
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [seen], properties: { seen: { type: array, items: { type: string, enum: [approve_mode] } } } } } } }
@@ -5385,7 +5385,7 @@ paths:
       x-scope: web:admin
       description: |
         Applies the draft whose digest the page showed: the values are kept as values of the
-        console and the configuration reloads; the draft is deleted. Role admin, the permission
+        admin panel and the configuration reloads; the draft is deleted. Role admin, the permission
         of the server, a fresh 2FA code and the signature of the browser (403 action_unsigned).
         409 draft_changed (another digest), draft_diverged (keys changed since), draft_invalid
         (the check fails), change_required (a critical key, SPEC §33.5); 403 not_allowed with
@@ -5401,7 +5401,7 @@ paths:
     post:
       x-scope: web:admin
       description: |
-        First screen of a link for signing in to the admin console; no session. Checks the
+        First screen of a link for signing in to the admin panel; no session. Checks the
         name and the code of the link without using it up and tells which steps it takes. A
         wrong pair is 403 invalid_link, the same for every reason, and counts as a failed
         sign-in and against the link.
@@ -5415,9 +5415,9 @@ paths:
     post:
       x-scope: web:admin
       description: |
-        Sets the console password with the link (server.mode = vault or standalone); no
+        Sets the admin panel password with the link (server.mode = vault or standalone); no
         session. It differs from the Insigno password of the account and meets the password
-        policy with the least length of the console. When an authenticator app connected
+        policy with the least length of the admin panel. When an authenticator app connected
         with a link exists, a code of it is needed and the link is used up (done); otherwise
         the link continues with link/app/start. A password the policy refuses is 400 policy;
         a wrong code 403 invalid_code; 409 link_step in proxy mode.
@@ -5435,7 +5435,7 @@ paths:
       x-scope: web:admin
       description: |
         Connecting the authenticator app with the link; no session. Answers with a new secret
-        that is kept until the confirmation. In vault and standalone modes the console
+        that is kept until the confirmation. In vault and standalone modes the admin panel
         password is set first (409 link_step otherwise). In proxy mode the new app replaces
         the one connected before.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebLinkRequest" } } } }
@@ -5461,7 +5461,7 @@ paths:
   /v1/web/admin/account:
     get:
       x-scope: web:admin
-      description: The console sign-in of the signed-in account and its open sessions; for the emergency administrator the sessions only.
+      description: The admin panel sign-in of the signed-in account and its open sessions; for the emergency administrator the sessions only.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebConsoleAccount" } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -5471,7 +5471,7 @@ paths:
     post:
       x-scope: web:admin
       description: |
-        Changes the console password of the signed-in account of the directory with the
+        Changes the admin panel password of the signed-in account of the directory with the
         current one and a code of the authenticator app connected with a link. Every web
         session of the account ends, this one included. A wrong password or code is 403
         invalid_credentials and counts as a failed sign-in; a refused new password is 400
@@ -5488,7 +5488,7 @@ paths:
     post:
       x-scope: web:admin
       description: |
-        Ends one other session of the console of the signed-in account, or all the others
+        Ends one other session of the admin panel of the signed-in account, or all the others
         (SPEC §42.14). Role viewer; needs a fresh 2FA code. The name of a session that has
         ended, an unknown one and that of another account's session get the same 204, and
         nothing ends. Event web_session_ended with the reason ended_by_user.
@@ -5501,7 +5501,7 @@ paths:
   /v1/web/admin/overview:
     get:
       x-scope: web:admin
-      description: The first page of the panel. Role viewer.
+      description: The first page of the admin panel. Role viewer.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebOverview" } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -5581,7 +5581,7 @@ paths:
       parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
       description: |
         Creates the one-time link for setting a password (vault mode). The code is in this
-        answer only. Role operator; for an account with a role in the panel, role admin (403
+        answer only. Role operator; for an account with a role in the admin panel, role admin (403
         otherwise); sensitive action.
       responses:
         "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/UserLink" } } } }
@@ -5608,7 +5608,7 @@ paths:
       description: |
         Creates the one-time link for connecting 2FA to an account that signs in with the
         password of the directory and a code (SPEC §35.4). The code is in this answer only. 409
-        exists while 2FA is connected; 403 forbidden for an account with a role in the console.
+        exists while 2FA is connected; 403 forbidden for an account with a role in the admin panel.
         Role operator; sensitive action.
       responses:
         "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/UserLink" } } } }
@@ -5648,7 +5648,7 @@ paths:
       description: |
         Removes the Insigno password of the account (SPEC §35.7): the person signs in to the user page
         with the password of the directory and a 2FA code again. 400 unless web.portal.password
-        is directory; 403 for an account with a role in the console; 404 when the account has no
+        is directory; 403 for an account with a role in the admin panel; 404 when the account has no
         Insigno password. Role admin; sensitive action.
       responses:
         "204": { description: removed }
@@ -5692,7 +5692,7 @@ paths:
       description: >-
         Asks for a new password of the account before its next use, as POST
         /v1/users/{account}/require-change (SPEC §31.9). Role operator, for an account with a role
-        in the console admin (403 forbidden); sensitive action (403 step_up_required without a
+        in the admin panel admin (403 forbidden); sensitive action (403 step_up_required without a
         fresh 2FA code).
       requestBody:
         required: true
@@ -5713,7 +5713,7 @@ paths:
       description: >-
         Gives the account or its access to an application back after a lock for inactivity, as
         POST /v1/users/{account}/restore-access (SPEC §34.4). Role operator; the whole account
-        with a role in the console admin only (403 forbidden); sensitive action (403
+        with a role in the admin panel admin only (403 forbidden); sensitive action (403
         step_up_required without a fresh 2FA code).
       requestBody:
         required: false
@@ -5796,7 +5796,7 @@ paths:
       x-scope: web:admin
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
-      description: Ends a request that waits, as POST /v1/approvals/{id}/cancel; the sign-in is refused. Role operator. The console has no call that approves.
+      description: Ends a request that waits, as POST /v1/approvals/{id}/cancel; the sign-in is refused. Role operator. The admin panel has no call that approves.
       responses:
         "204": { description: canceled }
         "401": { $ref: "#/components/responses/Err" }
@@ -5976,7 +5976,7 @@ paths:
     post:
       x-scope: web:admin
       description: |
-        Creates an application of the console while [web.admin] console_apps = true (403
+        Creates an application of the admin panel while [web.admin] console_apps = true (403
         not_allowed otherwise, SPEC §32.11). The values are checked together with the
         configuration file as aldap check does; a refusal names the field. The technical password
         is generated and returned once. Role admin; sensitive action; emits admin_action
@@ -5987,7 +5987,7 @@ paths:
         "400": { $ref: "#/components/responses/Err" }
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
-        "409": { description: "exists: the name is taken by the file or by the console", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "exists: the name is taken by the file or by the admin panel", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/apps/{profile}:
     get:
@@ -6006,7 +6006,7 @@ paths:
       x-scope: web:admin
       parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
       description: |
-        Changes an application of the console; the name does not change, the technical password
+        Changes an application of the admin panel; the name does not change, the technical password
         stays. Checked as at creation. Role admin; sensitive action; emits admin_action
         app_update.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WebAppRequest" } } } }
@@ -6021,7 +6021,7 @@ paths:
       x-scope: web:admin
       parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
       description: |
-        Deletes an application of the console with its technical password. An application of the
+        Deletes an application of the admin panel with its technical password. An application of the
         file is not deleted (404). Role admin; sensitive action; emits admin_action app_delete.
       responses:
         "204": { description: deleted }
@@ -6054,7 +6054,7 @@ paths:
       x-scope: web:admin
       parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
       description: |
-        Reissues the technical password of an application of the console; the old one stops at
+        Reissues the technical password of an application of the admin panel; the old one stops at
         once. A password set in the configuration file is never reissued (400). Role admin;
         sensitive action; emits admin_action app_password.
       responses:
@@ -6069,7 +6069,7 @@ paths:
       x-scope: web:admin
       parameters: [{ name: profile, in: path, required: true, schema: { type: string } }]
       description: |
-        An application of the console as a table of the configuration file, to move it there; no
+        An application of the admin panel as a table of the configuration file, to move it there; no
         password and no hash. Role admin.
       responses:
         "200":
@@ -6271,8 +6271,8 @@ paths:
       x-scope: web:admin
       parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
       description: |
-        Creates the one-time link with which the administrator signs in to the admin console:
-        it sets the console password (vault and standalone) and connects the authenticator
+        Creates the one-time link with which the administrator signs in to the admin panel:
+        it sets the admin panel password (vault and standalone) and connects the authenticator
         app when none is connected with a link. The code is in this answer only. Role admin;
         sensitive action.
       responses:
@@ -6286,7 +6286,7 @@ paths:
       x-scope: web:admin
       parameters: [{ name: account, in: path, required: true, schema: { type: string, maxLength: 512 }, description: "sAMAccountName, userPrincipalName, uid, mail or the upstream DN, percent-encoded" }]
       description: |
-        Cancels the console link of the administrator that is not used yet, as aldapctl admin
+        Cancels the admin panel link of the administrator that is not used yet, as aldapctl admin
         link-revoke. Emits admin_action admin_link_revoke. 404 when the account has no link. Role
         admin; sensitive action.
       responses:
@@ -6299,7 +6299,7 @@ paths:
   /v1/web/admin/settings:
     get:
       x-scope: web:admin
-      description: The settings the panel may change. Role admin.
+      description: The settings the admin panel may change. Role admin.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebSettings" } } } }
         "401": { $ref: "#/components/responses/Err" }
@@ -7318,7 +7318,7 @@ paths:
         invalid_credentials and takes as long as a password check. The session of the answer
         is signed in (step empty), waits for the 2FA code (step totp) or, for an account that
         signed in with the password of the directory in the transition period while
-        web.portal.password is aldap, only sets the Insigno password (step set_password). An account with a role in the admin console and
+        web.portal.password is aldap, only sets the Insigno password (step set_password). An account with a role in the admin panel and
         no authenticator app connected with a link is 403 totp_required after a right
         password; it is not counted as a failed sign-in.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalLoginRequest" } } } }
@@ -7788,7 +7788,7 @@ paths:
       description: |
         First step of connecting 2FA by a signed-in user: a new secret that is kept until the
         confirmation. 409 exists when 2FA is connected: an administrator resets it. 403 for an
-        account with a role in the admin console: its 2FA is connected with a link only. 404 for
+        account with a role in the admin panel: its 2FA is connected with a link only. 404 for
         a session the password of the directory opened: its 2FA is connected with a link or in
         the window of web.portal.self_enroll_until.
       responses:
@@ -7878,7 +7878,7 @@ paths:
         2FA code (SPEC §34.4). 404 when it is not locked for inactivity; 403 restore_by_admin when
         only an administrator gives it back, also with 2FA connected after the access was taken
         away; 403 no_totp without 2FA (for an account with a role
-        in the console, without 2FA connected with a link); 403 invalid_code for a wrong code.
+        in the admin panel, without 2FA connected with a link); 403 invalid_code for a wrong code.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PortalRestoreRequest" } } } }
       responses:
         "204": { description: given back }
@@ -7891,7 +7891,7 @@ paths:
   /v1/web/portal/totp/merged:
     post:
       x-scope: web:portal
-      description: Closes the notice that the 2FA of the admin console and of this page became one.
+      description: Closes the notice that the 2FA of the admin panel and of this page became one.
       responses:
         "204": { description: closed }
         "401": { $ref: "#/components/responses/Err" }

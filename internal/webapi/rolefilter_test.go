@@ -88,9 +88,9 @@ func TestPersonRecord_Shown(t *testing.T) {
 	}{
 		{"sign-in", events.Record{Event: events.BindOK}, true, true},
 		{"sign-in to the user page", events.Record{Event: events.WebLoginOK, Data: map[string]any{"app": AppPortal}}, true, true},
-		{"sign-in to the console", events.Record{Event: events.WebLoginOK, Data: map[string]any{"app": AppAdmin}}, false, false},
+		{"sign-in to the admin panel", events.Record{Event: events.WebLoginOK, Data: map[string]any{"app": AppAdmin}}, false, false},
 		{"technical login", events.Record{Event: events.BindOK, Data: map[string]any{"bind_kind": "client"}}, false, false},
-		{"no role in the console", events.Record{Event: events.BindFail, Reason: ReasonConsoleRole}, false, false},
+		{"no role in the admin panel", events.Record{Event: events.BindFail, Reason: ReasonConsoleRole}, false, false},
 		{"password in the list", events.Record{Event: events.PasswordBreached}, false, true},
 		{"change of the settings", events.Record{Event: events.ConfigChanged}, false, false},
 		{"trap account", events.Record{Event: events.Honeytoken}, false, false},

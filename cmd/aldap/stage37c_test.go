@@ -194,18 +194,18 @@ func TestStage37c_Approve(t *testing.T) {
 			id := p.requests(t, bob, 1).Requests[0].ID
 			var list []api.Approval
 			status, body = p.do(t, http.MethodGet, "approvals", em, nil, &list)
-			want(t, "requests in the console", status, body, http.StatusOK, "")
+			want(t, "requests in the admin panel", status, body, http.StatusOK, "")
 			if len(list) != 1 || list[0].ID != id || list[0].Account != "bob.brown" || list[0].Profile != "app" {
-				t.Errorf("requests in the console: %+v", list)
+				t.Errorf("requests in the admin panel: %+v", list)
 			}
 			for _, word := range []string{"approve", "answer", "decide"} {
 				status, body = p.do(t, http.MethodPost, "approvals/"+id+"/"+word, em, struct{}{}, nil)
-				want(t, "the console: "+word, status, body, http.StatusNotFound, "not_found")
+				want(t, "the admin panel: "+word, status, body, http.StatusNotFound, "not_found")
 			}
 			status, _ = p.page(t, http.MethodPost, "approvals/answer", webapi.PortalLogin{Session: em.Session, CSRF: em.CSRF},
 				webapi.PortalApprovalAnswer{ID: id, Answer: webapi.AnswerApprove}, nil)
 			if status/100 == 2 {
-				t.Error("the session of the console answered as a person")
+				t.Error("the session of the admin panel answered as a person")
 			}
 			status, body = p.do(t, http.MethodPost, "approvals/"+id+"/cancel", em, struct{}{}, nil)
 			want(t, "cancel", status, body, http.StatusNoContent, "")

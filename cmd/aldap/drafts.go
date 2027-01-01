@@ -42,7 +42,7 @@ func (c *controller) draftVault(d *daemon) (*vaultState, error) {
 	v := d.state.vault
 	switch {
 	case v == nil || v.cfgs == nil:
-		return nil, fmt.Errorf("%w: the drafts and the values of the console are kept in the store", api.ErrNoStore)
+		return nil, fmt.Errorf("%w: the drafts and the values of the admin panel are kept in the store", api.ErrNoStore)
 	case v.Locked():
 		return nil, api.ErrStoreLocked
 	}
@@ -176,7 +176,7 @@ func (c *controller) checkWithValues(d *daemon, v *vaultState, values map[string
 		return []config.Issue{{Msg: err.Error()}}
 	}
 	if set, ok, err := consoleValues(v); err != nil {
-		return []config.Issue{{Msg: "the values of the console cannot be read from the store"}}
+		return []config.Issue{{Msg: "the values of the admin panel cannot be read from the store"}}
 	} else if ok {
 		if merged, err = mergeConsole(merged, set); err != nil {
 			return []config.Issue{{Msg: err.Error()}}
@@ -353,7 +353,7 @@ func (c *controller) saveDraft(d *daemon, v *vaultState, account, name string, d
 			return cfgstore.Draft{}, err
 		}
 		if _, had := values[key]; !had && !keptApart(v, key) {
-			return cfgstore.Draft{}, &webapi.FieldError{Field: "key", Err: fmt.Errorf("%w: %s has no value of the console", api.ErrBadRequest, key)}
+			return cfgstore.Draft{}, &webapi.FieldError{Field: "key", Err: fmt.Errorf("%w: %s has no value of the admin panel", api.ErrBadRequest, key)}
 		}
 		dr.Values[key] = ""
 	default:
@@ -725,7 +725,7 @@ func (c *controller) restoreValues(v *vaultState, old map[string]cfgstore.Value,
 		err = v.cfgs.PutDraft(dr)
 	}
 	if err != nil {
-		c.daemon().log.Error("a draft of the console could not be put back", "err", err)
+		c.daemon().log.Error("a draft of the admin panel could not be put back", "err", err)
 	}
 }
 
@@ -744,7 +744,7 @@ func (c *controller) ResetValue(ctx context.Context, key, by, ip string) error {
 		} else if vals, verr := storedValues(v); verr != nil {
 			return verr
 		} else if _, had := vals[key]; !had {
-			return fmt.Errorf("%w: no value of the console for %s", api.ErrNotFound, key)
+			return fmt.Errorf("%w: no value of the admin panel for %s", api.ErrNotFound, key)
 		}
 		if err == nil {
 			return api.ErrChangeRequired
@@ -765,7 +765,7 @@ func (c *controller) checkReset(d *daemon, v *vaultState, req api.ResetRequest) 
 	if !req.All {
 		keys = slices.DeleteFunc(keys, func(k string) bool { return !slices.Contains(req.Keys, k) })
 		if len(keys) == 0 {
-			return api.ResetResult{}, fmt.Errorf("%w: no value of the console for %s", api.ErrNotFound, strings.Join(req.Keys, ", "))
+			return api.ResetResult{}, fmt.Errorf("%w: no value of the admin panel for %s", api.ErrNotFound, strings.Join(req.Keys, ", "))
 		}
 	}
 	out := api.ResetResult{Keys: keys}

@@ -50,11 +50,11 @@ usage error.
 | `profile users <profile> [--search TEXT] [--page N] [--json]` | `GET /v1/profiles/{name}/users`: a page of 50 people of the copy with the access, the block, `WITHOUT 2FA` for a person an application with a 2FA code refuses for that, how each is included and the fields of `[web.admin] user_fields`; `409 not_replica` without a copy |
 | `app logins [--json]` | `GET /v1/apps/logins`: the technical logins of the applications with the DN, where it is set, the last login and the refusals of the last day, in total and per address, recorded since the start of the service; the password is never shown |
 | `app transition <profile> <day>\|reset` | `PUT`/`DELETE /v1/profiles/{name}/transition`: ends the transition period of an application with Insigno passwords at the end of the day (local time), in place of `transition_until`; `reset` returns to it. Asks for confirmation; `403 not_allowed` without `profile.<name>.console = "edit"` (SPEC §32.11) |
-| `app add <name> --title TEXT --listen ADDR --base DN --attrs a,b --bind-dn DN [--group DN] [--filter F] [--second-factor on\|off] [--data-location PLACE] [--transfer-basis TEXT]` * | `POST /v1/profiles`: creates an application of the console (SPEC §32.11); prints its technical login and password once. `--data-location` is where the application keeps the data of people: `own` for the servers of the organization or the code of a country (`DE`); `--transfer-basis` is the ground of the transfer to a country that needs one. Where the personal data section works an application without a place is not created |
-| `app set <name> [--title TEXT] [--listen ADDR] [--base DN] [--group DN] [--filter F] [--attrs a,b] [--second-factor on\|off] [--bind-dn DN] [--data-location PLACE] [--transfer-basis TEXT]` * | `PATCH /v1/profiles/{name}`: changes only the values given of an application of the console; an empty `--group` or `--filter` removes it |
-| `app set <name> [--title TEXT] [--group DN] [--second-factor on\|off] [--password-mode MODE] [--app-password-mode MODE] [--app-password-max-age DURATION] [--inactive-after DURATION\|off] [--inactive-warning DURATION\|off] [--inactive-restore self\|admin] [--data-location PLACE] [--transfer-basis TEXT] [--reset]` * | `PATCH /v1/profiles/{name}`: the values of the console over an application of the file with `profile.<name>.console = "edit"`; the passwords only with `auth = "local"`; the lock for inactivity (SPEC §34) only with `mode = "proxy"` in `server.mode` `vault` or `standalone`, as the keys `inactive_after`, `inactive_warning` and `inactive_restore` of the file: a duration, `off`, or an empty value for the general value of `[vault.policy]`; `--data-location` and `--transfer-basis` say where the application keeps the data of people; `--reset` returns every value to the file first, then applies the values given |
-| `app password <name>` * | `POST /v1/profiles/{name}/password`: a new technical password of an application of the console, printed once; the old one stops at once |
-| `app delete <name>` * | `DELETE /v1/profiles/{name}`: an application of the console with its technical password |
+| `app add <name> --title TEXT --listen ADDR --base DN --attrs a,b --bind-dn DN [--group DN] [--filter F] [--second-factor on\|off] [--data-location PLACE] [--transfer-basis TEXT]` * | `POST /v1/profiles`: creates an application of the admin panel (SPEC §32.11); prints its technical login and password once. `--data-location` is where the application keeps the data of people: `own` for the servers of the organization or the code of a country (`DE`); `--transfer-basis` is the ground of the transfer to a country that needs one. Where the personal data section works an application without a place is not created |
+| `app set <name> [--title TEXT] [--listen ADDR] [--base DN] [--group DN] [--filter F] [--attrs a,b] [--second-factor on\|off] [--bind-dn DN] [--data-location PLACE] [--transfer-basis TEXT]` * | `PATCH /v1/profiles/{name}`: changes only the values given of an application of the admin panel; an empty `--group` or `--filter` removes it |
+| `app set <name> [--title TEXT] [--group DN] [--second-factor on\|off] [--password-mode MODE] [--app-password-mode MODE] [--app-password-max-age DURATION] [--inactive-after DURATION\|off] [--inactive-warning DURATION\|off] [--inactive-restore self\|admin] [--data-location PLACE] [--transfer-basis TEXT] [--reset]` * | `PATCH /v1/profiles/{name}`: the values of the admin panel over an application of the file with `profile.<name>.console = "edit"`; the passwords only with `auth = "local"`; the lock for inactivity (SPEC §34) only with `mode = "proxy"` in `server.mode` `vault` or `standalone`, as the keys `inactive_after`, `inactive_warning` and `inactive_restore` of the file: a duration, `off`, or an empty value for the general value of `[vault.policy]`; `--data-location` and `--transfer-basis` say where the application keeps the data of people; `--reset` returns every value to the file first, then applies the values given |
+| `app password <name>` * | `POST /v1/profiles/{name}/password`: a new technical password of an application of the admin panel, printed once; the old one stops at once |
+| `app delete <name>` * | `DELETE /v1/profiles/{name}`: an application of the admin panel with its technical password |
 | `app export <name> [--out FILE [--force]]` | `GET /v1/profiles/{name}/toml`: the table `[profile.<name>]` to move into the configuration file, without the password |
 | `test <profile> --filter F [--base DN] [--scope base\|one\|sub] [--attrs a,b] [--size-limit N]` | `POST /v1/profiles/{name}/test` |
 | `sync <profile>` * | `POST /v1/profiles/{name}/sync` |
@@ -65,7 +65,7 @@ usage error.
 | `replay <file> --profile P [--json]` | `POST /v1/profiles/{name}/test` per recorded search |
 | `blocks [--json]` | `GET /v1/blocks` |
 | `user block <account> --reason TEXT [--for 24h]` * | `POST /v1/blocks` |
-| `user restore-access <account> [<profile>]` * | `POST /v1/users/{account}/restore-access`: gives back an account locked for inactivity or, with a profile, its access to that application (SPEC §34.4); the time of inactivity counts again from now; `404` when it is not locked for inactivity, `403` for an account with a role in the admin console and the role `operator` |
+| `user restore-access <account> [<profile>]` * | `POST /v1/users/{account}/restore-access`: gives back an account locked for inactivity or, with a profile, its access to that application (SPEC §34.4); the time of inactivity counts again from now; `404` when it is not locked for inactivity, `403` for an account with a role in the admin panel and the role `operator` |
 | `user unblock <account>` * | `DELETE /v1/blocks/{account}` |
 | `user list [--json]` | `GET /v1/users` |
 | `user show <account> [--json]` | `GET /v1/users/{account}` |
@@ -73,14 +73,14 @@ usage error.
 | `user link-revoke <account>` * | `DELETE /v1/users/{account}/link`: the link code stops working |
 | `user totp-link <account>` * | `POST /v1/users/{account}/totp-link`; prints the code of a link for connecting 2FA once, and the link as a full address (`[web.portal] base_url`); for an account that signs in with the password of the directory and a 2FA code, in `proxy` too |
 | `user totp-link-revoke <account>` * | `DELETE /v1/users/{account}/totp-link`: the code stops working |
-| `user password-remove <account>` * | `DELETE /v1/users/{account}/password`: removes the Insigno password while `web.portal.password` is `directory` (docs/vault.md); the person signs in to the user page with the password of the directory and a 2FA code again. `403` for an account with a role in the admin console |
-| `user totp-reset <account>` * | `DELETE /v1/users/{account}/totp`; `403` for an account with a role in the admin console: only an administrator with the role `admin` resets it in the console |
+| `user password-remove <account>` * | `DELETE /v1/users/{account}/password`: removes the Insigno password while `web.portal.password` is `directory` (docs/vault.md); the person signs in to the user page with the password of the directory and a 2FA code again. `403` for an account with a role in the admin panel |
+| `user totp-reset <account>` * | `DELETE /v1/users/{account}/totp`; `403` for an account with a role in the admin panel: only an administrator with the role `admin` resets it in the admin panel |
 | `user app-passwords <account> [--json]` | `GET /v1/users/{account}/app-passwords`: the passwords of applications of the account (SPEC §31.5) with the profile, the name of the application, how each was set (`generated`, `own`), when, the last sign-in with it (`-` before the first) and `UNUSED` (the application no longer takes a password of its own; the record stays until it is revoked); never a password or a hash |
-| `user require-change <account> main\|console\|app [<profile>]` * | `POST /v1/users/{account}/require-change`: asks for a new password before its next use (SPEC §31.9); applications, the user page and the console accept the current password only to change it. `app` needs the profile of the application, and a profile with `main` or `console` is a usage error; `404` when the account has no such password |
+| `user require-change <account> main\|console\|app [<profile>]` * | `POST /v1/users/{account}/require-change`: asks for a new password before its next use (SPEC §31.9); applications, the user page and the admin panel accept the current password only to change it. `app` needs the profile of the application, and a profile with `main` or `console` is a usage error; `404` when the account has no such password |
 | `user app-password-revoke <account> <profile>\|--all` * | `DELETE /v1/users/{account}/app-passwords/{profile}`, with `--all` `DELETE /v1/users/{account}/app-passwords` (prints how many were revoked); sign-in with a revoked password stops at once. Exactly one of the profile and `--all` is required: neither or both is a usage error, so a forgotten profile never revokes every password; `404` when the account has no password for the profile |
-| `admins [--json]` | `GET /v1/admins`: the administrators of the admin console from the directory with role, access, block, when the console password was set (`vault`, `standalone`), the authenticator app and how it was connected (`link`, `self`), and the valid console link |
+| `admins [--json]` | `GET /v1/admins`: the administrators of the admin panel from the directory with role, access, block, when the admin panel password was set (`vault`, `standalone`), the authenticator app and how it was connected (`link`, `self`), and the valid admin panel link |
 | `admins lost [--json]` | `GET /v1/admins/lost`: the accounts that lost their role and keep data here, with the role, the state in the directory, since when and when their data are deleted |
-| `admin link <account>` * | `POST /v1/admins/{account}/link`, IPC socket only: the code to sign in to the admin console the first time, printed once with how to use it |
+| `admin link <account>` * | `POST /v1/admins/{account}/link`, IPC socket only: the code to sign in to the admin panel the first time, printed once with how to use it |
 | `admin link-revoke <account>` * | `DELETE /v1/admins/{account}/link`, IPC socket only: the code stops working |
 | `store status [--json]` | `GET /v1/store` |
 | `store unlock` * | `POST /v1/store/unlock` (one Keyholder release) |
@@ -121,8 +121,8 @@ usage error.
 | `privacy acknowledgements --version N \| --user NAME [--out FILE] [--force]` | `GET /v1/privacy/acknowledgements`: CSV to standard output or `FILE` |
 | `privacy settings [--json]` | `GET /v1/privacy/settings`: each value of `[privacy]` from the configuration, the store and in force, with its bounds |
 | `privacy settings set --set KEY=VALUE …` * | `PUT /v1/privacy/settings`: the stored values with the given keys changed; an empty value removes the stored one, and the configuration applies again |
-| `settings [--json]` | `GET /v1/settings`: each value of the Settings page of the admin console — `vault.policy.*` (with the words of the organization a password must not contain: `deny_org_words`, `deny_words`, and below the table the words the core collected and the setting each comes from; the lists of breached passwords by link: `breached_urls`, `breached_refresh`, `breached_max_entries`; what a sign-in with a breached password does: `breached_on_sign_in`, whose range says when the configuration file sets `must_change`; the age of passwords: `max_age`, `console_max_age`, `expire_warning`; and the lock for inactivity: `inactive_lock_after`, `app_inactive_after`, `inactive_warning`), `vault.link.ttl`, `vault.generator.*`, `web.portal.*`, `privacy.*` — in force, whether it comes from the configuration or the store, and its bounds; a limit of the age that is on is printed with the warning of NIST SP 800-63B-4 against regular changes |
-| `settings set --set KEY=VALUE …` * | `PUT /v1/settings`: the stored values with the given keys changed, checked as in the console; the keys are those `settings` prints and `settings_changed` names; an own hint under the user name (`web.portal.username_hint=custom` with `web.portal.username_hint_text.uk` and `.en`) prints a warning, and one with the name of an account shows it and asks on a terminal, `--yes` or not; another `username_hint` drops the own text; `vault.link.ttl` and `vault.policy.breached_refresh` take a duration (`12h`, `168h`); an empty value removes the stored one, and the configuration applies again. `vault.policy.breached_urls` takes one link per `--set`, in their order (`none`: no link, only `breached_file`); `settings` shows a saved link as `https://<host>/…`, and that value given at the same position keeps the link; the shown links of the configuration file, all of them in their order, go back to the file. `vault.policy.deny_words` takes words apart by commas or one per `--set` (`-`: no word; `none` is a word like any other). `vault.policy.max_age`, `vault.policy.console_max_age` and `vault.policy.expire_warning` take a duration (`2160h`); `0` turns a limit off over the configuration. `vault.policy.inactive_lock_after`, `vault.policy.app_inactive_after` and `vault.policy.inactive_warning` take a duration (`2160h`); `0` turns the lock or the warning off; the warning is shorter than each limit in force. `vault.policy.breached_on_sign_in` takes `warn` or `off`; `must_change` is set only in the configuration file, and while the file sets it the API refuses a change. `web.portal.password` takes `aldap` or `directory` (`vault` only); before the confirmation of `directory` its risk is printed to standard error. `web.portal.style`, `web.portal.color` and `web.portal.background` take the values of docs/config.md; in `proxy` the keys `web.portal.*` are there when it has a user page |
+| `settings [--json]` | `GET /v1/settings`: each value of the Settings page of the admin panel — `vault.policy.*` (with the words of the organization a password must not contain: `deny_org_words`, `deny_words`, and below the table the words the core collected and the setting each comes from; the lists of breached passwords by link: `breached_urls`, `breached_refresh`, `breached_max_entries`; what a sign-in with a breached password does: `breached_on_sign_in`, whose range says when the configuration file sets `must_change`; the age of passwords: `max_age`, `console_max_age`, `expire_warning`; and the lock for inactivity: `inactive_lock_after`, `app_inactive_after`, `inactive_warning`), `vault.link.ttl`, `vault.generator.*`, `web.portal.*`, `privacy.*` — in force, whether it comes from the configuration or the store, and its bounds; a limit of the age that is on is printed with the warning of NIST SP 800-63B-4 against regular changes |
+| `settings set --set KEY=VALUE …` * | `PUT /v1/settings`: the stored values with the given keys changed, checked as in the admin panel; the keys are those `settings` prints and `settings_changed` names; an own hint under the user name (`web.portal.username_hint=custom` with `web.portal.username_hint_text.uk` and `.en`) prints a warning, and one with the name of an account shows it and asks on a terminal, `--yes` or not; another `username_hint` drops the own text; `vault.link.ttl` and `vault.policy.breached_refresh` take a duration (`12h`, `168h`); an empty value removes the stored one, and the configuration applies again. `vault.policy.breached_urls` takes one link per `--set`, in their order (`none`: no link, only `breached_file`); `settings` shows a saved link as `https://<host>/…`, and that value given at the same position keeps the link; the shown links of the configuration file, all of them in their order, go back to the file. `vault.policy.deny_words` takes words apart by commas or one per `--set` (`-`: no word; `none` is a word like any other). `vault.policy.max_age`, `vault.policy.console_max_age` and `vault.policy.expire_warning` take a duration (`2160h`); `0` turns a limit off over the configuration. `vault.policy.inactive_lock_after`, `vault.policy.app_inactive_after` and `vault.policy.inactive_warning` take a duration (`2160h`); `0` turns the lock or the warning off; the warning is shorter than each limit in force. `vault.policy.breached_on_sign_in` takes `warn` or `off`; `must_change` is set only in the configuration file, and while the file sets it the API refuses a change. `web.portal.password` takes `aldap` or `directory` (`vault` only); before the confirmation of `directory` its risk is printed to standard error. `web.portal.style`, `web.portal.color` and `web.portal.background` take the values of docs/config.md; in `proxy` the keys `web.portal.*` are there when it has a user page |
 | `breached status [--json]` | `GET /v1/breached`: each list of breached passwords by link by its number and host, never the link — last successful download (UTC), entries, size, reason of the last failure; the list of `breached_file`; the entries in force; a warning when a list is older than twice the refresh interval |
 | `breached update` * | `POST /v1/breached/update`: download every list by link now (exit 1 without a link); then prints `breached status` |
 | `passwords expiry [<account>] [--kind main\|console\|app] [--within DURATION] [--json]` | `GET /v1/passwords/expiry`: the passwords whose age ends within `expire_warning` (or `--within`) or ended and those that must be changed — account, its identifier in the directory (`-` without one), kind, application of a password of an application, state (`date`, `never`, `must_change`, `expired`) and date (UTC), the earliest end first; with an account, every password of it; the first lines count every account and say when no limit is set. Never a password or a hash |
@@ -149,22 +149,22 @@ usage error.
 | `privacy recipients [--json]` | `GET /v1/privacy/recipients`: who gets data of people and in which country. The recipients that get no data come first, each with the cause, the number of refusals since it is closed or since the start, and what to set |
 | `privacy compliance [--json]` | `GET /v1/privacy/compliance`: the items with their state and what is missing or due; nothing is blocked by them |
 | `privacy compliance mark-backup` * | `POST /v1/privacy/compliance/backup`: records that the store is backed up and encrypted; the application cannot see it |
-| `admin init --dir DIR` | offline: creates the password hash and 2FA secret files of the emergency administrator of the panel |
+| `admin init --dir DIR` | offline: creates the password hash and 2FA secret files of the emergency administrator of the admin panel |
 | `admin totp-show` | `GET /v1/admin/totp`, IPC socket only; prints the 2FA secret after a warning |
-| `request list [--json]` | `GET /v1/requests`, IPC socket only: the requests of the admin console without an answer and the permissions in force, with the first two characters of the code, the account, the address and the kind |
+| `request list [--json]` | `GET /v1/requests`, IPC socket only: the requests of the admin panel without an answer and the permissions in force, with the first two characters of the code, the account, the address and the kind |
 | `request show <code> [--json]` | `GET /v1/requests/{code}`, IPC socket only: who asks, from which address, when the session signed in and what the request opens; for the kind `change`, the exact difference it applies |
 | `request approve <code> [--for 30m]` * | `POST /v1/requests/{code}/approve`, IPC socket only: shows the request, asks to confirm and gives the session the permission of the server for `--for` (at least `1m`), up to `[web.admin] permit_max`; for the kind `change`, applies the draft (without `--for`) and names the keys changed |
 | `request reject <code>` * | `POST /v1/requests/{code}/reject`, IPC socket only |
 | `request revoke <code>\|--all` * | `POST /v1/requests/{code}/revoke` or `/v1/requests/revoke-all`, IPC socket only: ends a permission; `--all` ends every permission and every request without an answer |
-| `draft list [--json]` | `GET /v1/drafts`, IPC socket only: the drafts of the admin console with the account, the number of changes and when each started and changed |
+| `draft list [--json]` | `GET /v1/drafts`, IPC socket only: the drafts of the admin panel with the account, the number of changes and when each started and changed |
 | `draft show <account> [--json]` | `GET /v1/drafts/{account}`, IPC socket only: each key of the draft with the value in force and the value typed, the findings of the check; a secret shows `(secret)` and `(replaced)` |
 | `draft delete <account>` * | `DELETE /v1/drafts/{account}`, IPC socket only: shows the account and the number of changes, asks to confirm and removes the draft |
-| `config changes [key] [--limit N] [--before ID] [--json]` | `GET /v1/config/changes`, IPC socket only: the values of settings before and after the changes made in the console, the newest first, with when, who and from which address; `key` is one key or a section; a secret shows `(secret)`; kept for `privacy.change_values_days` days |
-| `console values [--json]` | `GET /v1/console/values`, IPC socket only: the values the admin console set over keys of the configuration file, when, by whom and whether each applies; a secret shows `(secret)` |
-| `console reset <key>...\|--all` * | `POST /v1/console/values/reset`, IPC socket only: returns the keys, or with `--all` every key the console set, to the value of the configuration file and applies the configuration again. When recipients of data of people get none after it (SPEC §47.5), the confirmation names each with the key to set first |
+| `config changes [key] [--limit N] [--before ID] [--json]` | `GET /v1/config/changes`, IPC socket only: the values of settings before and after the changes made in the admin panel, the newest first, with when, who and from which address; `key` is one key or a section; a secret shows `(secret)`; kept for `privacy.change_values_days` days |
+| `console values [--json]` | `GET /v1/console/values`, IPC socket only: the values the admin panel set over keys of the configuration file, when, by whom and whether each applies; a secret shows `(secret)` |
+| `console reset <key>...\|--all` * | `POST /v1/console/values/reset`, IPC socket only: returns the keys, or with `--all` every key the admin panel set, to the value of the configuration file and applies the configuration again. When recipients of data of people get none after it (SPEC §47.5), the confirmation names each with the key to set first |
 | `bundle [--out aldap-bundle.tgz] [--force] [--events N]` | read-only endpoints, see below; everybody its events are about gets an `export` entry of the log of actions with personal data |
 | `version` | — |
-| `licenses [--text]` | — (offline): the licence of Insigno, the third-party parts of `aldapctl` and of the admin console with their licences; `--text` prints every text and `NOTICE` in full |
+| `licenses [--text]` | — (offline): the licence of Insigno, the third-party parts of `aldapctl` and of the admin panel with their licences; `--text` prints every text and `NOTICE` in full |
 
 `--attr` of `dir user` takes the built-in attributes (`uid`, names, `mail`, phones, `uidNumber`,
 `homeDirectory`, `loginShell`, `sshPublicKey`, `disabled`, `expires` and the others of SPEC §25.3) and
@@ -213,8 +213,8 @@ prints their paths and the `[web.admin]` keys, never the password, the hash or t
 `admin totp-show` is refused with `--url`: the secret leaves aldap only over the IPC socket of
 its host (docs/web-api.md).
 
-The `app` commands for applications of the console make the same checks as the console, and the
-configuration file gives the same permissions (docs/web.md «Permissions of the console»): without
+The `app` commands for applications of the admin panel make the same checks as the admin panel, and the
+configuration file gives the same permissions (docs/web.md «Permissions of the admin panel»): without
 `[web.admin] console_apps = true` creating, changing, reissuing, deleting and exporting are
 refused with `403 not_allowed` naming the key; `console_read_only = true` refuses them the same
 way; a change of an application of the file needs `profile.<name>.console = "edit"`. The values
@@ -222,26 +222,26 @@ are checked together with the configuration file, as `aldap check` does, before 
 stored. The technical password is printed once and is in no event or log; `app password` makes a
 new one. They need the IPC socket or a token of scope `admin`.
 
-To move an application of the console into the configuration file:
+To move an application of the admin panel into the configuration file:
 
 1. `aldapctl app export <name> --out <name>.toml`;
 2. `aldapctl app delete <name>`;
 3. in the configuration file, remove the address of the application from `[web.admin]
    console_listen`, add the exported table and set `client_bind.password_file` to a file with a
-   new password: the password of the console is kept only as a hash and is not exported;
+   new password: the password of the admin panel is kept only as a hash and is not exported;
 4. `aldapctl config validate <file>`, then `aldapctl config set <file>` (or `aldap check` and
    `aldapctl reload`); give the new password to the application.
 
 `admin link` and `admin link-revoke` are refused with `--url`, and the core answers a token with
-`403 ipc_only`, also a token of scope `admin`: a token never creates a sign-in to the console. The
-code of `admin link` is printed once: the administrator opens `/connect` of the admin console and
+`403 ipc_only`, also a token of scope `admin`: a token never creates a sign-in to the admin panel. The
+code of `admin link` is printed once: the administrator opens `/connect` of the admin panel and
 enters the user name and the code, or opens `<address of the console>/connect#<code>`. A new link
 replaces the valid one. `link-revoke` answers `404` when the account has no valid link. The
 events name the caller `ipc`.
 
-`request` answers the requests of the admin console for the permission of the server (SPEC §33.4)
+`request` answers the requests of the admin panel for the permission of the server (SPEC §33.4)
 and is refused with `--url`; the core answers a token with `403 ipc_only`. `show`, `approve`,
-`reject` and `revoke` take the full code of 8 characters as the console shows it (case, spaces and
+`reject` and `revoke` take the full code of 8 characters as the admin panel shows it (case, spaces and
 hyphens do not matter); there is no «approve all». An unknown code means the request was answered,
 expired, its session ended or the code is mistyped. The events name the caller `ipc`.
 
@@ -259,16 +259,16 @@ the difference shown, once; the core refuses it when the draft changed since (th
 asked ended, its browser no longer proves the key of the session or the account lost the role
 `admin` (`409 session_ended`), and with `console_read_only = true`. `request show` names such a reason, and `approve` then asks nothing.
 
-`draft` and `console` show and remove what the admin console keeps for the configuration (SPEC
+`draft` and `console` show and remove what the admin panel keeps for the configuration (SPEC
 §33.6, §33.9) and are refused with `--url`; the core answers a token with `403 ipc_only`. `draft
 show` and `draft delete` take the account as the list shows it, its key or its name; a name that
 several drafts share asks for the key. The value of a secret is never printed, `--json` included.
 `console reset` works also with `console_read_only = true`: it is the way back when a value of the
-console broke the service. A value of the console does not keep the core from starting: values that
+admin panel broke the service. A value of the admin panel does not keep the core from starting: values that
 fail the checks together with the file are left out, and so are the values of `[api]` whose address
-cannot be opened; the event `config_reload` with `ok = false` and a notice in the console say so.
+cannot be opened; the event `config_reload` with `ok = false` and a notice in the admin panel say so.
 `console reset` first asks the core which recipients of data it would close: an application, a receiver of
-events or a token whose place only the console set. It names them in the confirmation, and `--yes` does not
+events or a token whose place only the admin panel set. It names them in the confirmation, and `--yes` does not
 answer for them: without a terminal the command stops with the code of a declined confirmation and changes
 nothing. When the list changes meanwhile, the core refuses and names the new one.
 While the store is locked none applies (`docs/vault.md`, «Second half from a Keyholder»); `console values`
@@ -323,7 +323,7 @@ No secret leaves through the bundle, even if the daemon's rendering missed one (
 A part that fails (e.g. metrics disabled) is listed under `errors` in the manifest; an unreachable daemon
 fails the bundle.
 
-The admin console downloads the same bundle with the permission of the server and a fresh 2FA
+The admin panel downloads the same bundle with the permission of the server and a fresh 2FA
 code (`GET /v1/web/admin/diagnostics`, docs/web-api.md «Service, recording and diagnostics»): the
 core reads the parts in the process and masks them by the same rules; `manifest.json` has the
 transport `console` and the aldap version instead of the aldapctl version, and `version.json` has

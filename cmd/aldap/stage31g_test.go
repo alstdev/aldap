@@ -58,7 +58,7 @@ func TestStage31g_StoredWithoutPermission(t *testing.T) {
 	status, body := ipcCall(t, sock, http.MethodGet, "/v1/settings", nil, &core)
 	want(t, "core settings", status, body, http.StatusOK, "")
 	status, body = p.do(t, http.MethodGet, "settings", em, nil, &console)
-	want(t, "console settings", status, body, http.StatusOK, "")
+	want(t, "admin panel settings", status, body, http.StatusOK, "")
 	for name, s := range map[string]webapi.Settings{"core": core, "console": console} {
 		if len(s.Editable) != 0 || s.Policy.Effective.MinLength == minLen || *s.Policy.Stored.MinLength != minLen ||
 			s.Page.Effective.OrgName == org || *s.Page.Stored.OrgName != org || s.Link.EffectiveS != s.Link.ConfiguredS ||
@@ -385,7 +385,7 @@ func TestStage31g_ConsoleApp(t *testing.T) {
 	// notice names the key; closing the notice is an event.
 	p.reloadFile(t, func(s string) string { return strings.Replace(s, "console_apps = true\n", "", 1) })
 	if err := p.consoleBind(t, addr, req.BindDN, again.Password); err == nil {
-		t.Fatal("an application of the console serves without console_apps")
+		t.Fatal("an application of the admin panel serves without console_apps")
 	}
 	ci := p.ctl.Console()
 	if ci.Notice == nil || len(ci.Notice.Items) != 1 || ci.Notice.Items[0].Kind != webapi.UnappliedApp || ci.Notice.Items[0].Key != keyConsoleApps {
@@ -460,7 +460,7 @@ func TestStage31g_EditFileApp(t *testing.T) {
 
 	p.reloadFile(t, func(s string) string { return strings.Replace(s, "console = \"edit\"\n", "", 1) })
 	if prof := p.ctl.daemon().cfg.Profiles["app"]; prof.SecondFactor == "totp" {
-		t.Fatal("the values of the console apply without console = edit")
+		t.Fatal("the values of the admin panel apply without console = edit")
 	}
 	ci := p.ctl.Console()
 	if ci.Notice == nil || len(ci.Notice.Items) != 1 || ci.Notice.Items[0].Kind != webapi.UnappliedEdit || ci.Notice.Items[0].Key != `profile.app.console = "edit"` {

@@ -47,7 +47,7 @@ var (
 const usageText = `Usage: aldap-web <command> [--config FILE]
 
 Commands:
-  admin        serve the administrator panel
+  admin        serve the admin panel
   portal       serve the user page
   healthcheck  check that the server in this container answers
   version      print build information
@@ -140,7 +140,7 @@ type role struct {
 
 var adminRole = role{
 	command: "admin",
-	title:   "administrator panel",
+	title:   "admin panel",
 	build: func(client *core.Client, log *slog.Logger, origin string) (http.Handler, func(http.ResponseWriter, *http.Request, int), error) {
 		panel, err := admin.New(admin.Options{Core: client, Logger: log, Version: version, Origin: origin})
 		if err != nil {

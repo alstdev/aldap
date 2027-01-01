@@ -99,7 +99,7 @@ func newUserAPI(t *testing.T) *userAPI {
 			w.WriteHeader(http.StatusNoContent)
 		case "POST /v1/users/carol.clark/require-change":
 			w.WriteHeader(http.StatusNotFound)
-			_, _ = io.WriteString(w, `{"error":"console password of \"carol.clark\": not found","code":"not_found"}`)
+			_, _ = io.WriteString(w, `{"error":"admin panel password of \"carol.clark\": not found","code":"not_found"}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -411,10 +411,10 @@ func TestUserCommands_RequireChange(t *testing.T) {
 		{"main_with_profile", []string{"user", "require-change", "alice.adams", "main", "mail", "--yes"}, exitUsage, "", "a profile goes with app only"},
 		{"unconfirmed", []string{"user", "require-change", "alice.adams", "main"}, exitAborted, "", "require a change of the main password of alice.adams; it stops working for anything but the change: not confirmed"},
 		{"main", []string{"user", "require-change", "alice.adams", "main", "--yes"}, exitOK, "a change of the main password of alice.adams is required\n", ""},
-		{"console", []string{"user", "require-change", "alice.adams", "console", "--yes"}, exitOK, "a change of the console password of alice.adams is required\n", ""},
+		{"console", []string{"user", "require-change", "alice.adams", "console", "--yes"}, exitOK, "a change of the admin panel password of alice.adams is required\n", ""},
 		{"app", []string{"user", "require-change", "alice.adams", "app", "mail", "--yes"}, exitOK,
 			"a change of the password of the application mail of alice.adams is required\n", ""},
-		{"not_found", []string{"user", "require-change", "carol.clark", "console", "--yes"}, exitError, "", `console password of "carol.clark": not found (not_found, HTTP 404)`},
+		{"not_found", []string{"user", "require-change", "carol.clark", "console", "--yes"}, exitError, "", `admin panel password of "carol.clark": not found (not_found, HTTP 404)`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := a.run(t, c.args...)

@@ -73,7 +73,7 @@ func TestAccount_Page(t *testing.T) {
 	e.has(r, "account.app.linked", "account.app.linked_note_proxy")
 	e.hasNot(r, "account.password.title")
 	if strings.Contains(r.body, `action="/account/password"`) {
-		t.Error("proxy: a form of a console password")
+		t.Error("proxy: a form of an admin panel password")
 	}
 
 	// The emergency administrator: the sessions only.
@@ -95,7 +95,7 @@ func TestAccount_Page(t *testing.T) {
 	e.has(r, "sessions.title", "sessions.end_others")
 	e.hasNot(r, "account.password.title", "account.app.linked", "account.app.none")
 	if r := e.act(pathAccountPassword, url.Values{"current": {testPassword}, "otp": {testCode}, "password": {consoleNew}, "repeat": {consoleNew}}); r.Code != http.StatusNotFound || e.core.called("console-password") != 0 {
-		t.Errorf("a console password of the emergency administrator: %d", r.Code)
+		t.Errorf("an admin panel password of the emergency administrator: %d", r.Code)
 	}
 }
 
@@ -195,7 +195,7 @@ func TestCard_ConsoleSignIn(t *testing.T) {
 
 	r = e.act(pathAdminLink, url.Values{"account": {"o.koval"}, "card": {dnKoval}})
 	if r.Code != http.StatusOK || !strings.Contains(r.body, testOrigin+"/connect#"+testLinkCode) {
-		t.Fatalf("console link on the card: %d", r.Code)
+		t.Fatalf("admin panel link on the card: %d", r.Code)
 	}
 	e.hasNot(r, "console.link.create")
 	if e.core.called("admin-link o.koval") != 1 {
@@ -217,7 +217,7 @@ func TestCard_ConsoleSignIn(t *testing.T) {
 	r = e.get(cardHref(dnKoval))
 	e.hasNot(r, "console.title", "console.app.self", "console.link.create", "console.reset", "user.app.title")
 	if r := e.act(pathAdminLink, url.Values{"account": {"o.koval"}, "card": {dnKoval}}); r.Code != http.StatusForbidden {
-		t.Errorf("operator creates a console link: %d", r.Code)
+		t.Errorf("operator creates an admin panel link: %d", r.Code)
 	}
 
 	// Nor does an app connected with a link for users.

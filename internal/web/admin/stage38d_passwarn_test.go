@@ -58,7 +58,7 @@ func TestStage38d_PasswordWarningOfApp(t *testing.T) {
 		}
 		e.act(pathAppEdit, wikiForm(takes, "own", "90"))
 		if shown, has := warned(t, e, e.get(pathAppEdit+"?name=wiki"), "password"); !has || shown != want {
-			t.Errorf("%s of the console: shown %v, on the page %v", takes, shown, has)
+			t.Errorf("%s of the admin panel: shown %v, on the page %v", takes, shown, has)
 		}
 	}
 	// An application without a choice of passwords, and the page of an

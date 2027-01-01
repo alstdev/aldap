@@ -153,7 +153,7 @@ func cmdAppAdd(s *session, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.confirm("create the application " + args[0] + " of the console"); err != nil {
+	if err := s.confirm("create the application " + args[0] + " of the admin panel"); err != nil {
 		return err
 	}
 	v, err := c.AppAdd(s.ctx(), req)
@@ -212,7 +212,7 @@ func cmdAppSet(s *session, args []string) error {
 	}
 	what := "change the application " + args[0]
 	if req.Reset {
-		what = "return the values the console set over the application " + args[0] + " to the configuration file and apply the values given"
+		what = "return the values the admin panel set over the application " + args[0] + " to the configuration file and apply the values given"
 	}
 	if err := s.confirm(what); err != nil {
 		return err
@@ -245,7 +245,7 @@ func cmdAppDelete(s *session, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.confirm("delete the application " + args[0] + " of the console with its technical password"); err != nil {
+	if err := s.confirm("delete the application " + args[0] + " of the admin panel with its technical password"); err != nil {
 		return err
 	}
 	if err := c.AppDelete(s.ctx(), args[0]); err != nil {
@@ -290,19 +290,19 @@ func cmdAdminLink(s *session, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.confirm("create a link for signing in to the admin console for " + args[0] + " (a link the account already has stops working)"); err != nil {
+	if err := s.confirm("create a link for signing in to the admin panel for " + args[0] + " (a link the account already has stops working)"); err != nil {
 		return err
 	}
 	l, err := c.AdminLink(s.ctx(), args[0])
 	if err != nil {
-		return notFoundAs(err, "admin link: "+args[0]+" has no role in the admin console")
+		return notFoundAs(err, "admin link: "+args[0]+" has no role in the admin panel")
 	}
 	// The code is printed once and kept nowhere.
 	out := s.out()
 	putf(out, "code for %s: %s\n", safeField(l.Account), safeField(l.Code))
 	putf(out, "valid until %s, for one use; it is not shown again\n", fmtTime(l.Expires))
-	putf(out, "give it to %s: open <address of the admin console>/connect#%s,\n", safeField(l.Account), safeField(l.Code))
-	putf(out, "or open /connect of the admin console and enter the user name %s and the code\n", safeField(l.Account))
+	putf(out, "give it to %s: open <address of the admin panel>/connect#%s,\n", safeField(l.Account), safeField(l.Code))
+	putf(out, "or open /connect of the admin panel and enter the user name %s and the code\n", safeField(l.Account))
 	return nil
 }
 
@@ -314,13 +314,13 @@ func cmdAdminLinkRevoke(s *session, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.confirm("revoke the link of " + args[0] + " for signing in to the admin console"); err != nil {
+	if err := s.confirm("revoke the link of " + args[0] + " for signing in to the admin panel"); err != nil {
 		return err
 	}
 	if err := c.AdminLinkRevoke(s.ctx(), args[0]); err != nil {
 		return err
 	}
-	putf(s.out(), "console link of %s revoked\n", args[0])
+	putf(s.out(), "admin panel link of %s revoked\n", args[0])
 	return nil
 }
 

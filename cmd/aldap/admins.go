@@ -179,11 +179,11 @@ func (v *vaultState) dropConsole(before, now []dirstate.Admin) {
 		return key
 	})
 	if err != nil {
-		v.logger().Warn("console passwords of accounts without a role not removed", "err", err)
+		v.logger().Warn("admin panel passwords of accounts without a role not removed", "err", err)
 		return
 	}
 	if n > 0 {
-		v.logger().Info("console passwords of accounts without a role removed", "accounts", n)
+		v.logger().Info("admin panel passwords of accounts without a role removed", "accounts", n)
 	}
 }
 
@@ -202,15 +202,15 @@ func (v *vaultState) dropDrafts(now []dirstate.Admin) {
 		}
 	}
 	if err := v.cfgs.DropSeen(func(account string) bool { return account == webapi.KindEmergency || all[account] }); err != nil {
-		v.logger().Warn("closed explanations of the console of accounts without a role not removed", "err", err)
+		v.logger().Warn("closed explanations of the admin panel of accounts without a role not removed", "err", err)
 	}
 	gone, err := v.cfgs.DropDrafts(func(account string) bool { return account == webapi.KindEmergency || admins[account] })
 	if err != nil {
-		v.logger().Warn("drafts of the console of accounts without the role admin not removed", "err", err)
+		v.logger().Warn("drafts of the admin panel of accounts without the role admin not removed", "err", err)
 		return
 	}
 	if len(gone) > 0 {
-		v.logger().Info("drafts of the console of accounts without the role admin removed", "accounts", len(gone))
+		v.logger().Info("drafts of the admin panel of accounts without the role admin removed", "accounts", len(gone))
 	}
 }
 

@@ -275,7 +275,7 @@ func TestStage37f_HintDefault(t *testing.T) {
 			t.Errorf("%s: the page has %q", name, info.DirectoryPassword)
 		}
 		if got := p.ctl.DirectoryPassword(); got != name {
-			t.Errorf("%s: the console has %q", name, got)
+			t.Errorf("%s: the admin panel has %q", name, got)
 		}
 	}
 	for _, hint := range config.PortalUsernameHints {

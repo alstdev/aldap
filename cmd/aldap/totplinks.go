@@ -51,7 +51,7 @@ func (d *daemon) totpLinkApplies(v *vaultState, ca *copyAccount) error {
 	case role != "":
 		// The console accepts only a 2FA connected with a console link
 		// (SPEC §32.1, §35.4).
-		return fmt.Errorf("%w: account %q has a role in the console; its 2FA is connected with a console link (aldapctl admin link)", api.ErrForbidden, name)
+		return fmt.Errorf("%w: account %q has a role in the admin panel; its 2FA is connected with an admin panel link (aldapctl admin link)", api.ErrForbidden, name)
 	}
 	own, err := v.ownSignIn(ca)
 	switch {

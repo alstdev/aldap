@@ -149,12 +149,12 @@ func TestStage31e_Traces(t *testing.T) {
 	// An administrator who signed in to the console.
 	p.connect2FA(t, "frank.foster")
 	if status, _ := p.signIn(t, "frank.foster", consolePass("frank.foster")); status != http.StatusOK {
-		t.Fatalf("console sign-in: %d", status)
+		t.Fatalf("admin panel sign-in: %d", status)
 	}
 	frank := p.r.ownAccount(t, "frank.foster")
 	m, ok := v.activityOf(frank.Key)
 	if !ok || m.Console.IsZero() || m.Last.IsZero() {
-		t.Fatalf("no mark of the console sign-in: %+v %v", m, ok)
+		t.Fatalf("no mark of the admin panel sign-in: %+v %v", m, ok)
 	}
 	admins, err := p.ctl.Admins()
 	if err != nil {
@@ -162,7 +162,7 @@ func TestStage31e_Traces(t *testing.T) {
 	}
 	for _, a := range admins {
 		if a.Account == "frank.foster" && a.LastConsole == nil {
-			t.Fatal("the list of administrators lacks the last sign-in to the console")
+			t.Fatal("the list of administrators lacks the last sign-in to the admin panel")
 		}
 	}
 

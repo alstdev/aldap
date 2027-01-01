@@ -245,11 +245,11 @@ func TestRequireChange_Console(t *testing.T) {
 	r := e.get(cardHref(dnKoval))
 	e.has(r, "console.require", "console.password.breached_note", "user.require.open")
 	if !strings.Contains(r.body, `href="`+requireOpen(core.AgeKindConsole, "")+`"`) {
-		t.Fatal("no change of the console password offered")
+		t.Fatal("no change of the admin panel password offered")
 	}
 	r = e.get(requireHref(cardHref(dnKoval), core.AgeKindConsole, ""))
 	if !strings.Contains(r.body, `name="kind" value="console"`) {
-		t.Fatal("no confirmation of the console password")
+		t.Fatal("no confirmation of the admin panel password")
 	}
 	e.has(r, "user.require.confirm_console", "user.require.warning_console")
 	r = e.act(pathRequireChange, url.Values{"account": {dnKoval}, "kind": {core.AgeKindConsole}})
@@ -461,9 +461,9 @@ func TestBreachedOnSignIn_Settings(t *testing.T) {
 
 	// A refusal of the core marks the field; its text is not shown.
 	e.core.failWith("settings-put", &core.Error{Status: http.StatusBadRequest, Code: "bad_request",
-		Message: `vault.policy.breached_on_sign_in = "must_change" in the file: the console cannot change it`})
+		Message: `vault.policy.breached_on_sign_in = "must_change" in the file: the admin panel cannot change it`})
 	r = e.act(pathSettings, onSignInValues(core.OnSignInOff))
-	if r.Code != http.StatusUnprocessableEntity || strings.Contains(r.body, "the console cannot change it") {
+	if r.Code != http.StatusUnprocessableEntity || strings.Contains(r.body, "the admin panel cannot change it") {
 		t.Errorf("a value the core refused: %d", r.Code)
 	}
 	e.has(r, "settings.breached_on_sign_in.error")

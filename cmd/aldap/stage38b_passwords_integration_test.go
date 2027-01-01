@@ -31,7 +31,7 @@ func TestStage38b_ResetEndsSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if status, _ := p.do(t, http.MethodGet, "session", l, nil, nil); status != http.StatusUnauthorized {
-		t.Errorf("a console session opened with a 2FA that was reset: %d", status)
+		t.Errorf("an admin panel session opened with a 2FA that was reset: %d", status)
 	}
 
 	// The page: the 2FA is connected again before the session makes its

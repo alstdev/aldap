@@ -101,7 +101,7 @@ func TestSignIn_BreachedWarn(t *testing.T) {
 	marked := expiry(t, p.ctl, api.ExpiryQuery{Console: true, Breached: true})
 	if marked.Breached != 1 || len(marked.Passwords) != 1 || !marked.Passwords[0].Breached || marked.Passwords[0].Account != "bob.brown" ||
 		marked.Passwords[0].State != api.AgeNever || marked.Passwords[0].ID == "" {
-		t.Fatalf("the console list of breached passwords: %+v", marked)
+		t.Fatalf("the admin panel list of breached passwords: %+v", marked)
 	}
 	token := expiry(t, p.ctl, api.ExpiryQuery{Account: "bob.brown"})
 	if token.Breached != 0 || len(token.Passwords) != 1 || token.Passwords[0].Breached {
@@ -220,7 +220,7 @@ func TestRequireChange_Roles(t *testing.T) {
 	// The console opens only the change of its password, and says why.
 	status, l := p.signIn(t, "alice.adams", consolePass("alice.adams"))
 	if status != http.StatusOK || l.Step != webapi.StepSetPassword {
-		t.Fatalf("console sign-in with a change required: %d %q", status, l.Step)
+		t.Fatalf("admin panel sign-in with a change required: %d %q", status, l.Step)
 	}
 	sess := webCall{session: l.Session, csrf: l.CSRF}
 	if status, raw := p.call(t, http.MethodGet, "/v1/web/admin/overview", sess); status != http.StatusForbidden {
@@ -369,7 +369,7 @@ func TestSignIn_BreachedKinds(t *testing.T) {
 		t.Fatalf("password_breached of the application: %+v", e)
 	}
 	if status, l := p.signIn(t, "alice.adams", consolePass("alice.adams")); status != http.StatusOK || l.Step != "" {
-		t.Fatalf("console sign-in under warn: %d %q", status, l.Step)
+		t.Fatalf("admin panel sign-in under warn: %d %q", status, l.Step)
 	}
 	waitFor(t, func() bool { return markEvents(p.r, events.PasswordBreached, map[string]any{"kind": "console"}) == 1 })
 	card, err := p.ctl.UserCard(ctx, "alice.adams")

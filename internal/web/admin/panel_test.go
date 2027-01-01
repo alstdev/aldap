@@ -523,13 +523,13 @@ func TestNoSecretsInOutput(t *testing.T) {
 	e.core.failWith("logout", core.ErrUnavailable)
 	e.do(http.MethodPost, pathSignOut, url.Values{"csrf": {testCSRF}})
 	logs := e.wholeLog()
-	if !strings.Contains(logs, "sign-in not checked") || !strings.Contains(logs, "console link not checked") {
+	if !strings.Contains(logs, "sign-in not checked") || !strings.Contains(logs, "admin panel link not checked") {
 		t.Fatalf("the flows were not logged:\n%s", logs)
 	}
 	for name, secret := range map[string]string{
 		"password": testPassword, "wrong password": "wrong password 1", "code": testCode, "wrong code": "654321", "enroll code": "111111",
 		"session": testSession, "session token": testCSRF, "form token": form, "link": testLink, "2FA key": testSecret,
-		"console password": consoleNew, "short console password": consoleShort, "other console password": consoleOther, "wrong console password": "wrong console 1",
+		"admin panel password": consoleNew, "short admin panel password": consoleShort, "other admin panel password": consoleOther, "wrong admin panel password": "wrong console 1",
 	} {
 		if strings.Contains(logs, secret) {
 			t.Errorf("the log holds the %s", name)

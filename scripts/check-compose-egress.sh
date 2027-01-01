@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the way out of the web containers in the Compose examples
-# (TESTING.md 475): the console and the user page open from another host,
+# (TESTING.md 475): the admin panel and the user page open from another host,
 # their containers reach no address outside, neither over TCP nor by asking
 # for a name, and the core reaches it. The examples alone hold this for a
 # host that does not know the networks of the containers; for one that does,

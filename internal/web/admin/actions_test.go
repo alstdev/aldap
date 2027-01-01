@@ -304,7 +304,7 @@ func TestActions_Done(t *testing.T) {
 		{"transition", pathTransition, url.Values{"app": {"chat"}, "until": {"2027-02-01"}}, "transition chat " + untilText(&transition), appHref("chat") + "&notice=transition", "done.transition"},
 		{"transition back", pathTransition, url.Values{"app": {"chat"}, "until": {"2027-02-01"}, "reset": {"1"}}, "transition chat -", appHref("chat") + "&notice=transition", "done.transition"},
 		{"settings", pathSettings, settingsValues(), "settings-put", "/settings?notice=saved", "done.saved"},
-		{"cancel a console link", pathAdminLinkRevoke, url.Values{"account": {"m.bondar"}}, "admin-link-revoke m.bondar", "/admins?notice=admin-link-canceled", "done.admin_link_canceled"},
+		{"cancel an admin panel link", pathAdminLinkRevoke, url.Values{"account": {"m.bondar"}}, "admin-link-revoke m.bondar", "/admins?notice=admin-link-canceled", "done.admin_link_canceled"},
 		{"reload", pathReload, url.Values{}, "reload", "/settings?notice=reloaded", "done.reloaded"},
 		{"copy now", pathBackupNow, url.Values{}, "backup-now", "/?notice=backup-made", "done.backup_made"},
 	}

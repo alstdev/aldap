@@ -28,7 +28,7 @@ func TestCounters_AddressCountsAccounts(t *testing.T) {
 		t.Fatalf("three accounts did not lock the address: %+v", blocks)
 	}
 	if c.blocked(AppAdmin, "198.51.100.20", "", lim, now) {
-		t.Error("the lock of the page closed the console")
+		t.Error("the lock of the page closed the admin panel")
 	}
 }
 

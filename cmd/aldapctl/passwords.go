@@ -179,7 +179,10 @@ func cmdUserRequireChange(s *session, args []string) error {
 		return err
 	}
 	what := "the " + kind + " password of " + account
-	if kind == ageKindApp {
+	switch kind {
+	case ageKindConsole:
+		what = "the admin panel password of " + account
+	case ageKindApp:
 		what = "the password of the application " + profile + " of " + account
 	}
 	if err := s.confirm("require a change of " + what + "; it stops working for anything but the change"); err != nil {

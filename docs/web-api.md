@@ -1,11 +1,11 @@
 # API of the core for the web containers
 
-SPEC §19.2, §19.4, §20.2, §21.1, §23. The administrator panel and the user page run in separate
+SPEC §19.2, §19.4, §20.2, §21.1, §23. The admin panel and the user page run in separate
 web containers that hold no key, no store and no directory connection: everything they do is a call
 to this API. Sessions, sign-in limits and every permission check live in the core.
 
 This document covers the listener, the client tokens, sessions, the sign-in of administrators, the
-calls of the panel and the calls of the user page. Every call with its fields is in
+calls of the admin panel and the calls of the user page. Every call with its fields is in
 `docs/openapi.yaml` under `/v1/web/`.
 
 ## Listener
@@ -19,7 +19,7 @@ builtin = true            # certificate from the built-in CA of [tls]; or cert +
 
 [[web.client]]
 name = "panel"
-role = "admin"            # admin: the panel; portal: the user page
+role = "admin"            # admin: the admin panel; portal: the user page
 token_file = "/run/secrets/aldap_web_panel_token"
 allow_cidrs = ["192.0.2.10/32"]
 ```
@@ -43,14 +43,14 @@ allow_cidrs = ["192.0.2.10/32"]
 | `X-Aldap-Client-Addr` | address of the person's browser, required on every call; limits and events use it |
 | `X-Aldap-Client-Proxy` | `1` when that address is one of the reverse proxies of the web container and the address of the person is not known: people share its limits, it opens no window of `self_enroll_cidrs` and is not remembered as the network of a person; the alert `proxy_address` names it |
 | `X-Aldap-Client-Agent` | the browser and its system for the list of sessions, optional: two codes, `firefox/linux`. Codes: `chrome`, `edge`, `firefox`, `opera`, `safari`, `samsung` and `android`, `chromeos`, `ios`, `linux`, `macos`, `windows`; anything else, a whole `User-Agent` included, is read as `other` |
-| `X-Aldap-Web-Egress` | which new outgoing connections of the web container go to the port of the core only: `tcp_udp`, `tcp`, or `none` when they are not limited; `GET /v1/status`, `aldapctl status` and the overview of the console show it. Another word is dropped |
+| `X-Aldap-Web-Egress` | which new outgoing connections of the web container go to the port of the core only: `tcp_udp`, `tcp`, or `none` when they are not limited; `GET /v1/status`, `aldapctl status` and the overview of the admin panel show it. Another word is dropped |
 | `X-Aldap-Session` | session identifier, on calls that need a session |
 | `X-Aldap-Csrf` | CSRF token of the session, on every call that is not `GET` or `HEAD` |
 
 Bodies are one JSON object (`Content-Type: application/json`, at most 64 KiB, unknown fields
 refused). Answers are JSON with `Cache-Control: no-store`; errors are `{"error", "code"}`.
 
-An answer to a call that checked a 2FA code of the console has the header `X-Aldap-Session` with the
+An answer to a call that checked a 2FA code of the admin panel has the header `X-Aldap-Session` with the
 new identifier of the session (SPEC §43.8): the web container puts it into the cookie in place of the
 former one, whatever the status of the answer is. See «Sessions».
 
@@ -92,7 +92,7 @@ A token of one role opens no call of the other: the role is checked before the c
   that exist.
 - `step_up_after` (10 m; 1 m–1 h): a sensitive action later than this after the last 2FA check
   needs `POST /v1/web/admin/step-up` with a fresh code. A wrong code counts as a failed sign-in.
-- **Every accepted 2FA code gives the console session a new identifier** (SPEC §43.8), in the answer
+- **Every accepted 2FA code gives the admin panel session a new identifier** (SPEC §43.8), in the answer
   header `X-Aldap-Session`; the CSRF token, the key of the browser, the permission of the server and the
   terms stay. The former identifier is served for 10 seconds more, for calls already on the way, without
   the confirmation: a sensitive action with it is `403 step_up_required`. After that it ends the session
@@ -109,7 +109,7 @@ A token of one role opens no call of the other: the role is checked before the c
 
 ### Key of the browser
 
-A session of the panel is bound to the browser (SPEC §33.7). The session of the user page is not:
+A session of the admin panel is bound to the browser (SPEC §33.7). The session of the user page is not:
 see «Session of the user page».
 
 - The sign-in carries `key`: the public half of an ECDSA P-256 key the page created, the
@@ -187,19 +187,19 @@ viewer_group = "CN=Insigno Viewers,OU=Groups,DC=example,DC=org"
   survives a restart and an unreachable directory. The highest role of an account wins.
 - A sign-in (`kind = "directory"`) is checked in this order: the account has a role; the directory
   has not disabled or expired it and it is not blocked here; an authenticator app is connected with
-  a console link; the password; the code. Without such an app the password is not looked at:
+  an admin panel link; the password; the code. Without such an app the password is not looked at:
   membership in a group alone opens nothing.
 - The password: in `proxy` mode one bind to the directory of `[web.admin]` (the password is used
-  for this bind and kept nowhere); in `vault` and `standalone` mode the console password, which a
-  console link sets (SPEC §32.2). The Insigno password of the account and the password of the
-  directory do not open the panel there, and the sign-in needs no directory. An account without a
-  console password is refused like any other refusal (`web_login_fail` with reason
+  for this bind and kept nowhere); in `vault` and `standalone` mode the admin panel password, which an
+  admin panel link sets (SPEC §32.2). The Insigno password of the account and the password of the
+  directory do not open the admin panel there, and the sign-in needs no directory. An account without an
+  admin panel password is refused like any other refusal (`web_login_fail` with reason
   `no_console_password`), after the same work as a wrong password.
-- An account has one authenticator app: connected with a console link (`origin` `link`), on the
-  user page (`self`), with a link for connecting 2FA (`user_link`) or in the window of `self_enroll_until` (`window`). Only one connected with a
-  console link opens the panel. A console link replaces an
+- An account has one authenticator app: connected with an admin panel link (`origin` `link`), on the
+  user page (`self`), with a link for connecting 2FA (`user_link`) or in the window of `self_enroll_until` (`window`). Only one connected with an
+  admin panel link opens the admin panel. An admin panel link replaces an
   app connected on the user page, and the user page then asks for the code of the new one. The
-  store kept two apart before: at the first unlock after the upgrade the app of the panel becomes
+  store kept two apart before: at the first unlock after the upgrade the app of the admin panel becomes
   the one app of the account (`totp_merged`), and the user page says so once.
 - The name is taken as `user`, `user@realm`, `DOMAIN\user` or the DN. Failed sign-ins are counted
   for the account the name denotes, whatever its spelling.
@@ -209,57 +209,57 @@ viewer_group = "CN=Insigno Viewers,OU=Groups,DC=example,DC=org"
   disabled or expired in the directory, or was blocked here loses its sessions with the next call;
   a changed role applies from the next call.
 
-A console link (SPEC §32.1):
+An admin panel link (SPEC §32.1):
 
 1. An administrator with the `admin` role (the emergency one, the first time) creates a link:
    `POST /v1/web/admin/admins/{account}/link`. The code is in this answer only; a new link
    replaces the previous one. The lifetime is that of every link (`[vault] link_ttl`, or the value
-   stored in the panel). The panel shows it as the address of its page `/connect` with the code
+   stored in the admin panel). The admin panel shows it as the address of its page `/connect` with the code
    after `#`. On the host of aldap, `aldapctl admin link` creates one over the IPC socket
    (`POST /v1/admins/{account}/link`) and `aldapctl admin link-revoke` revokes it; a token, also of
-   scope `admin`, gets `403 ipc_only`, so no token creates a sign-in to the console (docs/api.md).
+   scope `admin`, gets `403 ipc_only`, so no token creates a sign-in to the admin panel (docs/api.md).
 2. `POST /v1/web/admin/link/check` with `username` and `link` checks the pair without using it up
-   and answers the steps: `password` (the link sets the console password: `vault` and
-   `standalone`), `code` (an app connected with a link exists) and `min_length` of the console
+   and answers the steps: `password` (the link sets the admin panel password: `vault` and
+   `standalone`), `code` (an app connected with a link exists) and `min_length` of the admin panel
    password.
 3. `vault` and `standalone`: `POST /v1/web/admin/link/password` with `password` (and `code` of the
-   connected app when `code` was answered) sets the console password. It differs from the Insigno
+   connected app when `code` was answered) sets the admin panel password. It differs from the Insigno
    password of the account and keeps its own history; the rules are those of the password policy
    with a least length of 16. A refused password is `400 policy` and keeps the link. With a
    connected app the link is used up here (`done: true`).
 4. Otherwise `POST /v1/web/admin/link/app/start` answers with a new secret and its `otpauth` URI
-   (in `vault` and `standalone` only after the console password, `409 link_step` before). The
+   (in `vault` and `standalone` only after the admin panel password, `409 link_step` before). The
    secret waits in memory for 15 minutes; the link stays valid.
 5. `POST /v1/web/admin/link/app/confirm` with a `code` of that secret connects the app and uses
    the link up. A wrong code is `403 invalid_code` and keeps the link. In `proxy` mode the new app
    replaces the one connected before.
 
-When the link is used up, every web session of the account ends, in the panel and in the user
+When the link is used up, every web session of the account ends, in the admin panel and in the user
 page. The calls need no session. Every wrong pair of name and link is the same
 `403 invalid_link`, and every refusal counts as a failed sign-in of that name and address.
 
-The console sign-in of the signed-in account of the directory:
+The admin panel sign-in of the signed-in account of the directory:
 
-- `GET /v1/web/admin/account`: whether the panel asks for a console password, when it was set, how
+- `GET /v1/web/admin/account`: whether the admin panel asks for an admin panel password, when it was set, how
   the app was connected, the least length, and `sessions` («Own sessions» below). The emergency
   administrator gets the sessions only.
-- `POST /v1/web/admin/account/password` with `current`, `code` and `password` changes the console
+- `POST /v1/web/admin/account/password` with `current`, `code` and `password` changes the admin panel
   password (`vault` and `standalone`). A wrong current password or code is
   `403 invalid_credentials` and counts as a failed sign-in; a refused new password is
   `400 policy`. Every web session of the account ends, this one included. Event
   `console_password_set`.
-- A console password past its age (`[vault.policy] console_max_age`, SPEC §31.9) or one that must
+- An admin panel password past its age (`[vault.policy] console_max_age`, SPEC §31.9) or one that must
   be changed still signs in, but the session has `"step": "set_password"` and `cause` (`expired`,
   `admin`: an administrator asked for a change, `breached`: found in the list of breached
   passwords) in the answer of the sign-in and of `GET session`: it makes only `GET session`, `GET account`, `POST account/password` and
   `POST logout`; any other call is `403 wrong_step`. The change of the password ends the session
   as above.
-- An account that loses its role loses its console password and its console link at the next
-  sync of the selection (`console_password_removed`); a role given again needs a new console link.
+- An account that loses its role loses its admin panel password and its admin panel link at the next
+  sync of the selection (`console_password_removed`); a role given again needs a new admin panel link.
 
 #### Own sessions
 
-A person sees and ends the own sessions of the same application, in the panel and on the user page
+A person sees and ends the own sessions of the same application, in the admin panel and on the user page
 (SPEC §42.14):
 
 - `sessions` in the answer of `GET /v1/web/admin/account` and `GET /v1/web/portal/account`: each
@@ -281,11 +281,11 @@ A person sees and ends the own sessions of the same application, in the panel an
 
 The list of administrators (`GET /v1/web/admin/admins`, role admin; `GET /v1/admins` with the
 scope `admin`, `aldapctl admins`) gives for each account the role, the access, the app and its
-origin, when the console password was set and the valid console link. Only the role `admin`
+origin, when the admin panel password was set and the valid admin panel link. Only the role `admin`
 resets the authenticator app of an account with a role (`DELETE /v1/users/{account}/totp` of an
 API token included: `403`).
 
-## Calls of the panel
+## Calls of the admin panel
 
 All paths are under `/v1/web/admin/`. `{account}` is the account name, the UPN, `DOMAIN\user` or
 the DN, percent-encoded. A sensitive action needs a 2FA check not older than `step_up_after`.
@@ -299,14 +299,14 @@ list is refused.
   sign-in, the age of passwords, the lock for inactivity, the names of the applications of a person
   and, in `standalone`, the entries of the own directory with the history of their changes.
 - `GET overview` has the counts about people only.
-- An account with a role in the console has `"restricted": true` in place of `panel_role`; the state of
+- An account with a role in the admin panel has `"restricted": true` in place of `panel_role`; the state of
   its 2FA and of its passwords and its links are left out of the card, the list, the filters
   `no_password` and `no_totp`, the counts of the overview, `GET passwords/expiry` and the events
   (SPEC §43.11).
 - The reason of a refused sign-in: `refused` stands for a reason the role does not see. For `viewer`
   these are all the reasons about the 2FA code and the confirmation of the sign-in, so that none of
   them tells who has no 2FA; for both roles also those about the 2FA and the passwords of an account
-  with a role in the console.
+  with a role in the admin panel.
 - The technical login of an application is in no event, sign-in or lock.
 - The weak points of a person — 2FA not connected (`totp`, `no_totp`, the filter `no_totp`), a
   password found in the list of breached passwords or breaking the rules — are for `operator` and
@@ -409,7 +409,7 @@ the source of `GET dir/import` has `"hidden": true` in place of its address, bas
   key, with them one lock; another combination is `400` before the core is asked.
 - `POST locks {"target": "ip"|"account", "key", "duration", "reason"}` locks an address or an
   account by hand (`source = panel`): `duration` a positive duration up to `8760h`, `15m` without
-  it; `reason` at most 512 bytes → `201` with the lock. An account with a role in the console is
+  it; `reason` at most 512 bytes → `201` with the lock. An account with a role in the admin panel is
   locked by the role `admin` only, and a lock it set by hand has `"admin_only": true`: for an operator
   `DELETE` of it is `403 forbidden` (SPEC §43.11). `GET guard` gives the protection mode
   (`lockdown`, `source`), whether the detector of unusual activity is on (`anomaly`) and, while it
@@ -454,12 +454,12 @@ the source of `GET dir/import` has `"hidden": true` in place of its address, bas
   asks for a new password before its next use, as `POST /v1/users/{account}/require-change`
   (SPEC §31.9): `204`; `400` for a kind and a profile that do not go together, `404` when the
   account has no such password, `403 forbidden` for the role operator on an account with a role
-  in the console. The card (`GET users/{account}`) marks each password: `password` and each entry
+  in the admin panel. The card (`GET users/{account}`) marks each password: `password` and each entry
   of `app_passwords` have `breached` and `required` (`admin`, `breached` or `separator`), and
-  `console_password` has the same marks for the console password.
+  `console_password` has the same marks for the admin panel password.
 - `DELETE users/{account}/password` removes the Insigno password, as `DELETE
   /v1/users/{account}/password` (SPEC §35.7): `204`; `400` unless the user page takes the password of
-  the directory, `403 forbidden` for an account with a role in the console, `404` when the account
+  the directory, `403 forbidden` for an account with a role in the admin panel, `404` when the account
   has no Insigno password. The card has `password_removable` where it is possible. Event
   `password_removed`; every web session of the account ends.
 - `GET inactivity` (`account`, `kind`, `state`, `profile`, `within`) is the lock for inactivity as
@@ -471,8 +471,8 @@ the source of `GET dir/import` has `"hidden": true` in place of its address, bas
 - `POST users/{account}/restore-access` with `{"profile": …}` (empty for the whole account) gives
   the access back, as `POST /v1/users/{account}/restore-access` (SPEC §34.4), with `source`
   `panel`: `204`; `404` when it is not locked, `403 forbidden` for the role operator on a whole
-  account with a role in the console. The settings of the group `policy` carry
-  `inactive_lock_after_s`, `app_inactive_after_s` and `inactive_warning_s`; the console values of
+  account with a role in the admin panel. The settings of the group `policy` carry
+  `inactive_lock_after_s`, `app_inactive_after_s` and `inactive_warning_s`; the admin panel values of
   an application of the file carry `inactive_after`, `inactive_warning` and `inactive_restore`.
 - `GET events` returns records oldest first, with `seq > after`; `tail=true` returns the newest
   `limit` records.
@@ -504,7 +504,7 @@ Refusals of these calls:
 | `no_notice` | 404 | no version of the notice is published |
 | `notice_changed`, `unchanged`, `notice_incomplete` | 409 | another version was published meanwhile; nothing changed since the version in force; the name, the registered address or the contact of the data controller is not set |
 | `invalid_code` | 403 | the 2FA code of a publication or an export was not accepted |
-| `not_allowed` | 403 | the configuration file does not let the console make this change (SPEC §32.11); the message names the setting |
+| `not_allowed` | 403 | the configuration file does not let the admin panel make this change (SPEC §32.11); the message names the setting |
 | `bad_request` | 400 | a value is missing or out of bounds |
 | `store_locked`, `unavailable` | 503 | the store is locked or the directory does not answer |
 
@@ -512,7 +512,7 @@ Refusals of these calls:
 
 `GET settings` shows, for each value, what the configuration says, what is stored and what is in
 force; `origins` names, by the key of the configuration, where each value in force comes from:
-`console` for a value stored in a group the console may change, else `file` or `environment`; a
+`console` for a value stored in a group the admin panel may change, else `file` or `environment`; a
 key that is not in it has its default. `PUT settings` replaces the whole stored set: a value that is absent from the request goes
 back to the configuration. Everything is checked before anything is written.
 
@@ -559,27 +559,27 @@ back to the configuration. Everything is checked before anything is written.
   `console_max_age_s` and `expire_warning_s` of `policy`; a value out of bounds is `400` that
   names the key.
 
-### Permissions of the console
+### Permissions of the admin panel
 
-SPEC §32.11; docs/config.md `[web.admin]`. The configuration file says what the console may
-change; without a permission the console only shows. `GET session` has `console`: `apps`
+SPEC §32.11; docs/config.md `[web.admin]`. The configuration file says what the admin panel may
+change; without a permission the admin panel only shows. `GET session` has `console`: `apps`
 (`console_apps`), `groups` (`console_edit`), `read_only`
 (`console_read_only`, which overrides the other two and `profile.<name>.console`) and, while an
 administrator has not closed it, `notice`.
 
 - `notice.items` lists the values kept in the store that do not apply, each with its `kind`
-  (`group`, `transition`, `edit`, `app`, `app_name`, `app_listen`, `invalid`, `locked`: the store is locked, and nothing the console holds applies until it opens, SPEC §33.6; `plaintext`: the values for the sinks of events and the notification channels alone, SPEC §42.9; `api_address`: an address of the API the core could not open at its start; `api_closed`: the API is not open on TCP, SPEC §33.6), the group or the
+  (`group`, `transition`, `edit`, `app`, `app_name`, `app_listen`, `invalid`, `locked`: the store is locked, and nothing the admin panel holds applies until it opens, SPEC §33.6; `plaintext`: the values for the sinks of events and the notification channels alone, SPEC §42.9; `api_address`: an address of the API the core could not open at its start; `api_closed`: the API is not open on TCP, SPEC §33.6), the group or the
   application, `key` — the setting of the configuration file that lets it apply (with
   `read_only`, the setting to remove) — and `value`, what to add to the list `key` names.
   `POST console/notice/close {"fingerprint"}` closes the notice for this set only (`204`); a set
   that changed meanwhile answers `400 bad_request`, and a new value that does not apply opens the
   notice again. The values themselves are kept: they apply again once the permission is set.
 - `GET apps` and `GET apps/{profile}` give each application `origin` (`file` or `console`) and
-  `editable`; an application of the console that does not apply has `not_applied`. The page has
+  `editable`; an application of the admin panel that does not apply has `not_applied`. The page has
   `console`: for an application of the file the values of the file (`file`), those set here
-  (`stored`), `group_fixed` and `secret_in_file`; for an application of the console the
+  (`stored`), `group_fixed` and `secret_in_file`; for an application of the admin panel the
   application itself (`app`) and the addresses it may take (`listen`).
-- `POST apps` creates an application of the console while `console_apps = true`: `name` (Latin
+- `POST apps` creates an application of the admin panel while `console_apps = true`: `name` (Latin
   lowercase letters, digits and hyphens, at most 32, not a name of the file), `title`, `listen`
   (one free address of `console_listen`; no other port is accepted), `base`, `group`, `filter`,
   `attrs` (1 to 64 attributes, never `*`), `second_factor` (with passwords of the directory the
@@ -591,11 +591,11 @@ administrator has not closed it, `notice`.
   answer `201` has the technical password: 36 characters, given once; only its argon2id hash is
   kept, in the store. `GET console/app-form` gives the free addresses and whether a 2FA code may
   be asked for.
-- `PUT apps/{profile}` changes an application of the console (the name and the password stay),
+- `PUT apps/{profile}` changes an application of the admin panel (the name and the password stay),
   `POST apps/{profile}/password` reissues its password (the old one stops at once) and
   `DELETE apps/{profile}` deletes it with its password (`204`). A password set in the
   configuration file is never reissued: `400`. `GET apps/{profile}/toml` gives the application of
-  the console as a table of the configuration file (`name`, `toml`), without a password.
+  the admin panel as a table of the configuration file (`name`, `toml`), without a password.
 - `repeated_codes` of `GET apps/{profile}` (`refusals`, `people`, `last`) counts the sign-ins refused
   for a used 2FA code within 10 minutes after a successful one of the same person from the same
   address, as far back as the event buffer reaches; absent when there are none.
@@ -607,16 +607,16 @@ administrator has not closed it, `notice`.
   apps/{profile}`) it also sets `password` (`main`, `per_profile`, `main_or_per_profile`),
   `app_password` (`generated`, `own`) and `app_password_max_age_s` (0 for no limit, SPEC §31.9);
   for any other application these values are `400` with `field` `password`.
-- These calls never change the permissions of the console, `[store]`, `[[upstream]]`, TLS, paths
+- These calls never change the permissions of the admin panel, `[store]`, `[[upstream]]`, TLS, paths
   of files or ports outside `console_listen`. Other keys of the configuration are changed through
-  the draft of the console with the permission of the server («Draft of the console» below); the
+  the draft of the admin panel with the permission of the server («Draft of the admin panel» below); the
   keys of the start never are (SPEC §33.9).
 - Every change emits `admin_action` (`app_create`, `app_update`, `app_delete`, `app_password`,
   `app_edit`, `notice_close`); the configuration is applied again at once.
 
 ### Permission of the server
 
-SPEC §33.3, §33.4. Every call of the panel has a level, written in the code (`webapi.Routes`) and
+SPEC §33.3, §33.4. Every call of the admin panel has a level, written in the code (`webapi.Routes`) and
 in the column «Level» of `docs/parity.md`: 1 — a session (views and the daily actions of the roles);
 2 — a fresh 2FA code (`step_up_after`) or the confirmation of a mass action; 3 — the permission of
 the server for the session, role `admin`. A call of level 3 without it is `403 permit_required`.
@@ -638,7 +638,7 @@ the server for the session, role `admin`. A call of level 3 without it is `403 p
   and a restart of the core. A new request while the permission is in force replaces it once
   approved.
 - Without `[store]` (`store` false) the permission opens the views and the actions that keep
-  nothing; the console says why.
+  nothing; the admin panel says why.
 - `GET config` (level 3) gives every key of the configuration, set or not (SPEC §33.10), with
   `pattern` (the key as docs/config.md names it, `profile.<name>.cache.ttl`; the key of its hint),
   `value` (JSON text) and `origin` (`file`, `environment`, `console`; absent for a default), and
@@ -667,7 +667,7 @@ the server for the session, role `admin`. A call of level 3 without it is `403 p
 
 ### Service, recording and diagnostics
 
-SPEC §33.3, §33.8. The console does what `aldapctl reload`, `store backup-now`, `record`, `replay`
+SPEC §33.3, §33.8. The admin panel does what `aldapctl reload`, `store backup-now`, `record`, `replay`
 and `bundle` do; every call is `admin_action` (docs/events.md).
 
 - `POST reload` reads the configuration file again → `204`. A file with errors changes nothing:
@@ -677,7 +677,7 @@ and `bundle` do; every call is `admin_action` (docs/events.md).
   never a path), `taken` and `bytes`. `409 no_backup_dir` without `[store.backup] dir`; `409
   backup_recent` within a minute of the newest copy; `503 backup_failed` when the
   copy failed, with no path (the event `store_backup_failed` names the reason).
-- `DELETE admins/{account}/link` cancels the console link of an administrator that is not used
+- `DELETE admins/{account}/link` cancels the admin panel link of an administrator that is not used
   yet → `204`; `404` without one.
 - `POST store/unlock` asks for the second key half of the store once more → `200` with the state
   of the store (`GET /v1/store` of docs/api.md): a half that does not come leaves it `locked`, and
@@ -708,7 +708,7 @@ and `bundle` do; every call is `admin_action` (docs/events.md).
   that denotes several accounts logs each of them; a name of no account is logged under its keyed
   hash, except in `by`.
 
-### Draft of the console
+### Draft of the admin panel
 
 SPEC §33.6, §33.9. Everything an administrator of the role `admin` types for the configuration is
 kept by the core as the draft of that account, in the store (bucket `console_config`). One account
@@ -716,18 +716,18 @@ has one draft of at most 256 keys; the emergency administrator has one too. The 
 depend on the permission or the session: it survives the end of the permission, the sign-out, a
 restart of the core and a rejected request.
 
-- `GET guides` names the explanations of the console the administrator closed, `POST
+- `GET guides` names the explanations of the admin panel the administrator closed, `POST
   guides/{name}/seen` closes one for this administrator only (SPEC §33.10; `approve_mode`). Role
-  `admin`. The mark is kept beside the drafts and goes with the role in the console.
+  `admin`. The mark is kept beside the drafts and goes with the role in the admin panel.
 - `GET config/key?key=<key>` (level 3) gives one key: `type`, `value` (JSON text; absent for a
   secret), `origin`, `secret`, `critical` and `restart`. A key of the start (`[store]`,
   `server.mode`, the IPC socket, `server.include`, the listener and TLS of the web, the link to
   the web containers, the emergency administrator, `console_read_only`, `permit_max`,
-  `session_proof`) and a group of `console_edit` are `400`: the console never sets the first and
-  sets the second on «Settings». `GET config` names in `edit` the key the console changes: the key
+  `session_proof`) and a group of `console_edit` are `400`: the admin panel never sets the first and
+  sets the second on «Settings». `GET config` names in `edit` the key the admin panel changes: the key
   itself, or the whole array of tables it belongs to.
 - `PUT draft {"key", "value"}` puts a key into the draft; `value` is JSON text of at most 64 KiB
-  of the type of the key. `{"key", "remove": true}` returns a value of the console to the value of
+  of the type of the key. `{"key", "remove": true}` returns a value of the admin panel to the value of
   the file; `{"key", "drop": true}` takes the key out of the draft. Saving needs neither the permission
   of the server nor a fresh code (level 1), so «Save» after the permission ended keeps what was
   typed. A key of the start, a key unknown to the file or a table the file does not have is `400`
@@ -760,25 +760,25 @@ restart of the core and a rejected request.
   it the answer is `403 action_unsigned`. No permission of the server is needed. The core keeps
   the exact difference the draft makes (every key with the value in force and the value after);
   `aldapctl request show` shows it and `request approve` applies exactly it, once, with no other
-  check of the console. Saving, deleting or applying the draft, a new request of the session and
+  check of the admin panel. Saving, deleting or applying the draft, a new request of the session and
   a draft that no longer gives the same difference make the request `invalid`. Refusals: no draft
   (`404`), `409 draft_changed`, `draft_diverged`, `draft_invalid`, `no_store`, `403 not_allowed`
   with `console_read_only = true`, and the limits of the requests (`429 too_many_requests`). The
   answer and `request` of `GET draft` give `state` (`pending`, `approved`, `rejected`,
   `invalid`), `code` and `expires`; an answer stays visible for 10 minutes.
 - `DELETE draft` removes the own draft (level 2: a fresh 2FA code). `POST config/reset {"key"}`
-  (level 3, fresh 2FA code) is «Return to the value of the file»: it removes the value of the console
+  (level 3, fresh 2FA code) is «Return to the value of the file»: it removes the value of the admin panel
   and applies the configuration again. For a critical key it is `409 change_required`: a draft with
   `remove` carries the return, and the server confirms it.
-- Values of the console apply over the file in the order: the file, the values of the console,
+- Values of the admin panel apply over the file in the order: the file, the values of the admin panel,
   the values of «Settings» and of the applications. With `console_read_only = true` none of them
-  applies and none is removed. A value of the console over a named table that the file no longer
+  applies and none is removed. A value of the admin panel over a named table that the file no longer
   has does not apply.
 - Applying and returning a value emit `config_changed` with the names of the keys
   (docs/events.md) and write the values before and after into the log of values
   (`GET config/changes`); deleting and reviewing the draft emit `admin_action` `draft_delete` and
   `draft_review`. The server administrator sees
-  and removes the drafts of every account and the values of the console with `aldapctl draft` and
+  and removes the drafts of every account and the values of the admin panel with `aldapctl draft` and
   `aldapctl console` (docs/aldapctl.md).
 - Without `[store]` every call of the draft answers `409 no_store`; the permission still opens
   the view of the configuration.
@@ -787,7 +787,7 @@ restart of the core and a rejected request.
 
 SPEC §27.1, §27.2; docs/api.md «Privacy». The calls exist in `server.mode = "vault"`,
 `"standalone"`, and `"proxy"` with a profile that checks a 2FA code before the password of the
-directory (SPEC §27.1; `404 not_found` otherwise); `GET session` of the panel has
+directory (SPEC §27.1; `404 not_found` otherwise); `GET session` of the admin panel has
 `"privacy": true` there.
 
 - `GET privacy/notice` answers the state of the notice as `GET /v1/privacy/notice` of the core.
@@ -876,7 +876,7 @@ with any `[store]`, `proxy` included, where it holds the views of the card only.
 
 ### Own directory
 
-In `server.mode = "standalone"` the panel manages the own directory (`SPEC.md` §25.8). In `proxy`
+In `server.mode = "standalone"` the admin panel manages the own directory (`SPEC.md` §25.8). In `proxy`
 and `vault` these calls do not exist: every one answers `404 not_found`, whatever the session.
 `{id}` is an entryUUID.
 
@@ -944,7 +944,7 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
 - The passwords of moved users (`SPEC.md` §26.3): `GET dir/import` counts the users moved from
   another directory (`passwords`: `moved`, `own`, `without`, `must_change`); `source` has
   `capture_until`, the end of keeping passwords at sign-in in force, and `capture_stored` when it
-  was set in the panel. `PUT dir/import/capture` keeps `until` in the store, in place of
+  was set in the admin panel. `PUT dir/import/capture` keeps `until` in the store, in place of
   `capture_until` of `[migration]`; a past one ends the keeping at once. `DELETE dir/import/capture`
   returns to `capture_until`. An end later than the one in force is `409 change_required` (SPEC
   §42.8): the draft carries it as `migration.capture_until`, and once confirmed it replaces the end
@@ -955,7 +955,7 @@ and `vault` these calls do not exist: every one answers `404 not_found`, whateve
   user without a password while the keeping runs, `capture_until`. `GET settings` adds `nt_hash`:
   whether `[vault.nt_hash]` is on, its group and the number of accounts with an NT hash.
 - Below the role `admin`, a change of the groups of `[web.admin]`, of the groups nested in them or of
-  an entry with a role in the console, and a change of the date of birth, is `403 role_protected`
+  an entry with a role in the admin panel, and a change of the date of birth, is `403 role_protected`
   with the event `admin_denied` (SPEC §21.1, §25.3).
 - A refused value is named in `field` (`uid`, `mail`, `ou`, `parent`, `member` and others).
   `409 in_use` refuses to rename, move or delete a unit that is, or holds, the search base of a
@@ -1009,15 +1009,15 @@ name of the sign-in form is the account name, `DOMAIN\name` or the UPN.
 | `POST login/code` | step `totp` | second step: the 2FA code |
 | `POST login/totp/start`, `POST login/totp/confirm` | step `connect_app` | a new 2FA secret, once, and its first code: `204`, and every session of the account on the page ends (SPEC §35.4); only from the address of the sign-in (`409 address_changed`) |
 | `GET session`, `POST logout` | any step | the session of the caller |
-| `POST link/check` | none | checks the name and the code of a link, without using it up; `code`: the account has a role in the panel and an app connected with a link, so `link/password` asks for its code |
+| `POST link/check` | none | checks the name and the code of a link, without using it up; `code`: the account has a role in the admin panel and an app connected with a link, so `link/password` asks for its code |
 | `POST link/password` | none | sets the Insigno password with a link (and a `code` when `link/check` answered `code`; `403 invalid_code` for a wrong one) |
 | `POST totp-link/check` | none | checks the name and the code of a link for connecting 2FA (SPEC §35.4), without using it up; `notice` as in `link/check` |
 | `POST totp-link/start` | none | the password of the directory, one bind: answers with the account, the 2FA secret and its `otpauth` URI, once |
 | `POST totp-link/confirm` | none | the first code of that secret connects 2FA and uses the link up: `204` |
 | `POST password/set` | step `set_password` | the first Insigno password in the transition period (with `current`, the password of the directory), or the new password of an account whose password must be changed; only from the address of the sign-in (`409 address_changed`) |
-| `GET account` | signed in | access state, password, 2FA and its origin (`totp_origin`), `console` (a role in the panel), `merged` (show once that the app of the panel became the one app); while a limit of the age is set, `password_expires` and `password_age` (`ok`, `expiring`, `expired`) of the Insigno password and `password_expires` and `age` of each password of an application (SPEC §31.9); with `personal_data` of the session also `privacy`: the requests of the person, whether an answer waits to be opened, the changes of the data in the last `change_days` days (day and kind) |
+| `GET account` | signed in | access state, password, 2FA and its origin (`totp_origin`), `console` (a role in the admin panel), `merged` (show once that the app of the admin panel became the one app); while a limit of the age is set, `password_expires` and `password_age` (`ok`, `expiring`, `expired`) of the Insigno password and `password_expires` and `age` of each password of an application (SPEC §31.9); with `personal_data` of the session also `privacy`: the requests of the person, whether an answer waits to be opened, the changes of the data in the last `change_days` days (day and kind) |
 | `POST password/change` | signed in | current password, 2FA code when connected, new password |
-| `POST totp/start`, `POST totp/confirm` | signed in | connects 2FA; `403` for an account with a role in the panel, whose app is connected with a console link only |
+| `POST totp/start`, `POST totp/confirm` | signed in | connects 2FA; `403` for an account with a role in the admin panel, whose app is connected with an admin panel link only |
 | `POST totp/merged` | signed in | closes the notice of `merged` |
 | `POST keys`, `POST keys/remove` | signed in | adds or removes an own SSH key (`standalone`) |
 | `POST session/challenge` | signed in | a one-time `challenge` for the actions the browser signs, the thumbprint `key` of its key and `expires`; `409 no_session_key`, `409 address_changed` («Session of the user page») |
@@ -1048,7 +1048,7 @@ SPEC §36.6. The core does all of it; the web container passes the cookie and th
   session_required` and `web_session_ended` with `old_cookie`. New identifiers that were given out and
   not used yet are at most four; when a page asked for more of them at once, the answer has no
   `new_session` and the old identifier stays good.
-- `login` takes `key`, the public half of a key of the browser in the form of the panel («Key of the
+- `login` takes `key`, the public half of a key of the browser in the form of the admin panel («Key of the
   browser»); it is optional. A malformed one is `400 no_session_key` and is not counted as a failure.
   The core keeps it with the address of the sign-in (IPv6: its `/64` network); `login/code` keeps both.
 - `POST session/challenge` (body `{}`) gives a one-time challenge for a page with such an action:
@@ -1066,8 +1066,8 @@ SPEC §36.6. The core does all of it; the web container passes the cookie and th
 SPEC §39.2, for both apps; only the mode `learn` exists yet.
 
 - `GET info` has `browser_days`, the days a browser without sign-ins is kept, while browsers of this
-  app are recorded: the mode is `learn`, the section of personal data works and, in the panel, accounts
-  of the directory sign in. The sign-in page keeps the key of the browser and, in the panel, tells
+  app are recorded: the mode is `learn`, the section of personal data works and, in the admin panel, accounts
+  of the directory sign in. The sign-in page keeps the key of the browser and, in the admin panel, tells
   about it. Absent, it creates a key for each sign-in.
 - `trusted` of a session (`login`, `login/code`, `session`, `notice`) says that its key is the key of a
   recorded browser: `key`, the thumbprint by which the page finds it, and `until`. The page keeps the
@@ -1108,7 +1108,7 @@ SPEC §36.1–§36.3, for the applications with `second_factor = "approve"` or `
   `portal`; `systems` are the trusted systems where the person can answer. `POST approvals/answer` is
   `409 approval_gone` and `POST approvals/window` with `open: true` is `404 not_found` for it.
 - No call extends the session, so a page left open and asking for the list does not keep it.
-- The panel has `GET approvals` (role `viewer`) and `POST approvals/{id}/cancel` (role `operator`,
+- The admin panel has `GET approvals` (role `viewer`) and `POST approvals/{id}/cancel` (role `operator`,
   `admin_action` with `approval_cancel`). It has no call that approves.
 
 ### Connected systems
@@ -1138,10 +1138,10 @@ Sign-in:
   signed in, with `directory_password`: only `session`, `logout`, `account`, `notice` and
   `totp/merged` exist for it, and with `personal_data` (in `proxy`) also `requests`; any other call
   is `404 not_found`. It ends when 2FA is reset or connected again, or an Insigno
-  password is set. In `vault` an account with a role in the panel does not sign in this way
+  password is set. In `vault` an account with a role in the admin panel does not sign in this way
   (`web_login_fail` with reason `console_role`).
 - With `[web.portal] password = "directory"` (SPEC §35.7, `vault`) every account without an Insigno
-  password and without a role in the panel signs in this way, whatever its profiles. The session has
+  password and without a role in the admin panel signs in this way, whatever its profiles. The session has
   `whole_page` and `personal_data`: every call exists for it but `totp/start` and `totp/confirm`
   (`404`). No transition period leads to the step `set_password`: `GET account` has
   `create_password` when an application of the account takes Insigno passwords, and `password/change`
@@ -1153,13 +1153,13 @@ Sign-in:
 - A code typed with an Insigno password is checked in the same call: a wrong one is the same
   `401 invalid_credentials`, a right one needs no `login/code`.
 - `connect_app`: while the window of `[web.portal] self_enroll_until` is open, such an account
-  without 2FA and without a role in the panel signs in from the networks of `self_enroll_cidrs` with
+  without 2FA and without a role in the admin panel signs in from the networks of `self_enroll_cidrs` with
   the password of the directory and no code. Its session opens only `login/totp/start` and
   `login/totp/confirm`. Both check the window, the address and the account again and end the session
   with `401 session_required` when it is closed. Events `totp_enrolled` (`origin` `window`) and
   `totp_self_enrolled`. Outside the window the password is not sent to the directory.
-- An account with a role in the panel signs in only with a code of the app connected with a
-  console link. Without one, a right password is answered `403 totp_required` with no session
+- An account with a role in the admin panel signs in only with a code of the app connected with an
+  admin panel link. Without one, a right password is answered `403 totp_required` with no session
   (`web_login_fail` with reason `totp_required`, not counted as a failure); a wrong password is
   the usual `401`. In the transition period such an account gives the code before it sets its Insigno
   password.
@@ -1181,7 +1181,7 @@ Sign-in:
 - A wrong code counts like a wrong password; once the account is locked its sessions of the page
   end.
 
-A link for connecting 2FA (`POST users/{account}/totp-link` of the panel, `aldapctl user totp-link`):
+A link for connecting 2FA (`POST users/{account}/totp-link` of the admin panel, `aldapctl user totp-link`):
 
 - `totp-link/check`, then `totp-link/start`, then `totp-link/confirm`; each carries the name and the
   code of the link. Every wrong pair is the same `403 invalid_link`, counts as a failed sign-in and
@@ -1196,7 +1196,7 @@ A link for connecting 2FA (`POST users/{account}/totp-link` of the panel, `aldap
 
 First Insigno password:
 
-- With a link an administrator created (`POST users/{account}/link` of the panel, `aldapctl user
+- With a link an administrator created (`POST users/{account}/link` of the admin panel, `aldapctl user
   link`): `link/check`, then `link/password`. Every wrong pair of name and code is the same
   `403 invalid_link`, counts as a failed sign-in and against the link. With `[web.portal]
   base_url` in the configuration the answer that creates a password link has `url` as well: that
@@ -1284,7 +1284,7 @@ Passwords of applications (SPEC §31.4):
 - Each is confirmed as `password/change`. A profile that is not one of the applications of the
   person is `404`, a profile of the other `app_password` is `400`; a revocation without a
   password is `404` and uses no code up.
-- The card of an account (`GET users/{account}` of the panel) has `app_passwords`: application,
+- The card of an account (`GET users/{account}` of the admin panel) has `app_passwords`: application,
   how it was set, when it was set and last used, and `unused` for a profile that no longer takes
   it. `DELETE users/{account}/app-passwords/{profile}` revokes one, `DELETE
   users/{account}/app-passwords` every one (`{"revoked": N}`); the event `app_password_revoked`
@@ -1293,7 +1293,7 @@ Passwords of applications (SPEC §31.4):
 End of sessions:
 
 - After the Insigno password is set or changed every web session of the account ends, in the page and
-  in the panel: the person signs in again. A sign-in with the previous password that was being
+  in the admin panel: the person signs in again. A sign-in with the previous password that was being
   checked at that moment opens no session.
 - The access of the account is checked on every call: once it is disabled or expired in the
   directory copy, leaves the copy or is blocked here, its sessions end and no link or password
@@ -1322,14 +1322,14 @@ End of sessions:
 - A check in progress counts against the limits until its outcome is known: requests sent at
   once get at most as many checks as the remaining failures allow, the rest are refused like
   a locked sign-in. A request from a locked address is refused before the name is looked up.
-- The calls of a console link are counted the same way, and so are the calls
+- The calls of an admin panel link are counted the same way, and so are the calls
   of the user page that check a password, a 2FA code or the code of a link. The page and the
-  panel count apart: a lock in one does not lock the other.
+  admin panel count apart: a lock in one does not lock the other.
 - A wrong password on the user page also counts in the core against the counters of the account
   in all applications (`account_total`) and, for a password checked in the directory, in the
   directory (`account_directory`, docs/security.md); while either locks the account, the page
   refuses the sign-in like a locked one. A wrong 2FA code of an account that signs in with the
-  password of the directory counts in all applications too. The console counts the passwords it
+  password of the directory counts in all applications too. The admin panel counts the passwords it
   checks in the directory the same way; its own passwords do not count there.
 - An address is closed by `ratelimit.ip.web_max_failures` different accounts with a wrong
   password within `ratelimit.ip.window` (SPEC §42.6); repeated failures of one account do not
@@ -1338,7 +1338,7 @@ End of sessions:
   counter is named by a keyed MAC of the app, the target and the name or address; the name and
   the address are only in its encrypted value. Without `[store]`, or while the store is locked,
   they are kept in memory.
-- The counters of the panel and of the page share one table of 100 000 entries. A full table
+- The counters of the admin panel and of the page share one table of 100 000 entries. A full table
   never stops counting: it first drops the counters that can no longer lock, then about one
   percent of the rest — counts before locks, fewer failures and older first, locks that end
   first — and counts the new address or name.

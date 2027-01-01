@@ -204,7 +204,7 @@ func TestPrivacy_RoutesOnlyWithTheSection(t *testing.T) {
 	}
 	var s SessionInfo
 	if r := e.as(admin, "GET", "session", nil); json.Unmarshal(r.body, &s) != nil || s.Privacy {
-		t.Errorf("the panel announces the section: %s", r.body)
+		t.Errorf("the admin panel announces the section: %s", r.body)
 	}
 }
 

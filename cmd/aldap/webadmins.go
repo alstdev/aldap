@@ -682,7 +682,7 @@ func (c *controller) ConsolePasswordChange(ctx context.Context, key, current, co
 		return err
 	}
 	if v.pw == nil {
-		return fmt.Errorf("%w: server.mode = proxy signs in to the console with the password of the directory", api.ErrBadRequest)
+		return fmt.Errorf("%w: server.mode = proxy signs in to the admin panel with the password of the directory", api.ErrBadRequest)
 	}
 	a, err := d.adminAccount(v, key)
 	if err != nil {

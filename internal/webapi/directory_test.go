@@ -289,7 +289,7 @@ func TestConsoleLink(t *testing.T) {
 		t.Fatalf("check: %d %s", r.status, r.body)
 	}
 	if r := e.linkCall("password", LinkRequest{Username: "bob", Link: bobLink, Password: "console-password-0123"}); r.status != http.StatusConflict || r.code() != "link_step" {
-		t.Fatalf("password step without a console password: %d %s", r.status, r.body)
+		t.Fatalf("password step without an admin panel password: %d %s", r.status, r.body)
 	}
 	if r := confirm("bob", bobLink, "000000"); r.status != http.StatusConflict || r.code() != "link_step" {
 		t.Fatalf("confirmation without the first step: %d %s", r.status, r.body)
@@ -386,12 +386,12 @@ func TestConsoleLink_Password(t *testing.T) {
 	}
 	e.clk.add(totp.Period)
 	if r := e.dirLogin("bob", bobPass, e.codeOf(secret)); r.status != http.StatusUnauthorized {
-		t.Fatalf("the old password opened the console: %d", r.status)
+		t.Fatalf("the old password opened the admin panel: %d", r.status)
 	}
 	e.clk.add(totp.Period)
 	r = e.dirLogin("bob", newPass, e.codeOf(secret))
 	if r.status != http.StatusOK {
-		t.Fatalf("sign-in with the console password: %d %s", r.status, r.body)
+		t.Fatalf("sign-in with the admin panel password: %d %s", r.status, r.body)
 	}
 	var l Login
 	if err := json.Unmarshal(r.body, &l); err != nil {
@@ -415,7 +415,7 @@ func TestConsoleLink_Password(t *testing.T) {
 		t.Fatalf("password with the code: %d %s", r.status, r.body)
 	}
 	if r := e.as(l, "GET", "session", nil); r.status != http.StatusUnauthorized {
-		t.Fatalf("the session survived the new console password: %d", r.status)
+		t.Fatalf("the session survived the new admin panel password: %d", r.status)
 	}
 }
 
