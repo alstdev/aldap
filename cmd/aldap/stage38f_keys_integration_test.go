@@ -304,6 +304,7 @@ func TestStage38f_PasswordOfNamesakes(t *testing.T) {
 	r.namesakes(t)
 	r.syncProfile(t, "app")
 	r.syncProfile(t, "plain")
+	r.settled(t)
 	r.setOwnPassword(t, "other.one", bobOwn)
 	if err := r.userBind(t, "other.one", bobOwn); err != nil {
 		t.Errorf("other.one in the own application: %v", err)

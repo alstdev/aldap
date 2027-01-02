@@ -145,6 +145,7 @@ func TestSharedKey_DirectoryRenamed(t *testing.T) {
 				}
 				d.number(t, "T-9000")
 			}
+			d.settled(t)
 			if err := d.userBind(t, "bob.brown", bobsOwn); err != nil {
 				t.Errorf("bob.brown of the renamed directory: %v", err)
 			}

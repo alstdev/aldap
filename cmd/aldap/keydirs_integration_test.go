@@ -125,6 +125,7 @@ func TestSharedKey_RenamedAndOtherRemoved(t *testing.T) {
 	})
 	waitFor(t, func() bool { return copySynced(d.controller(), "app") })
 	d.syncProfile(t, "app")
+	d.settled(t)
 	if err := d.userBind(t, "bob.brown", bobsOwn); err != nil {
 		t.Errorf("bob.brown of the renamed directory: %v", err)
 	}

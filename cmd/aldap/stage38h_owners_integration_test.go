@@ -187,10 +187,14 @@ func TestSharedKey_BlockFollows(t *testing.T) {
 	d.setDirAttr(t, bobDN, "employeeNumber", "E-9000")
 	d.syncProfile(t, "app")
 	d.aside(t)
-	bob, petro := d.copied(t, "app", "bob.brown"), d.copied(t, "plain", "petro.new")
-	if !v.blocks.BlockedAccount(&bob) || v.blocks.BlockedAccount(&petro) || petro.Shared {
-		t.Errorf("blocked: bob.brown %v, petro.new %v (%+v)", v.blocks.BlockedAccount(&bob), v.blocks.BlockedAccount(&petro), petro)
+	bob, petro := d.copied(t, "app", "bob.brown"), dirstate.Account{}
+	if !v.blocks.BlockedAccount(&bob) {
+		t.Errorf("bob.brown is not blocked: %+v", bob)
 	}
+	eventually(t, "petro.new has the key alone and is not blocked", func() bool {
+		petro = d.copied(t, "plain", "petro.new")
+		return !petro.Shared && !v.blocks.BlockedAccount(&petro)
+	})
 	eventually(t, "the block has the present key", func() bool {
 		b, ok := v.blocks.Find(dirstate.IDKey("E-9000"))
 		return ok && b.Account == "bob.brown"

@@ -84,6 +84,20 @@ func TestSharedKey_OthersNotNoted(t *testing.T) {
 	}
 }
 
+// settled waits for the records to lie under the present keys: they are moved
+// in the background after a sync.
+func (r *running) settled(t *testing.T) {
+	t.Helper()
+	waitFor(t, func() bool {
+		for name := range r.d.cfg.Upstreams {
+			if r.d.state.vault.keys.moving(name) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
 // keeps checks that bob.brown of the first directory has the own password,
 // and that nothing was told about the records.
 func (r *running) keeps(t *testing.T) {
@@ -91,6 +105,7 @@ func (r *running) keeps(t *testing.T) {
 	waitFor(t, func() bool { return copySynced(r.controller(), "app") })
 	r.syncCopy(t)
 	r.syncCopy(t)
+	r.settled(t)
 	if err := r.userBind(t, "bob.brown", bobsOwn); err != nil {
 		t.Errorf("bob.brown lost the own password: %v", err)
 	}
@@ -274,9 +289,10 @@ func TestSharedKey_NewServerAfterLocked(t *testing.T) {
 	r = restart(t, r)
 	waitFor(t, func() bool { return !r.d.state.vault.Locked() })
 	r.keeps(t)
-	if marks, err := r.d.state.vault.st.Marks(dirsMark); err != nil || len(marks) != 0 {
-		t.Errorf("marks after the list was written: %v, %v", marks, err)
-	}
+	waitFor(t, func() bool {
+		marks, err := r.d.state.vault.st.Marks(dirsMark)
+		return err == nil && len(marks) == 0
+	})
 }
 
 // TestSharedKey_FormerVersionBetween (N127): a former version ran after this
