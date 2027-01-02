@@ -124,21 +124,13 @@ type Options struct {
 	// Inactive is the lock for inactivity (SPEC §34); nil outside vault
 	// and standalone.
 	Inactive Inactivity
-	// Keys returns how the records of the accounts of a kind = "generic"
-	// upstream are keyed (SPEC §16.1), in every server.mode; nil without
-	// [store] or with an Active Directory: by objectGUID or DN.
-	Keys func() dirstate.KeyScheme
-	// Waits reports that records of the accounts of the upstream are not
-	// where Keys looks for them yet: then nobody can be told from an account
-	// without records, and every bind that needs them answers unavailable.
-	// Nil: while Keys is Moving.
-	Waits func() bool
-	// Settle completes the keys that Keys read from an entry with what the
-	// store knows of the directory (dirstate.Account.LastKey); Noted lists
-	// the record keys noted for the entry of an account, under which a lock
-	// for inactivity may be while the entry has another DN now. Nil: nothing.
-	Settle func(a *dirstate.Account)
-	Noted  func(a *dirstate.Account) []string
+	// Elsewhere lists the DNs under which the copies of other profiles of the
+	// same directory have a record key; nil: there are none.
+	Elsewhere func(key string) []string
+	// Repeated reports an account read from the directory whose record key a
+	// person of another directory has too (SPEC §50.2, rule 6); nil: nobody
+	// shares one.
+	Repeated func(a *dirstate.Account) bool
 }
 
 // Inactivity is the lock for inactivity (*inactivity.Tracker): Refusal is
@@ -150,10 +142,6 @@ type Inactivity interface {
 	// limit is in force or somebody is locked.
 	Active(profile string) bool
 	Refusal(key, profile string) string
-	// LeftRefusal is Refusal for a key of an earlier key scheme, Unread
-	// tells that a lock may be of any account (SPEC §16.1).
-	LeftRefusal(key, profile string) string
-	Unread(profile string) bool
 	Bound(key, profile string) error
 }
 
@@ -194,13 +182,9 @@ type AccessOptions struct {
 
 // Blocks reports ALDAP blocks (internal/dirstate).
 type Blocks interface {
-	// BlockedAccount matches the account by the keys its entry tells
-	// (entryAccount).
+	// BlockedAccount matches the account of an entry (entryAccount).
 	BlockedAccount(a *dirstate.Account) bool
 	Any() bool
-	// Unread reports a block known by its key alone that may be of any
-	// account (SPEC §16.1).
-	Unread() bool
 }
 
 // StoreState reports whether the store is locked (second key half not
@@ -996,7 +980,7 @@ func (d *Directory) renderUsers(sc *searchCtx, merged []upstream.Entry, traps in
 // fetchUsers runs the upstream searches of the profile sources (sc.reqs)
 // in parallel and merges them with de-duplication.
 func (d *Directory) fetchUsers(ctx context.Context, sc *searchCtx) ([]upstream.Entry, listener.Result) {
-	attrs := d.withKeyAttrs(d.upstreamAttrs(sc))
+	attrs := withAttrs(d.upstreamAttrs(sc), d.keyAttrs())
 	limit := d.candidateLimit(sc)
 	fetch := 0
 	if limit > 0 {
@@ -1048,7 +1032,7 @@ func (d *Directory) fetchUsers(ctx context.Context, sc *searchCtx) ([]upstream.E
 		if err != nil {
 			return nil, d.upstreamError(sc, err)
 		}
-		for _, e := range es {
+		for _, e := range d.identified(es) {
 			key := d.dedupeKey(e)
 			if seen[key] {
 				continue

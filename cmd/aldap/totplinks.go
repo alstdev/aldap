@@ -165,9 +165,6 @@ func (c *controller) totpLinkAccount(name string) (*vaultState, *portalUser, *va
 		return nil, nil, nil, err
 	}
 	d := c.daemon()
-	if d.portalMoving(v) {
-		return nil, nil, nil, errKeysMoving
-	}
 	u := d.portalByName(name)
 	if u == nil || !d.portalAllowed(v, &u.acct) {
 		return v, nil, nil, nil

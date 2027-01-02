@@ -212,9 +212,6 @@ func (c *controller) InactivityRestoreAs(ctx context.Context, account, profile, 
 	} else if err := d.adminOnly(&ca.acct, role, "gives it back"); err != nil {
 		return err
 	}
-	if v.keys.moving(ca.upstream) {
-		return errKeysMoving
-	}
 	return d.restoreInactive(ctx, v, ca.acct.Key(), ca.acct.Name(), profile, by, source)
 }
 

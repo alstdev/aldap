@@ -79,8 +79,7 @@ type InactivityList struct {
 type InactiveEntry struct {
 	Account string `json:"account"`
 	// ID is the identifier of the account in the directory: objectGUID
-	// (ad), entryUUID (standalone) or the value of id_attribute; absent
-	// when the account has none.
+	// (ad) or entryUUID; absent when the account has none.
 	ID   string `json:"id,omitempty"`
 	Kind string `json:"kind"`
 	// Profile is the application of kind app.

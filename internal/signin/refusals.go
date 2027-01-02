@@ -75,14 +75,14 @@ var looked = map[string]map[string]bool{
 		"password_expired": true, "totp_invalid": true, "totp_neighbor": true, "totp_replayed": true, "approve_timeout": true, "approve_denied": true,
 		"approve_busy": true, "approve_paused": true, "approve_canceled": true, "approve_window_closed": true,
 
-		"anonymous": false, "upstream_error": false, "service_refused": false, "blocked_local": false, "store_locked": false, "store_error": false,
-		"keys_moving": false, "busy": false, "no_local_password": false, "no_app_password": false, "totp_not_enrolled": false, "approve_not_enrolled": false,
+		"anonymous": false, "upstream_error": false, "service_refused": false, "blocked_local": false, "no_id": false, "store_locked": false, "store_error": false,
+		"busy": false, "no_local_password": false, "no_app_password": false, "totp_not_enrolled": false, "approve_not_enrolled": false,
 	},
 	events.WebLoginFail: {
 		"invalid_credentials": true, "link_invalid": true, "totp_invalid": true, "totp_neighbor": true, "totp_replayed": true, "step_up_invalid": true,
 		"totp_required": true,
 
-		"blocked": false, "unavailable": false, "service_refused": false, "no_session_key": false, "no_access": false, "console_role": false,
+		"blocked": false, "unavailable": false, "service_refused": false, "no_session_key": false, "no_access": false, "no_id": false, "console_role": false,
 		"totp_not_enrolled": false, "no_local_password": false, "no_console_password": false,
 	},
 }

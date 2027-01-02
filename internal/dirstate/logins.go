@@ -160,7 +160,8 @@ func (l *Logins) Note(accts []Account) error {
 		if !changed {
 			continue
 		}
-		raw, err := json.Marshal(loginRecord{Names: names})
+		rec := loginRecord{Names: names}
+		raw, err := json.Marshal(rec)
 		if err != nil {
 			return fmt.Errorf("former logins: %w", err)
 		}

@@ -21,13 +21,12 @@ import (
 //
 // In server.mode = proxy the copy stays in memory: only the accounts that
 // appear in it and leave it are followed (SPEC §35.5), of a profile that
-// checks a 2FA code; another one only tells the keys of its accounts.
+// checks a 2FA code.
 type replicaDisk struct {
 	v       *vaultState
 	profile string
 	// memory: nothing is written to replica.db (server.mode = proxy).
-	// keysOnly: nor is anybody followed.
-	memory, keysOnly bool
+	memory bool
 	// upstream names the directory the copy is read from.
 	upstream string
 	fp       string
@@ -45,10 +44,6 @@ type replicaDisk struct {
 // disk was read waits for load; a copy that load held for review against
 // the copy from disk is not written.
 func (p *replicaDisk) save(s *cache.Snapshot) {
-	defer p.v.keys.kick() // a copy read with the scheme may complete a move
-	if p.keysOnly {
-		return
-	}
 	if p.memory {
 		p.follow(s.Data)
 		return
@@ -86,12 +81,8 @@ func (p *replicaDisk) write(s *cache.Snapshot) {
 }
 
 // follow records the accounts that appear in the copy and those that left
-// every copy (SPEC §27.6, §32.3). While the records move to new keys every
-// account would look new: the next sync tells the new ones.
+// every copy (SPEC §27.6, §32.3).
 func (p *replicaDisk) follow(data any) {
-	if p.v.keys.moving(p.upstream) {
-		return
-	}
 	accts := vdir.ReplicaAccounts(data)
 	p.v.collectCopy(accts)
 	p.v.noteLogins(accts)
@@ -137,39 +128,6 @@ func (p *replicaDisk) load() {
 	if pending != nil {
 		p.write(pending)
 	}
-}
-
-// recall takes from the copy on disk, whatever configuration it was made
-// for, the keys its accounts had, before a new copy replaces it: while the
-// records move, an entry may not tell its former key any more (SPEC §16.1).
-func (p *replicaDisk) recall() {
-	if p.memory || p.keysOnly || p.v.st.Locked() {
-		return
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	rec, err := dirstate.LastReplica(p.v.st, p.profile)
-	if errors.Is(err, dirstate.ErrNoCopy) {
-		return
-	}
-	var accts []dirstate.Account
-	var keys dirstate.KeyScheme
-	if err == nil {
-		accts, keys, err = vdir.LastAccounts(rec.Data)
-	}
-	if err != nil {
-		p.v.logger().Warn("directory copy on disk not read: locks for inactivity may stay under former keys", "profile", p.profile, "err", err)
-		return
-	}
-	p.v.keys.remember(p.upstream, keys, accts)
-}
-
-// wasRead reports whether load looked for the copy on disk; a copy that is
-// only in memory has none.
-func (p *replicaDisk) wasRead() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.read || p.memory || p.keysOnly
 }
 
 // readDisk decodes the copy on disk (nil: none for this configuration, or
@@ -223,7 +181,7 @@ func (v *vaultState) setDirectory(c config.Directory) {
 func (d *daemon) followedCopies() []*replicaDisk {
 	var disks []*replicaDisk
 	for _, sp := range d.profiles {
-		if sp.cache != nil && sp.cache.disk != nil && !sp.cache.disk.keysOnly {
+		if sp.cache != nil && sp.cache.disk != nil {
 			disks = append(disks, sp.cache.disk)
 		}
 	}
@@ -246,14 +204,8 @@ func (v *vaultState) loadReplicas() {
 	disks := append([]*replicaDisk(nil), v.replicas...)
 	v.repMu.Unlock()
 	for _, p := range disks {
-		if v.keys.scheme(p.upstream).Moving {
-			p.recall()
-		}
-	}
-	for _, p := range disks {
 		p.load()
 	}
-	v.keys.kick() // a move may wait for the copies on disk
 }
 
 // vaultMode reports server.mode = vault.
@@ -265,9 +217,9 @@ func (v *vaultState) vaultMode() bool {
 
 // replicaOptions completes the options of a new replica: in vault mode
 // the guard and the copy on disk, in proxy mode, for a profile that checks
-// a 2FA code, the accounts that leave the copy, for another one the keys of
-// its accounts (SPEC §16.1). It returns the keeper of the copy (nil for the
-// own directory and without [store]).
+// a 2FA code, the accounts that leave the copy. It returns the keeper of the
+// copy (nil for the own directory, without [store] and for a profile whose
+// accounts nobody follows).
 func (v *vaultState) replicaOptions(name, fp string, p *config.Profile, o *cache.ReplicaOptions) *replicaDisk {
 	if v == nil {
 		return nil
@@ -282,7 +234,7 @@ func (v *vaultState) replicaOptions(name, fp string, p *config.Profile, o *cache
 	case p.DirectoryCode():
 		k.memory = true
 	default:
-		k.keysOnly = true
+		return nil // nobody of it is followed
 	}
 	o.OnApply = k.save
 	return k

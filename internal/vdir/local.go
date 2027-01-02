@@ -164,19 +164,13 @@ func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindNa
 		b.reason = upstream.ReasonUpstreamError
 		return unavailable()
 	}
-	if d.keysWait() {
-		// The records move to new keys (SPEC §16.1): every account gets
-		// the same answer until they are under the keys of the copy.
-		b.reason = upstream.ReasonKeysMoving
-		return unavailable()
-	}
-	u := rd.find(strings.TrimSpace(b.name), bn, d.rules.Kind == "ad")
+	u := d.accountNamed(rd, &rd.people, b.name, bn)
 	if d.o.Closed {
 		d.nameClosed(b, u)
 		return d.localRefuse(ctx, b, password, b.reason)
 	}
 	if u == nil {
-		return d.localUnknown(ctx, b, password)
+		return d.localUnknown(ctx, b, rd, bn, password)
 	}
 	state, err := d.localState(b, u, password)
 	if err != nil {
@@ -193,7 +187,7 @@ func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindNa
 		}
 		return *refusal()
 	}
-	b.guid, b.target, b.resolved, b.acct = u.acct.GUID, u.up, true, u.acct
+	b.target, b.resolved, b.acct = u.up, true, u.acct
 	if state != "" {
 		// Counted and cached as a refusal of an unknown name, under the
 		// key of the state; the event keeps the reason (SPEC §18.1).
@@ -214,15 +208,23 @@ func (d *Directory) localBind(ctx context.Context, b *bindCtx, bn profile.BindNa
 	return d.localPassword(ctx, b, u, password)
 }
 
-// localUnknown refuses a name that is not in the copy of the directory.
-func (d *Directory) localUnknown(ctx context.Context, b *bindCtx, password []byte) listener.Result {
-	if r := d.lostReason("", strings.TrimSpace(b.name)); r != "" {
-		// Out of the copy with traces of activity: the event keeps the
-		// reason the directory told (SPEC §32.3).
-		b.guardReason = upstream.ReasonUnknownAccount
-		return d.localRefuse(ctx, b, password, r)
+// localUnknown refuses a name that nobody of the copy with a record key has.
+// The event tells why where the core knows it: an account without a key (SPEC
+// §50.2), or one out of the copy with traces of activity (SPEC §32.3).
+func (d *Directory) localUnknown(ctx context.Context, b *bindCtx, rd *replicaData, bn profile.BindName, password []byte) listener.Result {
+	reason := upstream.ReasonUnknownAccount
+	if u := d.accountNamed(rd, &rd.strays, b.name, bn); u != nil {
+		b.target, b.resolved, b.acct = u.up, true, u.acct
+		if reason = upstream.ReasonNoID; d.blocksActive() && d.o.Blocks.BlockedAccount(&u.acct) {
+			reason = upstream.ReasonBlockedLocal
+		}
+	} else if r := d.lostReason("", strings.TrimSpace(b.name)); r != "" {
+		reason = r
 	}
-	return d.localRefuse(ctx, b, password, upstream.ReasonUnknownAccount)
+	if reason != upstream.ReasonUnknownAccount {
+		b.guardReason = upstream.ReasonUnknownAccount
+	}
+	return d.localRefuse(ctx, b, password, reason)
 }
 
 // localLock is the state of an account that ALDAP locked: an ALDAP block
@@ -864,14 +866,14 @@ func (d *Directory) localError(b *bindCtx, err error) listener.Result {
 	return unavailable()
 }
 
-// find returns the one user of the copy a bind name denotes (SPEC §18.1),
-// nil for none or several: a virtual DN names the user with that DN;
-// DOMAIN\user and a bare name the account with that sAMAccountName (uid);
-// user@domain the account with that userPrincipalName (mail), else, in
+// accountNamed returns the one user of a copy a bind name denotes among those of
+// in (SPEC §18.1), nil for none or several: a virtual DN names the user with
+// that DN; DOMAIN\user and a bare name the account with that sAMAccountName
+// (uid); user@domain the account with that userPrincipalName (mail), else, in
 // Active Directory, the account whose sAMAccountName is user in the
 // domain the DC components of its DN spell (the implicit UPN; an explicit
 // userPrincipalName is preferred, MS-ADTS 5.1.1.1.1).
-func (rd *replicaData) find(name string, bn profile.BindName, ad bool) *replicaUser {
+func (d *Directory) accountNamed(rd *replicaData, in *names, name string, bn profile.BindName) *replicaUser {
 	one := func(idx []int) *replicaUser {
 		if len(idx) != 1 {
 			return nil
@@ -880,34 +882,36 @@ func (rd *replicaData) find(name string, bn profile.BindName, ad bool) *replicaU
 	}
 	switch bn.Form {
 	case profile.FormVirtualDN:
-		dn, err := ldapfilter.ParseDN(name)
+		dn, err := ldapfilter.ParseDN(strings.TrimSpace(name))
 		if err != nil {
 			return nil
 		}
-		if idx := rd.byDN[dn.Canonical()]; len(idx) > 0 || bn.Leaf.ID == "" {
+		if idx := in.byDN[dn.Canonical()]; len(idx) > 0 || bn.Leaf.ID == "" {
 			return one(idx)
 		}
 		// The name a person had while others had it too.
 		var match []int
-		for i := range rd.users {
-			if u := &rd.users[i]; strings.EqualFold(u.rdn, bn.Leaf.Name) && leafID(u.guid, u.up) == bn.Leaf.ID {
-				match = append(match, i)
+		for _, idx := range in.byDN {
+			for _, i := range idx {
+				if u := &rd.users[i]; strings.EqualFold(u.rdn, bn.Leaf.Name) && leafID(u.guid, u.up) == bn.Leaf.ID {
+					match = append(match, i)
+				}
 			}
 		}
 		return one(match)
 	case profile.FormDomain, profile.FormAccount:
-		return one(rd.byName[strings.ToLower(bn.Account)])
+		return one(in.byName[strings.ToLower(bn.Account)])
 	case profile.FormUPN:
 		upn := strings.ToLower(bn.Upstream)
-		if idx := rd.byAlias[upn]; len(idx) > 0 {
+		if idx := in.byAlias[upn]; len(idx) > 0 {
 			return one(idx)
 		}
 		at := strings.LastIndexByte(upn, '@')
-		if !ad || at <= 0 {
+		if d.rules.Kind != "ad" || at <= 0 {
 			return nil
 		}
 		var match []int
-		for _, i := range rd.byName[upn[:at]] {
+		for _, i := range in.byName[upn[:at]] {
 			if dnsDomain(rd.users[i].up) == upn[at+1:] {
 				match = append(match, i)
 			}

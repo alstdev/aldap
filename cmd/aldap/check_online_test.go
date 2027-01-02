@@ -108,3 +108,58 @@ connect = "300ms"
 		t.Fatal("password leaked into output")
 	}
 }
+
+// TestRunCheck_Identifiers is TESTING.md 672: the check names the directory
+// whose people the service account sees without entryUUID, for the people of
+// the application alone, and only where Insigno keeps records of them.
+func TestRunCheck_Identifiers(t *testing.T) {
+	dc := testdir.StartFixture(t)
+	t.Setenv("ALDAP_TEST_PW", "svc-aldap-pass")
+	t.Setenv("ALDAP_CONFIG", "")
+	hide := func(dn string) {
+		t.Helper()
+		e := dc.Dir.Lookup(dn).Clone()
+		e.Set("entryUUID")
+		if err := dc.Dir.Upsert(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const office = "OU=Office,DC=test,DC=aldap"
+	check := func(name, store, selection string, code int, want string) {
+		t.Helper()
+		file := writeTemp(t, fmt.Sprintf(`
+[upstream.corp]
+kind = "generic"
+servers = [%q]
+bind_dn = "CN=svc-aldap,CN=Users,DC=test,DC=aldap"
+bind_password_env = "ALDAP_TEST_PW"
+base_dn = "DC=test,DC=aldap"
+[profile.app]
+listen = ["127.0.0.1:%d"]
+upstream = "corp"
+virtual_base = "ou=app,dc=aldap"
+%s
+[profile.app.attrs]
+allow = ["cn"]
+`, dc.URL(), freePort(t), selection)+store)
+		var stdout, stderr bytes.Buffer
+		got := run([]string{"check", "--config", file, "--online"}, &stdout, &stderr)
+		out := stdout.String()
+		if got != code || want != "" && !strings.Contains(out, want) || want == "" && strings.Contains(out, "identifier") {
+			t.Errorf("%s: exit %d, want %d with %q\n%s%s", name, got, code, want, out, stderr.String())
+		}
+	}
+	keys := newStoreKeys(t).fileTOML()
+	bobAlone := `filter = "(objectClass=user)"
+exclude_filter = "(!(sAMAccountName=bob.brown))"
+bases = ["` + office + `"]`
+	aliceOfTwo := `filter = "(objectClass=user)"
+[[profile.app.sources]]
+base = "` + office + `"
+filter = "(|(sAMAccountName=alice.adams)(sAMAccountName=bob.brown))"`
+	check("all", keys, bobAlone, 0, "identifier: "+office+": entryUUID of the 1 people read")
+	hide(bobDN)
+	check("some", keys, aliceOfTwo, 0, "WARN  upstream.corp: "+dc.URL()+" identifier: "+office+": the service account sees no entryUUID of 1 of the 2 people read")
+	check("none", keys, bobAlone, 1, "ERROR upstream.corp: "+dc.URL()+" identifier: "+office+": the service account sees entryUUID of none of the 1 people read")
+	check("no store", "", bobAlone, 0, "")
+}

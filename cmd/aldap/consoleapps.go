@@ -553,6 +553,11 @@ func (c *controller) unapplied(d *daemon) ([]webapi.Unapplied, error) {
 		return nil, err
 	}
 	out = append(out, unappliedTwice(d.cfg, stored, edits)...)
+	unknown, err := v.unappliedUnknown(d.fileConfig())
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, unknown...)
 	apps, err := v.apps.Apps()
 	if err != nil {
 		return nil, err
@@ -636,6 +641,28 @@ func unappliedTwice(cfg *config.Config, stored storedSettings, edits map[string]
 		out = append(out, webapi.Unapplied{Kind: webapi.UnappliedTwice, Origin: origin, Keys: by[origin]})
 	}
 	return out
+}
+
+// unappliedUnknown lists the values of level 3 of keys there are no more, or
+// that only the file sets: no permission lets them apply.
+func (v *vaultState) unappliedUnknown(file *config.Config) ([]webapi.Unapplied, error) {
+	if v.cfgs == nil || file.Web.Admin.ConsoleReadOnly {
+		return nil, nil
+	}
+	stored, err := v.cfgs.Values()
+	if err != nil {
+		return nil, err
+	}
+	var keys []string
+	for _, key := range sortedKeys(stored) {
+		if _, err := file.ConsoleKey(key); err != nil {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	return []webapi.Unapplied{{Kind: webapi.UnappliedUnknown, Keys: keys, Value: "aldapctl console reset " + strings.Join(keys, " ")}}, nil
 }
 
 // unappliedTransitions lists the ends of transition periods kept in the

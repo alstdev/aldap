@@ -58,18 +58,12 @@ const (
 
 // Reasons of AlertRecords.
 const (
-	// RecordsShared: several accounts had the records in common, so they
-	// belong to nobody now.
-	RecordsShared = "shared"
-	// RecordsLocksLeft: locks for inactivity stayed under the keys of a
-	// former id_attribute, and nobody can tell whose they are.
-	RecordsLocksLeft = "locks_left"
-	// RecordsBlockGone: the directory has no entry with the DN of a block
-	// that only the DN ties to its account.
-	RecordsBlockGone = "block_gone"
-	// RecordsTwoDirectories: people of two directories have the same record
-	// key, so neither has records.
+	// RecordsTwoDirectories: the same record key stands in two directories or
+	// twice in one, so none of these people signs in.
 	RecordsTwoDirectories = "two_directories"
+	// RecordsNoKey: accounts of a copy have no identifier the service account
+	// can read, so they do not sign in.
+	RecordsNoKey = "no_key"
 )
 
 // Reasons of AlertEnded and of ended_access_failed.
@@ -104,8 +98,7 @@ type Alert struct {
 	// Object is what the alert is about: the name of the directory
 	// ([upstream]), the profile, the kind of the attack, the volume (store,
 	// backup, events, seals), the web application (portal, admin), or the
-	// accounts of AlertRecords (of RecordsLocksLeft the directory, of
-	// RecordsTwoDirectories both), or the DN of the group and the names of
+	// directories of AlertRecords, or the DN of the group and the names of
 	// AlertNames, or the earliest term of AlertTerms: a date of requests, a
 	// time of breaches (RFC 3339).
 	Object string `json:"object,omitempty"`
@@ -115,13 +108,13 @@ type Alert struct {
 	// Reason says why: refused for a directory that refuses the service
 	// account, the reason of store_locked or of store_backup_failed,
 	// SealNotSet, SealUnavailable or SealMismatch, or EndedUnavailable,
-	// EndedDamaged, EndedMissing or EndedOther, or RecordsShared,
-	// RecordsLocksLeft, RecordsBlockGone or RecordsTwoDirectories, or
+	// EndedDamaged, EndedMissing or EndedOther, or
+	// RecordsTwoDirectories or RecordsNoKey, or
 	// NamesNoRoleGroup or NamesLookAlike, or TermsRequests or TermsBreaches.
 	Reason string `json:"reason,omitempty"`
 	// Accounts and Addresses count what an attack touches; Accounts is also
 	// the number of the accounts of AlertRecords (of RecordsTwoDirectories
-	// the number of the keys in common), of the names of NamesLookAlike, of
+	// the number of the keys), of the names of NamesLookAlike, of
 	// the requests or breaches of AlertTerms and of the recipients of
 	// AlertRecipients.
 	Accounts  int `json:"accounts,omitempty"`

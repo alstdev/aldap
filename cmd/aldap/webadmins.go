@@ -120,8 +120,6 @@ func (c *controller) adminStore() (*daemon, *vaultState, error) {
 		return d, nil, fmt.Errorf("%w: [web.admin] has no role group", api.ErrNotFound)
 	case v.Locked():
 		return d, nil, api.ErrStoreLocked
-	case v.keys.moving(d.cfg.Web.Admin.UpstreamName(d.cfg)):
-		return d, nil, errKeysMoving
 	}
 	return d, v, nil
 }
@@ -197,7 +195,7 @@ func (c *controller) AdminSignIn(ctx context.Context, name, password, code strin
 		return webapi.SignIn{}, err
 	}
 	if !ok {
-		return v.adminUnseen(ctx, password, webapi.ReasonInvalid)
+		return v.adminUnseen(ctx, password, d.unknownReason(name))
 	}
 	acct := &adm.Account
 	if !d.adminAllowed(v, acct) {

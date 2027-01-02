@@ -12,6 +12,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -79,17 +80,42 @@ func (d *daemon) portalUsers(find func(data any) []dirstate.Account) []portalUse
 // account": the account name, DOMAIN\name or the UPN. A DN or an account
 // key is not a name of the sign-in form.
 func portalFinder(name string) func(data any) []dirstate.Account {
-	name = strings.TrimSpace(name)
-	bare := name
-	if i := strings.LastIndex(bare, `\`); i >= 0 {
-		bare = bare[i+1:]
-	}
+	name, bare := typedName(name)
 	return func(data any) []dirstate.Account {
 		if name == "" {
 			return nil
 		}
 		return vdir.ReplicaAccountsNamed(data, bare, name)
 	}
+}
+
+// typedName returns a name as typed in a sign-in form and the account name in
+// it: DOMAIN\name has both.
+func typedName(name string) (typed, bare string) {
+	typed = strings.TrimSpace(name)
+	return typed, typed[strings.LastIndex(typed, `\`)+1:]
+}
+
+// unknownReason tells the event why nobody is found under a name: an entry
+// without an identifier of its own has it, or nobody does. The person gets the
+// same answer.
+func (d *daemon) unknownReason(name string) string {
+	typed, bare := typedName(name)
+	for _, sp := range d.profiles {
+		if sp.cache == nil || sp.cache.replica == nil {
+			continue
+		}
+		if data, _, ok := sp.cache.replica.Current(); ok && vdir.ReplicaNamesKeyless(data, bare, typed) {
+			return webapi.ReasonNoID
+		}
+	}
+	if v := d.state.vault; v != nil && len(d.cfg.Web.Admin.Groups()) > 0 {
+		match := selectionNamed(name)
+		if admins, err := v.fullSelection(); err == nil && slices.ContainsFunc(admins, func(a dirstate.Admin) bool { return a.Account.Shared && match(&a.Account) }) {
+			return webapi.ReasonNoID
+		}
+	}
+	return webapi.ReasonInvalid
 }
 
 // portalByName finds the one account a typed name denotes; two accounts
@@ -111,11 +137,7 @@ func (d *daemon) portalByName(name string) *portalUser {
 // selectionNamed is portalFinder for the accounts of the administrator
 // selection.
 func selectionNamed(name string) func(a *dirstate.Account) bool {
-	name = strings.TrimSpace(name)
-	bare := name
-	if i := strings.LastIndex(bare, `\`); i >= 0 {
-		bare = bare[i+1:]
-	}
+	name, bare := typedName(name)
 	return func(a *dirstate.Account) bool {
 		return name != "" && (bare != "" && strings.EqualFold(a.Name(), bare) || a.UPN != "" && strings.EqualFold(a.UPN, name))
 	}
@@ -185,19 +207,6 @@ func (d *daemon) portalAllowed(v *vaultState, a *dirstate.Account) bool {
 	}
 	_, inactive := v.inactive.AccountLocked(a.Key())
 	return !inactive
-}
-
-// portalMoving reports whether the records of the accounts of a profile
-// whose people use the page are moving to new keys (SPEC §16.1). The page then
-// answers unavailable to everyone, so the answer does not tell whose
-// records move.
-func (d *daemon) portalMoving(v *vaultState) bool {
-	for _, sp := range d.profiles {
-		if onUserPage(sp.cfg) && v.keys.moving(sp.cfg.Upstream) {
-			return true
-		}
-	}
-	return false
 }
 
 // directoryPage reports whether a person without an own password signs in
@@ -421,9 +430,6 @@ func (c *controller) portalSignIn(ctx context.Context, in webapi.UserCredentials
 		return webapi.UserSignIn{}, err
 	}
 	d := c.daemon()
-	if d.portalMoving(v) {
-		return webapi.UserSignIn{}, errKeysMoving
-	}
 	if d.portalRefused() {
 		// Before the name is looked up: the same answer for every name,
 		// and it does not tell behind which directory an account is.
@@ -444,7 +450,10 @@ func (c *controller) portalSignIn(ctx context.Context, in webapi.UserCredentials
 	defer try.Done()
 	u := d.portalByName(in.Name)
 	switch {
-	case u == nil, in.Password == "":
+	case u == nil:
+		try.Failed(false)
+		return refuse(d.unknownReason(in.Name))
+	case in.Password == "":
 		try.Failed(false)
 		return refuse(webapi.ReasonInvalid)
 	case !d.portalAllowed(v, &u.acct):
@@ -622,9 +631,6 @@ func (c *controller) PortalAccess(key string, directoryPassword bool) bool {
 		return false
 	}
 	d := c.daemon()
-	if d.portalMoving(v) {
-		return false
-	}
 	u := d.portalByKey(key)
 	if u == nil || !d.portalAllowed(v, &u.acct) {
 		return false
@@ -664,9 +670,6 @@ func (c *controller) portalPerson(key string) (*vaultState, *portalUser, error) 
 		return nil, nil, err
 	}
 	d := c.daemon()
-	if d.portalMoving(v) {
-		return nil, nil, errKeysMoving
-	}
 	u := d.portalByKey(key)
 	if u == nil || !d.portalAllowed(v, &u.acct) {
 		return nil, nil, fmt.Errorf("account: %w", api.ErrNotFound)
@@ -777,9 +780,6 @@ func (c *controller) portalLinkAccount(name string) (*vaultState, *vault.Account
 		return nil, nil, err
 	}
 	d := c.daemon()
-	if d.portalMoving(v) {
-		return nil, nil, errKeysMoving
-	}
 	u := d.portalByName(name)
 	if u == nil || !d.portalAllowed(v, &u.acct) {
 		return v, nil, nil

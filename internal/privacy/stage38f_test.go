@@ -1,12 +1,10 @@
 package privacy
 
 import (
-	"strings"
 	"testing"
 	"time"
 
 	"aldap/internal/chain"
-	"aldap/internal/store"
 )
 
 // TestStage38f_Near: the open requests and breaches count from the moment of
@@ -98,18 +96,7 @@ func TestStage38f_NotedEntries(t *testing.T) {
 	}
 	noted("an account without traces", 1, f.now)
 	f.now = at.AddDate(0, 0, 2)
-	var moves []store.Move
-	if err := f.st.ForEachPrefix(store.BucketPrivacyLog, logPrefix("k2"), func(k string, _ []byte) error {
-		moves = append(moves, store.Move{Bucket: store.BucketPrivacyLog, From: k, To: "m2" + strings.TrimPrefix(k, "k2")})
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := f.st.MoveKeysThen(moves, nil, func(tx *store.Tx, _ []store.Move) error {
-		return f.log.Moved(tx, map[string]string{"k2": "m2"})
-	}); err != nil {
-		t.Fatal(err)
-	}
+	moveEntries(t, f.log, "k2", "m2")
 	noted("a move of the keys", 3, f.now)
 	head, err := f.log.Head()
 	if err != nil {

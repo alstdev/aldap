@@ -315,8 +315,6 @@ type Overview struct {
 	// Twice names the keys set in the configuration file and, with another
 	// value, in the panel, which decides them.
 	Twice []string `json:"twice,omitempty"`
-	// Keys are notes about the record keys of the generic directories.
-	Keys []KeyNote `json:"keys,omitempty"`
 	// KeyExchange counts the client TLS handshakes of the last day.
 	KeyExchange KeyExchangeDay `json:"key_exchange"`
 	// WebContainers tells what of the outgoing connections of each web
@@ -338,16 +336,6 @@ type Overview struct {
 	// Inactivity counts the accounts and accesses that lose access soon
 	// or lost it for inactivity; absent without a rule and a lock.
 	Inactivity *OverviewInactive `json:"inactivity,omitempty"`
-}
-
-// KeyNote is a state of the record keys of a directory: moving, held,
-// left or no_key.
-type KeyNote struct {
-	Upstream  string `json:"upstream"`
-	State     string `json:"state"`
-	Attribute string `json:"attribute,omitempty"`
-	Count     int    `json:"count,omitempty"`
-	Total     int    `json:"total,omitempty"`
 }
 
 // Upstream is one directory with its servers.

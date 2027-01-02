@@ -406,8 +406,7 @@ func (d *daemon) copyRefs() map[string]accountRef {
 }
 
 // accountID is the identifier of the account in the directory:
-// objectGUID as a UUID (ad), else the value of id_attribute, entryUUID in
-// the own directory (standalone); "" for an account keyed by its DN.
+// objectGUID as a UUID (ad), else the entryUUID.
 func accountID(a dirstate.Account) string {
 	if len(a.GUID) == 16 {
 		return dirstate.GUIDString([]byte(a.GUID))

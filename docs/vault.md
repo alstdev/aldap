@@ -277,8 +277,8 @@ The state and its reason are in `aldapctl store status`, `GET /v1/store` and `st
 ## Insigno blocks
 
 An Insigno block closes an account in every profile while the directory keeps it enabled. Stored in
-the store under the key of the account («Record keys»). It stays with a person whose entry the directory
-renames or moves («Renamed entries»).
+the store under the key of the account («Record keys»), so it stays with a person whose entry the
+directory renames or moves («Renamed entries»).
 
 - bind: refused with `invalidCredentials` (`bind_fail{reason=blocked_local}`) before the password is
   checked with the directory; a UPN bind is pinned to the DN its lookup found, so another entry with
@@ -383,8 +383,9 @@ notice, a mark of activity, a request about personal data, or an entry of the lo
 personal data other than the automatic collection.
 
 After every sync of a copy and of the selection of administrators the core compares the accounts
-of every copy and of the selection with the previous ones. It waits while a copy is missing or
-the records of an upstream move to new keys (`id_attribute`): then no absence is known.
+of every copy and of the selection with the previous ones. It waits while a copy is missing: then no
+absence is known. An account is known by its record key alone, so one whose entry has no identifier
+counts as absent («Record keys»).
 
 - An account that left every copy and the selection without traces leaves the store with the
   same sync: its entries of the automatic collection are deleted (`data_deleted`, kind
@@ -450,9 +451,7 @@ inactive_restore = "self"       # self (default) or admin
   counting are deleted with the rule that needed them. The last bind of an account in an
   application is written at most once an hour, only while a rule is in force.
 - A lock refuses the account in every application, with a copy or without one, by every form of its
-  name: the directory is asked first which account a name is of (a UPN too) and for its
-  `id_attribute`. While a rule is in force or somebody is locked, an account that cannot be told
-  apart this way, or has no value of `id_attribute`, is refused (`unknown_account`).
+  name: the directory is asked first which account a name is of (a UPN too) and for its identifier.
 - A lock is a trace of activity: an account that left the copies with a lock gets a record of lost
   access, and the planned deletion removes its records when it anonymises the account.
 
@@ -653,138 +652,71 @@ moved later are not counted.
 
 The records of an account in the store (Insigno password with its history, 2FA, password link, Insigno
 block, lock for inactivity, browsers and systems, personal data actions and requests, admin panel draft)
-are kept under a key of the account, never under its name:
+are kept under a key made of the identifier the directory gives the entry when it is created. The
+directory does not change it when the entry is renamed or moved, and gives it to no other entry:
 
-| Directory | Key |
-|---|---|
-| `kind = "ad"` | `objectGUID` |
-| `kind = "generic"` with `[[upstream]] id_attribute` (`entryUUID`, `nsUniqueId`, `ipaUniqueID` or another attribute with one stable unique value per account) | SHA-256 of the value |
-| `kind = "generic"` without `id_attribute` | SHA-256 of the canonical DN: lower case, with the characters that join its parts escaped in the values |
+| Directory | Identifier | Key |
+|---|---|---|
+| `kind = "ad"` | `objectGUID` | the 16 bytes in hexadecimal |
+| `kind = "generic"`, and the own directory of `standalone` | `entryUUID` (RFC 4530) | SHA-256 of the value in lower case |
 
-The keys are the same in `proxy` with `[store]`, where the blocks are kept under them.
+A name, a DN, a login or a mail address never gives a person records or access: it only finds the entry.
+The name of an `[[upstream]]`, its servers and its `base_dn` have no effect on the records either. A
+directory may get another name or move to another server, and it may leave the configuration and come
+back: its people have their records as before. While it is out, nobody has them, and the terms of the
+records of people without access run (docs/privacy.md).
 
-Without `id_attribute`, an account created again with the DN of a former one takes its records, and an
-account renamed or moved in the directory leaves its password, 2FA and history behind («Renamed
-entries»): `aldap check` and the overview warn. `id_attribute` for `kind = "ad"` is a configuration error. An
-account of a generic directory with no value of `id_attribute`, or with several, gets no records:
-its binds of an `auth = "local"` profile are refused, and the overview counts such accounts.
+### Accounts without an identifier
 
-Setting, changing or removing `id_attribute` moves the records:
+Where Insigno keeps records, in `vault` and in `proxy` with `[store]`, an entry without exactly one valid
+identifier does not exist for the applications: the person does not sign in, is not found by a search, is
+no member of a group and has no user page and no role in the admin panel. The client gets the answer for
+an unknown name; the event gives the reason `no_id`. A valid `objectGUID` has 16 bytes; a valid
+`entryUUID` has 32 hexadecimal digits in the form 8-4-4-4-12; neither is zero.
 
-1. After the change (a restart or a reload), the binds of the `auth = "local"` profiles of that
-   upstream, the user page and the sign-in of its admin panel administrators answer `unavailable`
-   (`bind_fail` reason `keys_moving`) until the move is done. The emergency administrator signs in
-   as usual.
-2. The move waits for the first complete sync of every copy of that upstream with the new
-   attribute. Then all the records of every account of the copy move to the new key in one
-   transaction, and `store_keys_migrated` (`upstream`, `moved`, `left`) is emitted. A restart in
-   the middle loses nothing: the move starts again from the stored state.
-3. When more than `directory.guard_percent` of at least `directory.guard_min_users` accounts have no
-   value of the attribute (a misspelt name, for example), nothing moves: the records stay where
-   they are, the binds keep answering `unavailable`, and the overview names the attribute and the
-   count. Correct `id_attribute` and reload.
-4. Records whose account the copy no longer has keep the old key and are not used; the overview
-   counts them per upstream. The exceptions are an Insigno block and a lock for inactivity: they
-   still refuse the account with that DN or with that value of a former attribute, and are lifted as
-   any other. The lock for inactivity moves to the new key when the account is in the copy again.
+The usual cause is the service account, which has no right to read the attribute ([upstream.md](upstream.md)).
+`aldap check --online` tells it before the start (the row `identifier`); while the service runs, the alert
+«Account records without an owner» names the directory and the number of accounts, and `aldapctl status`
+shows the same. The records stay in the store: once the identifier can be read, the person signs in as
+before.
 
-An Insigno block and a lock for inactivity hold all the time: until the move is done an account is
-looked for under both keys, in applications of `auth = "upstream"` too, and also when the setting is
-changed while the store is locked. When an entry has no value of the former attribute any more, the
-key comes from the last copy of the directory in the store and from the DN the block was set with; only
-blocks and locks for inactivity move by it. Keep the values of the former attribute in the directory until
-the records have moved: without them a password or 2FA stays behind, and while the store is locked such
-an account is refused as long as anybody of the directory is blocked. Locks for inactivity nobody can be
-found for are counted by the alert «Account records without an owner» for seven days: check who should
-not have access and block these people.
+### One identifier in two places
 
-Changing `id_attribute` back moves the records back the same way.
+Two entries with the same identifier are two people Insigno cannot tell apart: in the copies of two
+directories, or twice in one. None of them signs in, and none has records, for as long as it lasts; an
+Insigno block under this key holds for all of them. The alert «Account records without an owner» names the
+directories and the number of identifiers, and the server log names the people. Nothing is deleted: once
+the identifier stands in one place, the person of that entry has the records.
 
-In `proxy` the core reads the entries of blocked accounts that are in no copy of the directory from
-the directory itself; when it does not answer, the move is tried again after a minute.
-
-### Two generic directories
-
-A record key belongs to one person. When somebody of one generic directory has the same value of
-`id_attribute`, or the same DN, as somebody of another one, Insigno cannot tell the two apart and keeps
-no records for either: sign-in with an Insigno password, 2FA, the user page and a role in the admin panel are
-refused to both. An Insigno block under that key holds for both. The alert «Account records without an
-owner» names the directories and the number of such keys, and the server log names the people.
-
-- Use an attribute whose values never repeat in any of the directories, such as `entryUUID`. An
-  employee number that each directory counts from 1 is not one.
-- `aldap check` refuses two generic directories without `id_attribute` whose `base_dn`, or a base of
-  their profiles, is the same or inside the other one (`vault`), and warns about them in `proxy` with
-  `[store]`.
-- Two `[[upstream]]` entries of one directory are no such case: entries with the same `entryUUID`,
-  `nsUniqueId` or `ipaUniqueID`, or with the same DN in upstreams that name a server in common, are one
-  person.
-- Once the keys differ, the person whose records they were keeps them, if the key of that person did
-  not change. Otherwise the records go to nobody: the alert names both people, and each who has access
-  needs a link to set a password and has to connect 2FA again.
-- The same holds when the owner of a key left the directory, and somebody of another one gets the key
-  later: nobody signs in with the password or the 2FA of the one who left. An Insigno block and a lock
-  for inactivity of the former owner stay with that person and do not keep out the present one.
-- The same holds when the directory of the owner is taken out of the configuration: one login or one DN
-  in two directories does not make two people one, and the alert names the directory next to each login.
-- A directory may get another name in the configuration: Insigno knows it by its server and `base_dn`,
-  whatever happens to the other directories in the same step. The records stay with the person when the
-  entry has the same `entryUUID`, `nsUniqueId` or `ipaUniqueID`, or, where the directory gives none of
-  them, the same login or DN. The name alone tells nothing: a directory that gets the name of one that
-  was taken out, at once or later, gets none of its records.
-- A new server that takes the place of a directory gets the name of the former one in `[[upstream]]`.
-  Change the address, or `base_dn`, of a directory in a step of its own: with the same name, and with
-  all other generic directories left in the configuration at that start. Otherwise a directory that
-  gives none of the three attributes cannot be told from another one, and its records go to nobody.
-  The same holds when the core ran with other directories in between while the store was locked.
-- A version before 0.119.3 noted the name of the directory only. At the first start after the update the
-  copies of the directories on disk tell which directory had which name, also when it has another one
-  now. Without that, because the settings of the application or of the directory changed in the same
-  step or the application has no copy, the name counts only while all directories noted beside it are
-  there; otherwise a person keeps the records only with the same DN and login.
-- While the copy of one of the directories is not read, a key that was found to be common stays so, also
-  after a restart. A key with records whose owner is not known yet waits: the account is refused until
-  the copies of all generic directories were read once. The server log says how many accounts wait.
-
-To tell whose the records are, the store keeps a note with every record key of a generic directory:
-the name of the `[[upstream]]`, the login, a hash of the value that names the entry for good, a hash
-of the DN, and which directory it is of a list with the name, the servers and the `base_dn` of each
-one. A directory leaves the list when it is out of the configuration and no note names it. While the
-store is locked, the list cannot be written: the core then leaves a mark, a hash of the names, servers
-and `base_dn` of the directories it runs with, and removes it once the list is up to date. The login
-leaves the note once the person has left and nothing under the key gives or refuses anything; the note
-stays for the term of the sign-in history at least, and as long as a record of any kind is under the
-key, such as a request about personal data.
-
-Only what the core reads can be compared: the copies of the directories, the administrators of the
-admin panel and the account an application without a copy asks about. Where neither directory has a copy, the
-people are known from their sign-ins and remembered for 24 hours: the second person with a common key is
-kept from the records at the first sign-in, the first one within seconds, and the alert is there at once.
+- **One directory in two `[[upstream]]` entries** is no such case when both name a server in common in
+  `servers`: a person is one person there. `aldap check` warns about two entries with the same `base_dn`
+  and no server in common. Two domain controllers of one domain in two entries need a common server too.
+- **A restored or a test copy of a directory** next to the real one has the same identifiers: disconnect
+  it.
+- Only what the core reads can be compared: the copies of the directories, the administrators of the
+  admin panel and the people an application without a copy asked about in the last 24 hours. So when the
+  second entry leaves such a directory, the other person is let in again within 24 hours.
 
 ### Renamed entries
 
-An Insigno block and a lock for inactivity stay with a person whose entry the directory renames or
-moves, also without `id_attribute`: next to them the store keeps a hash of the value that names the
-entry for good (`entryUUID`, `nsUniqueId` or `ipaUniqueID`, whichever the directory gives the service
-account). After the next sync the block shows the present DN. Somebody who gets the former DN is not
-blocked by it. The hash leaves the store with the block or the lock.
+Everything stays with a person whose entry the directory renames or moves, blocks included. Somebody who
+gets the former login or DN gets none of the records. An entry deleted and created again is a new person
+for the directory and for Insigno, also with the same name: send a link to set a password and connect 2FA
+again.
 
-A directory that gives none of these attributes cannot say that an entry was renamed. When it has no
-entry with the DN of a block any more, the alert «Account records without an owner» names the person until
-the block is lifted: block the person again if the entry has another name now, or lift the block if the
-person is gone. An entry that is in no copy of the directory is looked up once an hour.
+An Insigno block shows the name and the DN the person had when it was set, and refuses whoever has that DN
+too: an entry created again with it, and somebody who gets it after a rename. If that is another person,
+lift the block and set it again for the person it was meant for.
 
-### Records of versions before 0.109.0
+### A store of an earlier version
 
-Those versions gave a DN with `,`, `+`, `=` or `\` inside a value another key. The records of such
-accounts move once, after the first complete sync of every copy of the upstream, and
-`store_keys_migrated` tells it. Until then the binds of the `auth = "local"` profiles of that upstream
-and the user page answer `unavailable`, and blocks hold. A directory without such names notices
-nothing.
-
-Two people may have had one key in those versions. Nobody gets such records then: for seven days the
-alert «Account records without an owner» names these people (`aldapctl status` as well). Send each of
-them a link to set a password; 2FA has to be connected again. A block holds for both of them.
+A store made by version 0.19.3 or earlier with Active Directory opens as before: the keys are the same. A
+store of an earlier version that holds records of people of a directory of `kind = "generic"` keeps them
+under keys made of the DN or of an attribute of choice, and for some of them nobody can tell whose they
+are. Insigno does not guess: with such a directory in the configuration the core does not start with this
+store and refuses a reload, also while the store is locked. Nothing in it is changed. Set up a new store
+(«Creating the store») and send the people links to set a password. Without such a directory in the
+configuration the store opens.
 
 ## Administrator selection
 
@@ -821,8 +753,7 @@ SPEC §32.1, §32.2.
 - An account that leaves the role groups loses its admin panel password and its admin panel link at the
   sync of the selection that no longer has it (`console_password_removed`, `password_link_revoked`
   with reason `role`); a role given again needs a new admin panel link. Without role groups every
-  admin panel password goes. While the records of the upstream move to new keys (`id_attribute`) the
-  removal waits for the sync after the move.
+  admin panel password goes.
   Erasing the secrets of a person (SPEC §27) removes it with the 2FA secret, the Insigno password and
   both kinds of links.
 - Before this version the store kept the 2FA of the admin panel apart from the 2FA of the user page.
@@ -1234,7 +1165,7 @@ app_password_max_age = "0s"   # the passwords of this application
   notification system: `account=<name>` for one account, `within=<duration>` (default
   `expire_warning`) for those that end within it, have ended or must be changed,
   `kind=main|console|app`. Each password carries the login name, the identifier of the account
-  (`objectGUID` for `ad`, `entryUUID` in `standalone`, else the value of `id_attribute`), the kind,
+  (`objectGUID` for `ad`, else `entryUUID`), the kind,
   the state `date` (with its date), `never`, `must_change` or `expired`; the answer holds no
   password and no hash. Each account in an answer to a token is an entry of the log of actions
   with personal data (`export`, `password_age`); a token with `passwords:read` is a recipient in
@@ -1366,8 +1297,8 @@ state of accounts into its copy, so `[directory] respect_lockout` applies to it.
 
 | Step | `bind_fail` reason | Counted by the rate limiter |
 |---|---|---|
-| no store, no copy yet, or the keys of accounts are moving → `unavailable` | `store_locked`, `upstream_error`, `keys_moving` | no |
-| the name denotes no account of the copy | `unknown_account` | address and account |
+| no store or no copy yet → `unavailable` | `store_locked`, `upstream_error` | no |
+| the name denotes no account of the copy; its entry has no identifier | `unknown_account`; `no_id` | address and account |
 | no 2FA connected | `totp_not_enrolled` | address |
 | the string has no code or no password, or the code is wrong | `totp_invalid` | address and account |
 | the right code of the 30 seconds before or after (`[totp] tolerance = 0`) | `totp_neighbor` | no |
@@ -1617,8 +1548,6 @@ group = "cn=radius,ou=groups,dc=example,dc=org"
 - It is kept in the sealed record of the password and goes with it. An account that left the group
   loses it at the next read of the members; turned off, every NT hash is removed once the store is
   unlocked. The log line `NT hashes removed` gives how many.
-- While the record keys move (docs/vault.md, «Record keys») the members are not read and nothing is
-  removed.
 - The settings page of the admin panel shows the state, the group and the number of accounts with an NT
   hash, read-only: it is set in the configuration file only.
 

@@ -38,9 +38,6 @@ const (
 	noteDirectory = "directory"
 )
 
-// movedPairs is how many pairs one noteMoved holds at most.
-const movedPairs = 200
-
 type startNote struct {
 	Entries int `json:"entries"`
 }
@@ -252,35 +249,6 @@ func onlyCollected(tx *store.Tx, key string) (keys []string, numbers []uint64, e
 		return nil, nil, err
 	}
 	return keys, numbers, nil
-}
-
-// Moved notes in the chain that the entries of the accounts of pairs moved
-// from the former account key to the new one, in the transaction tx that
-// moved them (SPEC §16.1).
-func (l *Log) Moved(tx *store.Tx, pairs map[string]string) error {
-	if l == nil || len(pairs) == 0 {
-		return nil
-	}
-	w, err := l.open(tx)
-	if err != nil {
-		return err
-	}
-	note := movedNote{Pairs: map[string]string{}}
-	for from, to := range pairs {
-		note.Pairs[from] = to
-		if len(note.Pairs) == movedPairs {
-			if err := w.Note(l.now(), noteMoved, note); err != nil {
-				return err
-			}
-			clear(note.Pairs)
-		}
-	}
-	if len(note.Pairs) > 0 {
-		if err := w.Note(l.now(), noteMoved, note); err != nil {
-			return err
-		}
-	}
-	return w.Close()
 }
 
 // Head returns the end of the chain for a seal.

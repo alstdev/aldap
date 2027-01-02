@@ -29,7 +29,7 @@ const (
 // upstream of a [migration] that reads it over StartTLS.
 func sourceServer(t *testing.T) (*testdir.Server, *upstream.Upstream, config.Migration) {
 	t.Helper()
-	dc := testdir.StartFixture(t)
+	dc := testdir.StartFixture(t, testdir.WithoutEntryUUID())
 	m := config.DefaultMigration()
 	m.URL, m.Kind, m.BindDN, m.BaseDN, m.TLSCAFile = dc.URL(), "ad", srcSvc, srcBase, dc.CAFile(t)
 	ucfg := m.Upstream()

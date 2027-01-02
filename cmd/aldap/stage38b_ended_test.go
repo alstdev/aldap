@@ -21,6 +21,7 @@ import (
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/identity"
 	"aldap/internal/keyholder/khtest"
 )
 
@@ -156,7 +157,7 @@ func TestStage38b_RestoreKeepsPeopleOut(t *testing.T) {
 	clk.add(time.Hour)
 
 	stopStandalone(r) // the last change goes into the file at the stop
-	key := func(uid string) string { return dirstate.IDKey(id[uid]) }
+	key := func(uid string) string { return identity.UUIDKey(id[uid]) }
 	lines := endedLines(t, seals)
 	for _, want := range []string{"deleted " + key("gina"), "blocked " + key("blake"), "blocked " + key("tim"), "unblocked " + key("bea"), "disabled " + key("dana"), "deleted " + key("mark")} {
 		if !slices.Contains(lines, want) {
@@ -279,7 +280,7 @@ func TestStage38b_RestoreWithoutList(t *testing.T) {
 	if len(evs) != 1 || evs[0].Data["reason"] != api.EndedMissing {
 		t.Errorf("events: %+v", evs)
 	}
-	if got := endedLines(t, other); len(got) != 2 || !strings.HasPrefix(got[0], "begun ") || got[1] != "deleted "+dirstate.IDKey(us[1].ID) {
+	if got := endedLines(t, other); len(got) != 2 || !strings.HasPrefix(got[0], "begun ") || got[1] != "deleted "+identity.UUIDKey(us[1].ID) {
 		t.Errorf("the new list: %q", got)
 	}
 	v2.ended.pass()
@@ -334,7 +335,7 @@ func TestStage38b_ListComesLater(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Fprintf(f, "900 2026-12-24T10:00:00Z blocked %s - %064x\n", dirstate.IDKey(us[1].ID), 1)
+	fmt.Fprintf(f, "900 2026-12-24T10:00:00Z blocked %s - %064x\n", identity.UUIDKey(us[1].ID), 1)
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}

@@ -34,10 +34,6 @@ func TestStore_LockedRefusesEveryCall(t *testing.T) {
 		"MAC":           func() error { _, err := s.MAC("label", []byte("x")); return err },
 		"DataView":      func() error { return s.DataView(func(*Tx) error { return nil }) },
 		"DataUpdate":    func() error { return s.DataUpdate(func(*Tx) error { return nil }) },
-		"MoveKeysThen": func() error {
-			_, _, err := s.MoveKeysThen([]Move{{Bucket: BucketSettings, From: "k", To: "m"}}, nil, nil)
-			return err
-		},
 	}
 	for name, call := range calls {
 		if err := call(); !errors.Is(err, ErrLocked) {
@@ -93,7 +89,7 @@ func TestDirectoryExists(t *testing.T) {
 	}
 }
 
-// TestStore_Marks: marks are written, read and removed while the store is
+// TestStore_Marks: marks are written and read while the store is
 // locked, and none of them is a record.
 func TestStore_Marks(t *testing.T) {
 	t.Parallel()
@@ -104,9 +100,6 @@ func TestStore_Marks(t *testing.T) {
 	s := mustOpen(t, dir)
 	if got, err := s.Marks("a/"); err != nil || len(got) != 0 {
 		t.Errorf("a store without marks: %v, %v", got, err)
-	}
-	if err := s.Unmark([]string{"a/1"}); err != nil {
-		t.Errorf("removed from a store without marks: %v", err)
 	}
 	for _, name := range []string{"a/2", "a/1", "a/1", "b/1"} {
 		if err := s.Mark(name); err != nil {
@@ -119,11 +112,8 @@ func TestStore_Marks(t *testing.T) {
 	if err := s.Unlock(h1, h2); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Unmark([]string{"a/1", "a/3"}); err != nil {
-		t.Error(err)
-	}
-	if got, err := s.Marks(""); err != nil || !slices.Equal(got, []string{"a/2", "b/1"}) {
-		t.Errorf("the marks left: %v, %v", got, err)
+	if got, err := s.Marks(""); err != nil || !slices.Equal(got, []string{"a/1", "a/2", "b/1"}) {
+		t.Errorf("the marks of the open store: %v, %v", got, err)
 	}
 	if got, err := s.Keys(BucketSettings); err != nil || len(got) != 0 {
 		t.Errorf("a mark is a record: %v, %v", got, err)

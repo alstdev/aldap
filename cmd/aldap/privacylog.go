@@ -17,6 +17,7 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
+	"aldap/internal/identity"
 	"aldap/internal/privacy"
 	"aldap/internal/store"
 	"aldap/internal/webapi"
@@ -104,7 +105,7 @@ func (c *controller) CardViewed(ctx context.Context, dirID string) error {
 	if dirID == "" {
 		return nil
 	}
-	return c.daemon().recordRead(ctx, privacy.LogEntry{Action: privacy.ActView}, dirstate.IDKey(dirID))
+	return c.daemon().recordRead(ctx, privacy.LogEntry{Action: privacy.ActView}, identity.UUIDKey(dirID))
 }
 
 // copyOfKey finds the account of a key in the own directory or in the

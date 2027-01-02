@@ -13,8 +13,8 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/chain"
-	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/identity"
 	"aldap/internal/privacy"
 	"aldap/internal/store"
 )
@@ -131,7 +131,7 @@ func (s *sealState) checkStore(out *logCheck, seals *chain.Seals, now time.Time,
 		if err == nil {
 			key := ""
 			if hist.ID != "" {
-				key = dirstate.IDKey(hist.ID)
+				key = identity.UUIDKey(hist.ID)
 			}
 			out.History = hist.Records
 			out.Logs = append(out.Logs, checkedLog(api.LogOfDirectory, hist.Records, 0, 0, hist.Noted))

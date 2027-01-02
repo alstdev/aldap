@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 
+	"aldap/internal/identity"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/store"
 	"aldap/internal/upstream"
@@ -37,6 +38,9 @@ type RoleGroup struct {
 type Admin struct {
 	Role    string  `json:"role"`
 	Account Account `json:"account"`
+	// Repeated: two members have the key of the account, so it shares it
+	// whatever the other directories say.
+	Repeated bool `json:"repeated,omitempty"`
 }
 
 // ruleInChain is LDAP_MATCHING_RULE_IN_CHAIN (MS-ADTS 3.1.1.3.4.4.3):
@@ -56,8 +60,6 @@ type AdminSource struct {
 	// Kind is the upstream kind (ad or generic); BaseDN its base_dn.
 	Kind   string
 	BaseDN string
-	// Keys keys the accounts of a generic directory (SPEC §16.1).
-	Keys KeyScheme
 	// RespectLockout keeps lockoutTime with the accounts.
 	RespectLockout bool
 	// Disabled is [upstream] disabled_filter of a generic directory (SPEC
@@ -95,7 +97,8 @@ func ADEnabled() *ldapfilter.Filter { return adEnabled }
 // account that is a member of a group, nested ones included, with the
 // highest role it has. Any failed search, or one the directory cut at its
 // size limit, fails the whole read, so a partial selection never replaces
-// a complete one.
+// a complete one. Two members with one key are one record that shares it
+// (Account.Shared): neither has the role.
 func (s AdminSource) Members(ctx context.Context, groups []RoleGroup) ([]Admin, error) {
 	byKey := map[string]Admin{}
 	now := s.now()
@@ -106,15 +109,20 @@ func (s AdminSource) Members(ctx context.Context, groups []RoleGroup) ([]Admin, 
 		}
 		for _, a := range accts {
 			if a.NoID {
-				continue // no key: it cannot sign in (SPEC §16.1)
+				continue // no key: it does not exist (SPEC §50.2)
 			}
 			if !s.IncludeDisabled {
 				if r := a.Refusal(now, false); r == ReasonDisabled || r == ReasonExpired {
 					continue // neither kept nor shown (SPEC §32.3)
 				}
 			}
-			if _, ok := byKey[a.Key()]; !ok { // groups come highest role first
-				byKey[a.Key()] = Admin{Role: g.Role, Account: a}
+			key := a.OwnKey()
+			if adm, ok := byKey[key]; !ok { // groups come highest role first
+				byKey[key] = Admin{Role: g.Role, Account: a}
+			} else if !adm.Repeated && canonicalDN(adm.Account.DN) != canonicalDN(a.DN) {
+				adm.Account.Share(true)
+				adm.Repeated = true
+				byKey[key] = adm
 			}
 		}
 	}
@@ -122,12 +130,12 @@ func (s AdminSource) Members(ctx context.Context, groups []RoleGroup) ([]Admin, 
 	for _, a := range byKey {
 		out = append(out, a)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Account.Key() < out[j].Account.Key() })
+	sort.Slice(out, func(i, j int) bool { return out[i].Account.OwnKey() < out[j].Account.OwnKey() })
 	return out, nil
 }
 
 func (s AdminSource) attrs() []string {
-	out := []string{"objectGUID", AttrSAMAccountName, AttrUserPrincipalName, AttrUserAccountControl, AttrAccountExpires}
+	out := []string{identity.Of(s.Kind).Attr(), AttrSAMAccountName, AttrUserPrincipalName, AttrUserAccountControl, AttrAccountExpires}
 	if s.RespectLockout {
 		out = append(out, AttrLockoutTime)
 	}
@@ -136,11 +144,10 @@ func (s AdminSource) attrs() []string {
 
 func (s AdminSource) account(e upstream.Entry) Account {
 	a := Account{DN: e.DN}
+	a.Identify(identity.Of(s.Kind), e.Get)
 	if s.Kind != "ad" {
-		s.Keys.Apply(&a, e.Get)
 		return a
 	}
-	a.GUID = e.First("objectGUID")
 	a.SAM = e.First(AttrSAMAccountName)
 	a.UPN = e.First(AttrUserPrincipalName)
 	a.UAC = ParseInt(e.First(AttrUserAccountControl))
@@ -243,7 +250,7 @@ func (s AdminSource) disabled(ctx context.Context, dn string) (bool, error) {
 }
 
 func (s AdminSource) read(ctx context.Context, dn string) (*upstream.Entry, error) {
-	r, err := s.Up.Search(ctx, upstream.SearchRequest{Base: dn, Scope: upstream.ScopeBase, Filter: ldapfilter.True(), Attrs: append([]string{"objectClass", "member", "uniqueMember"}, s.Keys.Attrs()...)})
+	r, err := s.Up.Search(ctx, upstream.SearchRequest{Base: dn, Scope: upstream.ScopeBase, Filter: ldapfilter.True(), Attrs: []string{"objectClass", "member", "uniqueMember", identity.AttrUUID}})
 	if err != nil {
 		if ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject) {
 			return nil, nil
@@ -312,22 +319,13 @@ type accountJSON struct {
 	ID      string `json:"id,omitempty"`
 	NoID    bool   `json:"no_id,omitempty"`
 	Shared  bool   `json:"shared,omitempty"`
-	PrevKey string `json:"prev_key,omitempty"`
-
-	LeftKeys []string `json:"left_keys,omitempty"`
-	Unsure   bool     `json:"unsure,omitempty"`
-
-	FormerUnknown bool   `json:"former_unknown,omitempty"`
-	LastKey       string `json:"last_key,omitempty"`
-	Entry         string `json:"entry,omitempty"`
 }
 
 // MarshalJSON writes the objectGUID in hex: JSON strings cannot carry
 // arbitrary bytes.
 func (a Account) MarshalJSON() ([]byte, error) {
 	return json.Marshal(accountJSON{GUID: hex.EncodeToString([]byte(a.GUID)), DN: a.DN, SAM: a.SAM, UPN: a.UPN, UAC: a.UAC, Expires: a.Expires, Lockout: a.Lockout,
-		ID: a.ID, NoID: a.NoID, Shared: a.Shared, PrevKey: a.PrevKey, LeftKeys: a.LeftKeys, Unsure: a.Unsure,
-		FormerUnknown: a.FormerUnknown, LastKey: a.LastKey, Entry: a.Entry})
+		ID: a.ID, NoID: a.NoID, Shared: a.Shared})
 }
 
 // UnmarshalJSON reads what MarshalJSON writes.
@@ -341,7 +339,6 @@ func (a *Account) UnmarshalJSON(b []byte) error {
 		return fmt.Errorf("account guid: %w", err)
 	}
 	*a = Account{GUID: string(guid), DN: j.DN, SAM: j.SAM, UPN: j.UPN, UAC: j.UAC, Expires: j.Expires, Lockout: j.Lockout,
-		ID: j.ID, NoID: j.NoID, Shared: j.Shared, PrevKey: j.PrevKey, LeftKeys: j.LeftKeys, Unsure: j.Unsure,
-		FormerUnknown: j.FormerUnknown, LastKey: j.LastKey, Entry: j.Entry}
+		ID: j.ID, NoID: j.NoID, Shared: j.Shared}
 	return nil
 }

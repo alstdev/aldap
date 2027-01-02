@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"aldap/internal/directory"
-	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/identity"
 	"aldap/internal/privacy"
 	"aldap/internal/ratelimit"
 	"aldap/internal/store"
@@ -202,7 +202,7 @@ func TestStage38b_LoginGivenAgain(t *testing.T) {
 		}
 		return out
 	}
-	john, jane := copyOf(dirstate.IDKey(second.ID)), copyOf(dirstate.IDKey(first.ID))
+	john, jane := copyOf(identity.UUIDKey(second.ID)), copyOf(identity.UUIDKey(first.ID))
 	if len(john.SignIns) != 0 || len(jane.SignIns) != 1 {
 		t.Errorf("sign-ins in the copies of data: John %+v, Jane %+v; want none and one", john.SignIns, jane.SignIns)
 	}
@@ -262,14 +262,14 @@ func TestStage38b_HeldAccessBack(t *testing.T) {
 		t.Errorf("confirmed with copies out of date: %v", err)
 	}
 	v.planned.Store(hooks)
-	if has, err := v.pw.HasSecrets(dirstate.IDKey(us[2].ID)); err != nil || !has {
+	if has, err := v.pw.HasSecrets(identity.UUIDKey(us[2].ID)); err != nil || !has {
 		t.Errorf("a refused confirmation deleted the password: %v", err)
 	}
 	if _, err := c.ConfirmHeldDeletion(context.Background(), view.Held.Token, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	for i, u := range us {
-		has, err := v.pw.HasSecrets(dirstate.IDKey(u.ID))
+		has, err := v.pw.HasSecrets(identity.UUIDKey(u.ID))
 		if err != nil || has != (i < 2) {
 			t.Errorf("%s: password left %v, %v", u.UID, has, err)
 		}
@@ -301,7 +301,7 @@ func TestStage38b_OtherPersonsCopy(t *testing.T) {
 	r.setOwnPassword(t, "ann", pw1)
 	r.setOwnPassword(t, "ben", pw2)
 	r.syncCopy(t)
-	ann, ben := dirstate.IDKey(us[0].ID), dirstate.IDKey(us[1].ID)
+	ann, ben := identity.UUIDKey(us[0].ID), identity.UUIDKey(us[1].ID)
 	rq, err := v.priv.CreateRequest(privacy.NewRequest{Key: ann, Account: "ann", Type: privacy.ReqCopy, Source: privacy.SourcePage})
 	if err != nil {
 		t.Fatal(err)

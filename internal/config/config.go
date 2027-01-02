@@ -645,7 +645,7 @@ func (k *Keyholder) KeySource() secret.Source {
 
 // Upstream describes one upstream directory ([upstream.<name>]).
 type Upstream struct {
-	Servers               []string      `toml:"servers" doc:"Server URLs in priority order: ldap://host:389 or ldaps://host:636."`
+	Servers               []string      `toml:"servers" doc:"Server URLs in priority order: ldap://host:389 or ldaps://host:636. Two sections of one directory name a server in common, so a person of both is one person."`
 	Kind                  string        `toml:"kind" doc:"ad (Active Directory specifics enabled) or generic."`
 	StartTLS              bool          `toml:"starttls" doc:"Upgrade ldap:// connections with StartTLS."`
 	StartTLSRequired      bool          `toml:"starttls_required" doc:"Refuse to work when StartTLS cannot be negotiated."`
@@ -661,7 +661,6 @@ type Upstream struct {
 	HealthCheck           string        `toml:"health_check" doc:"Health check kind: rootdse, bind or search."`
 	PageSize              int           `toml:"page_size" doc:"Page size for the paged results control."`
 	AuditServiceAccount   bool          `toml:"audit_service_account" doc:"kind = ad: on start, warn and emit insecure_config when the service account is in an administrative group. kind = generic: not checked."`
-	IDAttribute           string        `toml:"id_attribute" doc:"kind = generic only: attribute with a stable unique value per account (entryUUID, nsUniqueId, ipaUniqueID) that keys the records of the account in the store (server.mode = vault, and proxy with [store]). No value may repeat in any generic directory. Empty: keyed by DN; refused in vault mode for two generic directories with the same or nested bases."`
 	DisabledFilter        string        `toml:"disabled_filter" doc:"kind = generic only: RFC 4515 filter that marks a disabled account, such as (nsAccountLock=TRUE) or (pwdAccountLockedTime=*). A matching account is refused with reason disabled: in vault mode by the directory copy after the next sync, in proxy mode at the bind. Empty: not checked."`
 	Failover              Failover      `toml:"failover" doc:"Failover thresholds and strategy."`
 	Pool                  Pool          `toml:"pool" doc:"Connection pool."`
@@ -1362,7 +1361,7 @@ type APIToken struct {
 	TokenEnv      string        `toml:"token_env" doc:"Environment variable holding the token."`
 	Scopes        []string      `toml:"scopes" doc:"Granted scopes: events:read, locks:read, locks:write, status:read, dir:read, dir:write (the own directory of server.mode = standalone), passwords:read (the age of passwords for an external notification system; needs allow_cidrs), inactivity:read (the lock for inactivity for an external notification system; needs allow_cidrs), approvals:read (the requests of people to confirm sign-ins; needs allow_cidrs), approvals:decide (passes the answer of the person on, for the applications that name the token in approve_by; needs allow_cidrs, not together with admin), admin."`
 	AllowCIDRs    []string      `toml:"allow_cidrs" doc:"Source networks allowed to use the token."`
-	IdentifyBy    string        `toml:"identify_by" doc:"With approvals:read or approvals:decide: how the system names a person. id (the default): the constant identifier of the account (objectGUID, the value of id_attribute, entryUUID). pairing: the same identifier, after the person connected the system with a code of the user page. login, mail: values that change and may be given to somebody else later; only when the system knows nothing better."`
+	IdentifyBy    string        `toml:"identify_by" doc:"With approvals:read or approvals:decide: how the system names a person. id (the default): the constant identifier of the account (objectGUID or entryUUID). pairing: the same identifier, after the person connected the system with a code of the user page. login, mail: values that change and may be given to somebody else later; only when the system knows nothing better."`
 	Fields        []string      `toml:"fields" doc:"With approvals:read or approvals:decide: what a request tells about the person besides identify_by: login, name, mail; empty: nothing more."`
 	DataLocation  string        `toml:"data_location" doc:"Where the system that uses the token keeps the data of people it gets (not needed for a token with the scope status:read alone): \"own\" (the servers of the organization) or the code of its country (ISO 3166-1, two capital letters, e.g. \"DE\"). Required where the personal data section works (vault, standalone, and proxy with 2FA of people): without it the token opens no call."`
 	TransferBasis string        `toml:"transfer_basis" doc:"Ground of the transfer, for example the number of a contract (at most 256 characters). Required for a country outside the European Economic Area that is not a party to Convention No. 108 of the Council of Europe."`

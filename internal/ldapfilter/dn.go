@@ -339,13 +339,9 @@ func (r RDN) Equal(o RDN) bool {
 }
 
 func (r RDN) canon() string {
-	return r.canonWith(canonEscaper.Replace)
-}
-
-func (r RDN) canonWith(value func(string) string) string {
 	keys := make([]string, len(r.AVAs))
 	for i, a := range r.AVAs {
-		keys[i] = canonType(a.Type) + "=" + value(CanonValue(a.Value))
+		keys[i] = canonType(a.Type) + "=" + canonEscaper.Replace(CanonValue(a.Value))
 	}
 	sort.Strings(keys)
 	return strings.Join(keys, "+")
@@ -438,22 +434,6 @@ func (d *DN) Canonical() string {
 		parts[i] = r.canon()
 	}
 	return strings.Join(parts, ",")
-}
-
-// FormerCanonical returns the text Canonical gave before it escaped the
-// values (versions before 0.109.0), and whether it differs from the one of
-// now. Two different DNs may share it: it only finds what a former version
-// kept under it.
-func (d *DN) FormerCanonical() (text string, differs bool) {
-	if d == nil {
-		return "", false
-	}
-	parts := make([]string, len(d.RDNs))
-	for i, r := range d.RDNs {
-		parts[i] = r.canonWith(func(v string) string { return v })
-	}
-	text = strings.Join(parts, ",")
-	return text, text != d.Canonical()
 }
 
 // IsUnder reports whether d equals base or lies below it. Every DN is

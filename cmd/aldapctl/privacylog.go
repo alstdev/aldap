@@ -160,7 +160,7 @@ func writeNoted(w io.Writer, logs []logChecked) {
 		some = true
 	}
 	if some {
-		putln(w, "  the server changes records, or deletes them with a person, after an anonymisation, a deletion or a change of id_attribute;")
+		putln(w, "  the server changes records, or deletes them with a person, after an anonymisation or a deletion;")
 		putln(w, "  without one of these at that time somebody else changed them")
 	}
 }

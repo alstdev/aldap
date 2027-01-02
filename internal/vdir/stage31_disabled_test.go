@@ -6,7 +6,6 @@ import (
 	"github.com/go-ldap/ldap/v3"
 
 	"aldap/internal/config"
-	"aldap/internal/dirstate"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/upstream"
 )
@@ -24,7 +23,6 @@ func (f *fixture) disabledFilter(t *testing.T) {
 	f.d.rules.Disabled = flt
 	f.setAttr(t, aliceUp, "uid", "alice.adams")
 	if f.d.o.Access != nil {
-		f.d.o.Keys = func() dirstate.KeyScheme { return dirstate.KeyScheme{} }
 		f.resync(t)
 	}
 }

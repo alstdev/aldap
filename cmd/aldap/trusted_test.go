@@ -31,30 +31,21 @@ func TestGUIDOf(t *testing.T) {
 	}
 }
 
-// TestSamePerson covers TESTING 364: names, addresses and GUIDs are
-// compared without case, a value of id_attribute exactly; whom the system
-// cannot name is nobody, also for an empty answer.
+// TestSamePerson covers TESTING 364: names, addresses and identifiers are
+// compared without case; whom the system cannot name is nobody, also for an
+// empty answer.
 func TestSamePerson(t *testing.T) {
 	t.Parallel()
-	ad := &portalUser{acct: dirstate.Account{GUID: "0123456789abcdef"}}
-	generic := &portalUser{acct: dirstate.Account{ID: "Ab-1"}}
 	for _, tc := range []struct {
-		name         string
-		by           string
-		u            *portalUser
-		known, typed string
-		want         bool
+		name, known, typed string
+		want               bool
 	}{
-		{"guid", config.IdentifyID, ad, "ab-12", "AB-12", true},
-		{"another guid", config.IdentifyID, ad, "ab-12", "ab-13", false},
-		{"id attribute", config.IdentifyID, generic, "Ab-1", "Ab-1", true},
-		{"id attribute in other letters", config.IdentifyID, generic, "Ab-1", "ab-1", false},
-		{"paired id attribute in other letters", config.IdentifyPairing, generic, "Ab-1", "ab-1", false},
-		{"login", config.IdentifyLogin, generic, "bob", "Bob", true},
-		{"mail", config.IdentifyMail, ad, "bob@example.org", "Bob@Example.org", true},
-		{"nobody", config.IdentifyMail, ad, "", "", false},
+		{"identifier", "ab-12", "AB-12", true},
+		{"another identifier", "ab-12", "ab-13", false},
+		{"login", "bob", "Bob", true},
+		{"nobody", "", "", false},
 	} {
-		if got := samePerson(&config.APIToken{IdentifyBy: tc.by}, tc.u, tc.known, tc.typed); got != tc.want {
+		if got := samePerson(tc.known, tc.typed); got != tc.want {
 			t.Errorf("%s: %v", tc.name, got)
 		}
 	}

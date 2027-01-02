@@ -24,6 +24,7 @@ import (
 	"aldap/internal/keyholder/khtest"
 	"aldap/internal/secret"
 	"aldap/internal/store"
+	"aldap/internal/testdir"
 )
 
 // storeKeys is an initialized store with its key files.
@@ -418,8 +419,9 @@ func restart(t *testing.T, r *running) *running {
 // unlock opens the store.
 func TestStore_KeyholderUnavailable(t *testing.T) {
 	k := newStoreKeys(t)
-	bob := "CN=Bob Brown,OU=Office,DC=test,DC=aldap"
-	k.block(t, dirstate.Block{Key: dirstate.AccountKey("", bob), Account: "bob.brown", DN: bob, Upstream: "ad", Reason: "on leave"})
+	// The identifiers of the fixture are the same every time.
+	key := (&running{dc: testdir.StartFixture(t)}).keyOf(t, "ad", bobDN)
+	k.block(t, dirstate.Block{Key: key, Account: "bob.brown", DN: bobDN, Upstream: "ad", Reason: "on leave"})
 	srv := k.keyholder(t)
 	srv.SetMode(khtest.Refuse)
 	vaultMode(t)

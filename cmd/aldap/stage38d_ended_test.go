@@ -16,6 +16,7 @@ import (
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/identity"
 )
 
 const endedPW = "Correct-Horse-Battery-7"
@@ -57,7 +58,7 @@ func TestStage38d_LongerBlockAfterBackup(t *testing.T) {
 			source string
 			reason string
 		}{{source: dirstate.SourceRestore}, {until: later, source: dirstate.SourceRestore}, {until: later, source: api.BlockSourceAPI, reason: "for three days"}} {
-			b, ok := v2.blocks.Find(dirstate.IDKey(us[i].ID))
+			b, ok := v2.blocks.Find(identity.UUIDKey(us[i].ID))
 			if !ok || !b.Until.Truncate(time.Second).Equal(want.until.Truncate(time.Second)) || b.Source != want.source || b.Reason != want.reason || b.Account != us[i].UID {
 				t.Errorf("%s, %s: %+v, want %+v", when, us[i].UID, b, want)
 			}
@@ -98,7 +99,7 @@ func TestStage38d_EndDateAfterBackup(t *testing.T) {
 	set(2, late)
 	set(3, time.Time{})
 	v.ended.pass()
-	key := func(i int) string { return dirstate.IDKey(us[i].ID) }
+	key := func(i int) string { return identity.UUIDKey(us[i].ID) }
 	if lines := endedLines(t, seals); !slices.Contains(lines, "ends "+key(0)) || !slices.Contains(lines, "ends "+key(3)) {
 		t.Errorf("the list has no end dates: %q", lines)
 	}
@@ -167,7 +168,7 @@ func TestStage38d_DisabledThenErasedAfterBackup(t *testing.T) {
 	if u, err := v2.dir.User(us[0].ID); !errors.Is(err, directory.ErrNotFound) {
 		t.Errorf("the erased person is back: disabled %v, marked %v, %v", u.Disabled, u.Deleted, err)
 	}
-	if has, err := v2.pw.HasSecrets(dirstate.IDKey(us[0].ID)); err != nil || has {
+	if has, err := v2.pw.HasSecrets(identity.UUIDKey(us[0].ID)); err != nil || has {
 		t.Errorf("the secrets of the erased person are back: %v %v", has, err)
 	}
 }

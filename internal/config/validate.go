@@ -116,7 +116,7 @@ func (v Validator) Validate(c *Config) *Report {
 	for _, name := range sortedKeys(c.Upstreams) {
 		v.validateUpstream("upstream."+name, name, c.Upstreams[name], rep)
 	}
-	validateIDAttributes(c, rep)
+	validateOneDirectory(c, rep)
 	validateDisabledFilters(c, rep)
 	for _, name := range sortedKeys(c.Profiles) {
 		v.validateProfile("profile."+name, name, c.Profiles[name], c, rep)
@@ -576,7 +576,6 @@ func (v Validator) validateUpstream(path, name string, u *Upstream, rep *Report)
 	v.validateUpstreamServers(path, u, rep)
 	v.validateUpstreamBind(path, u, rep)
 	oneOf(rep, path+".kind", u.Kind, "ad", "generic")
-	validateIDAttribute(path+".id_attribute", u, rep)
 	v.validateDisabledFilter(path+".disabled_filter", u, rep)
 	if !u.AuditServiceAccount {
 		rep.warnf(path+".audit_service_account", "off: an over-privileged service account is not reported")
@@ -600,21 +599,6 @@ func (v Validator) validateUpstream(path, name string, u *Upstream, rep *Report)
 // attrName matches an LDAP attribute description without options (RFC
 // 4512 §2.5): a name or a numeric OID.
 var attrName = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9-]{0,63}|[0-9]+(?:\.[0-9]+){1,31})$`)
-
-// validateIDAttribute checks id_attribute (SPEC §3, §16.1): only for kind
-// = generic, an attribute name.
-func validateIDAttribute(path string, u *Upstream, rep *Report) {
-	if u.IDAttribute == "" {
-		return
-	}
-	if u.Kind == "ad" {
-		rep.errorf(path, "only for kind = generic: Active Directory accounts are keyed by objectGUID")
-		return
-	}
-	if !attrName.MatchString(u.IDAttribute) {
-		rep.errorf(path, "must be an attribute name, such as entryUUID")
-	}
-}
 
 // validateDisabledFilter checks disabled_filter (SPEC §3, §17.2): only for
 // kind = generic (Active Directory has userAccountControl), a valid filter.
@@ -643,94 +627,38 @@ func validateDisabledFilters(c *Config, rep *Report) {
 	}
 }
 
-// keysByID reports that id_attribute has effect: a store keeps records of
-// the accounts of the upstreams (SPEC §16.1). In server.mode = standalone
-// the accounts are those of the own directory.
-func (c *Config) keysByID() bool {
+// keepsRecords reports that the store keeps records of the people of the
+// upstreams (SPEC §50.2). In server.mode = standalone the people are those of
+// the own directory.
+func (c *Config) keepsRecords() bool {
 	return c.Server.Mode != "standalone" && (c.Server.Mode == "vault" || c.Store.Enabled())
 }
 
-// validateIDAttributes warns about the key of the records of generic
-// accounts (SPEC §3, §16.1): without id_attribute an account created again
-// with the DN of a former one takes its records, and one whose DN changes
-// loses them, except a block where the directory names the entry for good
-// (dirstate.Account.Entry); without [store] nothing is kept, so the
-// attribute has no effect.
-func validateIDAttributes(c *Config, rep *Report) {
-	for _, name := range sortedKeys(c.Upstreams) {
-		u := c.Upstreams[name]
-		if u == nil || u.Kind != "generic" {
-			continue
-		}
-		path := "upstream." + name + ".id_attribute"
-		switch {
-		case c.keysByID() && u.IDAttribute == "":
-			rep.warnf(path, "empty: the records of an account (Insigno password, 2FA, block) are keyed by its DN, so an account created again with the DN of a former one takes them, and an account whose DN changes loses them, a block too unless the directory gives entryUUID, nsUniqueId or ipaUniqueID; set an attribute with a stable unique value, such as entryUUID")
-		case !c.keysByID() && u.IDAttribute != "":
-			rep.warnf(path, "has effect only with [store] in server.mode = proxy or vault")
-		}
+// validateOneDirectory warns about two upstreams with one base_dn and no
+// server in common (SPEC §50.2, rule 6): they are one directory as a rule, and
+// then the same identifier stands in two places, which closes every person of
+// both.
+func validateOneDirectory(c *Config, rep *Report) {
+	if !c.keepsRecords() {
+		return
 	}
-	if c.keysByID() {
-		validateDNKeys(c, rep)
-	}
-}
-
-// validateDNKeys reports two generic directories that key the records by the
-// DN and may have a person each with the same one: an error in vault mode,
-// where such a person has no Insigno password, else a warning (SPEC §16.1).
-func validateDNKeys(c *Config, rep *Report) {
-	var names []string
-	for _, name := range sortedKeys(c.Upstreams) {
-		if u := c.Upstreams[name]; u != nil && u.Kind == "generic" && u.IDAttribute == "" {
-			names = append(names, name)
-		}
-	}
-	report := rep.warnf
-	if c.Server.Mode == "vault" {
-		report = rep.errorf
-	}
+	names := sortedKeys(c.Upstreams)
 	for i, name := range names {
+		u := c.Upstreams[name]
+		base, err := ldapfilter.ParseDN(u.BaseDN)
+		if err != nil || u.BaseDN == "" {
+			continue // without one there is nothing to compare; a wrong one is reported
+		}
 		for _, first := range names[:i] {
-			if !c.Upstreams[name].SharesServer(c.Upstreams[first]) && nested(c.peopleBases(name), c.peopleBases(first)) {
-				report("upstream."+name+".id_attribute", "empty, as in upstream.%s, and the base_dn of one is the same as or inside the other: people of both with the same DN would have their records (Insigno password, 2FA, block) in common, so Insigno keeps none for them; set id_attribute of both to an attribute with values that never repeat in either directory, such as entryUUID", first)
-				break
+			o := c.Upstreams[first]
+			other, err := ldapfilter.ParseDN(o.BaseDN)
+			if err != nil || o.Kind != u.Kind || other.Canonical() != base.Canonical() || u.SharesServer(o) {
+				continue
 			}
+			rep.warnf("upstream."+name+".servers", "the base_dn is the one of upstream.%s, and no server is the same: if both are one directory, its people get no access, because the same identifier stands in two places; name one and the same server in both, and do not connect a restored or a test copy of a directory beside the directory itself", first)
+			break
 		}
 	}
-}
-
-// peopleBases are the subtrees an upstream may have people in: its base_dn
-// and those of its profiles.
-func (c *Config) peopleBases(upstream string) []*ldapfilter.DN {
-	bases := []string{c.Upstreams[upstream].BaseDN}
-	for _, name := range sortedKeys(c.Profiles) {
-		if p := c.Profiles[name]; p != nil && p.Upstream == upstream {
-			bases = append(bases, p.Bases...)
-			for _, src := range p.Sources {
-				bases = append(bases, src.Base)
-			}
-		}
-	}
-	var out []*ldapfilter.DN
-	for _, b := range bases {
-		if dn, err := ldapfilter.ParseDN(b); err == nil && dn.Depth() > 0 {
-			out = append(out, dn)
-		}
-	}
-	return out
-}
-
-// nested reports whether a DN of a is the same as one of b, inside it or
-// around it.
-func nested(a, b []*ldapfilter.DN) bool {
-	for _, x := range a {
-		for _, y := range b {
-			if x.IsUnder(y) || y.IsUnder(x) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // ServerHosts are the servers of the upstream as host and port, sorted and
@@ -1887,11 +1815,7 @@ func warnTrustedSystems(c *Config, rep *Report) {
 		path := fmt.Sprintf("api.token[%d].", i)
 		if by := t.Identify(); by == IdentifyID || by == IdentifyPairing {
 			for _, name := range bare {
-				how := "set upstream." + name + ".id_attribute"
-				if !c.keysByID() {
-					how = "id_attribute has effect only with [store] in server.mode = proxy or vault, and login is what is left"
-				}
-				rep.warnf(path+"identify_by", "the accounts of upstream.%s have no constant identifier: this system sees no requests of them and answers for nobody: %s", name, how)
+				rep.warnf(path+"identify_by", "without [store] the accounts of upstream.%s have no constant identifier: this system sees no requests of them and answers for nobody; login is what is left", name)
 			}
 		}
 		if !copies {
@@ -1909,13 +1833,13 @@ func warnTrustedSystems(c *Config, rep *Report) {
 }
 
 // noIdentifier lists the upstreams of the applications that ask for
-// approvals whose accounts have no constant identifier (keysByID).
+// approvals whose accounts have no constant identifier (keepsRecords).
 func noIdentifier(c *Config) []string {
 	var out []string
 	for _, name := range sortedKeys(c.Profiles) {
 		p := c.Profiles[name]
 		u := c.Upstreams[p.Upstream]
-		if !p.Approval() || u == nil || u.Kind != "generic" || c.keysByID() && u.IDAttribute != "" || slices.Contains(out, p.Upstream) {
+		if !p.Approval() || u == nil || u.Kind != "generic" || c.keepsRecords() || slices.Contains(out, p.Upstream) {
 			continue
 		}
 		out = append(out, p.Upstream)

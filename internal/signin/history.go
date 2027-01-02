@@ -160,8 +160,6 @@ type History struct {
 	// taken counts the new records of the hour, by their class
 	// (refusals.go).
 	taken map[string]*taken
-	// moved are the account keys of a former scheme with the new ones.
-	moved map[string]string
 	// dropped counts the records lost to a full queue or a locked store,
 	// missed what Options.Missed said last, noted those of both the chain
 	// names.
@@ -281,7 +279,6 @@ func (h *History) Note(r events.Record) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.follow(&r)
 	if h.o.Days() == 0 {
 		h.empty()
 		return
@@ -436,51 +433,6 @@ func decodeStored(key string, raw []byte) (stored, error) {
 	s.Key = s.AccountKey
 	s.Time, _ = time.Parse(time.RFC3339Nano, s.TS) //nolint:errcheck // a record without a time matches no period
 	return s, nil
-}
-
-// RecordAccount returns the account key a stored record names; "" without
-// one.
-func RecordAccount(raw []byte) (string, error) {
-	r, err := decode("", raw)
-	return r.Key, err
-}
-
-// MovedRecord gives a stored record the account key to.
-func MovedRecord(to string) func(raw []byte) ([]byte, error) {
-	return func(raw []byte) ([]byte, error) {
-		s, err := decodeStored("", raw)
-		if err != nil {
-			return nil, err
-		}
-		s.Key, s.AccountKey = to, to
-		return json.Marshal(s)
-	}
-}
-
-// Move gives the records on their way to the store the account keys of a
-// new scheme, now and from now on: pairs maps the former keys to the new
-// ones. The records already in the store move with the other records of
-// the accounts.
-func (h *History) Move(pairs map[string]string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.moved == nil {
-		h.moved = map[string]string{}
-	}
-	maps.Copy(h.moved, pairs)
-	for _, r := range h.pending {
-		h.follow(r)
-	}
-	// A former key joins nothing any more.
-	clear(h.joined)
-	clear(h.seen)
-}
-
-// follow gives r the key its account has after Move; the caller holds mu.
-func (h *History) follow(r *events.Record) {
-	if to, ok := h.moved[r.Key]; ok && r.Key != "" {
-		r.Key = to
-	}
 }
 
 // newKey is a key of the bucket for a record of time at.

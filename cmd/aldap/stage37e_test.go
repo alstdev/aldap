@@ -541,9 +541,8 @@ func TestStage37e_Ahead(t *testing.T) {
 // TestStage37e_Names is TESTING.md 364: a system that names people by the
 // address or the account name sees and answers only for the one account
 // that has it, and the constant identifier of a generic directory is the
-// value of id_attribute, compared exactly.
+// entryUUID.
 func TestStage37e_Names(t *testing.T) {
-	t.Setenv("ALDAP_UPSTREAM_AD_ID_ATTRIBUTE", "employeeNumber")
 	t.Setenv("ALDAP_UPSTREAM_AD_KIND", "generic")
 	t.Setenv("ALDAP_PROFILE_APP_FILTER", "(objectClass=user)")
 	t.Setenv("ALDAP_PROFILE_PLAIN_FILTER", "(objectClass=user)")
@@ -555,11 +554,11 @@ func TestStage37e_Names(t *testing.T) {
 		replicaApp+"second_factor = \"approve\"\napprove_timeout = \"5m\"\napprove_by = [\"portal\", \"api:chat\", \"api:post\", \"api:desk\"]\n")
 	s := &systemsRun{pageRun: &pageRun{panelRun: &panelRun{r: r, ctl: r.controller()}}}
 	s.serveAPI(t, port)
-	r.genericUsers(t, nil)
+	r.genericUsers(t)
 	r.syncCopy(t)
-	waitFor(t, func() bool { return !r.d.state.vault.keys.moving("ad") })
 	const upn = "bob.brown@test.aldap"
-	named := map[string]string{"chat": "E-bob.brown", "post": upn, "desk": "bob.brown"}
+	entry := r.dc.Dir.Lookup(bobDN).First("entryUUID")
+	named := map[string]string{"chat": entry, "post": upn, "desk": "bob.brown"}
 	h := s.hold(t, upn, bobPass)
 	var id string
 	for system, person := range named {
@@ -568,8 +567,8 @@ func TestStage37e_Names(t *testing.T) {
 			t.Errorf("%s: %+v", system, r)
 		}
 	}
-	status, body := s.says(t, "chat", id, "approve", api.SystemAnswerRequest{Person: "e-bob.brown"})
-	want(t, "the identifier in other letters", status, body, http.StatusForbidden, "wrong_person")
+	status, body := s.says(t, "chat", id, "approve", api.SystemAnswerRequest{Person: r.dc.Dir.Lookup(danDN).First("entryUUID")})
+	want(t, "the identifier of somebody else", status, body, http.StatusForbidden, "wrong_person")
 
 	// The address of two accounts names neither.
 	s.r.setDirAttr(t, danDN, "mail", upn)

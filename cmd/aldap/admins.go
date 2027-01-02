@@ -54,9 +54,6 @@ func (d *daemon) adminLoop(ctx context.Context) {
 	src.IncludeDisabled = a.IncludeDisabled
 	v.setAdminSource(name, rg)
 	for {
-		if ucfg.Kind == "generic" {
-			src.Keys = v.keys.scheme(name)
-		}
 		wait := adminSyncInterval
 		if !v.syncAdmins(ctx, src, rg) {
 			wait = adminRetry
@@ -92,38 +89,16 @@ func (v *vaultState) syncAdmins(ctx context.Context, src dirstate.AdminSource, g
 		// The events of removed console passwords name the keys then.
 		log.Debug("administrator selection before the sync not read", "err", err)
 	}
-	if admins, err = v.shared.publishAdmins(admins, v.saveSelection); err != nil {
+	if admins, err = v.places.publishAdmins(admins, v.saveSelection); err != nil {
 		log.Warn("administrator selection not written", "err", err)
 		return false
 	}
-	if !src.Keys.Moving && (!src.Keys.Respelling() || !respelledAdmins(before) && !respelledAdmins(admins)) {
-		// While the records move to new keys a record under a former key
-		// is not a lost role: the drop waits for the next sync. The
-		// record of a lost role reads the console password first.
-		v.roleLoss(before, admins)
-		v.dropConsole(before, admins)
-		v.departures()
-	}
-	v.adminMu.Lock()
-	v.adminKeys, v.adminKeysRead = src.Keys, true
-	v.adminMu.Unlock()
-	v.keys.kick() // a selection read with the scheme may complete a move
+	// The record of a lost role reads the console password first.
+	v.roleLoss(before, admins)
+	v.dropConsole(before, admins)
+	v.departures()
 	log.Info("administrator selection synced", "accounts", len(admins))
 	return true
-}
-
-// respelledAdmins reports whether a former version gave the DN of one of
-// the administrators another record key.
-func respelledAdmins(admins []dirstate.Admin) bool {
-	return slices.ContainsFunc(admins, func(a dirstate.Admin) bool { return respelledAccount(&a.Account) })
-}
-
-// selectionKeys returns the selection read in this process and the key
-// scheme it was read with; ok is false before the first read.
-func (v *vaultState) selectionKeys() (admins []dirstate.Admin, keys dirstate.KeyScheme, ok bool) {
-	v.adminMu.Lock()
-	defer v.adminMu.Unlock()
-	return v.admins, v.adminKeys, v.adminKeysRead
 }
 
 // clearAdmins empties the stored selection when no role group is
@@ -136,7 +111,7 @@ func (v *vaultState) clearAdmins(ctx context.Context) {
 				if err != nil {
 					v.logger().Debug("administrator selection before the clearing not read", "err", err)
 				}
-				if _, err := v.shared.publishAdmins(nil, v.saveSelection); err != nil {
+				if _, err := v.places.publishAdmins(nil, v.saveSelection); err != nil {
 					v.logger().Warn("administrator selection not cleared", "err", err)
 				} else {
 					v.logger().Info("administrator selection cleared: [web.admin] has no role group")
@@ -232,7 +207,8 @@ func (v *vaultState) setSelection(admins []dirstate.Admin) {
 
 // selection returns the administrators: the accounts of fullSelection with
 // a record key of their own. One that shares its key with a person of
-// another directory has no role until the key is its own (SPEC §16.1).
+// another directory, or with another member, has no role until the key is its
+// own (SPEC §50.2).
 func (v *vaultState) selection() ([]dirstate.Admin, error) {
 	admins, err := v.fullSelection()
 	if shares := func(a dirstate.Admin) bool { return a.Account.Shared }; slices.ContainsFunc(admins, shares) {

@@ -1,12 +1,14 @@
 package testdir
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"aldap/internal/ldapfilter"
 )
@@ -18,11 +20,17 @@ type Directory struct {
 	entries []*Entry
 	byDN    map[string]*Entry // canonical DN → entry
 	baseDN  string
+	// number tells this directory from the others of the process, created
+	// counts the entries it gave an entryUUID.
+	number, created int64
 }
+
+// directories counts the directories of the process.
+var directories atomic.Int64
 
 // NewDirectory builds a store from entries; DNs must parse (RFC 4514).
 func NewDirectory(entries ...*Entry) (*Directory, error) {
-	d := &Directory{byDN: map[string]*Entry{}}
+	d := &Directory{byDN: map[string]*Entry{}, number: directories.Add(1)}
 	for _, e := range entries {
 		if err := d.add(e); err != nil {
 			return nil, err
@@ -43,6 +51,10 @@ func (d *Directory) add(e *Entry) error {
 	if !e.Has("distinguishedName") {
 		e.Add("distinguishedName", e.DN)
 	}
+	if !e.named(AttrUUID) {
+		d.created++
+		e.Set(AttrUUID, UUID(fmt.Sprintf("%d/%d", d.number, d.created)))
+	}
 	d.byDN[key] = e
 	d.entries = append(d.entries, e)
 	if d.baseDN == "" || dn.Depth() < mustDepth(d.baseDN) {
@@ -59,6 +71,21 @@ func mustDepth(s string) int {
 	return dn.Depth()
 }
 
+// AttrUUID identifies an entry (RFC 4530). Like a directory server, a
+// Directory gives one to every entry it creates, never the same twice, and
+// returns it only when a request names it. An entry keeps its own when Upsert
+// replaces it; one with the attribute set to no value has none. Entries with
+// an objectGUID have one too: the same data serves as Active Directory and as
+// another directory.
+const AttrUUID = "entryUUID"
+
+// UUID is an entryUUID made of name.
+func UUID(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	h := hex.EncodeToString(sum[:16])
+	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
+}
+
 // Upsert adds or replaces an entry.
 func (d *Directory) Upsert(e *Entry) error {
 	d.mu.Lock()
@@ -66,6 +93,9 @@ func (d *Directory) Upsert(e *Entry) error {
 	dn, err := e.parsedDN()
 	if err != nil {
 		return err
+	}
+	if old := d.byDN[dn.Canonical()]; old != nil && !e.named(AttrUUID) {
+		e.Set(AttrUUID, old.Get(AttrUUID)...)
 	}
 	d.drop(dn.Canonical())
 	return d.add(e)

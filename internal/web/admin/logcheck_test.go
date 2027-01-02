@@ -187,20 +187,18 @@ func TestLogCheck_Access(t *testing.T) {
 		t.Errorf("the alert does not name the page and the address: want %q", want)
 	}
 	e.core.set(func(f *fakeCore) {
-		f.alerts = []core.Alert{{Cause: core.AlertRecords, Since: testNow, Object: "other.one, vera.hill", Reason: "shared", Accounts: 2}}
+		f.alerts = []core.Alert{{Cause: core.AlertRecords, Since: testNow, Object: "corp, plant", Names: []string{"ann", "bob"}, Reason: "two_directories", Accounts: 4}}
 	})
 	r = e.get(pathHome)
 	e.has(r, "overview.alert.records", "overview.alert.records_open")
-	if want := cat.T("overview.alert.records_shared", "accounts", "other.one, vera.hill"); !strings.Contains(r.body, want) {
+	if want := cat.T("overview.alert.records_two_directories", "directory", "corp, plant", "names", "ann, bob", "count", "4"); !strings.Contains(r.body, want) {
 		t.Errorf("the alert does not name the people: want %q", want)
 	}
 	for _, c := range []struct {
 		alert core.Alert
 		want  string
 	}{
-		{core.Alert{Object: "corp", Reason: "locks_left", Accounts: 3}, cat.T("overview.alert.records_locks_left", "directory", "corp", "count", "3")},
-		{core.Alert{Object: "bob.brown", Reason: "block_gone", Accounts: 1}, cat.T("overview.alert.records_block_gone", "accounts", "bob.brown")},
-		{core.Alert{Object: "corp, plant", Names: []string{"ann", "bob"}, Reason: "two_directories", Accounts: 4}, cat.T("overview.alert.records_two_directories", "directory", "corp, plant", "names", "ann, bob", "count", "4")},
+		{core.Alert{Object: "corp", Reason: "no_key", Accounts: 3}, cat.T("overview.alert.records_no_key", "directory", "corp", "count", "3")},
 	} {
 		c.alert.Cause, c.alert.Since = core.AlertRecords, testNow
 		e.core.set(func(f *fakeCore) { f.alerts = []core.Alert{c.alert} })

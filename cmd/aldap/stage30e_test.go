@@ -16,7 +16,7 @@ import (
 	"aldap/internal/browsers"
 	"aldap/internal/changes"
 	"aldap/internal/directory"
-	"aldap/internal/dirstate"
+	"aldap/internal/identity"
 	"aldap/internal/privacy"
 	"aldap/internal/signin"
 	"aldap/internal/store"
@@ -153,7 +153,7 @@ mass_guard = 2
 	p.r.setOwnPassword(t, "o.koval", kovalOwn)
 	// i.bondar signs in to the user page from one browser and never again:
 	// a pass removes it after its term (SPEC §39.2).
-	if until, err := v.browsers.Learn(browsers.PlacePortal, browsers.Account{Key: dirstate.IDKey(bondar.ID), Name: "i.bondar"},
+	if until, err := v.browsers.Learn(browsers.PlacePortal, browsers.Account{Key: identity.UUIDKey(bondar.ID), Name: "i.bondar"},
 		browsers.Seen{ID: "example", Key: []byte("example"), Agent: useragent.Parse("Mozilla/5.0")}); err != nil || until.IsZero() {
 		t.Fatalf("the browser was not recorded: %v %v", until, err)
 	}
@@ -161,7 +161,7 @@ mass_guard = 2
 	if _, err := d.UpdateUser(bondar.ID, directory.UserInput{Title: str("Engineer")}, "o.koval"); err != nil {
 		t.Fatal(err)
 	}
-	key := dirstate.IDKey(koval.ID)
+	key := identity.UUIDKey(koval.ID)
 	hasSecrets := func() bool {
 		t.Helper()
 		ok, err := v.pw.HasSecrets(key)
@@ -267,7 +267,7 @@ mass_guard = 2
 			t.Fatalf("the list lacks %q:\n%s", want, list.body)
 		}
 	}
-	three := dirstate.IDKey(many[2].ID)
+	three := identity.UUIDKey(many[2].ID)
 	form := p.must("form", p.do(http.MethodGet, "/privacy/planned?postpone="+url.QueryEscape(three), nil), http.StatusOK)
 	if !strings.Contains(form.body, "Postpone: Maria Three") {
 		t.Fatalf("no form:\n%s", form.body)

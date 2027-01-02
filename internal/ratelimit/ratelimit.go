@@ -1590,10 +1590,10 @@ var cacheableReasons = map[string]bool{"invalid_password": true, "unknown_accoun
 
 // Bind failures that are the service's, not the client's: a directory
 // outage or refusal of the service account, an auth = "local" profile
-// while the store is locked, its record unreadable or the records of its
-// upstream moving to new keys, and a bind that found no free hash slot in
-// time. They count against neither the address nor the account.
-var serviceReasons = map[string]bool{"upstream_error": true, "service_refused": true, "store_locked": true, "store_error": true, "busy": true, "keys_moving": true,
+// while the store is locked or its record unreadable, and a bind that found
+// no free hash slot in time. They count against neither the address nor the
+// account.
+var serviceReasons = map[string]bool{"upstream_error": true, "service_refused": true, "store_locked": true, "store_error": true, "busy": true,
 	// The password was right and nobody guessed anything: behind the
 	// address of an application, people who do not answer their requests
 	// must not lock out the others. «This is not me» has a reason of its

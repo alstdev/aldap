@@ -22,16 +22,6 @@
 {{if .Href}}<a class="btn" href="{{.Href}}">{{.Action}}</a>{{end}}
 </section>
 {{end}}
-{{range .Keys}}<section class="banner" aria-labelledby="keys-{{.Index}}">
-<div class="banner-body">
-{{template "icon-warning"}}
-<div class="banner-text">
-<h2 id="keys-{{.Index}}">{{.Title}}</h2>
-<span>{{.Text}}</span>
-</div>
-</div>
-</section>
-{{end}}
 {{with .Refused}}<section class="banner banner-bad" role="alert" aria-labelledby="rf-h">
 <div class="banner-body">
 {{template "icon-warning"}}

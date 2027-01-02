@@ -9,15 +9,15 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
 	"aldap/internal/dirstate"
+	"aldap/internal/identity"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/listener"
-	"aldap/internal/profile"
 	"aldap/internal/upstream"
 )
 
@@ -29,33 +29,45 @@ const (
 )
 
 // serviceAttrList lists the service attributes of an account the copy
-// keeps (SPEC §17.1): for Active Directory the names and the access
-// state, lockoutTime only with directory.respect_lockout; for kind =
-// generic the names alone, with the attributes of the key scheme. A copy
-// without the access state keeps those of the key scheme only.
-func (d *Directory) serviceAttrList(keys dirstate.KeyScheme) []string {
+// keeps (SPEC §17.1): its identifier, and for Active Directory the names and
+// the access state, lockoutTime only with directory.respect_lockout; for kind
+// = generic the names alone. A copy without the access state keeps the
+// identifier only.
+func (d *Directory) serviceAttrList() []string {
 	if d.o.Access == nil {
-		return keys.Attrs()
+		return d.keyAttrs()
 	}
 	if d.rules.Kind != "ad" {
-		out := append([]string{attrUID, attrMail}, keys.Attrs()...)
+		out := append([]string{attrUID, attrMail}, d.keyAttrs()...)
 		if d.o.Access.Own {
 			out = append(out, dirstate.AttrOwnDisabled, dirstate.AttrOwnExpires)
 		}
 		return out
 	}
-	out := []string{attrObjectGUID, dirstate.AttrSAMAccountName, dirstate.AttrUserPrincipalName,
-		dirstate.AttrUserAccountControl, dirstate.AttrAccountExpires}
+	out := append(d.keyAttrs(), dirstate.AttrSAMAccountName, dirstate.AttrUserPrincipalName,
+		dirstate.AttrUserAccountControl, dirstate.AttrAccountExpires)
 	if d.o.Access.RespectLockout {
 		out = append(out, dirstate.AttrLockoutTime)
 	}
 	return out
 }
 
-// withServiceAttrs adds the service attributes to an attribute list
-// (case-insensitively, without duplicates).
-func (d *Directory) withServiceAttrs(attrs []string, keys dirstate.KeyScheme) []string {
-	return withAttrs(attrs, d.serviceAttrList(keys))
+// keys is how the records of the people of the upstream are kept (SPEC
+// §50.2); identity.None while nothing is kept about them.
+func (d *Directory) keys() identity.Scheme {
+	if o := &d.o; o.Store == nil && o.Blocks == nil && o.Access == nil && o.Local == nil && o.Codes == nil && o.Inactive == nil {
+		return identity.None
+	}
+	return identity.Of(d.rules.Kind)
+}
+
+// keyAttrs is the attribute with the identifier of an entry; none when
+// nothing is kept about people.
+func (d *Directory) keyAttrs() []string {
+	if d.keys() == identity.None {
+		return nil
+	}
+	return []string{d.keys().Attr()}
 }
 
 // withAttrs adds extra to attrs (case-insensitively, without duplicates).
@@ -80,16 +92,14 @@ func withAttrs(attrs, extra []string) []string {
 // serviceFields reads the service fields of an upstream entry. kind =
 // generic keeps the DN and the names (uid as the account name, mail as
 // its user@domain form): its directory has no standard attributes for a
-// disabled or expired account; keys sets its record key.
-func (d *Directory) serviceFields(e upstream.Entry, keys dirstate.KeyScheme) dirstate.Account {
-	a := dirstate.Account{GUID: d.entryGUID(e), DN: e.DN}
+// disabled or expired account.
+func (d *Directory) serviceFields(e upstream.Entry) dirstate.Account {
+	a := d.entryAccount(e)
 	if d.o.Access == nil {
-		d.applyKeys(&a, e, keys)
 		return a
 	}
 	if d.rules.Kind != "ad" {
 		a.SAM, a.UPN = e.First(attrUID), e.First(attrMail)
-		d.applyKeys(&a, e, keys)
 		if d.o.Access.Own {
 			a.SetOwnState(e.Get)
 		}
@@ -105,51 +115,27 @@ func (d *Directory) serviceFields(e upstream.Entry, keys dirstate.KeyScheme) dir
 	return a
 }
 
-// applyKeys sets the record keys of an account of a generic directory from
-// its entry (KeyScheme.Apply, Options.Settle).
-func (d *Directory) applyKeys(a *dirstate.Account, e upstream.Entry, keys dirstate.KeyScheme) {
-	if d.rules.Kind == "ad" {
-		return
-	}
-	keys.Apply(a, e.Get)
-	if d.o.Settle != nil {
-		d.o.Settle(a)
-	}
-}
-
-// keyScheme is how the records of the accounts of a generic upstream are
-// keyed now (SPEC §16.1); the zero scheme keys them by DN.
-func (d *Directory) keyScheme() dirstate.KeyScheme {
-	if d.o.Keys == nil || d.rules.Kind == "ad" {
-		return dirstate.KeyScheme{}
-	}
-	return d.o.Keys()
-}
-
-// keysWait reports that the records of the accounts wait for their keys
-// (Options.Waits).
-func (d *Directory) keysWait() bool {
-	if d.o.Waits == nil || d.rules.Kind == "ad" {
-		return d.keyScheme().Moving
-	}
-	return d.o.Waits()
-}
-
-// withKeyAttrs adds to the attributes of a lookup those that tell the
-// record keys of a generic account (SPEC §16.1); nothing for Active
-// Directory, whose lookups read objectGUID themselves, and without
-// id_attribute.
-func (d *Directory) withKeyAttrs(attrs []string) []string {
-	return withAttrs(attrs, d.keyScheme().Attrs())
-}
-
-// entryAccount is the account of an upstream entry with its record keys:
-// objectGUID, the value of id_attribute (NoID without one value of it), or
-// the DN. The entry was read with withKeyAttrs.
+// entryAccount is the account of an upstream entry by its identifier (SPEC
+// §50.2): NoID without a right one. The entry was read with keyAttrs.
 func (d *Directory) entryAccount(e upstream.Entry) dirstate.Account {
-	a := dirstate.Account{GUID: d.entryGUID(e), DN: e.DN}
-	d.applyKeys(&a, e, d.keyScheme())
+	a := dirstate.Account{DN: e.DN}
+	a.Identify(d.keys(), e.Get)
 	return a
+}
+
+// identified leaves out the entries without an identifier: such a person does
+// not exist for the applications (SPEC §50.2, rule 2).
+func (d *Directory) identified(es []upstream.Entry) []upstream.Entry {
+	if d.keys() == identity.None {
+		return es
+	}
+	out := make([]upstream.Entry, 0, len(es))
+	for _, e := range es {
+		if a := d.entryAccount(e); !a.NoID {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // accessReasons maps the access state to bind_fail reasons.
@@ -186,13 +172,17 @@ func (d *Directory) accessCheck(b *bindCtx) *listener.Result {
 		b.reason = upstream.ReasonUnknownAccount
 		return refusal()
 	}
-	u := rd.lookupEntry(b.guid, b.target, d.rules.Kind == "ad")
+	key := b.acct.OwnKey()
+	u := rd.holder(key)
 	if u == nil {
 		b.reason = upstream.ReasonUnknownAccount
-		if r := d.lostReason(dirstate.AccountKey(b.guid, b.target), b.name); r != "" {
+		if r := d.lostReason(key, b.name); r != "" {
 			b.reason = r
 		}
 		return refusal()
+	}
+	if u.acct.NoID {
+		return b.noID() // another entry has its key too
 	}
 	if r := u.acct.Refusal(d.now(), d.o.Access.RespectLockout); r != "" {
 		b.reason = accessReasons[r]
@@ -241,6 +231,27 @@ func ReplicaAccountsNamed(data any, name, upn string) []dirstate.Account {
 	if !ok || rd == nil {
 		return nil
 	}
+	return rd.named(&rd.people, name, upn)
+}
+
+// ReplicaNamesKeyless reports whether the name, the userPrincipalName or the
+// DN is that of a user of the copy without a record key, who does not exist
+// for the applications and the pages: an event tells why such a person is
+// refused (SPEC §50.2, rule 2).
+func ReplicaNamesKeyless(data any, name, upn string) bool {
+	rd, ok := data.(*replicaData)
+	if !ok || rd == nil {
+		return false
+	}
+	if len(rd.named(&rd.strays, name, upn)) > 0 {
+		return true
+	}
+	dn, err := ldapfilter.ParseDN(upn)
+	return err == nil && rd.strayAt[dn.Canonical()]
+}
+
+// named returns the users of one of the indexes, each once.
+func (rd *replicaData) named(in *names, name, upn string) []dirstate.Account {
 	var out []dirstate.Account
 	seen := map[int]bool{}
 	add := func(idx []int) {
@@ -252,10 +263,10 @@ func ReplicaAccountsNamed(data any, name, upn string) []dirstate.Account {
 		}
 	}
 	if name != "" {
-		add(rd.byName[strings.ToLower(name)])
+		add(in.byName[strings.ToLower(name)])
 	}
 	if upn != "" {
-		add(rd.byAlias[strings.ToLower(upn)])
+		add(in.byAlias[strings.ToLower(upn)])
 	}
 	return out
 }
@@ -273,33 +284,19 @@ func ReplicaAccount(data any, key string) (dirstate.Account, bool) {
 	return dirstate.Account{}, false
 }
 
-// ReplicaAccountOfEntry returns the service fields of the user of a copy of
-// the profile whose entry is entry (dirstate.Account.Entry).
-func ReplicaAccountOfEntry(data any, entry string) (dirstate.Account, bool) {
-	rd, ok := data.(*replicaData)
-	if !ok || rd == nil {
-		return dirstate.Account{}, false
-	}
-	if i, ok := rd.byEntry[entry]; ok {
-		return rd.users[i].acct, true
-	}
-	return dirstate.Account{}, false
-}
-
 // LastAccounts returns the service fields of the users of a copy written by
-// EncodeReplica, whatever configuration of the profile it was made for, and
-// the scheme it was read with. That of a former version does not tell it:
-// the scheme is the zero one.
-func LastAccounts(b []byte) ([]dirstate.Account, dirstate.KeyScheme, error) {
+// EncodeReplica, whatever configuration of the profile it was made for and
+// whatever version wrote it.
+func LastAccounts(b []byte) ([]dirstate.Account, error) {
 	var f replicaFile
 	if err := gob.NewDecoder(bytes.NewReader(b)).Decode(&f); err != nil {
-		return nil, dirstate.KeyScheme{}, fmt.Errorf("decode replica: %w", err)
+		return nil, fmt.Errorf("decode replica: %w", err)
 	}
 	out := make([]dirstate.Account, 0, len(f.Users))
 	for i := range f.Users {
 		out = append(out, f.Users[i].Acct)
 	}
-	return out, f.Keys, nil
+	return out, nil
 }
 
 // ReplicaAccountsWithMail returns the service fields of the users of a copy
@@ -348,7 +345,7 @@ func ReplicaAccountByDN(data any, dn string) (dirstate.Account, bool) {
 	if err != nil {
 		return dirstate.Account{}, false
 	}
-	if idx := rd.byDN[p.Canonical()]; len(idx) == 1 {
+	if idx := rd.people.byDN[p.Canonical()]; len(idx) == 1 {
 		return rd.users[idx[0]].acct, true
 	}
 	return dirstate.Account{}, false
@@ -413,14 +410,10 @@ func ExpiryDiff(cur, next any) dirstate.ExpiryDiff {
 	return dirstate.CompareExpiry(replicaAccounts(cur), replicaAccounts(next))
 }
 
-// Versions of the encoded copy. In replicaFormatText, of the versions before
-// 0.109.0, the groups of a user stand under the text of the DN with its
-// values not escaped (ldapfilter.DN.FormerCanonical), which two users may
-// share.
-const (
-	replicaFormat     = 2
-	replicaFormatText = 1
-)
+// replicaFormat is the version of the encoded copy. Since 3 the accounts of a
+// generic directory are known by their entryUUID; a copy written before is
+// not served, the first sync makes a new one.
+const replicaFormat = 3
 
 // replicaFile is the encoded copy. gob keeps attribute values byte for
 // byte (binary values such as objectGUID included).
@@ -430,9 +423,8 @@ type replicaFile struct {
 	Groups     []fileGroup
 	UserGroups map[string][]string
 	RDNs       map[string]int
-	// Keys is the scheme the copy was read with (SPEC §16.1). A copy written
-	// before it existed decodes with the zero scheme, whose Entries is false.
-	Keys dirstate.KeyScheme
+	// Repeated are the keys that two entries of the directory have.
+	Repeated []string
 }
 
 type fileUser struct {
@@ -455,9 +447,7 @@ type fileMember struct {
 	Key, RDN, DN string
 	IDs          []string
 	GUID, Up     string
-	// Acct holds the record keys of the member; a copy written before it
-	// existed decodes without a DN.
-	Acct dirstate.Account
+	Acct         dirstate.Account
 }
 
 // EncodeReplica encodes a copy of the profile for replica.db.
@@ -466,7 +456,7 @@ func (d *Directory) EncodeReplica(data any) ([]byte, error) {
 	if !ok || rd == nil {
 		return nil, errNoReplica
 	}
-	f := replicaFile{Format: replicaFormat, Users: make([]fileUser, len(rd.users)), Keys: rd.keys}
+	f := replicaFile{Format: replicaFormat, Users: make([]fileUser, len(rd.users)), Repeated: slices.Sorted(maps.Keys(rd.repeated))}
 	for i, u := range rd.users {
 		f.Users[i] = fileUser{RDN: u.rdn, DN: u.full.dn, Attrs: u.full.attrs, GUID: u.guid, Up: u.up, Acct: u.acct}
 	}
@@ -494,7 +484,7 @@ func (d *Directory) DecodeReplica(b []byte) (any, int, error) {
 	if err := gob.NewDecoder(bytes.NewReader(b)).Decode(&f); err != nil {
 		return nil, 0, fmt.Errorf("decode replica: %w", err)
 	}
-	if f.Format != replicaFormat && f.Format != replicaFormatText {
+	if f.Format != replicaFormat {
 		return nil, 0, fmt.Errorf("decode replica: format %d, want %d", f.Format, replicaFormat)
 	}
 	mem := &membership{userGroups: f.UserGroups, rdns: f.RDNs, byName: map[string]*groupData{}}
@@ -516,61 +506,19 @@ func (d *Directory) DecodeReplica(b []byte) (any, int, error) {
 		gd := &groupData{g: g, members: make([]member, len(fg.Members)), gid: fg.GID}
 		for j, m := range fg.Members {
 			gd.members[j] = member{key: m.Key, rdn: m.RDN, dn: m.DN, ids: m.IDs, guid: m.GUID, up: m.Up, acct: m.Acct}
-			if m.Acct.DN == "" {
-				gd.members[j].acct = dirstate.Account{DN: m.Up}
-				if d.rules.Kind == "ad" {
-					gd.members[j].acct.GUID = m.GUID
-				}
-			}
 		}
 		mem.groups = append(mem.groups, gd)
 		mem.byName[strings.ToLower(g.Name)] = gd
 	}
-	rd := &replicaData{mem: mem, users: make([]replicaUser, len(f.Users))}
+	rd := &replicaData{mem: mem, users: make([]replicaUser, len(f.Users)), repeated: map[string]bool{}}
 	for i, u := range f.Users {
 		rd.users[i] = replicaUser{rdn: u.RDN, full: &entry{dn: u.DN, attrs: u.Attrs}, guid: u.GUID, up: u.Up, acct: u.Acct}
 	}
-	if f.Format == replicaFormatText {
-		d.rekeyGroups(rd)
+	for _, key := range f.Repeated {
+		rd.repeated[key] = true
 	}
 	rd.index()
-	return rd, len(rd.users), nil
-}
-
-// rekeyGroups puts the groups of a copy in replicaFormatText under the
-// present keys of their members, and leaves a user no group of another one
-// with the same former text of the DN.
-func (d *Directory) rekeyGroups(rd *replicaData) {
-	mem, former := rd.mem, rd.mem.userGroups
-	mem.userGroups = map[string][]string{}
-	for _, gd := range mem.groups {
-		for i := range gd.members {
-			m := &gd.members[i]
-			if strings.HasPrefix(m.key, dnKeyPrefix) {
-				m.key = dnKeyPrefix + canonicalDN(m.up)
-			}
-			mem.userGroups[m.key] = append(mem.userGroups[m.key], gd.g.DN)
-		}
-	}
-	for _, g := range mem.userGroups {
-		sort.Strings(g)
-	}
-	for i := range rd.users {
-		u := &rd.users[i]
-		dn, err := ldapfilter.ParseDN(u.up)
-		if err != nil || d.rules.Kind == "ad" && u.guid != "" {
-			continue
-		}
-		text, _ := dn.FormerCanonical()
-		groups := mem.userGroups[dnKeyPrefix+dn.Canonical()]
-		if slices.Equal(groups, former[dnKeyPrefix+text]) {
-			continue
-		}
-		own := slices.DeleteFunc(slices.Clone(u.full.get(profile.AttrMemberOf)), func(v string) bool { return !slices.Contains(groups, v) })
-		if len(own) > 0 || u.full.get(profile.AttrMemberOf) != nil {
-			u.full.set(profile.AttrMemberOf, own...)
-		}
-	}
+	return rd, rd.known(), nil
 }
 
 // ownRefused reports an account of the own directory without access now

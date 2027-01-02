@@ -22,6 +22,7 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
+	"aldap/internal/identity"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/migrate"
 	"aldap/internal/vault"
@@ -31,9 +32,6 @@ import (
 // ownUpstream is the directory a profile of the own directory is compiled
 // against: entries named by entryUUID, accounts by uid and mail.
 var ownUpstream = &config.Upstream{Kind: "generic"}
-
-// ownKeys is the key scheme of the accounts of the own directory.
-func ownKeys() dirstate.KeyScheme { return dirstate.KeyScheme{Attr: dirstate.OwnIDAttr} }
 
 // ownExpiryRecheck bounds the wait for the next end of an account, so a
 // clock that jumped is caught up with.
@@ -98,7 +96,7 @@ func first(attrs map[string][]string, name string) string {
 // ownAccount is the account of a user entry of the snapshot.
 func ownAccount(e directory.Entry) dirstate.Account {
 	a := dirstate.Account{DN: e.DN, SAM: first(e.Attrs, "uid"), UPN: first(e.Attrs, "mail")}
-	ownKeys().Apply(&a, func(n string) []string { return e.Attrs[n] })
+	a.Identify(identity.UUID, func(n string) []string { return e.Attrs[n] })
 	a.SetOwnState(func(n string) []string { return e.Attrs[n] })
 	return a
 }
@@ -110,12 +108,7 @@ func importAccount(u directory.User) vault.Account { return vaultAccount(userAcc
 // userAccount is the account of a user of the own directory.
 func userAccount(u *directory.User) dirstate.Account {
 	a := dirstate.Account{DN: u.DN, SAM: u.UID, UPN: u.Mail}
-	ownKeys().Apply(&a, func(n string) []string {
-		if n == dirstate.OwnIDAttr {
-			return []string{u.ID}
-		}
-		return nil
-	})
+	a.Identify(identity.UUID, func(string) []string { return []string{u.ID} })
 	return a
 }
 

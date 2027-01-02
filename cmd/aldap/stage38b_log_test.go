@@ -23,6 +23,7 @@ import (
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/identity"
 	"aldap/internal/privacy"
 	"aldap/internal/signin"
 	"aldap/internal/store"
@@ -224,7 +225,7 @@ func TestStage38b_SealDirNotSet(t *testing.T) {
 func TestStage38b_LogChecked(t *testing.T) {
 	r, _, us, dir := sealedApp(t, "ann")
 	v := r.d.state.vault
-	key := dirstate.IDKey(us[0].ID)
+	key := identity.UUIDKey(us[0].ID)
 	c := r.controller()
 	if err := c.CardViewed(logCtx(), us[0].ID); err != nil {
 		t.Fatal(err)
@@ -311,7 +312,7 @@ func TestStage38b_ViewsApart(t *testing.T) {
 	r, clk, us, _ := sealedApp(t, "ann")
 	r.syncCopy(t)
 	v, c := r.d.state.vault, r.controller()
-	key := dirstate.IDKey(us[0].ID)
+	key := identity.UUIDKey(us[0].ID)
 	for range 2 {
 		if err := c.CardViewed(logCtx(), us[0].ID); err != nil {
 			t.Fatal(err)
@@ -335,7 +336,7 @@ func TestStage38b_ActionsInTheLog(t *testing.T) {
 	r, _, us, _ := sealedApp(t, "ann", "bea")
 	r.syncCopy(t)
 	v, c := r.d.state.vault, r.controller()
-	ann, bea := dirstate.IDKey(us[0].ID), dirstate.IDKey(us[1].ID)
+	ann, bea := identity.UUIDKey(us[0].ID), identity.UUIDKey(us[1].ID)
 	if _, err := c.UserLink(logCtx(), "ann", "keeper"); err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +459,7 @@ func TestStage38b_PeopleOutsideTheCopies(t *testing.T) {
 	}
 	r.syncCopy(t)
 	waitFor(t, func() bool { _, err := r.d.findCopyAccount("ann"); return errors.Is(err, api.ErrNotFound) })
-	key := dirstate.IDKey(us[0].ID)
+	key := identity.UUIDKey(us[0].ID)
 	if _, err := c.PrepareSignins(logCtx(), signin.Query{Accounts: []string{"ann"}}); err != nil {
 		t.Fatal(err)
 	}

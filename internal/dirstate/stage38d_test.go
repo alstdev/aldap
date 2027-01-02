@@ -1,78 +1,10 @@
 package dirstate
 
 import (
-	"encoding/json"
-	"reflect"
 	"slices"
 	"testing"
 	"time"
 )
-
-// TestStage38d_KeyScheme: the attributes of the schemes before are read
-// with the entry, and the account knows its former keys.
-func TestStage38d_KeyScheme(t *testing.T) {
-	t.Parallel()
-	values := map[string][]string{"new": {"n"}, "old": {"o"}, "two": {"a", "b"}, "from": {"f"}}
-	get := func(attr string) []string { return values[attr] }
-	for name, tt := range map[string]struct {
-		scheme KeyScheme
-		attrs  []string
-		want   Account
-	}{
-		"settled":     {KeyScheme{Attr: "new"}, []string{"new"}, Account{ID: "n"}},
-		"left behind": {KeyScheme{Attr: "new", Former: "old,two,NEW"}, []string{"new", "old", "two"}, Account{ID: "n", LeftKeys: []string{IDKey("o")}}},
-		"moving again": {KeyScheme{Attr: "new", Moving: true, From: "from", Former: "old"}, []string{"new", "from", "old"},
-			Account{ID: "n", PrevKey: IDKey("f"), LeftKeys: []string{IDKey("o")}}},
-		"not known": {KeyScheme{Attr: "new", Moving: true, Unknown: true}, []string{"new"}, Account{ID: "n", PrevKey: AccountKey("", ""), Unsure: true}},
-	} {
-		if got := tt.scheme.Attrs(); !slices.Equal(got, tt.attrs) {
-			t.Errorf("%s: attributes %q, want %q", name, got, tt.attrs)
-		}
-		var a Account
-		tt.scheme.Apply(&a, get)
-		if !reflect.DeepEqual(a, tt.want) {
-			t.Errorf("%s: %+v, want %+v", name, a, tt.want)
-		}
-		raw, err := json.Marshal(a)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var back Account
-		if err := json.Unmarshal(raw, &back); err != nil || !reflect.DeepEqual(back, a) {
-			t.Errorf("%s: read back %+v %v", name, back, err)
-		}
-	}
-}
-
-// TestStage38d_BlockUnderAFormerKey: a block that stayed under the key of
-// an earlier scheme holds by that key, whatever DN it names; one that is
-// there for another reason holds while the store is locked only.
-func TestStage38d_BlockUnderAFormerKey(t *testing.T) {
-	f := newFixture(t)
-	b := New(f.st, Options{})
-	if err := b.Set(Block{Key: IDKey("old"), Account: "alice", DN: bobDN, Reason: "left"}); err != nil {
-		t.Fatal(err)
-	}
-	alice := Account{DN: "uid=alice,ou=people,dc=example,dc=org", ID: "new", LeftKeys: []string{IDKey("old")}}
-	carol := Account{DN: "uid=carol,ou=people,dc=example,dc=org", ID: "carol"}
-	unsure := carol
-	unsure.Unsure = true
-	if b.BlockedAccount(&alice) {
-		t.Error("a block of the key today is taken for one left behind")
-	}
-	b.SetLeft([]string{IDKey("old")})
-	if !b.BlockedAccount(&alice) || b.BlockedAccount(&carol) || b.BlockedAccount(&unsure) || b.Unread() {
-		t.Error("the block left behind: it holds for its account alone")
-	}
-	f.open(t, false)
-	locked := New(f.st, Options{})
-	if err := locked.Load(); err != nil {
-		t.Fatal(err)
-	}
-	if !locked.BlockedAccount(&alice) || locked.BlockedAccount(&carol) || !locked.BlockedAccount(&unsure) || !locked.Unread() {
-		t.Error("with the store locked: the former key holds, and everybody while the scheme is not known")
-	}
-}
 
 // TestStage38d_LaterBlockWins: of the block of the store and the one of the
 // list the one that ends later holds and is in the store.
@@ -129,7 +61,7 @@ func TestStage38d_EndDates(t *testing.T) {
 	pass := func(now time.Time, accounts map[string]Now, want ...string) {
 		t.Helper()
 		lines := l.Missing(now, accounts)
-		if got := whats(lines); !slices.Equal(got, want) {
+		if got := whats(lines); !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))) {
 			t.Fatalf("lines %q, want %q", got, want)
 		}
 		if err := l.Add(0, lines); err != nil {

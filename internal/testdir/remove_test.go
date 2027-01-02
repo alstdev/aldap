@@ -24,3 +24,33 @@ func TestDirectory_Remove(t *testing.T) {
 		t.Error("a text that is no DN was accepted")
 	}
 }
+
+// TestDirectory_EntryUUID: an entry gets its identifier when it is created,
+// keeps it when it is changed, and one created again gets another.
+func TestDirectory_EntryUUID(t *testing.T) {
+	const dn = "uid=bob,dc=example,dc=org"
+	d, err := NewDirectory(&Entry{DN: "dc=example,dc=org"}, &Entry{DN: dn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := d.Lookup(dn).First(AttrUUID)
+	put := func(e *Entry) string {
+		t.Helper()
+		if err := d.Upsert(e); err != nil {
+			t.Fatal(err)
+		}
+		return d.Lookup(e.DN).First(AttrUUID)
+	}
+	if len(first) != 36 || put(&Entry{DN: dn}) != first {
+		t.Errorf("the identifier %q did not stay", first)
+	}
+	if err := d.Remove(dn); err != nil {
+		t.Fatal(err)
+	}
+	if again := put(&Entry{DN: dn}); again == first || again == d.Lookup("dc=example,dc=org").First(AttrUUID) {
+		t.Errorf("an identifier was given twice: %q", again)
+	}
+	if none := put(&Entry{DN: dn, Attrs: []Attribute{{Name: AttrUUID}}}); none != "" {
+		t.Errorf("an entry without an identifier got %q", none)
+	}
+}

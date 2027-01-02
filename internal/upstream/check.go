@@ -11,13 +11,14 @@ import (
 	"github.com/go-ldap/ldap/v3"
 
 	"aldap/internal/ciphers"
+	"aldap/internal/identity"
 )
 
 // Finding is one result of Check (`aldap check --online`).
 type Finding struct {
 	// Server is the server URL ("" for upstream-wide findings).
 	Server string `json:"server,omitempty"`
-	// Check names the probe: connect, bind, rootdse, base, audit.
+	// Check names the probe: connect, bind, rootdse, base, identifier, audit.
 	Check string `json:"check"`
 	// OK is false for an error; Warn marks a non-fatal finding.
 	OK   bool   `json:"ok"`
@@ -40,11 +41,15 @@ func (f Finding) String() string {
 // the health loops. The service account binds at most once per server;
 // after the directory refused its credentials it binds no more (SPEC
 // §32.4): another bind would only count towards a lockout of the account.
-func (u *Upstream) Check(ctx context.Context, bases []string) []Finding {
+//
+// people are subtrees with the people of the applications: of each the
+// identifiers are read by which the records of the people are kept (SPEC
+// §50.2, rule 2).
+func (u *Upstream) Check(ctx context.Context, bases []string, people ...People) []Finding {
 	var out []Finding
 	refused := ""
 	for _, s := range u.servers {
-		f, credential := u.checkServer(ctx, s.url, bases, refused)
+		f, credential := u.checkServer(ctx, s.url, bases, people, refused)
 		out = append(out, f...)
 		if credential && refused == "" {
 			refused = s.url.String()
@@ -72,10 +77,10 @@ func (u *Upstream) Check(ctx context.Context, bases []string) []Finding {
 }
 
 // checkServer checks one server: the rows connect, bind and rootdse,
-// each with its result and cause, then the bases. refused names the
+// each with its result and cause, then the bases and the people. refused names the
 // server that already refused the credentials of the service account:
 // this one is then not bound. It reports a refusal of the credentials.
-func (u *Upstream) checkServer(ctx context.Context, srv ServerURL, bases []string, refused string) ([]Finding, bool) {
+func (u *Upstream) checkServer(ctx context.Context, srv ServerURL, bases []string, people []People, refused string) ([]Finding, bool) {
 	url := srv.String()
 	budget := time.Duration(u.cfg.Timeouts.Connect + u.cfg.Timeouts.Bind + u.cfg.Timeouts.Search)
 	ctx, cancel := context.WithTimeout(ctx, budget)
@@ -118,7 +123,49 @@ func (u *Upstream) checkServer(ctx context.Context, srv ServerURL, bases []strin
 		}
 		out = append(out, Finding{Server: url, Check: "base", OK: true, Msg: b + " ok"})
 	}
+	for _, p := range people {
+		out = append(out, u.checkPeople(c, url, p))
+	}
 	return out, false
+}
+
+// People is a subtree with the people of an application.
+type People struct {
+	Base, Filter string
+}
+
+// checkedPeople is how many people of a subtree Check reads at most.
+const checkedPeople = 200
+
+// checkPeople is the identifier row of a server: whether the service account
+// sees the identifiers of the people of a subtree. Without one a person does
+// not sign in where Insigno keeps records.
+func (u *Upstream) checkPeople(c ldapConn, url string, p People) Finding {
+	out := Finding{Server: url, Check: "identifier"}
+	scheme := identity.Of(u.cfg.Kind)
+	res, err := c.Search(ldap.NewSearchRequest(p.Base, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, checkedPeople, 0, false, p.Filter, []string{scheme.Attr()}, nil))
+	if err != nil && (res == nil || !ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded)) {
+		out.Msg = fmt.Sprintf("%s: %v", p.Base, err)
+		return out
+	}
+	with := 0
+	for _, e := range res.Entries {
+		if _, ok := scheme.Read(convertEntry(e).Get(scheme.Attr())); ok {
+			with++
+		}
+	}
+	const advice = "a person without it does not sign in; give the service account the right to read it, and where it has the right, let the directory create it (docs/upstream.md)"
+	switch n := len(res.Entries); {
+	case n == 0:
+		out.OK, out.Msg = true, fmt.Sprintf("%s: no people found, so their %s is not checked", p.Base, scheme.Attr())
+	case with == n:
+		out.OK, out.Msg = true, fmt.Sprintf("%s: %s of the %d people read", p.Base, scheme.Attr(), n)
+	case with == 0:
+		out.Msg = fmt.Sprintf("%s: the service account sees %s of none of the %d people read: %s", p.Base, scheme.Attr(), n, advice)
+	default:
+		out.OK, out.Warn, out.Msg = true, true, fmt.Sprintf("%s: the service account sees no %s of %d of the %d people read: %s", p.Base, scheme.Attr(), n-with, n, advice)
+	}
+	return out
 }
 
 // connectedAs is the text of a connection that stands: the version of TLS

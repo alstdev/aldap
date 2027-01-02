@@ -119,6 +119,7 @@ const (
 	noSetup  = "the person has not set up the password or the second factor yet"
 	noTerm   = "the password has to be replaced: the person does it on the user page"
 	noServer = "the state of the server, the same for everyone"
+	noID     = "the directory does not tell who the person is: its entry has no identifier of its own"
 	noPace   = "too many requests at once: the next one passes"
 )
 
@@ -142,7 +143,9 @@ var refusals = map[string]string{
 
 	"password_expired": noTerm, "must_change": noTerm,
 
-	"upstream_error": noServer, "service_refused": noServer, "store_locked": noServer, "store_error": noServer, "keys_moving": noServer, "unavailable": noServer,
+	"upstream_error": noServer, "service_refused": noServer, "store_locked": noServer, "store_error": noServer, "unavailable": noServer,
+
+	"no_id": noID,
 
 	"rate_limited": noPace, "busy": noPace, "approve_busy": noPace,
 }

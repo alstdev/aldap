@@ -81,16 +81,14 @@ approve_by = ["portal", "api:Messenger"]
 
 | `identify_by` | `person` is | When |
 |---|---|---|
-| `id` (default) | the constant identifier of the account: `objectGUID`, the value of `id_attribute`, `entryUUID` of the own directory | the system is connected to the same directory |
+| `id` (default) | the constant identifier of the account: `objectGUID` in AD, `entryUUID` in any other directory | the system is connected to the same directory |
 | `pairing` | the same identifier, once the person has connected the system | the system does not know the directory |
 | `login`, `mail` | the account name, the mail address | nothing else is possible: they change, and a former name may be given to somebody else, who then answers for the person. `aldap check` warns |
 
 - The system gets only the requests of people it can name. An address or a name that two accounts share
   names nobody.
-- A generic directory without `id_attribute` gives no constant identifier: `id` and `pairing` name nobody
-  there, and `aldap check` says so.
-- `objectGUID` is written as a UUID, `01234567-89ab-cdef-0123-456789abcdef`. The value of `id_attribute` is
-  compared exactly, everything else without case.
+- Both identifiers are written as a UUID, `01234567-89ab-cdef-0123-456789abcdef`, and compared without
+  case, like everything else.
 
 ### Connecting with a code
 

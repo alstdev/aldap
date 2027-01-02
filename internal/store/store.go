@@ -826,19 +826,6 @@ func (s *Store) Marks(prefix string) ([]string, error) {
 	return slices.DeleteFunc(keys, func(k string) bool { return !strings.HasPrefix(k, prefix) }), err
 }
 
-// Unmark removes marks; those that are not there are skipped.
-func (s *Store) Unmark(names []string) error {
-	return s.update(func(tx *bolt.Tx) error {
-		b := tx.Bucket([]byte(marksBucket))
-		for i := 0; b != nil && i < len(names); i++ {
-			if err := b.Delete([]byte(names[i])); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
 // ForEach calls fn with every record of bucket in key order. A record that
 // does not open stops the walk with ErrCorrupted.
 func (s *Store) ForEach(bucket string, fn func(key string, value []byte) error) error {

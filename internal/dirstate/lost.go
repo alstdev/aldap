@@ -11,6 +11,7 @@ import (
 
 	ldap "github.com/go-ldap/ldap/v3"
 
+	"aldap/internal/identity"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/store"
 	"aldap/internal/upstream"
@@ -33,7 +34,7 @@ const (
 // State looks up one known account in the directory by its key and
 // tells its state: by objectGUID in Active Directory (the base
 // <GUID=…>, MS-ADTS 3.1.1.3.1.2.4, so no bytes of it go into a filter),
-// by id_attribute or else by the DN in a generic one. It reads only the
+// by entryUUID in a generic one. It reads only the
 // service attributes; an entry outside base_dn, or a lookup that finds
 // several entries, reads as gone. It returns the account as the
 // directory has it now (the zero Account when gone).
@@ -42,11 +43,9 @@ func (s AdminSource) State(ctx context.Context, a Account) (Account, string, err
 	switch {
 	case s.Kind == "ad" && len(a.GUID) == 16:
 		req = upstream.SearchRequest{Base: "<GUID=" + GUIDString([]byte(a.GUID)) + ">", Scope: upstream.ScopeBase, Filter: ldapfilter.True()}
-	case a.ID != "" && s.Keys.Attr != "":
+	case identity.ValidUUID(a.ID):
 		req = upstream.SearchRequest{Base: s.BaseDN, Scope: upstream.ScopeSub,
-			Filter: &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: s.Keys.Attr, Value: a.ID}}
-	case a.DN != "":
-		req = upstream.SearchRequest{Base: a.DN, Scope: upstream.ScopeBase, Filter: ldapfilter.True()}
+			Filter: &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: identity.AttrUUID, Value: a.ID}}
 	default:
 		return Account{}, StateGone, nil
 	}

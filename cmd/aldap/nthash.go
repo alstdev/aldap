@@ -91,15 +91,7 @@ func (d *daemon) ntReader(group string) (ntReader, bool) {
 		return nil, false
 	}
 	return func(ctx context.Context) (map[string]struct{}, error) {
-		// Members read under the new keys while the records still move
-		// would remove the NT hashes kept under the old ones.
-		if v.keys.moving(name) {
-			return nil, errNTNotReady
-		}
 		src := dirstate.AdminSource{Up: up, Kind: ucfg.Kind, BaseDN: ucfg.BaseDN, RespectLockout: d.cfg.Directory.RespectLockout}
-		if ucfg.Kind == "generic" {
-			src.Keys = v.keys.scheme(name)
-		}
 		members, err := src.Members(ctx, []dirstate.RoleGroup{{Role: ntRole, DN: group}})
 		if err != nil {
 			return nil, err

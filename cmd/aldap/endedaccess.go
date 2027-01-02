@@ -20,6 +20,7 @@ import (
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/identity"
 	"aldap/internal/privacy"
 	"aldap/internal/store"
 )
@@ -240,7 +241,7 @@ func (v *vaultState) endAccess(ended endedSince) (directory.Repeated, error) {
 	}
 	var list []directory.Ended
 	for i := range users {
-		x, ok := ended.ends[dirstate.IDKey(users[i].ID)]
+		x, ok := ended.ends[identity.UUIDKey(users[i].ID)]
 		if !ok || users[i].Gone {
 			continue
 		}
@@ -408,7 +409,7 @@ func (v *vaultState) accessNow() (map[string]dirstate.Now, error) {
 			return nil, err
 		}
 		for _, u := range users {
-			out[dirstate.IDKey(u.ID)] = dirstate.Now{Known: true, Gone: u.Gone, Deleted: u.Deleted, Disabled: u.Disabled, Expires: u.Expires}
+			out[identity.UUIDKey(u.ID)] = dirstate.Now{Known: true, Gone: u.Gone, Deleted: u.Deleted, Disabled: u.Disabled, Expires: u.Expires}
 		}
 	}
 	blocks, err := v.blocks.List()

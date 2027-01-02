@@ -88,7 +88,7 @@ func TestAccount_NameAndJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"guid":"zz","dn":"x"}`), &back); err == nil {
 		t.Fatal("bad hex accepted")
 	}
-	if a.Key() != AccountKey(a.GUID, a.DN) {
+	if a.Key() != "00ff1062696e617279fe" {
 		t.Fatal("Key")
 	}
 }

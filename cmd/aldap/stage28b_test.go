@@ -38,7 +38,7 @@ const (
 // alice.adams on a password that meets the rules.
 func sourceFixture(t *testing.T) *testdir.Server {
 	t.Helper()
-	dc := testdir.StartFixture(t)
+	dc := testdir.StartFixture(t, testdir.WithoutEntryUUID())
 	e := dc.Dir.Lookup(srcAlice)
 	if e == nil {
 		t.Fatal("no alice.adams in the fixture")

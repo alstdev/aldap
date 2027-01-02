@@ -236,9 +236,39 @@ func (l Loader) decode(doc *document, path, data string) error {
 		for _, k := range und {
 			keys = append(keys, k.String())
 		}
-		return fmt.Errorf("%s: %w: %s", path, ErrUnknownKey, strings.Join(keys, ", "))
+		return fmt.Errorf("%s: %w: %s", path, ErrUnknownKey, explainKeys(keys))
 	}
 	return nil
+}
+
+// removedKey is a key of a former version that means nothing any more, with
+// what the person who still has it needs to know.
+type removedKey struct{ table, key, why string }
+
+var removedKeys = []removedKey{
+	{"upstream", "id_attribute", "removed; take the key out. A person of a directory of kind = \"generic\" is known by the entryUUID of the entry, and the service account has to be able to read it"},
+}
+
+// explainKeys joins unknown keys and tells of the removed ones why.
+func explainKeys(keys []string) string {
+	out := strings.Join(keys, ", ")
+	for _, r := range removedKeys {
+		if slices.ContainsFunc(keys, func(k string) bool { return strings.HasPrefix(k, r.table+".") && strings.HasSuffix(k, "."+r.key) }) {
+			out += " (" + r.key + ": " + r.why + ")"
+		}
+	}
+	return out
+}
+
+// explainEnv is explainKeys for the name of an environment variable: "" for
+// one that names no removed key.
+func explainEnv(name string) string {
+	for _, r := range removedKeys {
+		if strings.HasPrefix(name, EnvPrefix+strings.ToUpper(r.table)+"_") && strings.HasSuffix(name, "_"+strings.ToUpper(r.key)) {
+			return " (" + r.key + ": " + r.why + ")"
+		}
+	}
+	return ""
 }
 
 // finalize applies the defaults that depend on other values or on array

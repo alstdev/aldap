@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"aldap/internal/ldapfilter"
@@ -46,6 +47,12 @@ func (e *Entry) First(name string) string {
 
 // Has reports whether the attribute is present.
 func (e *Entry) Has(name string) bool { return e.Get(name) != nil }
+
+// named reports whether the entry says something about the attribute, if
+// only that it has no value.
+func (e *Entry) named(name string) bool {
+	return slices.ContainsFunc(e.Attrs, func(a Attribute) bool { return strings.EqualFold(a.Name, name) })
+}
 
 // Set replaces (or adds) the attribute.
 func (e *Entry) Set(name string, values ...string) {

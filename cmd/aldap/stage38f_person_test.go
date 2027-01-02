@@ -9,7 +9,7 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/directory"
-	"aldap/internal/dirstate"
+	"aldap/internal/identity"
 	"aldap/internal/privacy"
 )
 
@@ -50,8 +50,8 @@ func TestStage38f_MarkedPerson(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.syncCopy(t)
-	for _, name := range []string{"ann", "ANN", "ann.adams@example.org", u.DN, dirstate.IDKey(id)} {
-		if p, err := r.d.personOf(logCtx(), name); err != nil || p != (person{key: dirstate.IDKey(id), account: "ann", name: "Person ann", dirID: id}) {
+	for _, name := range []string{"ann", "ANN", "ann.adams@example.org", u.DN, identity.UUIDKey(id)} {
+		if p, err := r.d.personOf(logCtx(), name); err != nil || p != (person{key: identity.UUIDKey(id), account: "ann", name: "Person ann", dirID: id}) {
 			t.Errorf("%s: %+v, %v", name, p, err)
 		}
 	}
@@ -116,7 +116,7 @@ func TestStage38f_MarkedPersonsOfOneMail(t *testing.T) {
 func TestStage38f_NoCopyWithoutTheDirectory(t *testing.T) {
 	v := &vaultState{dir: directory.New(nil, directory.Options{})}
 	d := &daemon{cfg: config.Default(), state: &runtimeState{vault: v}}
-	key := dirstate.IDKey("6f1f5a0e-0000-4000-8000-000000000001")
+	key := identity.UUIDKey("6f1f5a0e-0000-4000-8000-000000000001")
 	if _, err := d.copyData(logCtx(), v, &privacy.Request{Key: key, Account: "ann", Type: privacy.ReqCopy}); !errors.Is(err, api.ErrUnavailable) {
 		t.Errorf("the data of the copy: %v", err)
 	}

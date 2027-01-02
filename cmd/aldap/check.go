@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"time"
 	"unicode/utf8"
@@ -192,7 +193,7 @@ func checkOnline(ctx context.Context, cfg *config.Config, res *checkResult) {
 			res.Errors = append(res.Errors, config.Issue{Path: path, Msg: err.Error()})
 			continue
 		}
-		findings := u.Check(ctx, profileBases(cfg, name))
+		findings := u.Check(ctx, profileBases(cfg, name), profilePeople(cfg, name)...)
 		u.Close()
 		for _, f := range findings {
 			res.Online = append(res.Online, onlineCheck{Upstream: name, Server: f.Server, Check: f.Check, OK: f.OK, Warn: f.Warn, Msg: f.Msg})
@@ -274,6 +275,46 @@ func profileBases(cfg *config.Config, upstreamName string) []string {
 	}
 	return bases
 }
+
+// profilePeople returns the subtrees with the people of the proxy profiles
+// that use the named upstream, each once; none without [store], where nothing
+// is kept about people and nobody needs an identifier (SPEC §50.2, rule 2).
+func profilePeople(cfg *config.Config, upstreamName string) []upstream.People {
+	if !cfg.Store.Enabled() {
+		return nil
+	}
+	var out []upstream.People
+	for _, name := range sortedKeys(cfg.Profiles) {
+		p := cfg.Profiles[name]
+		if p.Upstream != upstreamName || p.Mode != "proxy" {
+			continue
+		}
+		filter := p.Filter
+		if filter == "" {
+			filter = anyPerson
+		}
+		if p.ExcludeFilter != "" {
+			filter = "(&" + filter + "(!" + p.ExcludeFilter + "))"
+		}
+		sources := slices.Clone(p.Sources)
+		for _, b := range p.Bases {
+			sources = append(sources, config.ProfileSource{Base: b})
+		}
+		for _, src := range sources {
+			one := upstream.People{Base: src.Base, Filter: filter}
+			if src.Filter != "" {
+				one.Filter = "(&" + filter + src.Filter + ")"
+			}
+			if !slices.Contains(out, one) {
+				out = append(out, one)
+			}
+		}
+	}
+	return out
+}
+
+// anyPerson finds the people of an application without a filter.
+const anyPerson = "(|(objectClass=person)(objectClass=posixAccount))"
 
 // printReport prints the report for a terminal: a message may hold a text of
 // the directory server.

@@ -259,30 +259,7 @@ func TestChain_People(t *testing.T) {
 		seals = append(seals, f.end(t))
 	}
 	matches("as written")
-	if err := f.st.DataUpdate(func(tx *store.Tx) error {
-		keys, err := tx.Keys(store.BucketSigninHistory)
-		if err != nil {
-			return err
-		}
-		for _, k := range keys {
-			raw, err := tx.Get(store.BucketSigninHistory, k)
-			if err != nil {
-				return err
-			}
-			if key, err := RecordAccount(raw); err != nil || key != "kb" {
-				continue
-			}
-			if raw, err = MovedRecord("kb2")(raw); err != nil {
-				return err
-			}
-			if err := tx.Put(store.BucketSigninHistory, k, raw); err != nil {
-				return err
-			}
-		}
-		return Moved(tx, f.now, map[string]string{"kb": "kb2"})
-	}); err != nil {
-		t.Fatal(err)
-	}
+	f.moveRecords(t, f.now, "kb", "kb2")
 	matches("moved to another key")
 	if n, err := f.h.Forget(Query{Accounts: []string{"alice"}, Keys: []string{"ka"}}); err != nil || n != 2 {
 		t.Fatalf("%d anonymised, %v", n, err)

@@ -37,7 +37,7 @@ func (d *Directory) closedClient(b *bindCtx) listener.Result {
 // shows it. u is nil for a name the copy does not know.
 func (d *Directory) nameClosed(b *bindCtx, u *replicaUser) {
 	if u != nil {
-		b.guid, b.target, b.resolved, b.acct = u.acct.GUID, u.up, true, u.acct
+		b.target, b.resolved, b.acct = u.up, true, u.acct
 	}
 	b.reason = upstream.ReasonRecipientClosed
 	d.refusedClosed()
@@ -51,7 +51,7 @@ func (d *Directory) closedUpstream(ctx context.Context, b *bindCtx, bn profile.B
 	var u *replicaUser
 	if d.o.Replica != nil {
 		if rd, err := d.replicaData(); err == nil && rd != nil {
-			u = rd.find(b.name, bn, d.rules.Kind == "ad")
+			u = d.accountNamed(rd, &rd.people, b.name, bn)
 		}
 	}
 	d.nameClosed(b, u)

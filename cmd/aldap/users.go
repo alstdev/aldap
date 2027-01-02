@@ -239,9 +239,6 @@ func (d *daemon) findCopyAccount(name string) (copyAccount, error) {
 	case 0:
 		return copyAccount{}, fmt.Errorf("account %q: %w", name, api.ErrNotFound)
 	case 1:
-		if v := d.state.vault; v != nil && v.keys.moving(found[0].upstream) {
-			return copyAccount{}, errKeysMoving
-		}
 		return found[0], nil
 	}
 	return copyAccount{}, fmt.Errorf("account %q: %w", name, api.ErrAmbiguous)

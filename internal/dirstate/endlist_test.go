@@ -10,12 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"aldap/internal/identity"
 	"aldap/internal/store"
+	"aldap/internal/testdir"
 )
 
 var endNow = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 
-func endKey(name string) string { return IDKey(name) }
+func endKey(name string) string { return identity.UUIDKey(testdir.UUID(name)) }
 
 func openEnds(t *testing.T, dir string, mac MACFunc) *EndList {
 	t.Helper()
@@ -228,7 +230,7 @@ func TestBlocks_LoadWith(t *testing.T) {
 		t.Fatalf("locked: %+v %v", added, err)
 	}
 	for _, id := range []string{"ann", "bob"} {
-		if blk, ok := locked.Of(&Account{ID: id}); !ok || !blk.Pending {
+		if blk, ok := locked.Of(&Account{ID: testdir.UUID(id)}); !ok || !blk.Pending {
 			t.Errorf("%s while the store is locked: %+v %v", id, blk, ok)
 		}
 	}
@@ -242,10 +244,10 @@ func TestBlocks_LoadWith(t *testing.T) {
 	if added, err = locked.LoadWith(ended); err != nil || len(added) != 1 || added[0].Key != bob {
 		t.Fatalf("open: %+v %v", added, err)
 	}
-	if blk, _ := locked.Of(&Account{ID: "ann"}); blk.Reason != "on leave" {
+	if blk, _ := locked.Of(&Account{ID: testdir.UUID("ann")}); blk.Reason != "on leave" {
 		t.Errorf("the block of the store: %+v", blk)
 	}
-	if _, ok := locked.Of(&Account{ID: "cid"}); ok {
+	if _, ok := locked.Of(&Account{ID: testdir.UUID("cid")}); ok {
 		t.Error("a block after its end")
 	}
 	if got := locked.Nameless(); !slices.Equal(got, []string{bob}) {
@@ -266,7 +268,7 @@ func TestBlocks_LoadWith(t *testing.T) {
 	if blk, ok := again.Find("bob"); !ok || blk.Source != SourceRestore || blk.Upstream != "corp" || !blk.Created.Equal(endNow) {
 		t.Errorf("the record: %+v %v", blk, ok)
 	}
-	if !again.Blocked("", "uid=bob,dc=example,dc=org") {
+	if !again.BlockedAccount(named("uid=bob,dc=example,dc=org")) {
 		t.Error("not found by its DN")
 	}
 }

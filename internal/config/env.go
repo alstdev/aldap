@@ -155,7 +155,7 @@ func applyEnv(cfg *Config, environ []string) error {
 			}
 		}
 		if match == nil {
-			return fmt.Errorf("%s: %w", name, ErrUnknownKey)
+			return fmt.Errorf("%s: %w%s", name, ErrUnknownKey, explainEnv(name))
 		}
 		if err := setLeaf(cfg, *match, tableName, value); err != nil {
 			return fmt.Errorf("%s: %w", name, err)

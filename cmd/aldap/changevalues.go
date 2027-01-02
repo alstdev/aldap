@@ -23,7 +23,7 @@ import (
 	"aldap/internal/changes"
 	"aldap/internal/config"
 	"aldap/internal/directory"
-	"aldap/internal/dirstate"
+	"aldap/internal/identity"
 	"aldap/internal/privacy"
 	"aldap/internal/vault"
 )
@@ -89,7 +89,7 @@ func (v *vaultState) noteSecret(a vault.Account, secret, by string) {
 		}
 	}
 	if id == "" { // a user marked for deletion is not in the index
-		id = v.dir.UserID(func(id string) bool { return dirstate.IDKey(id) == key })
+		id = v.dir.UserID(func(id string) bool { return identity.UUIDKey(id) == key })
 	}
 	if id == "" {
 		return
@@ -139,7 +139,7 @@ func (c *controller) CardChanges(ctx context.Context, id string, q changes.Query
 	if err != nil {
 		return api.CardChanges{}, err
 	}
-	if err := d.recordRead(ctx, privacy.LogEntry{Action: privacy.ActView, What: []string{whatChangeValues}}, dirstate.IDKey(id)); err != nil {
+	if err := d.recordRead(ctx, privacy.LogEntry{Action: privacy.ActView, What: []string{whatChangeValues}}, identity.UUIDKey(id)); err != nil {
 		return api.CardChanges{}, err
 	}
 	return api.CardChanges{Days: int(max(v.values.days.Load(), 0)), UID: u.UID, Entries: list, More: more}, nil

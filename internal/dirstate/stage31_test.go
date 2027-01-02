@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"aldap/internal/ldapfilter"
+	"aldap/internal/testdir"
 	"aldap/internal/upstream"
 )
 
@@ -46,8 +47,8 @@ func TestAdmins_GenericDisabledFilter(t *testing.T) {
 	dir := &offDir{fakeDir: &fakeDir{entries: map[string]upstream.Entry{}}, filter: f, off: map[string]bool{ben: true}}
 	for _, e := range []upstream.Entry{
 		{DN: admins, Attrs: map[string][]string{"objectclass": {"groupOfNames"}, "member": {ann, ben}}},
-		{DN: ann, Attrs: map[string][]string{"objectclass": {"inetOrgPerson"}}},
-		{DN: ben, Attrs: map[string][]string{"objectclass": {"inetOrgPerson"}}},
+		{DN: ann, Attrs: map[string][]string{"objectclass": {"inetOrgPerson"}, "entryuuid": {testdir.UUID("ann")}}},
+		{DN: ben, Attrs: map[string][]string{"objectclass": {"inetOrgPerson"}, "entryuuid": {testdir.UUID("ben")}}},
 	} {
 		dir.entries[strings.ToLower(e.DN)] = e
 	}

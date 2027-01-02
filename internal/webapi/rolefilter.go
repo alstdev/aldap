@@ -571,8 +571,8 @@ const (
 // bind_fail, bind_blocked and web_login_fail (docs/events.schema.json).
 var reasonClasses = map[string]reasonClass{
 	"invalid_password": reasonOrdinary, "unknown_account": reasonOrdinary, "disabled": reasonOrdinary, "locked_in_ad": reasonOrdinary,
-	"expired": reasonOrdinary, "anonymous": reasonOrdinary, "upstream_error": reasonOrdinary, "blocked_local": reasonOrdinary,
-	"store_locked": reasonOrdinary, "keys_moving": reasonOrdinary, "busy": reasonOrdinary, "store_error": reasonOrdinary,
+	"expired": reasonOrdinary, "anonymous": reasonOrdinary, "upstream_error": reasonOrdinary, "blocked_local": reasonOrdinary, "no_id": reasonOrdinary,
+	"store_locked": reasonOrdinary, "busy": reasonOrdinary, "store_error": reasonOrdinary,
 	"service_refused": reasonOrdinary, "not_member": reasonOrdinary, "account_inactive": reasonOrdinary, "app_inactive": reasonOrdinary,
 	"recipient_closed": reasonOrdinary,
 	"ip_locked":        reasonOrdinary, "account_locked": reasonOrdinary, "negative_cache": reasonOrdinary, "lockdown": reasonOrdinary, "rate_limited": reasonOrdinary,

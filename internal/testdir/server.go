@@ -66,6 +66,7 @@ type options struct {
 	// domain (lockoutThreshold, lockOutObservationWindow); 0 turns it off.
 	lockoutAt     int
 	lockoutWindow time.Duration
+	noUUID        bool
 }
 
 // WithEntries seeds the directory with entries.
@@ -103,6 +104,10 @@ func WithAnonymousSearch() Option { return func(o *options) { o.anonSearch = tru
 // WithoutStartTLS makes the server refuse the StartTLS extended operation
 // (unavailableCriticalExtension), like a directory without TLS configured.
 func WithoutStartTLS() Option { return func(o *options) { o.noStartTLS = true } }
+
+// WithoutEntryUUID gives the entries of the start no entryUUID, as in Active
+// Directory.
+func WithoutEntryUUID() Option { return func(o *options) { o.noUUID = true } }
 
 // WithHostName sets dnsHostName in the RootDSE.
 func WithHostName(h string) Option { return func(o *options) { o.hostName = h } }
@@ -181,6 +186,11 @@ func New(opts ...Option) (*Server, error) {
 			return nil, err
 		}
 		o.entries = append(es, o.entries...)
+	}
+	for _, e := range o.entries {
+		if o.noUUID && !e.named(AttrUUID) {
+			e.Set(AttrUUID)
+		}
 	}
 	dir := o.dir
 	if dir == nil {

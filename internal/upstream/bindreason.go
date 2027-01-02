@@ -27,9 +27,9 @@ const (
 	ReasonBlockedLocal Reason = "blocked_local"
 	// ReasonStoreLocked: an auth = "local" profile while the store is locked.
 	ReasonStoreLocked Reason = "store_locked"
-	// ReasonKeysMoving: an auth = "local" profile while the records of the
-	// accounts of its upstream move to new keys (SPEC §16.1).
-	ReasonKeysMoving Reason = "keys_moving"
+	// ReasonNoID: the entry of the account has no identifier its records
+	// could be kept under, or another entry has the same one (SPEC §50.2).
+	ReasonNoID Reason = "no_id"
 	// ReasonNoLocalPassword: an auth = "local" profile and no own password.
 	ReasonNoLocalPassword Reason = "no_local_password"
 	// ReasonNoAppPassword: a profile with password = "per_profile" and

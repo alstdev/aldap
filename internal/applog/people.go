@@ -14,7 +14,7 @@ import (
 
 // Personal are the attributes that name a person or the address of a
 // client. A line keeps neither the value nor the name of the attribute.
-var Personal = []string{"account", "by", "client", "client_ip", "ip", "names", "peer", "rdn", "source_ip", "upstream_dn"}
+var Personal = []string{"account", "by", "client", "client_ip", "ip", "peer", "rdn", "source_ip", "upstream_dn"}
 
 // whole are the attributes with the DN of a service account, of a group or
 // of a certificate, which stay as they are.

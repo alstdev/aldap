@@ -95,8 +95,7 @@ var reasonTexts = map[string]map[string]string{
 
 // recordReasons say what is wrong with the records of accounts.
 var recordReasons = map[string]string{
-	"shared": "overview.alert.records_shared", "locks_left": "overview.alert.records_locks_left", "block_gone": "overview.alert.records_block_gone",
-	"two_directories": "overview.alert.records_two_directories",
+	"two_directories": "overview.alert.records_two_directories", "no_key": "overview.alert.records_no_key",
 }
 
 // nameReasons say what an administrator has to look at in the names of the

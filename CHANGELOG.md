@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.122.0]
+- **Insigno knows a person by the identifier of the entry alone:** `objectGUID` in Active Directory, `entryUUID` (RFC 4530) in a directory with `kind = "generic"`. A rename, a move, another login, another name or server of the directory changes nothing; a name, a DN or a mail address never gives anybody the records of somebody else. Nothing changes for the keys of Active Directory.
+- **`[[upstream]] id_attribute` is removed.** Insigno does not start while the configuration file or a variable has it: take it out. A value saved in the admin panel does not apply, and the notice at the top of the admin panel gives the command that removes it.
+- **A person whose entry has no identifier the service account can read does not sign in** where Insigno keeps records (`vault`, and `proxy` with `[store]`): the event gives the reason `no_id`. Run `aldap check --online` of the new version before the update: the row `identifier` names the directory and the right that is missing. The alert «Account records without an owner» and `aldapctl status` show the number of such accounts.
+- **The same identifier in two directories, or twice in one, lets none of these people in** until it stands in one place, for Active Directory too. Two `[[upstream]]` entries of one directory have to name a server in common in `servers`; `aldap check` warns about the same `base_dn` without one.
+- **A store with records of people of a directory with `kind = "generic"` made by an earlier version does not open together with such a directory:** set up a new one and send the people links to set a password. A store with Active Directory opens as before.
+- The records are not moved between keys any more: the event `store_keys_migrated` is not sent, and the reason `keys_moving` is gone. N113, N127, N138 and N139 had this cause.
+
 ## [0.121.0]
 - **The update from 0.19.3 has its own instruction, `docs/update-from-0.19.md`:** what changes, what happens without each step, the steps with commands for Compose and for Podman, and the return to 0.19.3. It was carried out on a store made and filled by the program 0.19.3 itself with Samba AD. 0.19.3 is the only version an update is supported from, so the notes for the versions between left `docs/install.md`.
 

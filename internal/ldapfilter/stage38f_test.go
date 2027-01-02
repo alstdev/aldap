@@ -41,28 +41,3 @@ func TestStage38f_CanonicalTellsNamesApart(t *testing.T) {
 		})
 	}
 }
-
-// TestStage38f_FormerCanonical: the text of the former versions is told
-// where it was another one.
-func TestStage38f_FormerCanonical(t *testing.T) {
-	for in, want := range map[string]string{
-		`UID=Bob\,OU\=IT,DC=example,DC=org`: "uid=bob,ou=it,dc=example,dc=org",
-		`cn=a\+b,dc=org`:                    "cn=a+b,dc=org",
-		`cn=a\\b,dc=org`:                    `cn=a\b,dc=org`,
-		`cn=a\#b,dc=org`:                    "",
-		`cn=Vera Hill,dc=org`:               "",
-		``:                                  "",
-	} {
-		d, err := ParseDN(in)
-		if err != nil {
-			t.Fatal(err)
-		}
-		text, differs := d.FormerCanonical()
-		if differs != (want != "") || differs && text != want {
-			t.Errorf("%s: %q, %v, want %q", in, text, differs, want)
-		}
-	}
-	if text, differs := (*DN)(nil).FormerCanonical(); text != "" || differs {
-		t.Errorf("no DN: %q, %v", text, differs)
-	}
-}

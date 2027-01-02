@@ -20,6 +20,7 @@ import (
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/identity"
 	"aldap/internal/ratelimit"
 	"aldap/internal/secret"
 	"aldap/internal/vault"
@@ -120,7 +121,7 @@ func TestStage38d_BlockAccountWithRole(t *testing.T) {
 	want(t, "operator blocks eve", status, raw, http.StatusOK, "")
 	status, raw = call(locks, http.MethodDelete, "/v1/blocks/eve", nil)
 	want(t, "token of locks:write unblocks eve", status, raw, http.StatusNoContent, "")
-	if err := p.r.d.state.vault.blocks.Set(dirstate.Block{Key: dirstate.IDKey(ids["eve"]), Account: "eve", Reason: "old", By: "ann", Source: "panel"}); err != nil {
+	if err := p.r.d.state.vault.blocks.Set(dirstate.Block{Key: identity.UUIDKey(ids["eve"]), Account: "eve", Reason: "old", By: "ann", Source: "panel"}); err != nil {
 		t.Fatal(err)
 	}
 	status, raw = p.do(t, http.MethodDelete, "users/eve/block", oleg, nil, nil)
@@ -233,7 +234,7 @@ func TestStage38d_StateOfAdminPasswords(t *testing.T) {
 	oleg, ann := p.signedIn(t, "oleg", config.RoleOperator), p.signedIn(t, "ann", config.RoleAdmin)
 	v := p.r.d.state.vault
 	for _, who := range []string{"ann", "eve"} {
-		a := vault.Account{Key: dirstate.IDKey(ids[who]), Name: who}
+		a := vault.Account{Key: identity.UUIDKey(ids[who]), Name: who}
 		if err := v.pw.SetPassword(t.Context(), a, []byte("Correct-Horse-77-staple"), vault.ViaLink); err != nil {
 			t.Fatal(err)
 		}

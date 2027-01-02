@@ -17,6 +17,7 @@ import (
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/identity"
 	"aldap/internal/store"
 )
 
@@ -108,7 +109,7 @@ func TestStage38f_ListBack(t *testing.T) {
 			}
 			lines := endedLines(t, seals)
 			for what, u := range map[string]directory.User{"unblocked ": us[0], "restored ": us[2], "enabled ": us[3]} {
-				if slices.Contains(lines, what+dirstate.IDKey(u.ID)) {
+				if slices.Contains(lines, what+identity.UUIDKey(u.ID)) {
 					t.Errorf("the list says %s%s: %q", what, u.UID, lines)
 				}
 			}
@@ -186,7 +187,7 @@ func TestStage38f_OlderList(t *testing.T) {
 	if err != nil || u.Deleted == nil || clk.now().Sub(*u.Deleted) > time.Hour {
 		t.Errorf("ann: marked %v, %v", u.Deleted, err)
 	}
-	if lines := endedLines(t, seals); !slices.Contains(lines, "blocked "+dirstate.IDKey(us[1].ID)) {
+	if lines := endedLines(t, seals); !slices.Contains(lines, "blocked "+identity.UUIDKey(us[1].ID)) {
 		t.Errorf("the list does not say what the store does: %q", lines)
 	}
 }
@@ -246,7 +247,7 @@ func TestStage38f_SeenByTheProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = list.Close() })
-	bob := dirstate.IDKey("bob")
+	bob := identity.UUIDKey("bob")
 	if err := list.Add(0, []dirstate.EndLine{{At: time.Now(), What: dirstate.EndBlocked, Key: bob}}); err != nil {
 		t.Fatal(err)
 	}

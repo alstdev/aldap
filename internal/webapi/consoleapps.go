@@ -38,6 +38,9 @@ const (
 	// UnappliedTwice: values of keys that the file or the environment gives
 	// too, which decides.
 	UnappliedTwice = "twice"
+	// UnappliedUnknown: values of keys there are no more, or only the file
+	// sets: a former version saved them.
+	UnappliedUnknown = "unknown"
 	// UnappliedTransition: an end of the transition period of an
 	// application: one that the file or the environment gives too (File and
 	// Stored are the two ends), or one while the console only shows or may
@@ -103,12 +106,13 @@ type Unapplied struct {
 	Profile string `json:"profile,omitempty"`
 	// Key is the setting of the configuration file that lets the value
 	// apply; with ReadOnly it is the setting to remove. Value is what to
-	// add to the list Key names (kinds group and app_listen).
+	// add to the list Key names (kinds group and app_listen), or the command
+	// that removes the values (kind unknown).
 	Key      string `json:"key,omitempty"`
 	Value    string `json:"value,omitempty"`
 	ReadOnly bool   `json:"read_only,omitempty"`
 	// Origin is what decides instead (kinds twice and transition): file or
-	// environment. Keys are the keys of the kind twice.
+	// environment. Keys are the keys of the kinds twice and unknown.
 	Origin string   `json:"origin,omitempty"`
 	Keys   []string `json:"keys,omitempty"`
 	// File and Stored are the ends of the kind transition: the one in force

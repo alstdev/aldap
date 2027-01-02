@@ -554,8 +554,8 @@ func TestSplitKey_Cases(t *testing.T) {
 		{"other", "other", "", false},
 	} {
 		before, account := SplitKey(tt.key)
-		if before != tt.before || account != tt.account || IsLock(before) != tt.lock || IsLock(tt.key) != tt.lock {
-			t.Errorf("%q: %q, %q, lock %v", tt.key, before, account, IsLock(tt.key))
+		if before != tt.before || account != tt.account || isLock(before) != tt.lock || isLock(tt.key) != tt.lock {
+			t.Errorf("%q: %q, %q, lock %v", tt.key, before, account, isLock(tt.key))
 		}
 	}
 }
@@ -590,23 +590,5 @@ func TestTracker_Active(t *testing.T) {
 	var none *Tracker
 	if none.Active("app") {
 		t.Error("no tracker, yet active")
-	}
-}
-
-// TestTracker_Alone: nothing else changes the records meanwhile, and the
-// error of the work is returned.
-func TestTracker_Alone(t *testing.T) {
-	f := newFixture(t)
-	want := errors.New("work")
-	for _, tr := range []*Tracker{f.tr, nil} {
-		err := tr.Alone(func() error {
-			if tr != nil && tr.op.TryLock() {
-				t.Error("the records can be changed meanwhile")
-			}
-			return want
-		})
-		if !errors.Is(err, want) {
-			t.Errorf("error %v", err)
-		}
 	}
 }

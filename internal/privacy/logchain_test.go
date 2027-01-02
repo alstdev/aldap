@@ -355,24 +355,9 @@ func TestLogChain_TermAndAccounts(t *testing.T) {
 	seal()
 
 	// The keys of the accounts move twice.
-	moveKeys := func(from, to string) {
-		t.Helper()
-		var moves []store.Move
-		if err := f.st.ForEachPrefix(store.BucketPrivacyLog, logPrefix(from), func(k string, _ []byte) error {
-			moves = append(moves, store.Move{Bucket: store.BucketPrivacyLog, From: k, To: to + strings.TrimPrefix(k, from)})
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := f.st.MoveKeysThen(moves, nil, func(tx *store.Tx, _ []store.Move) error {
-			return f.log.Moved(tx, map[string]string{from: to})
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	moveKeys("k4", "m4")
+	moveEntries(t, f.log, "k4", "m4")
 	rec("m4", ActChange)
-	moveKeys("m4", "n4")
+	moveEntries(t, f.log, "m4", "n4")
 	holds(5)
 	if e, err := f.log.Entries("n4"); err != nil || len(e) != 3 {
 		t.Fatalf("entries after the moves: %d, %v", len(e), err)

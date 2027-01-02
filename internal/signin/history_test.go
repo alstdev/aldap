@@ -498,36 +498,6 @@ func TestHistory_KeptData(t *testing.T) {
 	}
 }
 
-// TestHistory_Move: after the records of the accounts got new keys, a
-// sign-in noted before that is written with the new one too.
-func TestHistory_Move(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	f.h.Note(keyed("old", rec(events.BindOK, "alice", "wiki", "192.0.2.10", t0)))
-	f.h.Note(rec(events.BindFail, "alice", "wiki", "192.0.2.10", t0.Add(time.Minute)))
-	f.h.Move(map[string]string{"old": "new"})
-	f.h.Note(keyed("old", rec(events.BindOK, "alice", "wiki", "192.0.2.10", t0.Add(2*time.Minute))))
-	f.h.Note(keyed("new", rec(events.BindOK, "alice", "wiki", "192.0.2.10", t0.Add(3*time.Minute))))
-	f.flush(t)
-	if got := f.raw(t); strings.Contains(got, `"old"`) || strings.Count(got, `"account_key":"new"`) != 2 {
-		t.Errorf("in the store:\n%s", got)
-	}
-	in := `{"ts":"2026-12-21T10:05:00Z","event":"bind_ok","account":"alice","data":{},"account_key":"old"}`
-	if k, err := RecordAccount([]byte(in)); err != nil || k != "old" {
-		t.Errorf("account %q, %v", k, err)
-	}
-	out, err := MovedRecord("new")([]byte(in))
-	if k, kerr := RecordAccount(out); err != nil || kerr != nil || k != "new" {
-		t.Errorf("moved %s: %v, %v", out, err, kerr)
-	}
-	if _, err := MovedRecord("new")([]byte("{")); err == nil {
-		t.Error("a broken record moved")
-	}
-	if _, err := RecordAccount([]byte("{")); err == nil {
-		t.Error("a broken record has an account")
-	}
-}
-
 // slowStore holds one write until release is closed.
 type slowStore struct {
 	Store

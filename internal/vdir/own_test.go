@@ -14,6 +14,7 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/identity"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/listener"
 	"aldap/internal/profile"
@@ -89,7 +90,6 @@ func ownFixture(t *testing.T, mut func(p *config.Profile)) (*fixture, *fakeLocal
 	}), Sleep: func(context.Context, time.Duration) {}})
 	t.Cleanup(func() { ev.check(t) })
 	d.o.Access = &AccessOptions{Own: true}
-	d.o.Keys = func() dirstate.KeyScheme { return dirstate.KeyScheme{Attr: dirstate.OwnIDAttr} }
 	fl := &fakeLocal{pw: map[string]string{}, app: map[string]string{}, code: map[string]string{}}
 	d.o.Store = storeState(false)
 	d.o.Local = &LocalOptions{Passwords: fl, Transition: func() time.Time { return time.Time{} }}
@@ -164,7 +164,7 @@ func TestOwn_Bind(t *testing.T) {
 	for _, uid := range []string{"ann", "cid", "dee"} {
 		fl.pw[f.key(t, uid)] = ownPW
 	}
-	if f.key(t, "ann") != dirstate.IDKey("00000000-0000-4000-8000-000000000001") {
+	if f.key(t, "ann") != identity.UUIDKey("00000000-0000-4000-8000-000000000001") {
 		t.Fatal("the record key of an account of the own directory is not its entryUUID")
 	}
 	for _, name := range []string{"ann", "ANN", "ann@example.org", "cn=ann," + usersDN} {

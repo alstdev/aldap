@@ -56,6 +56,44 @@ The groups are found by their well-known SIDs in the whole domain, so their name
 domain of the forest shows through Administrators of the own domain, where that group is a member by
 default.
 
+## The identifier of a person
+
+Where Insigno keeps records (`vault`, and `proxy` with `[store]`), it knows a person by the identifier the
+directory gave the entry: `objectGUID` with `kind = "ad"`, `entryUUID` (RFC 4530) with `kind = "generic"`
+([vault.md](vault.md) «Record keys»). The service account has to be able to read it; whoever has none it
+can read does not sign in. Check it before the start:
+
+```
+aldap check --online --config /etc/aldap/aldap.toml
+```
+
+The row `identifier` of each server names the base, how many people were read (the first ones found) and for how
+many the identifier is missing. When nobody has one, the check fails.
+
+| Directory | What the service account needs |
+|---|---|
+| Active Directory | nothing more: whoever reads an entry sees its `objectGUID` |
+| OpenLDAP | every entry has `entryUUID`. A rule that lists attributes needs it in the list: `access to attrs=entry,children,objectClass,uid,cn,mail,member,entryUUID by dn.exact="<service account>" read`. A rule `access to *` covers it |
+| 389 Directory Server | the plugin `entryuuid` has to be on: `dsconf <instance> plugin entryuuid status`. An ACI that lists attributes needs it in the list: `(targetattr="objectClass \|\| uid \|\| cn \|\| mail \|\| member \|\| entryUUID")`; `targetattr="*"` covers it. Entries made while the plugin was off have no identifier: `dsconf <instance> plugin entryuuid fixup <base>` creates it |
+| FreeIPA | built on 389 Directory Server; not tried with Insigno. `nsUniqueId` and `ipaUniqueID` do not replace `entryUUID`. Run the check first, then the steps below |
+
+The rights were tried on OpenLDAP 2.6 and 389 Directory Server 3.1. On both an entry keeps its `entryUUID` when
+it is renamed and moved.
+
+On FreeIPA, or another directory that is not in the table, try this with a test account before people sign in:
+
+1. `aldap check --online`: the row `identifier` is `OK` and counts the people you expect.
+2. Read one entry as the service account and note its `entryUUID`:
+   `ldapsearch -H <server> -D "<service account>" -W -b "<base>" "(uid=<login>)" entryUUID`.
+3. Rename the entry, then move it to another unit, and read it again each time: the value is the same.
+4. Delete the entry and create it with the same login: the value is another one.
+5. Sign in to an application with the test account: once with the right password, once with a wrong one.
+
+When any step gives something else, do not connect the directory with `[store]`.
+
+A directory without `entryUUID` cannot be connected with `[store]`. `proxy` without `[store]` keeps nothing
+about people and needs no identifier.
+
 ## Refusal of the service account (SPEC §32.4)
 
 A refusal by any server refuses the whole upstream: searches, user binds,

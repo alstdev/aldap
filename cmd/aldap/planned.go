@@ -21,6 +21,7 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/cache"
 	"aldap/internal/dirstate"
+	"aldap/internal/identity"
 	"aldap/internal/privacy"
 	"aldap/internal/store"
 	"aldap/internal/webapi"
@@ -315,7 +316,7 @@ func (v *vaultState) lostOwn(now time.Time, secrets map[string]bool) ([]privacy.
 	}
 	out := make([]privacy.Lost, 0, len(nas))
 	for _, n := range nas {
-		key := dirstate.IDKey(n.ID)
+		key := identity.UUIDKey(n.ID)
 		cause := privacy.CauseAccess
 		if n.Marked {
 			cause = privacy.CauseMarked
@@ -333,16 +334,15 @@ func (d *daemon) tracked(sp *servedProfile) bool {
 }
 
 // copiesFresh reports whether every tracked profile has a copy of the
-// directory read from it within copyFresh, and the records of its accounts
-// are not moving to new keys: only then can the copies tell an account
-// that lost its access.
+// directory read from it within copyFresh: only then can the copies tell an
+// account that lost its access.
 func (d *daemon) copiesFresh(now time.Time) bool {
 	n := 0
 	for _, sp := range d.profiles {
 		if !d.tracked(sp) {
 			continue
 		}
-		if sp.cache == nil || sp.cache.replica == nil || d.state.vault.keys.moving(sp.cfg.Upstream) {
+		if sp.cache == nil || sp.cache.replica == nil {
 			return false
 		}
 		s := sp.cache.replica.Snapshot()

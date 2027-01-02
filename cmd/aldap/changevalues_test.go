@@ -20,9 +20,9 @@ import (
 	"aldap/internal/changes"
 	"aldap/internal/config"
 	"aldap/internal/directory"
-	"aldap/internal/dirstate"
 	"aldap/internal/events"
 	"aldap/internal/events/schematest"
+	"aldap/internal/identity"
 	"aldap/internal/migrate"
 	"aldap/internal/privacy"
 	"aldap/internal/store"
@@ -318,7 +318,7 @@ func TestStage38b_CardValues(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ann, key := us[0].ID, dirstate.IDKey(us[0].ID)
+	ann, key := us[0].ID, identity.UUIDKey(us[0].ID)
 	acct := vault.Account{Key: key, Name: "ann", Names: []string{"ann"}}
 	wantLines(t, "a new user in a group", cardLines(t, c, ann), "admin groups  → staff")
 
@@ -337,7 +337,7 @@ func TestStage38b_CardValues(t *testing.T) {
 	// A user marked for deletion is not among the accounts, and the change
 	// is still in the log.
 	v.noteSecret(vault.Account{Key: adminKeyPrefix + key}, vault.SecretConsolePassword, "")
-	v.noteSecret(vault.Account{Key: dirstate.IDKey("nobody")}, vault.SecretPassword, "keeper")
+	v.noteSecret(vault.Account{Key: identity.UUIDKey("nobody")}, vault.SecretPassword, "keeper")
 	marked := clk.now().UTC().Format(time.RFC3339)
 	wantLines(t, "changes", cardLines(t, c, ann), "admin groups  → staff", "keeper mail  → ann@example.org", "ann password", "keeper password",
 		"keeper marked_for_deletion  → "+marked, "aldap console_password")
@@ -428,7 +428,7 @@ func TestStage38b_CardValuesOfPerson(t *testing.T) {
 	t.Setenv("ALDAP_WEB_ADMIN_CONSOLE_EDIT", "privacy")
 	r, _, us := privacyApp(t, "ann")
 	c, v, ctx := r.controller(), r.d.state.vault, t.Context()
-	key := dirstate.IDKey(us[0].ID)
+	key := identity.UUIDKey(us[0].ID)
 	publish := func(n int) string {
 		t.Helper()
 		if _, err := c.PublishNotice(ctx, "admin", n); err != nil {

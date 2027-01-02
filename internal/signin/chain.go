@@ -235,23 +235,6 @@ func (h *History) forget(q *Query, keys []string) error {
 	})
 }
 
-// Moved notes in the chain that the records of the accounts of pairs moved
-// from the former account key to the new one, in the transaction tx that
-// moved them (SPEC §16.1).
-func Moved(tx *store.Tx, now time.Time, pairs map[string]string) error {
-	if len(pairs) == 0 {
-		return nil
-	}
-	w, err := log.Open(tx)
-	if err != nil || !w.Started() {
-		return err
-	}
-	if err := log.Moved(w, now, pairs); err != nil {
-		return err
-	}
-	return w.Close()
-}
-
 // ChainEnd is the end of the chain for a seal, with the number of the
 // first link; false while there is nothing to seal.
 func (h *History) ChainEnd() (first uint64, head chain.Head, ok bool, err error) {

@@ -61,14 +61,7 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   bind until it binds again or closes; applications that keep user connections open should be
   restarted or wait for their connections to end (docs/vault.md).
 - **A locked store keeps every block,** also one whose end has passed: it is removed once the store
-  opens. Blocks cannot be listed, set or removed while the store is locked. For a directory with
-  `id_attribute` an account without a value of it is then refused while any block of such a
-  directory exists: the block cannot be told to be somebody else's.
-- **After an update from a version before 0.99.0 the store has to open once.** An earlier version did
-  not write by what the records of a directory with `id_attribute` are keyed. Until the store opens
-  for the first time, everybody of such a directory is refused (`unavailable`, `store_locked`) while
-  the store has a block or a lock for inactivity. Later starts with the store locked, a change of
-  `id_attribute` included, refuse only those who are blocked.
+  opens. Blocks cannot be listed, set or removed while the store is locked.
 - **The mail domain of a person counts in a password only where the core has the address:** in
   `standalone`, in a directory of `type = "generic"` and where the copy of an application keeps
   `mail`. Elsewhere only the domain of the UPN is looked for: the core reads no further personal
@@ -283,30 +276,25 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   (`cache.mode` other than `replica`, `rdn_attr` that repeats, such as the default `cn`): a search that
   finds one of them gives a DN without the identifier, which the groups may give to the other. Set
   `rdn_attr` to an attribute that does not repeat (`docs/vdir.md`, «People of one name»).
-- **Without `id_attribute`, accounts of a directory without objectGUID are known by their DN:** for
-  an LDAP directory other than AD, with `[[upstream]] id_attribute` empty, the Insigno password, the
-  2FA, the password link, the Insigno block and every other record of an account are kept under the SHA-256 of its
-  canonical DN, and an account created again with the same DN inherits them, the sign-in history
-  included. An account renamed or moved in the directory leaves them behind, except an Insigno block and
-  a lock for inactivity, which follow the entry where the directory gives `entryUUID`, `nsUniqueId` or
-  `ipaUniqueID`; where it gives none, an alert names the blocked people without an entry. `aldap check`
-  and the overview warn; set `id_attribute` (`docs/vault.md`).
-- **A change of `id_attribute` needs the values of the former attribute:** an account whose entry has
-  none any more keeps its Insigno block and its lock for inactivity, but not its password and 2FA. While the
-  store is locked, such an account is refused as long as anybody of the directory is blocked. A lock whose
-  account neither the entry nor the last copy tells no longer holds; an alert gives the number of such
-  locks (`docs/vault.md`).
-- **Two generic directories without a copy are compared by sign-ins only:** when neither application has a
-  copy, as in `proxy`, people of two directories who have the same value of `id_attribute` or the same DN
-  are told apart once both have signed in within 24 hours. When the owner of the records has not, they
-  leave the key and belong to nobody as soon as somebody of the other directory signs in with it: that
-  person gets none of them, and the owner connects 2FA again. `aldap check` warns about directories with
-  the same or nested bases and no `id_attribute`; use an attribute whose values never repeat in any
-  directory (`docs/vault.md`).
-- **People who left before the update to 0.115.0** and have neither a record of lost access nor an Insigno
-  block are not known as the owners of their records: when somebody of another generic directory gets the
-  same value of `id_attribute` or the same DN, the records under it are theirs. Set `id_attribute` to an
-  attribute whose values never repeat (`docs/vault.md`).
+- **A directory has to give every person an identifier:** where Insigno keeps records, a person whose
+  entry has no `objectGUID` (AD) or `entryUUID` (`kind = "generic"`) the service account can read does not
+  sign in. A directory that has no `entryUUID` at all cannot be connected with `[store]`
+  (`docs/vault.md`, «Record keys»; `docs/upstream.md`).
+- **An entry deleted and created again is a new person:** the directory gives it another identifier, so
+  the person needs a link to set a password and connects 2FA again, also when the name is the same.
+- **The identifiers of a connected directory are trusted.** Insigno notices an identifier that stands in
+  two places only among the people it reads. Whoever runs a connected directory can give an entry the
+  identifier of a person of another one: of somebody who is in no copy, who left, is disabled or is
+  outside the selection of the applications, and the entry gets the records of that person; or of
+  somebody who is in a copy, and then neither signs in. Connect only directories whose administrators are
+  trusted with the access of the people of all the others, and never a restored or a test copy of a
+  directory next to the real one.
+- **Without a copy of the directory an identifier in two places is found by sign-ins only:** the core
+  compares the people an application without a copy (`cache.mode` other than `replica`) asked about in the
+  last 24 hours. When the second entry has left the directory, the other person is let in again within
+  24 hours.
+- **A store of 0.19.3 or earlier with records of a directory of `kind = "generic"` does not open with such
+  a directory:** set up a new one (`docs/vault.md`, «A store of an earlier version»).
 - **The copy of data leaves out sign-ins it cannot tie to the account:** a record of the sign-in
   history made before version 0.89.0, and one of a name no copy of the directory knew, has a name
   only, and the login may have been another person's. The admin panel shows such records by the name;

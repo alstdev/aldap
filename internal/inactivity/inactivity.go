@@ -57,10 +57,6 @@ const (
 	prefixLimitApp     = "rp/"
 )
 
-// hashKeyLen is the length of an account key made of a DN or of a value of
-// id_attribute (hex SHA-256).
-const hashKeyLen = 64
-
 // Lock is a lock for inactivity: when it was set and the limit then in
 // force.
 type Lock struct {
@@ -146,9 +142,8 @@ type Tracker struct {
 	mu    sync.RWMutex
 	locks map[string]Lock
 	// pending: the records cannot be read, the locks are known by their
-	// keys alone. left are the account keys the last move left behind.
+	// keys alone.
 	pending bool
-	left    map[string]bool
 	limits  Limits
 	// written is the time of the last write of a bind, by record key.
 	written map[string]time.Time
@@ -184,22 +179,6 @@ func SplitKey(key string) (before, account string) {
 		}
 	}
 	return key, ""
-}
-
-// IsLock reports that the record key, or its part before the account key,
-// is of a lock.
-func IsLock(key string) bool { return isLock(key) }
-
-// Alone runs fn while no pass and no change of the records runs: the
-// records move to new account keys (SPEC §16.1). Load reads the locks after
-// it.
-func (t *Tracker) Alone(fn func() error) error {
-	if t == nil {
-		return fn()
-	}
-	t.op.Lock()
-	defer t.op.Unlock()
-	return fn()
 }
 
 // Load reads the locks into memory: called once the store is open and
@@ -245,121 +224,6 @@ func (t *Tracker) Load() error {
 	t.locks, t.pending = locks, byKey
 	t.mu.Unlock()
 	return loadErr
-}
-
-// SetLeft names the account keys whose records stayed under them when the
-// records of the accounts last moved (SPEC §16.1).
-func (t *Tracker) SetLeft(keys []string) {
-	if t == nil {
-		return
-	}
-	left := make(map[string]bool, len(keys))
-	for _, k := range keys {
-		left[k] = true
-	}
-	t.mu.Lock()
-	t.left = left
-	t.mu.Unlock()
-}
-
-// LeftRefusal is Refusal for a key the account had under an earlier key
-// scheme: only a lock that stayed there counts, or any while the locks are
-// known by their keys alone.
-func (t *Tracker) LeftRefusal(key, profile string) string {
-	if t == nil {
-		return ""
-	}
-	t.mu.RLock()
-	stayed := t.pending || t.left[key]
-	t.mu.RUnlock()
-	if !stayed {
-		return ""
-	}
-	return t.Refusal(key, profile)
-}
-
-// Unread reports whether somebody is locked in profile whose account
-// cannot be told: the locks are known by their keys alone, and one is under
-// a hash of a DN or of an attribute, unlike the shorter objectGUID.
-func (t *Tracker) Unread(profile string) bool {
-	if t == nil {
-		return false
-	}
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	if !t.pending {
-		return false
-	}
-	app := lockKey("", profile)
-	for k := range t.locks {
-		before, account := SplitKey(k)
-		if len(account) == hashKeyLen && (before == prefixLockAccount || before == app) {
-			return true
-		}
-	}
-	return false
-}
-
-// Adopt moves the locks that stayed under the former keys of pairs to the
-// new ones, whose accounts are in a copy of the directory again: they can
-// be lifted then. It returns how many moved.
-func (t *Tracker) Adopt(pairs map[string]string) (int, error) {
-	return t.rekey(pairs, func(key string) bool { return t.left[key] })
-}
-
-// Follow moves the locks of the accounts whose entries have another DN now
-// from the former keys of pairs to the new ones. It returns how many moved.
-func (t *Tracker) Follow(pairs map[string]string) (int, error) {
-	return t.rekey(pairs, func(string) bool { return true })
-}
-
-// rekey moves the locks under those keys of pairs that may says; may is
-// called with mu held.
-func (t *Tracker) rekey(pairs map[string]string, may func(key string) bool) (int, error) {
-	if t == nil || len(pairs) == 0 {
-		return 0, nil
-	}
-	t.op.Lock()
-	defer t.op.Unlock()
-	t.mu.RLock()
-	moves := map[string]string{}
-	if !t.pending {
-		for k := range t.locks {
-			before, account := SplitKey(k)
-			if to := pairs[account]; to != "" && to != account && may(account) {
-				moves[k] = before + to
-			}
-		}
-	}
-	t.mu.RUnlock()
-	if len(moves) == 0 {
-		return 0, nil
-	}
-	puts, deletes, locks := map[string][]byte{}, []string(nil), map[string]Lock{}
-	t.mu.RLock()
-	for from, to := range moves {
-		deletes = append(deletes, from)
-		if _, ok := t.locks[to]; ok {
-			continue // locked under the new key already
-		}
-		raw, err := json.Marshal(t.locks[from])
-		if err != nil {
-			t.mu.RUnlock()
-			return 0, fmt.Errorf("inactivity: %w", err)
-		}
-		puts[to], locks[to] = raw, t.locks[from]
-	}
-	t.mu.RUnlock()
-	if err := t.st.Update(store.BucketInactivity, puts, deletes); err != nil {
-		return 0, fmt.Errorf("inactivity: %w", err)
-	}
-	t.mu.Lock()
-	for _, k := range deletes {
-		delete(t.locks, k)
-	}
-	maps.Copy(t.locks, locks)
-	t.mu.Unlock()
-	return len(moves), nil
 }
 
 // Refusal is the reason a bind of the account key in profile is refused

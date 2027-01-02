@@ -146,7 +146,7 @@ func (d *Directory) changeAccount(c *listener.Conn, req *listener.PasswordChange
 		return nil, d.refuseChange(c, req, ldap.LDAPResultInsufficientAccessRights, "bind as the account first", changeNotBound), false
 	}
 	if req.Identity != "" {
-		t := rd.find(strings.TrimSpace(req.Identity), d.rules.NormalizeBindName(req.Identity), d.rules.Kind == "ad")
+		t := d.accountNamed(rd, &rd.people, req.Identity, d.rules.NormalizeBindName(req.Identity))
 		if t == nil || t.acct.Key() != u.acct.Key() {
 			return nil, d.refuseChange(c, req, ldap.LDAPResultInsufficientAccessRights, "only the own password can be changed", changeOtherAccount), false
 		}

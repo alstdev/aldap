@@ -26,7 +26,7 @@ func TestAlerts_Roles(t *testing.T) {
 		{Cause: api.AlertSeal, Since: since, Reason: api.SealMismatch},
 		{Cause: api.AlertEnded, Since: since, Reason: api.EndedMissing},
 		{Cause: api.AlertBreached, Since: since},
-		{Cause: api.AlertRecords, Since: since, Object: "bob, bob,ou=it", Reason: api.RecordsShared, Accounts: 2},
+		{Cause: api.AlertRecords, Since: since, Object: "bob (corp), robert (two)", Reason: api.RecordsTwoDirectories, Accounts: 2},
 	}
 	panel := &fakePanel{alerts: alerts}
 	e, dir := dirEnv(t, withPanel(panel))

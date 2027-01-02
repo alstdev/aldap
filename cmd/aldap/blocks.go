@@ -15,6 +15,7 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/identity"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/privacy"
 	"aldap/internal/store"
@@ -252,15 +253,11 @@ func (d *daemon) findAccount(ctx context.Context, uname, name string, dn *ldapfi
 	u, ucfg := d.upstreams[uname], d.cfg.Upstreams[uname]
 	ad := ucfg.Kind != "generic"
 	id, alt := "sAMAccountName", "userPrincipalName"
-	attrs := []string{id, "objectGUID"}
-	var keys dirstate.KeyScheme
 	if !ad {
 		id, alt = "uid", "mail"
-		if v := d.state.vault; v != nil {
-			keys = v.keys.scheme(uname)
-		}
-		attrs = append([]string{id}, keys.Attrs()...)
 	}
+	keys := identity.Of(ucfg.Kind)
+	attrs := []string{id, keys.Attr()}
 	f := &ldapfilter.Filter{Kind: ldapfilter.Or, Children: []*ldapfilter.Filter{
 		{Kind: ldapfilter.Equality, Attr: id, Value: name}, {Kind: ldapfilter.Equality, Attr: alt, Value: name}}}
 	for _, base := range d.accountSubtrees(uname) {
@@ -278,30 +275,17 @@ func (d *daemon) findAccount(ctx context.Context, uname, name string, dn *ldapfi
 			}
 			return fmt.Errorf("%w: directory %s: %v", api.ErrUnavailable, uname, err) //nolint:errorlint // one sentinel, the cause as text
 		}
-		if len(r.Entries) > 0 && keys.Moving {
-			return errKeysMoving
-		}
 		for _, e := range r.Entries {
-			guid := ""
-			if ad {
-				guid = e.First("objectGUID")
-			}
 			acct := e.First(id)
 			if acct == "" {
 				acct = name
 			}
-			key := dirstate.AccountKey(guid, e.DN)
-			if keys.Attr != "" {
-				// Records are keyed by id_attribute (SPEC §16.1): an
-				// account without one value of it has none, and a block
-				// under its DN would pass to the next holder of the DN.
-				a := dirstate.Account{DN: e.DN}
-				keys.Apply(&a, e.Get)
-				if a.NoID {
-					return fmt.Errorf("%w: account %q has no single value of %s, so Insigno keeps no records for it; block it in the directory", api.ErrBadRequest, acct, keys.Attr)
-				}
-				key = a.Key()
+			a := dirstate.Account{DN: e.DN}
+			a.Identify(keys, e.Get)
+			if a.NoID {
+				return fmt.Errorf("%w: account %q has no %s that the service account can read, so Insigno keeps no records for it; block it in the directory", api.ErrBadRequest, acct, keys.Attr())
 			}
+			key := a.Key()
 			found[key] = resolvedAccount{key: key, account: acct, dn: e.DN, upstream: uname}
 		}
 		if dn != nil {

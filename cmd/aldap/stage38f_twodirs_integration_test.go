@@ -2,18 +2,22 @@
 
 package main
 
-// People of two directories of kind = "generic" with one record key
-// (SPEC §16.1). The people are made up.
+// People of two directories and one record key in two places (SPEC §50.2,
+// rules 3 and 6). The people are made up.
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"aldap/internal/api"
 	"aldap/internal/dirstate"
+	"aldap/internal/identity"
 	"aldap/internal/store"
 	"aldap/internal/testdir"
 	"aldap/internal/vault"
@@ -25,80 +29,84 @@ import (
 // (application plain), both with people of their own.
 type twoDirs struct {
 	*running
-	two *running // its directory only
+	two  *running // its directory only
+	kind string
 }
 
 const (
-	bobKeyValue = "E-bob.brown"
-	petroDN     = aliceDN // the entry of petro.new in the second directory
-	bobsOwn     = "Correct-Horse-Battery-7"
-	petrosOwn   = "Purple-Lantern-Garden-4"
-	petrosDirPW = "alice.adams-pass" // of his entry in the second directory
+	petroDN   = aliceDN // the entry of petro.new in the second directory
+	twinDN    = "CN=Twin,OU=Office,DC=test,DC=aldap"
+	bobsOwn   = "Correct-Horse-Battery-7"
+	petrosOwn = "Purple-Lantern-Garden-4"
 )
 
-// secondUpstream is the table of the second directory and of the copy of
-// its application.
-func secondUpstream(url string) string {
-	return fmt.Sprintf("\n[upstream.two]\nkind = \"generic\"\nid_attribute = \"employeeNumber\"\nservers = [%q]\nbind_dn = %q\nbind_password_env = \"ALDAP_TEST_SVC_PW\"\nbase_dn = \"DC=test,DC=aldap\"\naudit_service_account = false\n[profile.plain.cache]\nmode = \"replica\"\nsync_interval = \"1h\"\n", url, tSvcDN)
+// bothKinds are the kinds of a directory: a record key is the objectGUID of
+// one and the entryUUID of the other.
+var bothKinds = []string{"ad", "generic"}
+
+// secondUpstream is the table of the second directory.
+func secondUpstream(kind, url string) string {
+	return fmt.Sprintf("\n[upstream.two]\nkind = %q\nservers = [%q]\nbind_dn = %q\nbind_password_env = \"ALDAP_TEST_SVC_PW\"\nbase_dn = \"DC=test,DC=aldap\"\naudit_service_account = false\n", kind, url, tSvcDN)
 }
 
-func twoDirsEnv(t *testing.T) {
+// plainReplica gives the application plain a copy of its directory.
+const plainReplica = "[profile.plain.cache]\nmode = \"replica\"\nsync_interval = \"1h\"\n"
+
+func twoDirsEnv(t *testing.T, kind string) {
 	t.Helper()
-	genericEnv(t)
+	if kind == "generic" {
+		genericEnv(t)
+	}
 	vaultMode(t)
-	t.Setenv("ALDAP_UPSTREAM_AD_ID_ATTRIBUTE", "employeeNumber")
 	t.Setenv("ALDAP_PROFILE_PLAIN_UPSTREAM", "two")
 	t.Setenv("ALDAP_PROFILE_PLAIN_AUTH", "local")
-	// A password that opens nothing now is tried again a moment later.
-	t.Setenv("ALDAP_RATELIMIT_NEGATIVE_CACHE_TTL", "1ms")
-}
-
-// people gives both directories their people: petro.new of the second one
-// has a number of his own. No value is one of both for a moment either: the
-// copies are read meanwhile, and a key in common is given back in the
-// background.
-func (d *twoDirs) people(t *testing.T) {
-	t.Helper()
-	d.genericUsers(t, nil)
-	d.peopleOfTwo(t)
-}
-
-// peopleOfTwo gives the second directory its people.
-func (d *twoDirs) peopleOfTwo(t *testing.T) {
-	t.Helper()
-	for _, e := range d.two.dc.Dir.FindByAttr("objectClass", "user") {
-		if !strings.Contains(e.DN, "OU=Office") && !strings.Contains(e.DN, "OU=Branch") {
-			continue
-		}
-		sam := e.First("sAMAccountName")
-		for _, av := range [][2]string{
-			{"employeeNumber", "T-E-" + sam}, {"description", "D-E-" + sam},
-			{"uid", "two." + sam}, {"sAMAccountName", "two." + sam}, {"userPrincipalName", "two." + sam + "@test.aldap"},
-		} {
-			d.two.setDirAttr(t, e.DN, av[0], av[1])
-		}
-	}
-	for a, v := range map[string]string{"uid": "petro.new", "sAMAccountName": "petro.new", "userPrincipalName": "petro.new@test.aldap", "displayName": "Petro New"} {
-		d.two.setDirAttr(t, petroDN, a, v)
+	// Everybody tries every password at every step (signIns): the limits, which
+	// these tests are not about, would answer instead of the accounts.
+	for key, v := range map[string]string{"NEGATIVE_CACHE_TTL": "1ms", "DELAY_BASE": "1ms", "DELAY_MAX": "1ms", "CONSTANT_TIME_BIND_FAIL": "false", "ACCOUNT_MAX_FAILURES": "1000", "ACCOUNT_TOTAL_MAX_FAILURES": "1000", "IP_BIND_RPS": "1000", "IP_BIND_BURST": "1000"} {
+		t.Setenv("ALDAP_RATELIMIT_"+key, v)
 	}
 }
 
-func startTwoDirs(t *testing.T) *twoDirs {
+// identify gives an entry identifiers made of a name; one of a directory
+// never changes (SPEC §50.2, rule 1), so this is done before anybody reads
+// the entry.
+func identify(e *testdir.Entry, name string) {
+	guid := sha256.Sum256([]byte(name))
+	e.Set("objectGUID", string(guid[:16]))
+	e.Set("entryUUID", testdir.UUID(name))
+}
+
+// otherPeople starts a directory with the same names of entries as the first
+// one and other people: every login begins with the name, but petro.new.
+func otherPeople(t *testing.T, name string) *running {
 	t.Helper()
-	twoDirsEnv(t)
 	two := &running{dc: testdir.StartFixture(t)}
-	d := &twoDirs{running: startDaemonApp(t, newStoreKeys(t).fileTOML()+secondUpstream(two.dc.URL()), "auth = \"local\"\n"+replicaApp), two: two}
-	d.people(t)
-	d.sync(t)
-	d.moved(t)
-	return d
+	for _, e := range two.dc.Dir.FindByAttr("objectClass", "user") {
+		n := e.Clone()
+		identify(n, name+" "+e.DN)
+		if strings.Contains(e.DN, "OU=Office") || strings.Contains(e.DN, "OU=Branch") {
+			login := name + "." + e.First("sAMAccountName")
+			if e.DN == petroDN {
+				login = "petro.new"
+			}
+			for _, a := range []string{"uid", "sAMAccountName", "displayName"} {
+				n.Set(a, login)
+			}
+			n.Set("userPrincipalName", login+"@test.aldap")
+		}
+		two.upsert(t, n)
+	}
+	return two
 }
 
-// moved waits until the records of both directories have their present keys.
-func (d *twoDirs) moved(t *testing.T) {
+func startTwoDirs(t *testing.T, kind string) *twoDirs {
 	t.Helper()
-	keys := d.d.state.vault.keys
-	waitFor(t, func() bool { return !keys.moving("ad") && !keys.moving("two") })
+	twoDirsEnv(t, kind)
+	d := &twoDirs{two: otherPeople(t, "two"), kind: kind}
+	d.running = startDaemonApp(t, newStoreKeys(t).fileTOML()+secondUpstream(kind, d.two.dc.URL())+plainReplica, "auth = \"local\"\n"+replicaApp)
+	d.genericUsers(t)
+	d.sync(t)
+	return d
 }
 
 func (d *twoDirs) sync(t *testing.T) {
@@ -107,34 +115,50 @@ func (d *twoDirs) sync(t *testing.T) {
 	d.syncProfile(t, "plain")
 }
 
-// number gives petro.new a value of id_attribute and syncs his directory.
-func (d *twoDirs) number(t *testing.T, value string) {
+// bobKey is the record key of bob.brown.
+func (d *twoDirs) bobKey(t *testing.T) string {
 	t.Helper()
-	d.two.setDirAttr(t, petroDN, "employeeNumber", value)
-	d.syncProfile(t, "plain")
+	return d.keyOf(t, d.kind, bobDN)
 }
 
-// signIns are the people whose Insigno passwords open an application now:
-// the passwords of both are tried in both.
+// twinOf is an entry with the identifiers of bob.brown and a login of its
+// own, as a restored or a test copy of a directory has it.
+func (d *twoDirs) twinOf(t *testing.T) *testdir.Entry {
+	t.Helper()
+	bob := d.dc.Dir.Lookup(bobDN)
+	e := &testdir.Entry{DN: twinDN, Attrs: bob.Clone().Attrs}
+	for a, v := range map[string]string{"distinguishedName": twinDN, "cn": "Twin", "uid": "twin", "sAMAccountName": "twin", "displayName": "Twin", "userPrincipalName": "twin@test.aldap", "mail": "twin@test.aldap", "userPassword": "twin-pass"} {
+		e.Set(a, v)
+	}
+	return e
+}
+
+// signIns are the people whom a password opens an application now: everybody
+// tries the passwords of both and the one of the twin in both applications.
 func (d *twoDirs) signIns(t *testing.T) string {
 	t.Helper()
 	var out []string
-	for _, pw := range []string{bobsOwn, petrosOwn} {
-		if d.userBind(t, "bob.brown", pw) == nil {
-			out = append(out, "bob.brown:"+map[string]string{bobsOwn: "his", petrosOwn: "petro's"}[pw])
-		}
-		if d.plainBind(t, "petro.new", pw) == nil {
-			out = append(out, "petro.new:"+map[string]string{bobsOwn: "bob's", petrosOwn: "his"}[pw])
+	whose := map[string]string{bobsOwn: "bob's", petrosOwn: "petro's", "twin-pass": "twin's"}
+	for _, app := range []struct {
+		name string
+		bind func(*testing.T, string, string) error
+	}{{"app", d.userBind}, {"plain", d.plainBind}} {
+		for _, name := range []string{"bob.brown", "petro.new", "twin"} {
+			for _, pw := range []string{bobsOwn, petrosOwn, "twin-pass"} {
+				if app.bind(t, name, pw) == nil {
+					out = append(out, name+" in "+app.name+" with "+whose[pw])
+				}
+			}
 		}
 	}
-	// The wrong passwords of the test close no account for its next step.
-	for _, l := range d.controller().Locks() {
-		if err := d.controller().Unlock(l.Target, l.Key, "", "", "admin"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return strings.Join(out, " ")
+	return strings.Join(out, ", ")
 }
+
+const (
+	bobSignsIn   = "bob.brown in app with bob's"
+	petroSignsIn = "petro.new in plain with petro's"
+	bothSignIn   = bobSignsIn + ", " + petroSignsIn
+)
 
 // copied is an account of the copy of an application, whatever its key.
 func (d *twoDirs) copied(t *testing.T, profile, name string) dirstate.Account {
@@ -152,81 +176,13 @@ func (d *twoDirs) copied(t *testing.T, profile, name string) dirstate.Account {
 	return dirstate.Account{}
 }
 
-// TestStage38f_TwoDirectories: when a person of the second directory gets
-// the record key of a person of the first one, the records belong to
-// neither until the keys differ again: no password opens anything, nobody
-// finds the accounts, the alert names the directories, and nothing is lost.
-func TestStage38f_TwoDirectories(t *testing.T) {
-	d := startTwoDirs(t)
-	d.setOwnPassword(t, "bob.brown", bobsOwn)
-	d.setOwnPassword(t, "petro.new", petrosOwn)
-	if got := d.signIns(t); got != "bob.brown:his petro.new:his" {
-		t.Fatalf("before: %s", got)
-	}
-	if told := d.recordAlerts(); len(told) != 0 {
-		t.Fatalf("alerts before: %+v", told)
-	}
-	key := dirstate.IDKey(bobKeyValue)
-
-	d.number(t, bobKeyValue)
-	if got := d.signIns(t); got != "" {
-		t.Errorf("with one key: %s", got)
-	}
-	for _, name := range []string{"bob.brown", "petro.new"} {
-		if ca, err := d.d.findCopyAccount(name); !errors.Is(err, api.ErrNotFound) {
-			t.Errorf("%s has a card: %+v %v", name, ca, err)
-		}
-		if _, err := d.d.personOf(t.Context(), name); !errors.Is(err, api.ErrBadRequest) {
-			t.Errorf("the personal data of %s: %v", name, err)
-		}
-		if _, err := d.controller().UserLinkAs(t.Context(), name, "admin", "admin"); err == nil {
-			t.Errorf("%s gets a link to set a password", name)
-		}
-	}
+// told checks the one alert about a key in two places.
+func (d *twoDirs) told(t *testing.T, directories string, people ...string) {
+	t.Helper()
 	told := d.recordAlerts()
-	if len(told) != 1 || told[0].Reason != api.RecordsTwoDirectories || told[0].Object != "ad, two" || told[0].Accounts != 1 || told[0].Since.IsZero() {
+	if len(told) != 1 || told[0].Reason != api.RecordsTwoDirectories || told[0].Object != directories || told[0].Accounts != 1 || told[0].Since.IsZero() ||
+		len(told[0].Names) != 1 || !slices.Contains(people, told[0].Names[0]) {
 		t.Errorf("alerts: %+v", told)
-	}
-	if !strings.Contains(d.logs.String(), `"upstreams":"ad, two","keys":1`) {
-		t.Error("the log does not tell the accounts")
-	}
-
-	// A block under the key keeps both out, also when the key is told apart
-	// by nothing else.
-	v := d.d.state.vault
-	if err := v.blocks.Set(dirstate.Block{Key: key, Account: "bob.brown", DN: bobDN, Upstream: "ad", Reason: "left"}); err != nil {
-		t.Fatal(err)
-	}
-	for profile, name := range map[string]string{"app": "bob.brown", "plain": "petro.new"} {
-		if a := d.copied(t, profile, name); !a.Shared || a.Key() != "" || !v.blocks.BlockedAccount(&a) {
-			t.Errorf("%s: %+v", name, a)
-		}
-	}
-	if err := v.blocks.Remove(key, "admin", dirstate.SourcePanel); err != nil {
-		t.Fatal(err)
-	}
-
-	// Nobody left, and the records wait: also after a restart.
-	for _, ca := range d.d.lostCopyAccounts(nil) {
-		if ca.acct.OwnKey() == key {
-			t.Errorf("lost access: %+v", ca)
-		}
-	}
-	d.stopDaemon()
-	d.running = d.back(t)
-	if got := d.signIns(t); got != "" {
-		t.Errorf("after a restart: %s", got)
-	}
-	d.sync(t)
-	if got := d.signIns(t); got != "" {
-		t.Errorf("after a restart and a sync: %s", got)
-	}
-	d.number(t, "T-9000")
-	if got := d.signIns(t); got != "bob.brown:his" {
-		t.Errorf("with a key for each: %s", got)
-	}
-	if told := d.recordAlerts(); len(told) != 0 {
-		t.Errorf("alerts after: %+v", told)
 	}
 }
 
@@ -238,36 +194,172 @@ func (d *twoDirs) back(t *testing.T) *running {
 	return r
 }
 
-// TestStage38f_TwoDirectories_OnePerson: a person who is one entry of both
-// keeps the records: two names of one server, or two copies of one entry.
-func TestStage38f_TwoDirectories_OnePerson(t *testing.T) {
-	const entry = "6f1c1f0e-0000-4000-8000-0000000000b0"
-	for _, same := range []string{"server", "entry"} {
-		t.Run(same, func(t *testing.T) {
-			twoDirsEnv(t)
-			two := &running{dc: testdir.StartFixture(t)}
-			extra := newStoreKeys(t).fileTOML() + secondUpstream(two.dc.URL())
-			r := startDaemonApp(t, extra, "auth = \"local\"\n"+replicaApp)
-			d := &twoDirs{running: r, two: two}
-			if same == "entry" {
-				// The entry has it from its creation: an entryUUID never
-				// changes, and another one under the same key is another person.
-				d.setDirAttr(t, bobDN, "entryUUID", entry)
-				two.setDirAttr(t, bobDN, "entryUUID", entry)
+// TestStage38f_TwoDirectories is TESTING.md 674: an entry of the second
+// directory has the key of a person of the first one. Neither signs in, by
+// any password, and neither has records, while everybody else does; a block
+// holds for both; the alert names the directories. Nothing is lost: with the
+// entry gone the person signs in as before.
+func TestStage38f_TwoDirectories(t *testing.T) {
+	for _, kind := range bothKinds {
+		t.Run(kind, func(t *testing.T) {
+			d := startTwoDirs(t, kind)
+			d.setOwnPassword(t, "bob.brown", bobsOwn)
+			d.setOwnPassword(t, "petro.new", petrosOwn)
+			if got := d.signIns(t); got != bothSignIn {
+				t.Fatalf("before: %s", got)
 			}
-			d.genericUsers(t, nil)
-			two.genericUsers(t, nil)
-			if same == "server" {
-				r.reloadWith(t, func(s string) string { return strings.Replace(s, two.dc.URL(), r.dc.URL(), 1) })
-			} else {
-				d.people(t)
-				two.setDirAttr(t, bobDN, "uid", "bob.brown")
-				two.setDirAttr(t, bobDN, "sAMAccountName", "bob.brown")
-				two.setDirAttr(t, bobDN, "employeeNumber", bobKeyValue)
+			if told := d.recordAlerts(); len(told) != 0 {
+				t.Fatalf("alerts before: %+v", told)
+			}
+			key := d.bobKey(t)
+
+			d.two.upsert(t, d.twinOf(t))
+			d.syncProfile(t, "plain")
+			if got := d.signIns(t); got != petroSignsIn {
+				t.Errorf("with one key: %s", got)
+			}
+			for _, name := range []string{"bob.brown", "twin"} {
+				if ca, err := d.d.findCopyAccount(name); !errors.Is(err, api.ErrNotFound) {
+					t.Errorf("%s has a card: %+v %v", name, ca, err)
+				}
+				if _, err := d.d.personOf(t.Context(), name); !errors.Is(err, api.ErrBadRequest) {
+					t.Errorf("the personal data of %s: %v", name, err)
+				}
+				if _, err := d.controller().UserLinkAs(t.Context(), name, "admin", "admin"); err == nil {
+					t.Errorf("%s gets a link to set a password", name)
+				}
+			}
+			d.told(t, "ad, two", "bob.brown", "twin")
+			if !strings.Contains(d.logs.String(), `"upstreams":"ad, two","keys":1`) {
+				t.Error("the log does not tell the accounts")
+			}
+
+			v := d.d.state.vault
+			if err := v.blocks.Set(dirstate.Block{Key: key, Account: "bob.brown", DN: bobDN, Upstream: "ad", Reason: "left"}); err != nil {
+				t.Fatal(err)
+			}
+			for profile, name := range map[string]string{"app": "bob.brown", "plain": "twin"} {
+				if a := d.copied(t, profile, name); !a.Shared || a.Key() != "" || !v.blocks.BlockedAccount(&a) {
+					t.Errorf("%s: %+v", name, a)
+				}
+			}
+			if err := v.blocks.Remove(key, "admin", dirstate.SourcePanel); err != nil {
+				t.Fatal(err)
+			}
+
+			// Nobody left, and the records wait: also after a restart.
+			for _, ca := range d.d.lostCopyAccounts(nil) {
+				if ca.acct.OwnKey() == key {
+					t.Errorf("lost access: %+v", ca)
+				}
+			}
+			d.stopDaemon()
+			d.running = d.back(t)
+			if got := d.signIns(t); got != petroSignsIn {
+				t.Errorf("after a restart: %s", got)
 			}
 			d.sync(t)
-			d.moved(t)
+			if got := d.signIns(t); got != petroSignsIn {
+				t.Errorf("after a restart and a sync: %s", got)
+			}
+			d.two.remove(t, twinDN)
+			d.syncProfile(t, "plain")
+			if got := d.signIns(t); got != bothSignIn {
+				t.Errorf("with a key in one place: %s", got)
+			}
+			if told := d.recordAlerts(); len(told) != 0 {
+				t.Errorf("alerts after: %+v", told)
+			}
+		})
+	}
+}
+
+// TestStage38o_NoMomentWithTwo: a copy that brings a key another place has is
+// closed for the person before it is served, and the other copy is closed by
+// then: there is no moment in which the key opens both.
+func TestStage38o_NoMomentWithTwo(t *testing.T) {
+	d := startTwoDirs(t, "generic")
+	d.two.upsert(t, d.twinOf(t))
+	d.syncProfile(t, "plain")
+	v, key := d.d.state.vault, d.bobKey(t)
+	open := func(data any) bool {
+		a, ok := vdir.ReplicaHolder(data, key)
+		return ok && a.Key() == key
+	}
+	nobody := func(string) bool { return false }
+	app, _ := d.d.copyOf("app")
+	fresh, _ := d.d.copyOf("plain")
+	app, _ = vdir.ShareKeys(app, nobody)
+	fresh, _ = vdir.ShareKeys(fresh, nobody)
+	if !open(app) || !open(fresh) {
+		t.Fatal("the copies are not as a directory gives them: the test proves nothing")
+	}
+	for _, sp := range d.d.profiles {
+		if sp.name == "app" {
+			sp.cache.replica.Revise(func(any) (any, bool) { return app, true })
+		}
+	}
+	asked := 0
+	v.places.publisher("two")(fresh, func(data any) {
+		asked++
+		if open(data) {
+			t.Error("the new copy opens the records for a moment")
+		}
+		if app, _ := d.d.copyOf("app"); open(app) {
+			t.Error("the other copy opens the records while the new one is put into use")
+		}
+	})
+	if asked != 1 {
+		t.Errorf("the copy was put into use %d times", asked)
+	}
+
+	// Where else an entry stands is asked of its own directory alone.
+	alice := d.keyOf(t, "generic", aliceDN)
+	if got := v.places.elsewhere("plain", "ad", alice); !slices.Equal(got, []string{aliceDN}) {
+		t.Errorf("alice.adams in another application of her directory: %q", got)
+	}
+	for _, c := range [][2]string{{"plain", "two"}, {"app", "ad"}} {
+		if got := v.places.elsewhere(c[0], c[1], alice); len(got) != 0 {
+			t.Errorf("alice.adams asked for by %s of %s: %q", c[0], c[1], got)
+		}
+	}
+}
+
+// TestStage38o_TwiceInOneDirectory is TESTING.md 674: two entries of one
+// directory with one key are kept out like those of two directories.
+func TestStage38o_TwiceInOneDirectory(t *testing.T) {
+	for _, kind := range bothKinds {
+		t.Run(kind, func(t *testing.T) {
+			d := startTwoDirs(t, kind)
 			d.setOwnPassword(t, "bob.brown", bobsOwn)
+			d.setOwnPassword(t, "petro.new", petrosOwn)
+			d.upsert(t, d.twinOf(t))
+			d.syncProfile(t, "app")
+			if got := d.signIns(t); got != petroSignsIn {
+				t.Errorf("with one key: %s", got)
+			}
+			d.told(t, "ad", "bob.brown", "twin")
+			d.remove(t, twinDN)
+			d.syncProfile(t, "app")
+			if got := d.signIns(t); got != bothSignIn {
+				t.Errorf("with a key in one place: %s", got)
+			}
+			if told := d.recordAlerts(); len(told) != 0 {
+				t.Errorf("alerts after: %+v", told)
+			}
+		})
+	}
+}
+
+// TestStage38f_TwoDirectories_OnePerson is TESTING.md 674: two sections with
+// a server in common are one directory, and a person of both is one person.
+func TestStage38f_TwoDirectories_OnePerson(t *testing.T) {
+	for _, kind := range bothKinds {
+		t.Run(kind, func(t *testing.T) {
+			d := startTwoDirs(t, kind)
+			d.setOwnPassword(t, "bob.brown", bobsOwn)
+			d.reloadWith(t, func(s string) string { return strings.Replace(s, d.two.dc.URL(), d.dc.URL(), 1) })
+			d.sync(t)
 			if err := errors.Join(d.userBind(t, "bob.brown", bobsOwn), d.plainBind(t, "bob.brown", bobsOwn)); err != nil {
 				t.Error(err)
 			}
@@ -278,35 +370,42 @@ func TestStage38f_TwoDirectories_OnePerson(t *testing.T) {
 	}
 }
 
-// TestStage38f_TwoDirectories_WithoutCopy: an application that keeps no copy
-// of the second directory reads the person at the sign-in, and the common
-// key is told then.
+// TestStage38f_TwoDirectories_WithoutCopy is TESTING.md 674: an application
+// that keeps no copy of the second directory reads the person at the sign-in.
+// The one with the key of somebody else is refused at once, and then that
+// person is kept out too.
 func TestStage38f_TwoDirectories_WithoutCopy(t *testing.T) {
-	twoDirsEnv(t)
-	t.Setenv("ALDAP_PROFILE_PLAIN_AUTH", "upstream")
-	two := &running{dc: testdir.StartFixture(t)}
-	upstream, _, _ := strings.Cut(secondUpstream(two.dc.URL()), "[profile.plain.cache]")
-	d := &twoDirs{running: startDaemonApp(t, newStoreKeys(t).fileTOML()+upstream, "auth = \"local\"\n"+replicaApp), two: two}
-	d.people(t)
-	d.syncProfile(t, "app")
-	d.moved(t)
-	if err := d.plainBind(t, "petro.new", petrosDirPW); err != nil {
-		t.Fatal(err)
+	for _, kind := range bothKinds {
+		t.Run(kind, func(t *testing.T) {
+			twoDirsEnv(t, kind)
+			t.Setenv("ALDAP_PROFILE_PLAIN_AUTH", "upstream")
+			d := &twoDirs{two: otherPeople(t, "two"), kind: kind}
+			d.running = startDaemonApp(t, newStoreKeys(t).fileTOML()+secondUpstream(kind, d.two.dc.URL()), "auth = \"local\"\n"+replicaApp)
+			d.genericUsers(t)
+			d.syncProfile(t, "app")
+			d.setOwnPassword(t, "bob.brown", bobsOwn)
+			if err := d.plainBind(t, "petro.new", "alice.adams-pass"); err != nil { // of the entry in the second directory
+				t.Fatal(err)
+			}
+			if told := d.recordAlerts(); len(told) != 0 {
+				t.Fatalf("with a key for each: %+v", told)
+			}
+			d.two.upsert(t, d.twinOf(t))
+			if err := d.userBind(t, "bob.brown", bobsOwn); err != nil {
+				t.Errorf("nobody asked for the other entry yet: %v", err)
+			}
+			if err := d.plainBind(t, "twin", "twin-pass"); err == nil {
+				t.Error("the other entry with the key signs in")
+			}
+			if err := d.userBind(t, "bob.brown", bobsOwn); err == nil {
+				t.Error("the person signs in while another entry with the key is known")
+			}
+			d.told(t, "ad, two", "bob.brown", "twin")
+		})
 	}
-	if told := d.recordAlerts(); len(told) != 0 {
-		t.Fatalf("with a key for each: %+v", told)
-	}
-	d.two.setDirAttr(t, petroDN, "employeeNumber", bobKeyValue)
-	waitFor(t, func() bool {
-		if err := d.plainBind(t, "petro.new", petrosDirPW); err != nil {
-			t.Fatal(err)
-		}
-		told := d.recordAlerts()
-		return len(told) == 1 && told[0].Reason == api.RecordsTwoDirectories && told[0].Object == "ad, two" && told[0].Accounts == 1
-	})
 }
 
-// admin reports whether an entry has a role in the console.
+// admin reports whether an entry has a role in the admin panel.
 func (d *twoDirs) admin(t *testing.T, cn string) bool {
 	t.Helper()
 	admins, err := d.controller().Admins()
@@ -316,28 +415,27 @@ func (d *twoDirs) admin(t *testing.T, cn string) bool {
 	return slices.ContainsFunc(admins, func(a webapi.Admin) bool { return strings.HasPrefix(a.Account, cn+",") })
 }
 
-// TestStage38f_TwoDirectories_Administrator: an administrator whose key a
-// person of the other directory has too has no role until the key is his
-// own, whether or not an application has him; the records stay.
+// TestStage38f_TwoDirectories_Administrator: an administrator whose key an
+// entry of the other directory has too has no role until the key stands in
+// one place, whether or not an application has him; the records stay.
 func TestStage38f_TwoDirectories_Administrator(t *testing.T) {
 	for _, where := range []string{"application", "selection"} {
 		t.Run(where, func(t *testing.T) {
-			twoDirsEnv(t)
+			twoDirsEnv(t, "generic")
 			t.Setenv("ALDAP_WEB_ADMIN_UPSTREAM", "ad")
 			if where == "selection" {
 				t.Setenv("ALDAP_PROFILE_APP_FILTER", "(&(objectClass=user)(!(uid=bob.brown)))")
 			}
-			two := &running{dc: testdir.StartFixture(t)}
 			web, _, _ := webTOML(t, freePort(t))
-			d := &twoDirs{running: startDaemonApp(t, web+pageGroups+newStoreKeys(t).fileTOML()+secondUpstream(two.dc.URL()), "auth = \"local\"\n"+replicaApp), two: two}
-			d.people(t)
+			d := &twoDirs{two: otherPeople(t, "two"), kind: "generic"}
+			d.running = startDaemonApp(t, web+pageGroups+newStoreKeys(t).fileTOML()+secondUpstream("generic", d.two.dc.URL())+plainReplica, "auth = \"local\"\n"+replicaApp)
+			d.genericUsers(t)
 			d.setDirAttr(t, "CN=Directors,CN=Users,DC=test,DC=aldap", "member", bobDN)
 			d.sync(t)
 			v := d.d.state.vault
-			d.moved(t)
 			v.adminKick <- struct{}{}
 			waitFor(t, func() bool { return d.admin(t, "CN=Bob Brown") })
-			key := dirstate.IDKey(bobKeyValue)
+			key := d.bobKey(t)
 			bob := vault.Account{Key: key, Name: "bob.brown", Names: []string{"bob.brown"}}
 			if err := v.pw.SetPassword(t.Context(), bob, []byte(bobsOwn), vault.ViaLink); err != nil {
 				t.Fatal(err)
@@ -345,15 +443,16 @@ func TestStage38f_TwoDirectories_Administrator(t *testing.T) {
 			if !hasKey(t, v.st, store.BucketAdmins, key) {
 				t.Fatal("the selection is not in the store")
 			}
-			// What the console keeps for him: a role that is back finds it.
+			// What the admin panel keeps for him: a role that is back finds it.
 			if err := errors.Join(v.st.Put(store.BucketConsolePasswords, key, []byte("{}")), v.cfgs.MarkSeen(key, "intro"),
 				v.st.Put(store.BucketConsoleConfig, "draft/"+key, []byte(`{"account":"`+key+`","name":"bob.brown","values":{"log.level":"\"info\""}}`))); err != nil {
 				t.Fatal(err)
 			}
 
-			d.number(t, bobKeyValue)
+			d.two.upsert(t, d.twinOf(t))
+			d.syncProfile(t, "plain")
 			if d.admin(t, "CN=Bob Brown") {
-				t.Error("an administrator by the key of two people")
+				t.Error("an administrator by the key of two entries")
 			}
 			// A sync of the selection finds the same.
 			n := strings.Count(d.logs.String(), "administrator selection synced")
@@ -371,96 +470,182 @@ func TestStage38f_TwoDirectories_Administrator(t *testing.T) {
 			if !hasKey(t, v.st, store.BucketConsolePasswords, key) || !hasKey(t, v.st, store.BucketConsoleConfig, "seen/"+key) || !hasKey(t, v.st, store.BucketConsoleConfig, "draft/"+key) {
 				t.Error("what the admin panel keeps for the administrator is gone")
 			}
-			if !hasKey(t, v.st, store.BucketPasswords, key) || !slices.ContainsFunc(d.recordAlerts(), func(a api.Alert) bool { return a.Reason == api.RecordsTwoDirectories }) {
-				t.Error("the records are gone, or no alert")
+			if !hasKey(t, v.st, store.BucketPasswords, key) {
+				t.Error("the records are gone")
 			}
+			d.told(t, "ad, two", "bob.brown", "twin")
 
-			d.number(t, "T-9000")
+			d.two.remove(t, twinDN)
+			d.syncProfile(t, "plain")
 			if !d.admin(t, "CN=Bob Brown") {
-				t.Error("no role with a key of his own")
+				t.Error("no role with a key in one place")
 			}
 		})
 	}
 }
 
-// TestStage38f_TwoDirectories_Move: when id_attribute changes, the records
-// that people of two directories had in common go to neither, whichever
-// directory comes first and whichever changes.
-func TestStage38f_TwoDirectories_Move(t *testing.T) {
-	for _, changes := range []string{"two", "ad", "both"} {
-		t.Run(changes, func(t *testing.T) {
-			d := startTwoDirs(t)
-			d.setOwnPassword(t, "bob.brown", bobsOwn)
-			d.setOwnPassword(t, "dan.davis", petrosOwn)
-			d.number(t, bobKeyValue)
-			for _, e := range d.dc.Dir.FindByAttr("objectClass", "user") {
-				if n := e.First("employeeNumber"); n != "" {
-					d.setDirAttr(t, e.DN, "description", "A-"+n)
+// TestStage38o_DirectoriesChange is TESTING.md 670: whatever happens to the
+// directories of the configuration while the core runs, a person has the own
+// records and nobody else's, and has them again as soon as the directory of
+// the person is back.
+func TestStage38o_DirectoriesChange(t *testing.T) {
+	const nobody = ""
+	type step struct {
+		name string
+		edit func(d *twoDirs, s string) string
+		env  string // ALDAP_PROFILE_PLAIN_UPSTREAM
+		want string
+	}
+	withoutTwo := func(_ *twoDirs, s string) string {
+		before, after, ok := strings.Cut(s, "[upstream.two]")
+		if !ok {
+			return s
+		}
+		_, rest, _ := strings.Cut(after, "audit_service_account = false\n")
+		return before + rest
+	}
+	swap := func(a, b string) func(s string) string {
+		return strings.NewReplacer(a, b, b, a).Replace
+	}
+	for name, steps := range map[string][]step{
+		"the second one is removed and comes back": {
+			{"removed", withoutTwo, "ad", bobSignsIn + ", bob.brown in plain with bob's"},
+			{"back", func(d *twoDirs, s string) string { return s + secondUpstream(d.kind, d.two.dc.URL()) }, "two", bothSignIn},
+		},
+		"both change their names": {
+			{"changed", func(d *twoDirs, s string) string { return swap(d.dc.URL(), d.two.dc.URL())(s) }, "two", "petro.new in app with petro's, bob.brown in plain with bob's"},
+			{"changed back", func(d *twoDirs, s string) string { return swap(d.dc.URL(), d.two.dc.URL())(s) }, "two", bothSignIn},
+		},
+		"the name goes to the other one": {
+			{"first one removed, its name given", func(d *twoDirs, s string) string {
+				return strings.Replace(withoutTwo(d, s), d.dc.URL(), d.two.dc.URL(), 1)
+			}, "ad", "petro.new in app with petro's, " + petroSignsIn},
+			{"back", func(d *twoDirs, s string) string {
+				return strings.Replace(s, d.two.dc.URL(), d.dc.URL(), 1) + secondUpstream(d.kind, d.two.dc.URL())
+			}, "two", bothSignIn},
+		},
+		"another one takes the place": {
+			{"replaced", func(d *twoDirs, s string) string {
+				return strings.Replace(s, d.two.dc.URL(), os.Getenv("TEST_THIRD_URL"), 1)
+			}, "two", bobSignsIn},
+			{"both replaced", func(d *twoDirs, s string) string { return strings.Replace(s, d.dc.URL(), d.two.dc.URL(), 1) }, "two", "petro.new in app with petro's"},
+			{"back", func(d *twoDirs, s string) string {
+				return strings.NewReplacer(d.two.dc.URL(), d.dc.URL(), os.Getenv("TEST_THIRD_URL"), d.two.dc.URL()).Replace(s)
+			}, "two", bothSignIn},
+		},
+		"the first one is not there": {
+			{"replaced", func(d *twoDirs, s string) string {
+				return strings.Replace(s, d.dc.URL(), os.Getenv("TEST_THIRD_URL"), 1)
+			}, "two", petroSignsIn},
+			{"restarted", nil, "two", petroSignsIn},
+			{"back", func(d *twoDirs, s string) string {
+				return strings.Replace(s, os.Getenv("TEST_THIRD_URL"), d.dc.URL(), 1)
+			}, "two", bothSignIn},
+		},
+	} {
+		for _, kind := range bothKinds {
+			t.Run(name+"/"+kind, func(t *testing.T) {
+				d := startTwoDirs(t, kind)
+				third := otherPeople(t, "third") // has a petro.new of its own
+				t.Setenv("TEST_THIRD_URL", third.dc.URL())
+				d.setOwnPassword(t, "bob.brown", bobsOwn)
+				d.setOwnPassword(t, "petro.new", petrosOwn)
+				if got := d.signIns(t); got != bothSignIn {
+					t.Fatalf("before: %s", got)
 				}
-			}
-			if changes != "two" {
-				t.Setenv("ALDAP_UPSTREAM_AD_ID_ATTRIBUTE", "description")
-			}
-			d.reloadWith(t, func(s string) string {
-				if changes == "ad" {
-					return s
+				for _, s := range steps {
+					t.Setenv("ALDAP_PROFILE_PLAIN_UPSTREAM", s.env)
+					if s.edit == nil {
+						d.stopDaemon()
+						d.running = d.back(t)
+					} else {
+						d.reloadWith(t, func(toml string) string { return s.edit(d, toml) })
+					}
+					d.sync(t)
+					if got := d.signIns(t); got != s.want || got == nobody {
+						t.Errorf("%s: %q, want %q", s.name, got, s.want)
+					}
+					if told := d.recordAlerts(); len(told) != 0 {
+						t.Errorf("%s: alerts %+v", s.name, told)
+					}
 				}
-				return strings.Replace(s, "id_attribute = \"employeeNumber\"", "id_attribute = \"description\"", 1)
+				list, err := d.d.state.vault.st.Keys(store.BucketPasswords)
+				want := []string{d.bobKey(t), d.two.keyOf(t, kind, petroDN)}
+				slices.Sort(list)
+				slices.Sort(want)
+				if err != nil || !slices.Equal(list, want) {
+					t.Errorf("passwords under %v, want %v: %v", list, want, err)
+				}
 			})
-			d.moved(t)
-			if got := d.signIns(t); got != "" {
-				t.Errorf("after the move: %s", got)
-			}
-			if err := d.userBind(t, "dan.davis", petrosOwn); err != nil {
-				t.Errorf("the records of another person: %v", err)
-			}
-			told := d.recordAlerts()
-			if len(told) != 1 || told[0].Reason != api.RecordsShared || told[0].Object != "bob.brown, petro.new" {
-				t.Errorf("alerts: %+v", told)
-			}
-			d.setOwnPassword(t, "bob.brown", bobsOwn)
-			d.setOwnPassword(t, "petro.new", petrosOwn)
-			if got := d.signIns(t); got != "bob.brown:his petro.new:his" {
-				t.Errorf("with new passwords: %s", got)
-			}
-		})
-	}
-}
-
-// TestStage38f_TwoDirectories_MoveWaits: records with a key that the last
-// copy of the other directory had too wait for its next copy.
-func TestStage38f_TwoDirectories_MoveWaits(t *testing.T) {
-	d := startTwoDirs(t)
-	d.setOwnPassword(t, "bob.brown", bobsOwn)
-	d.number(t, bobKeyValue)
-	for _, e := range d.dc.Dir.FindByAttr("objectClass", "user") {
-		if n := e.First("employeeNumber"); n != "" {
-			d.setDirAttr(t, e.DN, "description", "A-"+n)
 		}
 	}
-	url := d.two.dc.URL()
-	d.two.dc.Stop()
-	t.Setenv("ALDAP_UPSTREAM_AD_ID_ATTRIBUTE", "description")
-	other := func(s string) string {
-		return strings.Replace(s, "id_attribute = \"employeeNumber\"", "id_attribute = \"description\"", 1)
+}
+
+// TestStage38o_KeyFollowsThePerson is TESTING.md 669: the records of a person
+// stay those of the person whatever the directory changes but the identifier,
+// written in any case, and whatever copy of the store is put back.
+func TestStage38o_KeyFollowsThePerson(t *testing.T) {
+	d := startTwoDirs(t, "generic")
+	d.setOwnPassword(t, "bob.brown", bobsOwn)
+	key := d.bobKey(t)
+	signsIn := func(when, name string) {
+		t.Helper()
+		d.syncProfile(t, "app")
+		if err := d.userBind(t, name, bobsOwn); err != nil {
+			t.Errorf("%s: %v", when, err)
+		}
+		if a := d.copied(t, "app", name); a.Key() != key {
+			t.Errorf("%s: the key %s, want %s", when, a.Key(), key)
+		}
 	}
-	d.reloadWith(t, other)
-	v := d.d.state.vault
-	eventually(t, "the move waits", func() bool {
-		return strings.Contains(d.logs.String(), "account records not moved yet: another directory had an account with the same record key")
+	signsIn("at first", "bob.brown")
+	dir := d.d.state.vault.cfg.Dir
+	d.stopDaemon()
+	early := filepath.Join(t.TempDir(), "store")
+	if err := os.CopyFS(early, os.DirFS(dir)); err != nil {
+		t.Fatal(err)
+	}
+	d.running = d.back(t)
+	d.renameBob(t, "CN=Bob Brown-Reed,OU=Branch,DC=test,DC=aldap")
+	signsIn("renamed and moved", "bob.brown")
+	const dn = "CN=Bob Brown-Reed,OU=Branch,DC=test,DC=aldap"
+	for a, v := range map[string]string{"uid": "bob.reed", "sAMAccountName": "bob.reed", "mail": "bob.reed@test.aldap", "userPrincipalName": "bob.reed@test.aldap"} {
+		d.setDirAttr(t, dn, a, v)
+	}
+	signsIn("another login", "bob.reed")
+	d.setDirAttr(t, dn, "entryUUID", strings.ToUpper(d.dc.Dir.Lookup(dn).First("entryUUID")))
+	signsIn("the identifier in capitals", "bob.reed")
+	d.reloadWith(t, func(s string) string {
+		return strings.Replace(s, `base_dn = "DC=test,DC=aldap"`, `base_dn = "OU=Branch,DC=test,DC=aldap"`, 1)
 	})
-	if !v.keys.moving("ad") || d.userBind(t, "bob.brown", bobsOwn) == nil {
-		t.Error("the records moved without the copy of the other directory")
+	signsIn("another base_dn", "bob.reed")
+	d.stopDaemon()
+	d.running = d.back(t)
+	signsIn("after a restart", "bob.reed")
+
+	// A copy of the store from before all that is put back. The files are
+	// replaced one by one: nothing is deleted.
+	d.setOwnPassword(t, "bob.reed", "S3CR3T-later-Passw0rd-b38")
+	d.stopDaemon()
+	files, err := os.ReadDir(early)
+	if err != nil {
+		t.Fatal(err)
 	}
-	d.two = &running{dc: testdir.StartFixture(t)}
-	d.people(t)
-	d.two.setDirAttr(t, petroDN, "employeeNumber", bobKeyValue)
-	d.reloadWith(t, func(s string) string { return strings.Replace(s, url, d.two.dc.URL(), 1) })
-	d.moved(t)
-	if got := d.signIns(t); got != "" {
-		t.Errorf("after the move: %s", got)
+	for _, f := range files {
+		if f.IsDir() {
+			continue // the list of breached passwords
+		}
+		b, err := os.ReadFile(filepath.Join(early, f.Name()))
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, f.Name()), b, 0o600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-	if told := d.recordAlerts(); len(told) != 1 || told[0].Object != "bob.brown, petro.new" {
-		t.Errorf("alerts: %+v", told)
+	d.running = d.back(t)
+	signsIn("with an old copy of the store", "bob.reed")
+	if identity.UUIDKey(strings.ToLower(d.dc.Dir.Lookup(dn).First("entryUUID"))) != key {
+		t.Error("the key is not that of the identifier")
 	}
 }

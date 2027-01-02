@@ -10,6 +10,7 @@ import (
 	"github.com/go-ldap/ldap/v3"
 
 	"aldap/internal/ldapfilter"
+	"aldap/internal/testdir"
 	"aldap/internal/upstream"
 )
 
@@ -123,9 +124,10 @@ func TestAdmins_Generic(t *testing.T) {
 	dir := &fakeDir{entries: map[string]upstream.Entry{}}
 	add := func(x upstream.Entry) { dir.entries[strings.ToLower(x.DN)] = x }
 	add(e("cn=admins,ou=groups,dc=example,dc=org", map[string][]string{"objectclass": {"groupOfNames"}, "member": {"uid=ann,ou=people,dc=example,dc=org", "cn=nested,ou=groups,dc=example,dc=org", "uid=gone,ou=people,dc=example,dc=org"}}))
-	add(e("cn=nested,ou=groups,dc=example,dc=org", map[string][]string{"objectclass": {"groupOfUniqueNames"}, "uniquemember": {"uid=ben,ou=people,dc=example,dc=org", "cn=admins,ou=groups,dc=example,dc=org"}}))
-	add(e("uid=ann,ou=people,dc=example,dc=org", map[string][]string{"objectclass": {"inetOrgPerson"}}))
-	add(e("uid=ben,ou=people,dc=example,dc=org", map[string][]string{"objectclass": {"inetOrgPerson"}}))
+	add(e("cn=nested,ou=groups,dc=example,dc=org", map[string][]string{"objectclass": {"groupOfUniqueNames"}, "uniquemember": {"uid=ben,ou=people,dc=example,dc=org", "uid=eve,ou=people,dc=example,dc=org", "cn=admins,ou=groups,dc=example,dc=org"}}))
+	add(e("uid=ann,ou=people,dc=example,dc=org", map[string][]string{"objectclass": {"inetOrgPerson"}, "entryuuid": {testdir.UUID("ann")}}))
+	add(e("uid=ben,ou=people,dc=example,dc=org", map[string][]string{"objectclass": {"inetOrgPerson"}, "entryuuid": {testdir.UUID("ben")}}))
+	add(e("uid=eve,ou=people,dc=example,dc=org", map[string][]string{"objectclass": {"inetOrgPerson"}})) // no identifier: nobody
 	src := AdminSource{Up: dir, Kind: "generic"}
 	admins, err := src.Members(context.Background(), []RoleGroup{{"viewer", "cn=admins,ou=groups,dc=example,dc=org"}})
 	if err != nil {
@@ -146,7 +148,7 @@ func TestAdmins_Generic(t *testing.T) {
 	for i := range maxGroupDepth + 3 {
 		dn := groupDN(i)
 		deep.entries[strings.ToLower(dn)] = e(dn, map[string][]string{"objectclass": {"groupOfNames"}, "member": {groupDN(i + 1), userDN(i)}})
-		deep.entries[strings.ToLower(userDN(i))] = e(userDN(i), map[string][]string{"objectclass": {"person"}})
+		deep.entries[strings.ToLower(userDN(i))] = e(userDN(i), map[string][]string{"objectclass": {"person"}, "entryuuid": {testdir.UUID(userDN(i))}})
 	}
 	got, err := AdminSource{Up: deep, Kind: "generic"}.Members(context.Background(), []RoleGroup{{"admin", groupDN(0)}})
 	if err != nil || len(got) != maxGroupDepth {

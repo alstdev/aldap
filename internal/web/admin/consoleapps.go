@@ -128,8 +128,8 @@ type pinnedView struct {
 // marks those with a text for a console that only shows.
 var unappliedKeys = map[string]struct{ key, readOnly string }{
 	core.UnappliedGroup: {"console.pinned.group_ro", "console.pinned.group_ro"}, core.UnappliedTransition: {"console.pinned.transition", "console.pinned.transition_ro"},
-	core.UnappliedTwice: {"console.pinned.twice", ""},
-	core.UnappliedEdit:  {"console.pinned.edit", "console.pinned.edit_ro"}, core.UnappliedApp: {"console.pinned.app", "console.pinned.app_ro"},
+	core.UnappliedTwice: {"console.pinned.twice", ""}, core.UnappliedUnknown: {"console.pinned.unknown", ""},
+	core.UnappliedEdit: {"console.pinned.edit", "console.pinned.edit_ro"}, core.UnappliedApp: {"console.pinned.app", "console.pinned.app_ro"},
 	core.UnappliedAppName: {"console.pinned.app_name", ""}, core.UnappliedAppListen: {"console.pinned.app_listen", ""},
 	core.UnappliedInvalid: {"console.pinned.invalid", ""}, core.UnappliedPlaintext: {"console.pinned.plaintext", ""},
 	core.UnappliedAPIAddress: {"console.pinned.api_address", ""}, core.UnappliedAPIClosed: {"console.pinned.api_closed", ""},

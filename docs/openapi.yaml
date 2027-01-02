@@ -266,10 +266,10 @@ components:
       properties:
         cause: { type: string, enum: [directory_down, store_locked, backup_failed, lockdown, attack, sync_held, disk_low, log_seal, ended_access, breached_list, technical_login, proxy_address, account_records, directory_names, privacy_term, recipients_closed], description: "a later version may add causes; log_seal, ended_access, breached_list, technical_login, proxy_address, account_records, directory_names, privacy_term and recipients_closed are for the scope and the role admin only" }
         since: { type: string, format: date-time }
-        object: { type: string, description: "what the alert is about: the upstream of directory_down, the profile of sync_held, the kind of the attack, the volume of disk_low (store, backup, seals, events), the log of log_seal with the reason lost or unchecked (as in LogMismatch), the application of technical_login, the web application of proxy_address (portal, admin), the accounts of account_records, with the reason locks_left the upstream, with two_directories both upstreams, of directory_names the DN of the group, with the reason look_alike the first of the names, of privacy_term the earliest term: a date with the reason requests, a time with the reason breaches" }
+        object: { type: string, description: "what the alert is about: the upstream of directory_down, the profile of sync_held, the kind of the attack, the volume of disk_low (store, backup, seals, events), the log of log_seal with the reason lost or unchecked (as in LogMismatch), the application of technical_login, the web application of proxy_address (portal, admin), the upstreams of account_records, of directory_names the DN of the group, with the reason look_alike the first of the names, of privacy_term the earliest term: a date with the reason requests, a time with the reason breaches" }
         names: { type: array, items: { type: string }, maxItems: 20, description: "account_records with the reason two_directories: the names of the accounts, the first 20; recipients_closed: the names of the recipients, the first 5" }
-        reason: { type: string, description: "directory_down: refused when the directory refuses the service account; store_locked: why the store is locked; backup_failed: dir, write or rotate, stale when the copies are late, ahead when a copy is named with a time after the clock of the server; log_seal: not_set or unavailable when the logs get no seals, mismatch when the last check of the logs found one, lost for a day after records of a log were never written, unchecked when the last check could not read a log; ended_access: unavailable when the list of deleted and blocked people cannot be written, damaged when it has lines this server did not write, missing for 7 days after the list was found gone, other for 7 days after another list than the store knew was found and repeated; account_records: shared for 7 days after records that several accounts had in common were taken away from all of them, locks_left for 7 days after locks for inactivity stayed under the keys of a former id_attribute without an account, block_gone while the directory has no entry with the DN of a block that only the DN ties to its account, two_directories while people of two directories have the same record key; directory_names: no_role_group while the own directory has no group with the DN of a role group of [web.admin], look_alike while units, groups or mail addresses hold letters LDAP reads as others; privacy_term: requests while data requests without an answer are near or past the term to consider them, breaches while the 72 hours of an open data breach end within 24 hours or are over" }
-        accounts: { type: integer, description: "attack: how many accounts it tried; account_records: how many accounts it is about, with the reason two_directories how many keys; directory_names with the reason look_alike: how many names; privacy_term: how many requests or breaches; recipients_closed: how many recipients get no data (SPEC §47.5)" }
+        reason: { type: string, description: "directory_down: refused when the directory refuses the service account; store_locked: why the store is locked; backup_failed: dir, write or rotate, stale when the copies are late, ahead when a copy is named with a time after the clock of the server; log_seal: not_set or unavailable when the logs get no seals, mismatch when the last check of the logs found one, lost for a day after records of a log were never written, unchecked when the last check could not read a log; ended_access: unavailable when the list of deleted and blocked people cannot be written, damaged when it has lines this server did not write, missing for 7 days after the list was found gone, other for 7 days after another list than the store knew was found and repeated; account_records: two_directories while the same identifier stands in two directories or twice in one, so that none of these people signs in, no_key while accounts of a copy have no identifier the service account can read, so that they do not sign in; directory_names: no_role_group while the own directory has no group with the DN of a role group of [web.admin], look_alike while units, groups or mail addresses hold letters LDAP reads as others; privacy_term: requests while data requests without an answer are near or past the term to consider them, breaches while the 72 hours of an open data breach end within 24 hours or are over" }
+        accounts: { type: integer, description: "attack: how many accounts it tried; account_records: how many accounts it is about, with the reason two_directories how many identifiers; directory_names with the reason look_alike: how many names; privacy_term: how many requests or breaches; recipients_closed: how many recipients get no data (SPEC §47.5)" }
         addresses: { type: integer, description: "attack: from how many addresses" }
         address: { type: string, description: "technical_login: the address the wrong passwords come from; proxy_address: the address of the proxy that arrives instead of those of people" }
         failures: { type: integer, description: "technical_login: how many wrong passwords" }
@@ -886,12 +886,16 @@ components:
       type: object
       required: [kind]
       properties:
-        kind: { type: string, enum: [group, transition, edit, app, app_name, app_listen, invalid, locked, plaintext, api_address, api_closed] }
+        kind: { type: string, enum: [group, twice, unknown, transition, edit, app, app_name, app_listen, invalid, locked, plaintext, api_address, api_closed] }
         group: { type: string, description: the group of settings (kind group) }
         profile: { type: string, description: the application (the other kinds but invalid) }
         key: { type: string, description: "the setting of the configuration file that lets the value apply; with read_only, the setting to remove" }
-        value: { type: string, description: "what to add to the list key names (kinds group and app_listen), as TOML text" }
+        value: { type: string, description: "what to add to the list key names (kinds group and app_listen), as TOML text; the command that removes the values (kind unknown)" }
         read_only: { type: boolean }
+        origin: { type: string, enum: [file, environment], description: "what decides instead (kinds twice and transition)" }
+        keys: { type: array, items: { type: string }, description: "the keys (kinds twice and unknown)" }
+        file: { type: string, format: date-time, description: "the end of the transition period in force (kind transition)" }
+        stored: { type: string, format: date-time, description: "the end kept in the store (kind transition)" }
         detail: { type: string, description: the error of the checks (kind invalid) }
     WebLogin:
       description: The only answer that carries the session identifier and its CSRF token.
@@ -1218,7 +1222,7 @@ components:
       description: Where one account stands under one rule of the lock for inactivity (SPEC §34).
       properties:
         account: { type: string }
-        id: { type: string, description: "the identifier of the account in the directory: objectGUID as a UUID (ad), entryUUID (standalone) or the value of id_attribute; absent when the account has none" }
+        id: { type: string, description: "the identifier of the account in the directory: objectGUID as a UUID (ad) or entryUUID; absent when the account has none" }
         kind: { type: string, enum: [account, app], description: "account: the whole account; app: its access to the application of profile" }
         profile: { type: string, description: the application of kind app }
         state: { type: string, enum: [inactive_soon, inactive_locked], description: "inactive_soon: the lock comes at date; inactive_locked: it was set at date" }
@@ -1256,7 +1260,7 @@ components:
             required: [account, kind, state]
             properties:
               account: { type: string }
-              id: { type: string, description: "the identifier of the account in the directory: objectGUID as a UUID (ad), entryUUID (standalone) or the value of id_attribute; absent when the account has none" }
+              id: { type: string, description: "the identifier of the account in the directory: objectGUID as a UUID (ad) or entryUUID; absent when the account has none" }
               kind: { type: string, enum: [main, console, app] }
               profile: { type: string, description: the application of a password of kind app }
               state:
@@ -2583,21 +2587,6 @@ components:
             properties:
               key: { type: string }
               message: { type: string }
-        keys:
-          type: array
-          description: notes about the record keys of the generic directories (id_attribute)
-          items:
-            type: object
-            required: [upstream, state]
-            properties:
-              upstream: { type: string }
-              state:
-                type: string
-                enum: [moving, held, left, no_key]
-                description: "moving: the records wait for the next update of the copies; held: not moved, count of total accounts have no single value of the attribute; left: count records have no account; no_key: count accounts have no single value of the attribute"
-              attribute: { type: string }
-              count: { type: integer }
-              total: { type: integer }
         twice:
           type: array
           items: { type: string }

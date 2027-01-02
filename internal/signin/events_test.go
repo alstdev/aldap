@@ -1,7 +1,6 @@
 package signin
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -316,30 +315,7 @@ func TestMoved_Events(t *testing.T) {
 	r.Data = map[string]any{"by": "alice"}
 	f.h.Note(r)
 	f.flush(t)
-	if err := f.st.DataUpdate(func(tx *store.Tx) error {
-		keys, err := tx.Keys(store.BucketSigninHistory)
-		if err != nil {
-			return err
-		}
-		for _, k := range keys {
-			raw, err := tx.Get(store.BucketSigninHistory, k)
-			if err != nil {
-				return err
-			}
-			if key, err := RecordAccount(raw); err != nil || key != "former" {
-				return errors.Join(err, fmt.Errorf("the key %q", key))
-			}
-			if raw, err = MovedRecord("present")(raw); err != nil {
-				return err
-			}
-			if err := tx.Put(store.BucketSigninHistory, k, raw); err != nil {
-				return err
-			}
-		}
-		return Moved(tx, t0, map[string]string{"former": "present"})
-	}); err != nil {
-		t.Fatal(err)
-	}
+	f.moveRecords(t, t0, "former", "present")
 	if got, err := f.h.Find(Query{All: true, Keys: []string{"present"}, Keyed: true}); err != nil || len(got) != 1 {
 		t.Errorf("under the new key: %+v, %v", got, err)
 	}

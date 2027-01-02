@@ -18,6 +18,7 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/identity"
 	"aldap/internal/pairing"
 	"aldap/internal/vdir"
 )
@@ -123,17 +124,8 @@ func (v *vaultState) pairedWith(key, system string) (bool, error) {
 }
 
 // samePerson reports whether typed names the person known: account names,
-// addresses and GUIDs are compared without case, a value of id_attribute
-// exactly.
-func samePerson(t *config.APIToken, u *portalUser, known, typed string) bool {
-	if known == "" {
-		return false
-	}
-	if by := t.Identify(); by != config.IdentifyLogin && by != config.IdentifyMail && u.acct.GUID == "" {
-		return known == typed
-	}
-	return strings.EqualFold(known, typed)
-}
+// addresses and identifiers are compared without case.
+func samePerson(known, typed string) bool { return known != "" && strings.EqualFold(known, typed) }
 
 // personBy finds the person the system t names; nil when it names nobody.
 func (d *daemon) personBy(v *vaultState, t *config.APIToken, person string) (*portalUser, error) {
@@ -145,9 +137,9 @@ func (d *daemon) personBy(v *vaultState, t *config.APIToken, person string) (*po
 		found = append(found, d.portalByMail(person))
 	default:
 		if guid := guidOf(person); guid != "" {
-			found = append(found, d.portalByKey(dirstate.AccountKey(guid, "")))
+			found = append(found, d.portalByKey(identity.GUIDKey(guid)))
 		}
-		found = append(found, d.portalByKey(dirstate.IDKey(person)))
+		found = append(found, d.portalByKey(identity.UUIDKey(strings.ToLower(person))))
 	}
 	for _, u := range found {
 		if u == nil {
@@ -157,7 +149,7 @@ func (d *daemon) personBy(v *vaultState, t *config.APIToken, person string) (*po
 		if err != nil {
 			return nil, err
 		}
-		if samePerson(t, u, known, person) {
+		if samePerson(known, person) {
 			return u, nil
 		}
 	}
@@ -264,12 +256,9 @@ func (c *controller) trustedSystem(system string) (*daemon, *vaultState, *config
 	}
 	d := c.daemon()
 	t := d.cfg.ApprovalToken(system)
-	switch {
-	case t == nil:
+	if t == nil {
 		// The configuration changed while the call came in.
 		return nil, nil, nil, fmt.Errorf("trusted system: %w", api.ErrNotFound)
-	case d.portalMoving(v):
-		return nil, nil, nil, errKeysMoving
 	}
 	return d, v, t, nil
 }
@@ -369,7 +358,7 @@ func (c *controller) SystemAnswer(system, id, person string, dec approve.Decisio
 			return vaultAPIError(err)
 		}
 	}
-	if u == nil || !samePerson(t, u, known, person) {
+	if u == nil || !samePerson(known, person) {
 		return d.answerRefused(r.ID, r.Account, r.Profile, by, refusedPerson)
 	}
 	_, err = v.approvals.Decide(id, r.Key, dec, by)

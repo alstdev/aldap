@@ -101,7 +101,7 @@ func (d *Directory) codeFallbackName(name string) bool {
 	if err != nil {
 		return true
 	}
-	u := rd.find(strings.TrimSpace(name), d.rules.NormalizeBindName(name), d.rules.Kind == "ad")
+	u := d.accountNamed(rd, &rd.people, name, d.rules.NormalizeBindName(name))
 	if u == nil {
 		return true
 	}
@@ -192,10 +192,7 @@ func (d *Directory) codeAccount(b *bindCtx) (*replicaUser, *listener.Result) {
 	if err != nil {
 		return wait(upstream.ReasonUpstreamError)
 	}
-	if d.keysWait() {
-		return wait(upstream.ReasonKeysMoving)
-	}
-	u := rd.lookupEntry(b.guid, b.target, d.rules.Kind == "ad")
+	u := rd.lookup(b.acct.Key())
 	if !b.resolved || u == nil {
 		b.reason = upstream.ReasonUnknownAccount
 		return nil, refusal()

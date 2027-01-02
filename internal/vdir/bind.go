@@ -13,6 +13,7 @@ import (
 
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/identity"
 	"aldap/internal/ids"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/listener"
@@ -455,14 +456,13 @@ type bindCtx struct {
 	ip, key, pwHash string
 	// blocked is set when the guard refused the resolved account.
 	blocked *ratelimit.Verdict
-	// guid and target are the resolved account (raw objectGUID, upstream
-	// DN) the ALDAP blocks are checked on; resolved is false when the
-	// bind name was not pinned to one entry. lookupErr keeps the error of
-	// a failed identity lookup.
-	guid, target string
-	resolved     bool
-	// acct is the resolved account with the record keys its entry tells.
-	acct dirstate.Account
+	// target is the DN of the resolved account in the directory, acct the
+	// account as its entry tells it; resolved is false when the bind name
+	// was not pinned to one entry. lookupErr keeps the error of a failed
+	// identity lookup.
+	target   string
+	resolved bool
+	acct     dirstate.Account
 	// passwordSet is when the own password was set, read before it is
 	// checked: one set meanwhile counts as another password.
 	passwordSet time.Time
@@ -581,10 +581,6 @@ func (d *Directory) directoryBind(ctx context.Context, b *bindCtx, bn profile.Bi
 		b.reason = upstream.ReasonUnknownAccount
 		return invalidCredentials
 	}
-	if d.locksUnread() {
-		b.reason = upstream.ReasonStoreLocked
-		return unavailable()
-	}
 	if d.o.Closed {
 		return d.closedUpstream(ctx, b, bn)
 	}
@@ -683,10 +679,9 @@ func (d *Directory) bindTarget(ctx context.Context, b *bindCtx, bn *profile.Bind
 		if !d.pinsUPN() {
 			return "", nil
 		}
-		// With ALDAP blocks, the access state, the lock for inactivity,
-		// disabled_filter or a second factor in force the bind goes to the
-		// one account they were checked on, like DOMAIN\user and bare
-		// names: a UPN that resolves to none or several is refused.
+		// The bind goes to the one account everything else is checked on,
+		// like DOMAIN\user and bare names: a UPN that resolves to none or
+		// several is refused.
 		if e == nil {
 			if b.lookupErr != nil {
 				res := d.bindError(b, fmt.Errorf("account lookup: %w", b.lookupErr))
@@ -706,9 +701,10 @@ func (d *Directory) bindTarget(ctx context.Context, b *bindCtx, bn *profile.Bind
 }
 
 // pinsUPN reports whether a user@domain name is resolved to one account
-// before its password goes to the directory (bindTarget).
+// before its password goes to the directory (bindTarget): always where
+// records of people are kept (SPEC §50.2, rule 2).
 func (d *Directory) pinsUPN() bool {
-	return d.blocksActive() || d.accessActive() || d.inactiveActive() || d.rules.Disabled != nil || d.secondFirst()
+	return d.keys() != identity.None || d.rules.Disabled != nil || d.secondFirst()
 }
 
 // pinAccount resolves a DOMAIN\user or bare bind name to the one account
@@ -769,26 +765,17 @@ func (d *Directory) pinAccount(ctx context.Context, b *bindCtx, bn *profile.Bind
 }
 
 // accountAttrs lists the attributes of an account lookup: the identity
-// attribute, and those the records of the account are keyed by, when it
-// may have some: objectGUID in Active Directory, id_attribute elsewhere.
+// attribute and the identifier its records are kept under.
 func (d *Directory) accountAttrs(id string) []string {
-	if (d.o.Blocks != nil || d.o.Access != nil) && d.rules.Kind == "ad" {
-		return []string{id, attrObjectGUID}
-	}
-	return d.withKeyAttrs([]string{id})
+	return append([]string{id}, d.keyAttrs()...)
 }
 
 // setTarget records the account a user bind resolved to.
 func (d *Directory) setTarget(b *bindCtx, e *upstream.Entry) {
-	b.guid, b.target, b.resolved, b.acct = d.entryGUID(*e), e.DN, true, d.entryAccount(*e)
-}
-
-// entryGUID is the objectGUID blocks are keyed by: AD only.
-func (d *Directory) entryGUID(e upstream.Entry) string {
-	if d.rules.Kind != "ad" {
-		return ""
+	b.target, b.resolved, b.acct = e.DN, true, d.entryAccount(*e)
+	if !b.acct.NoID && d.o.Repeated != nil && d.o.Repeated(&b.acct) {
+		b.acct.Share(true)
 	}
-	return e.First(attrObjectGUID)
 }
 
 // blocksActive reports whether at least one ALDAP block exists.
@@ -801,36 +788,13 @@ func (d *Directory) blockedUser(u *replicaUser) bool {
 	return d.blocksActive() && d.o.Blocks.BlockedAccount(&u.acct)
 }
 
-// boundAccount is the account a bind resolved with its record keys, as the
-// directory tells them now (entryAccount): a DN given again to another
-// account does not take the records of its former holder. An entry without
-// a value of id_attribute is known by the key the copy has for it, if any.
-func (d *Directory) boundAccount(b *bindCtx) dirstate.Account {
-	if b.acct.NoID && !b.acct.Shared {
-		if rd, err := d.replicaData(); err == nil {
-			if u := rd.lookupEntry(b.guid, b.target, false); u != nil && u.acct.ID != "" {
-				return u.acct
-			}
-		}
-	}
-	return b.acct
-}
-
 // recordKey is the record key of the account the bind resolved (Event.Key);
 // "" when it resolved none.
 func (d *Directory) recordKey(b *bindCtx) string {
 	if !b.resolved {
 		return ""
 	}
-	a := d.boundAccount(b)
-	return a.Key()
-}
-
-// blockedBind reports whether the account a bind resolved has an ALDAP
-// block.
-func (d *Directory) blockedBind(b *bindCtx) bool {
-	a := d.boundAccount(b)
-	return d.o.Blocks.BlockedAccount(&a)
+	return b.acct.Key()
 }
 
 // blockedEntry reports whether an upstream user entry has an ALDAP block.
@@ -842,9 +806,17 @@ func (d *Directory) blockedEntry(e upstream.Entry) bool {
 	return d.o.Blocks.BlockedAccount(&a)
 }
 
+// noID refuses an account without a record key of its own (SPEC §50.2, rules 2
+// and 6): for the limits, like a name nobody has.
+func (b *bindCtx) noID() *listener.Result {
+	b.reason, b.guardReason = upstream.ReasonNoID, upstream.ReasonUnknownAccount
+	return refusal()
+}
+
 // localChecks applies what ALDAP decides itself before the password goes
-// to the upstream: an ALDAP block (SPEC §17.4) and the access state of the
-// directory copy (SPEC §17.2).
+// to the upstream: an ALDAP block (SPEC §17.4), a record key the account does
+// not have (SPEC §50.2) and the access state of the directory copy (SPEC
+// §17.2).
 func (d *Directory) localChecks(b *bindCtx) *listener.Result {
 	if d.blocksActive() {
 		if !b.resolved {
@@ -852,9 +824,18 @@ func (d *Directory) localChecks(b *bindCtx) *listener.Result {
 			b.reason = upstream.ReasonUnknownAccount
 			return refusal()
 		}
-		if d.blockedBind(b) {
+		if d.o.Blocks.BlockedAccount(&b.acct) {
 			b.reason = upstream.ReasonBlockedLocal
 			return refusal()
+		}
+	}
+	if d.keys() != identity.None {
+		if !b.resolved {
+			b.reason = upstream.ReasonUnknownAccount
+			return refusal()
+		}
+		if b.acct.NoID {
+			return b.noID()
 		}
 	}
 	if res := d.accessCheck(b); res != nil {
@@ -950,7 +931,7 @@ func (d *Directory) lookupUser(ctx context.Context, b *bindCtx, f *ldapfilter.Fi
 		limit = d.rules.Limits.MaxResultSize
 	}
 	for _, rq := range reqs {
-		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: rq.base, Scope: rq.scope, Filter: rq.filter, Attrs: d.withKeyAttrs([]string{d.rules.RDNAttr, attrObjectGUID, d.identityAttr()}), SizeLimit: limit, OfBind: true})
+		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: rq.base, Scope: rq.scope, Filter: rq.filter, Attrs: withAttrs([]string{d.rules.RDNAttr, attrObjectGUID, d.identityAttr()}, d.keyAttrs()), SizeLimit: limit, OfBind: true})
 		if err != nil {
 			res := d.bindError(b, fmt.Errorf("lookup: %w", err))
 			return nil, &res

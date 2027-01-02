@@ -16,8 +16,8 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/directory"
-	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/identity"
 	"aldap/internal/keyholder/khtest"
 	"aldap/internal/privacy"
 	"aldap/internal/signin"
@@ -71,7 +71,7 @@ func TestStage38d_FormerLogin(t *testing.T) {
 	}
 	r.d.state.bus.Emit(withoutKey("jdoe"))
 	kept(t, v, `"jdoe"`, `JDoe`, "192.0.2.88")
-	key := dirstate.IDKey(us[0].ID)
+	key := identity.UUIDKey(us[0].ID)
 	if got := keysOf(t, v, "jdoe"); len(got) != 2 || !slices.Contains(got, key) || !slices.Contains(got, "") {
 		t.Errorf("the sign-ins under the former login are of %q, want %q", got, key)
 	}
@@ -126,7 +126,7 @@ func TestStage38d_FormerLoginGivenAgain(t *testing.T) {
 	_ = r.userBind(t, "jdoe", "wrong-password-here-1")
 	r.d.state.bus.Emit(withoutKey("jdoe"))
 	kept(t, v, `"jdoe"`, "192.0.2.88")
-	if got := r.d.signinKey("app", "jdoe"); got != dirstate.IDKey(us[1].ID) {
+	if got := r.d.signinKey("app", "jdoe"); got != identity.UUIDKey(us[1].ID) {
 		t.Errorf("a login given to another is of %q", got)
 	}
 	if after := anonymised(t, v, clk, us[0].ID); strings.Count(after, `"jdoe"`) != 2 {
@@ -191,7 +191,7 @@ func TestStage38d_FormerLoginOfDirectory(t *testing.T) {
 func TestStage38d_FormerLoginLater(t *testing.T) {
 	r, _, us := privacyAppWith(t, "signin_history_days = 0\n", "jdoe")
 	r.syncCopy(t)
-	v, key := r.d.state.vault, dirstate.IDKey(us[0].ID)
+	v, key := r.d.state.vault, identity.UUIDKey(us[0].ID)
 	if got := v.logins.Of(key); len(got) != 0 {
 		t.Errorf("without a history: %q", got)
 	}
@@ -242,7 +242,7 @@ func TestStage38d_EmergencyIsNobody(t *testing.T) {
 	r, _, us := privacyApp(t, "admin")
 	v := r.d.state.vault
 	r.syncCopy(t)
-	key := dirstate.IDKey(us[0].ID)
+	key := identity.UUIDKey(us[0].ID)
 	data := func() map[string]any { return map[string]any{"app": webapi.AppAdmin, "kind": webapi.KindEmergency} }
 	r.d.state.Emit(events.Event{Event: events.WebLoginOK, Level: events.LevelLow, ClientIP: "192.0.2.71", Account: "admin", Data: data()})
 	r.d.state.Emit(events.Event{Event: events.WebLoginFail, Level: events.LevelMedium, ClientIP: "192.0.2.72", Account: "admin", Key: events.KeyEmergency, Reason: "invalid_credentials", Data: data()})
@@ -309,10 +309,10 @@ func TestStage38d_DiagnosticsPeople(t *testing.T) {
 	if n := exports(name); n != 1 {
 		t.Errorf("%d entries for a name of no account", n)
 	}
-	if n := exports(dirstate.IDKey(us[0].ID)); n != 1 {
+	if n := exports(identity.UUIDKey(us[0].ID)); n != 1 {
 		t.Errorf("%d entries for a person by the login", n)
 	}
-	if n := exports(dirstate.IDKey(us[1].ID)); n != 0 {
+	if n := exports(identity.UUIDKey(us[1].ID)); n != 0 {
 		t.Errorf("%d entries for a person of no event", n)
 	}
 	h, err := r.d.hashedNames(v)
@@ -321,7 +321,7 @@ func TestStage38d_DiagnosticsPeople(t *testing.T) {
 	}
 	found := 0
 	for hash, key := range h {
-		if key != dirstate.IDKey(us[1].ID) {
+		if key != identity.UUIDKey(us[1].ID) {
 			continue
 		}
 		found++
@@ -346,7 +346,7 @@ func TestStage38d_RequestList(t *testing.T) {
 	r.syncCopy(t)
 	ids := make([]string, 0, len(us))
 	for i, u := range us {
-		rq, err := v.priv.CreateRequest(privacy.NewRequest{Key: dirstate.IDKey(u.ID), Account: u.UID, Type: privacy.ReqRectify, Source: privacy.SourceLetter, Comment: fmt.Sprintf("comment-%d", i), Note: fmt.Sprintf("note-%d", i), Received: "2026-01-10", By: "keeper"})
+		rq, err := v.priv.CreateRequest(privacy.NewRequest{Key: identity.UUIDKey(u.ID), Account: u.UID, Type: privacy.ReqRectify, Source: privacy.SourceLetter, Comment: fmt.Sprintf("comment-%d", i), Note: fmt.Sprintf("note-%d", i), Received: "2026-01-10", By: "keeper"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -370,7 +370,7 @@ func TestStage38d_RequestList(t *testing.T) {
 			}
 		}
 	}
-	key := dirstate.IDKey(us[1].ID)
+	key := identity.UUIDKey(us[1].ID)
 	before := len(viewsBy(t, v, key, privacy.ActView))
 	one, err := c.DataRequest(logCtx(), ids[1])
 	if err != nil || one.Comment != "comment-1" || one.Note != "note-1" || one.Answer != "answer-1" {

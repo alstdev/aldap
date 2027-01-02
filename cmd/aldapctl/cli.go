@@ -313,14 +313,12 @@ func termsText(a alertView, object string) string {
 // recordsText is alertText of records of accounts.
 func recordsText(a alertView, object string) string {
 	switch a.Reason {
-	case recordsLocksLeft:
-		return fmt.Sprintf("directory %s: id_attribute changed, and nobody can tell whose %d locks for inactivity are: these people can sign in again; block those who must not have access", object, a.Accounts)
-	case recordsBlockGone:
-		return fmt.Sprintf("the directory has no entry with the DN these people were blocked with: %s; if an entry was renamed or moved, block the person again; if the person is gone, lift the block", object)
 	case recordsTwoDirs:
-		return fmt.Sprintf("people of two directories (%s) have the same value of id_attribute or the same DN, %d in all, %s among them: none of them signs in with an Insigno password or 2FA; set id_attribute to an attribute whose values never repeat in any of the directories, or give one person of each pair another value, then set the Insigno password of the one whose value changed and connect the 2FA again", object, a.Accounts, dash(safeField(strings.Join(a.Names, ", "))))
+		return fmt.Sprintf("several people have the same identifier (directories: %s), %d identifiers in all, %s among these people: none of them signs in until the identifier stands with one entry; if it is one directory connected twice, name the same server in both sections; disconnect a restored or a test copy of a directory", object, a.Accounts, dash(safeField(strings.Join(a.Names, ", "))))
+	case recordsNoKey:
+		return fmt.Sprintf("directory %s: %d accounts have no identifier that the service account can read, so these people cannot sign in: give it the right to read entryUUID, or objectGUID in Active Directory; where it has the right, the entries have none, and the directory has to create it", object, a.Accounts)
 	}
-	return fmt.Sprintf("these people had the same value of id_attribute or the same DN, at one time or one after another: %s; their records belong to nobody now: set the Insigno passwords of those who have access and connect their 2FA again", object)
+	return strings.TrimSpace(safeField(a.Cause+" "+a.Reason) + " " + object)
 }
 
 // sealText and endedText say what is wrong with the seals of the logs and

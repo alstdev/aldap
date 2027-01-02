@@ -267,10 +267,10 @@ func (s *Server) entryResponse(r *gldap.Request, e *Entry, requested []string) *
 	}
 	for _, a := range e.Attrs {
 		lower := strings.ToLower(a.Name)
-		if lower == "userpassword" || lower == "unicodepwd" {
+		if lower == "userpassword" || lower == "unicodepwd" || len(a.Values) == 0 {
 			continue
 		}
-		if all || want[lower] {
+		if all && a.Name != AttrUUID || want[lower] {
 			resp.AddAttribute(a.Name, a.Values)
 		}
 	}

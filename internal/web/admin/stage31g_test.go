@@ -348,6 +348,7 @@ func TestPinnedNotice(t *testing.T) {
 			{Kind: core.UnappliedTransition, Profile: "chat", Origin: core.OriginFile, File: &inFile, Stored: &stored},
 			{Kind: core.UnappliedEdit, Profile: "crm", Key: "[web.admin] console_read_only = true", ReadOnly: true},
 			{Kind: core.UnappliedAppListen, Profile: "helpdesk", Key: "[web.admin] console_listen", Value: `":6650"`},
+			{Kind: core.UnappliedUnknown, Keys: []string{"upstream.ad.id_attribute"}, Value: "aldapctl console reset upstream.ad.id_attribute"},
 			{Kind: "future", Detail: "x"},
 		}}
 	})
@@ -356,6 +357,7 @@ func TestPinnedNotice(t *testing.T) {
 		e.has(r, "console.pinned.title", "console.pinned.close", "console.pinned.reset")
 		for _, want := range []string{`<code>vault.policy.min_length, web.portal.org_name</code>`, `<code>vault.link.ttl</code>`, `<code>crm</code>`,
 			`<code>chat</code>`, "1 Feb 2027", "1 Mar 2027",
+			`<code>upstream.ad.id_attribute</code>`, `<code>aldapctl console reset upstream.ad.id_attribute</code>`,
 			`<code>[web.admin] console_read_only = true</code>`, `<code>&#34;:6650&#34;</code>`, `name="fingerprint" value="abc123"`} {
 			if !strings.Contains(r.body, want) {
 				t.Errorf("%s lacks %s", path, want)

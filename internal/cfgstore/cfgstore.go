@@ -91,22 +91,6 @@ func SplitKey(key string) (before, account string) {
 	return key, ""
 }
 
-// MovedDraft returns the edit of the record key that moves to another
-// account (SPEC §16.1): a draft names its account. Nil: nothing to change.
-func MovedDraft(key, to string) func([]byte) ([]byte, error) {
-	if !strings.HasPrefix(key, prefixDraft) {
-		return nil
-	}
-	return func(raw []byte) ([]byte, error) {
-		var d Draft
-		if err := json.Unmarshal(raw, &d); err != nil {
-			return nil, fmt.Errorf("cfgstore: draft: %w", store.ErrCorrupted)
-		}
-		d.Account = to
-		return json.Marshal(d)
-	}
-}
-
 // EnsureSalt gives a draft without a salt a new one; it reports whether
 // it did.
 func (d *Draft) EnsureSalt() (bool, error) {

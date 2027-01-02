@@ -87,19 +87,13 @@ const (
 	bobDN     = "uid=bob,ou=people,dc=example,dc=org"
 )
 
-func TestAccountKey(t *testing.T) {
-	if got := AccountKey(aliceGUID, aliceDN); got != "0102030405060708090a0b0c0d0e0f10" {
-		t.Fatalf("guid key = %s", got)
-	}
-	a := AccountKey("", "uid=Bob, OU=People,DC=Example,DC=org")
-	b := AccountKey("", bobDN)
-	if a != b || len(a) != 64 {
-		t.Fatalf("dn keys differ: %s %s", a, b)
-	}
-	if AccountKey("", "not a dn") == AccountKey("", bobDN) {
-		t.Fatal("unparsable DN collides")
-	}
-}
+var (
+	alice = Account{GUID: aliceGUID, DN: aliceDN}
+	bob   = uuidAcct("bob", bobDN)
+)
+
+// named is an account known by its DN alone.
+func named(dn string) *Account { return &Account{DN: dn, NoID: true} }
 
 func TestBlocks_SetBlockedRemove(t *testing.T) {
 	f := newFixture(t)
@@ -109,20 +103,20 @@ func TestBlocks_SetBlockedRemove(t *testing.T) {
 	if err := b.Load(); err != nil {
 		t.Fatal(err)
 	}
-	if b.Any() || b.Blocked(aliceGUID, aliceDN) {
+	if b.Any() || b.BlockedAccount(&alice) {
 		t.Fatal("empty set blocks")
 	}
-	blk := Block{Key: AccountKey(aliceGUID, aliceDN), Account: "alice", DN: aliceDN, Upstream: "ad", Reason: "  left the company ", By: "admin", Source: SourceCLI}
+	blk := Block{Key: alice.Key(), Account: "alice", DN: aliceDN, Upstream: "ad", Reason: "  left the company ", By: "admin", Source: SourceCLI}
 	if err := b.Set(blk); err != nil {
 		t.Fatal(err)
 	}
-	if !b.Any() || !b.Blocked(aliceGUID, aliceDN) || !b.Blocked(aliceGUID, "") {
+	if !b.Any() || !b.BlockedAccount(&alice) || !b.BlockedAccount(&Account{GUID: aliceGUID}) {
 		t.Fatal("block not effective")
 	}
-	if !b.Blocked("", "cn=alice,ou=users,dc=example,dc=org") {
+	if !b.BlockedAccount(named("cn=alice,ou=users,dc=example,dc=org")) {
 		t.Fatal("block not found by DN")
 	}
-	if b.Blocked("", bobDN) {
+	if b.BlockedAccount(&bob) {
 		t.Fatal("bob blocked")
 	}
 	if err := b.Set(blk); !errors.Is(err, ErrBlocked) {
@@ -162,7 +156,7 @@ func TestBlocks_SetBlockedRemove(t *testing.T) {
 	if err := b.Remove(got.Key, "operator", SourceAPI); err != nil {
 		t.Fatal(err)
 	}
-	if b.Blocked(aliceGUID, aliceDN) || b.Any() {
+	if b.BlockedAccount(&alice) || b.Any() {
 		t.Fatal("still blocked")
 	}
 	if err := b.Remove(got.Key, "operator", SourceAPI); !errors.Is(err, ErrNotBlocked) {
@@ -184,7 +178,7 @@ func TestBlocks_SetValidation(t *testing.T) {
 	if err := b.Load(); err != nil {
 		t.Fatal(err)
 	}
-	key := AccountKey("", bobDN)
+	key := bob.Key()
 	cases := []struct {
 		name string
 		blk  Block
@@ -219,10 +213,10 @@ func TestBlocks_LockedStore(t *testing.T) {
 	if err := b.Load(); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Set(Block{Key: AccountKey(aliceGUID, aliceDN), Account: "alice", DN: aliceDN, Reason: "r", Until: clk.t.Add(time.Hour)}); err != nil {
+	if err := b.Set(Block{Key: alice.Key(), Account: "alice", DN: aliceDN, Reason: "r", Until: clk.t.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Set(Block{Key: AccountKey("", bobDN), Account: "bob", DN: bobDN, Reason: "r"}); err != nil {
+	if err := b.Set(Block{Key: bob.Key(), Account: "bob", DN: bobDN, Reason: "r"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -235,7 +229,7 @@ func TestBlocks_LockedStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk.t = clk.t.Add(2 * time.Hour)
-	if !b.Blocked(aliceGUID, aliceDN) || !b.Blocked("", bobDN) || !b.Any() {
+	if !b.BlockedAccount(&alice) || !b.BlockedAccount(&bob) || !b.Any() {
 		t.Fatal("locked store does not block")
 	}
 	if carol := (Account{DN: "uid=carol,ou=people,dc=example,dc=org"}); b.BlockedAccount(&carol) {
@@ -250,7 +244,7 @@ func TestBlocks_LockedStore(t *testing.T) {
 	if err := b.Set(Block{Key: "k", Reason: "r"}); !errors.Is(err, ErrLocked) {
 		t.Fatalf("set = %v", err)
 	}
-	if err := b.Remove(AccountKey("", bobDN), "x", SourceCLI); !errors.Is(err, ErrLocked) {
+	if err := b.Remove(bob.Key(), "x", SourceCLI); !errors.Is(err, ErrLocked) {
 		t.Fatalf("remove = %v", err)
 	}
 
@@ -261,7 +255,7 @@ func TestBlocks_LockedStore(t *testing.T) {
 	if err := b.Load(); err != nil {
 		t.Fatal(err)
 	}
-	if b.Blocked(aliceGUID, aliceDN) {
+	if b.BlockedAccount(&alice) {
 		t.Fatal("expired block holds after unlock")
 	}
 	if n := b.Sweep(); n != 1 {
@@ -271,7 +265,7 @@ func TestBlocks_LockedStore(t *testing.T) {
 	if e.Event != events.LocalBlockRemoved || e.Data["source"] != SourceExpiry || e.Account != "alice" || e.Data["until"] == nil {
 		t.Fatalf("expiry event = %+v", e)
 	}
-	if !b.Blocked("", bobDN) {
+	if !b.BlockedAccount(&bob) {
 		t.Fatal("bob unblocked")
 	}
 	if got := rec.kinds(); len(got) != 1 {
@@ -303,7 +297,7 @@ func TestBlocks_Forget(t *testing.T) {
 	if err := b.Load(); err != nil {
 		t.Fatal(err)
 	}
-	key := AccountKey(aliceGUID, aliceDN)
+	key := alice.Key()
 	if err := b.Set(Block{Key: key, Account: "alice", DN: aliceDN, Upstream: "ad", Reason: "left", By: "admin", Source: SourceCLI}); err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +305,7 @@ func TestBlocks_Forget(t *testing.T) {
 	if ok, err := b.Forget(key); !ok || err != nil {
 		t.Fatalf("Forget = %v, %v", ok, err)
 	}
-	if b.Blocked(aliceGUID, aliceDN) || b.Blocked("", aliceDN) || len(rec.kinds()) != n {
+	if b.BlockedAccount(&alice) || b.BlockedAccount(named(aliceDN)) || len(rec.kinds()) != n {
 		t.Fatal("the block or an event stayed")
 	}
 	if _, err := f.st.Get(store.BucketBlocks, key); !errors.Is(err, store.ErrNotFound) {

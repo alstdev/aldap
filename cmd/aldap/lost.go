@@ -105,8 +105,7 @@ func (v *vaultState) seenAccounts(upstream, profile string, data any) {
 }
 
 // copiesNow returns the accounts of every copy of the running generation;
-// ok is false while a copy is missing or the keys of an upstream move:
-// then nobody's absence is known.
+// ok is false while a copy is missing: then nobody's absence is known.
 func (v *vaultState) copiesNow() (map[string]seenAccount, bool) {
 	v.repMu.Lock()
 	disks := append([]*replicaDisk(nil), v.replicas...)
@@ -116,7 +115,7 @@ func (v *vaultState) copiesNow() (map[string]seenAccount, bool) {
 	}
 	out := map[string]seenAccount{}
 	for _, p := range disks {
-		if p.rep == nil || v.keys.moving(p.upstream) {
+		if p.rep == nil {
 			return nil, false
 		}
 		data, _, ok := p.rep.Current()
@@ -280,19 +279,16 @@ func (v *vaultState) departed() []string {
 	return fresh
 }
 
-// presentKeys returns the keys of the accounts of the copies (with the
-// keys they had before a move) and of the selection of administrators.
+// presentKeys returns the keys of the accounts of the copies and of the
+// selection of administrators.
 func (v *vaultState) presentKeys(copies map[string]seenAccount) (map[string]bool, error) {
 	admins, err := v.fullSelection()
 	if err != nil {
 		return nil, err
 	}
 	present := make(map[string]bool, len(copies)+len(admins))
-	for k, s := range copies {
+	for k := range copies {
 		present[k] = true
-		if s.acct.PrevKey != "" {
-			present[s.acct.PrevKey] = true
-		}
 	}
 	for i := range admins {
 		if k := admins[i].Account.OwnKey(); k != "" {
@@ -518,7 +514,7 @@ func (v *vaultState) lookupNow(keys []string) {
 // lookupState is the lookupFunc of a generation.
 func (d *daemon) lookupState(ctx context.Context, upstream string, a dirstate.Account) (dirstate.Account, string, error) {
 	src, ok := d.directorySource(upstream)
-	if !ok || src.Keys.Moving {
+	if !ok {
 		return dirstate.Account{}, "", errNoSource
 	}
 	return src.State(ctx, a)
@@ -655,9 +651,6 @@ func (d *daemon) directorySource(name string) (dirstate.AdminSource, bool) {
 	src := dirstate.AdminSource{Up: up, Kind: ucfg.Kind, BaseDN: ucfg.BaseDN, RespectLockout: d.cfg.Directory.RespectLockout}
 	if v := d.state.vault; v != nil {
 		src.Now = v.now
-		if ucfg.Kind == "generic" {
-			src.Keys = v.keys.scheme(name)
-		}
 	}
 	if ucfg.Kind == "generic" && ucfg.DisabledFilter != "" {
 		f, err := ldapfilter.Parse(ucfg.DisabledFilter)

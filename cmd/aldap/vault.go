@@ -140,15 +140,8 @@ type vaultState struct {
 	adminMu      sync.Mutex
 	admins       []dirstate.Admin
 	adminsLoaded bool
-	// adminKeys is the key scheme the selection of this process was read
-	// with (adminKeysRead: one was read).
-	adminKeys     dirstate.KeyScheme
-	adminKeysRead bool
-	// keys keeps the key schemes of the generic upstreams (vault mode).
-	keys *keyMover
-	// shared marks the accounts whose record key a person of another directory
-	// has too.
-	shared *sharedKeys
+	// places marks the accounts whose record key stands in two places.
+	places *keyWatch
 
 	// pwMu guards the [vault] settings of a reload between prepare and
 	// commit, and the breached list in memory.
@@ -237,12 +230,16 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	if err != nil {
 		return nil, fmt.Errorf("store: %w", err)
 	}
+	if err := checkKeyForm(st, cfg); err != nil {
+		_ = st.Close() //nolint:errcheck // the form of the keys is the one to report
+		return nil, fmt.Errorf("store: %w", err)
+	}
 	v := &vaultState{ev: ev, secrets: secrets, now: vaultClock, st: st, log: log, cfg: cfg.Store, mode: cfg.Server.Mode, adminKick: make(chan struct{}, 1), ntKick: make(chan struct{}, 1),
 		lostKick: make(chan struct{}, 1), lockedAt: vaultClock()}
-	v.keys, v.shared = newKeyMover(v), &sharedKeys{v: v}
+	v.places = &keyWatch{v: v}
 	v.ended = newEndedAccess(v, cfg.Privacy.SealDir)
 	v.ctx, v.cancel = context.WithCancel(context.Background())
-	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log, Changed: v.blocksChanged, Noted: v.keys.noted})
+	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log, Changed: v.ended.wake})
 	v.plog = privacy.NewLog(st, vaultClock)
 	v.activity = dirstate.NewActivity(st, vaultClock)
 	v.logins = dirstate.NewLogins(st, vaultClock)
@@ -596,12 +593,6 @@ func (v *vaultState) setLocked(reason string) {
 	v.ev.Emit(events.Event{Event: events.StoreLocked, Level: events.LevelHigh, Data: map[string]any{"reason": reason}})
 }
 
-// blocksChanged is dirstate.Options.Changed.
-func (v *vaultState) blocksChanged() {
-	v.ended.wake()
-	v.keys.kick() // what names the entry of the account is noted
-}
-
 // unlocked reads the full block records and reports the change.
 func (v *vaultState) unlocked() {
 	v.mu.Lock()
@@ -614,11 +605,9 @@ func (v *vaultState) unlocked() {
 	log.Info("store unlocked")
 	_ = v.ended.open() //nolint:errcheck // logged; the directory stays unavailable
 	v.mergeTOTP()
-	v.keys.load()
 	v.rebuildLost()
 	v.loadReplicas()
-	// Until the copies on disk told the former keys of the accounts, a lock
-	// for inactivity known by its key alone holds for those it may be of.
+	v.places.check()
 	v.loadInactive()
 	v.rereadBreached()
 	v.noteAges()
@@ -725,6 +714,9 @@ func (v *vaultState) prepare(ctx context.Context, cfg *config.Config) error {
 		return errors.New("server.mode: a change needs a restart")
 	}
 	if err := checkBackupReload(cur.Backup, cfg.Store.Backup); err != nil {
+		return err
+	}
+	if err := checkKeyForm(v.st, cfg); err != nil {
 		return err
 	}
 	if err := v.checkDirectory(cfg); err != nil {
@@ -895,10 +887,9 @@ func wipe(bs ...[]byte) {
 func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.Options {
 	if v := d.state.vault; v != nil {
 		o.Blocks, o.Store = v.blocks, v
-		up, keys := p.Upstream, v.keys
-		o.Keys = func() dirstate.KeyScheme { return keys.scheme(up) }
-		o.Waits = func() bool { return keys.moving(up) }
-		o.Settle, o.Noted = func(a *dirstate.Account) { keys.settle(up, a); v.shared.mark(up, a) }, keys.noted
+		up := p.Upstream
+		o.Elsewhere = func(key string) []string { return v.places.elsewhere(name, up, key) }
+		o.Repeated = func(a *dirstate.Account) bool { return v.places.repeated(up, a) }
 		v.inactiveOptions(p, &o)
 		switch {
 		case v.own != nil:
@@ -906,7 +897,7 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 			// period applies (SPEC §25.7).
 			// A user moved from the server of [migration] is checked there
 			// until migration.capture_until (SPEC §26.3).
-			o.Access, o.Keys, o.Settle, o.Noted = &vdir.AccessOptions{Own: true}, ownKeys, nil, nil
+			o.Access, o.Elsewhere, o.Repeated = &vdir.AccessOptions{Own: true}, nil, nil
 			o.Approvals = d.approvalsOf(p)
 			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return time.Time{} }, Capture: d.capturer(), Change: d.passwordChanger(),
 				Activity: func(key string) { v.touch(key, false) }, Expired: v.passwordExpired, MustChange: v.passwordRequired,

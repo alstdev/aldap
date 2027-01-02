@@ -53,16 +53,20 @@ type Diff struct {
 // take out of use at now: an account the access state refuses in the new
 // snapshot (disabled, expired, or locked out with respectLockout, as
 // Account.Refusal) counts only when it was not refused before, with the
-// reason as the change.
+// reason as the change. Accounts are told apart by their key alone (SPEC
+// §50.2, rule 10): one that lost its key is removed, and one created again
+// with the same DN is another one.
 func Compare(before, after []Account, now time.Time, respectLockout bool) Diff {
-	next := make(map[string]*Account, len(after))
-	for i := range after {
-		next[after[i].EntryKey()] = &after[i]
-	}
-	d := Diff{Before: len(before), After: len(after), Changes: []Change{}}
+	next := byKey(after)
+	d := Diff{After: len(next), Changes: []Change{}}
 	for i := range before {
 		a := &before[i]
-		n, ok := next[a.EntryKey()]
+		key := a.Key()
+		if key == "" {
+			continue // it had no access: it does not lose it
+		}
+		d.Before++
+		n, ok := next[key]
 		switch {
 		case !ok:
 			d.Changes = append(d.Changes, Change{Account: a.Name(), DN: a.DN, Change: ChangeRemoved})
@@ -83,6 +87,17 @@ func Compare(before, after []Account, now time.Time, respectLockout bool) Diff {
 		d.Percent = float64(int64(d.Lost)*1000/int64(d.Before)) / 10 // one decimal, rounded down
 	}
 	return d
+}
+
+// byKey indexes the accounts that have a key.
+func byKey(accts []Account) map[string]*Account {
+	out := make(map[string]*Account, len(accts))
+	for i := range accts {
+		if key := accts[i].Key(); key != "" {
+			out[key] = &accts[i]
+		}
+	}
+	return out
 }
 
 // Holds reports whether the guard holds a snapshot with this diff: the
@@ -111,13 +126,15 @@ type ExpiryDiff struct {
 // CompareExpiry compares the end dates of a new snapshot with the current
 // copy.
 func CompareExpiry(before, after []Account) ExpiryDiff {
-	next := make(map[string]*Account, len(after))
-	for i := range after {
-		next[after[i].EntryKey()] = &after[i]
-	}
-	d := ExpiryDiff{Before: len(before)}
+	next := byKey(after)
+	d := ExpiryDiff{}
 	for i := range before {
-		n, ok := next[before[i].EntryKey()]
+		key := before[i].Key()
+		if key == "" {
+			continue
+		}
+		d.Before++
+		n, ok := next[key]
 		if !ok {
 			continue
 		}

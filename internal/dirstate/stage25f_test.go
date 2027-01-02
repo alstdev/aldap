@@ -10,7 +10,8 @@ import (
 func expiryAccounts(n int, ends map[int]time.Time) []Account {
 	out := make([]Account, n)
 	for i := range out {
-		out[i] = Account{DN: "CN=u" + string(rune('a'+i%26)) + string(rune('a'+i/26)) + ",OU=People,DC=example,DC=org"}
+		name := "u" + string(rune('a'+i%26)) + string(rune('a'+i/26))
+		out[i] = uuidAcct(name, "CN="+name+",OU=People,DC=example,DC=org")
 		if t, ok := ends[i]; ok {
 			out[i].Expires = ToFileTime(t)
 		}

@@ -25,8 +25,9 @@ func TestUpdateInstruction_Keys(t *testing.T) {
 		}
 	}
 	// The keys of the web containers, the kinds of events, the keys of
-	// Compose and what a program of the system prints.
-	other := map[string]bool{"hsts_include_subdomains": true, "trusted_proxies": true, "api_denied": true, "api_call": true, "driver_opts": true, "stop_grace_period": true}
+	// Compose, what a program of the system prints, and the key the update
+	// removes.
+	other := map[string]bool{"id_attribute": true, "hsts_include_subdomains": true, "trusted_proxies": true, "api_denied": true, "api_call": true, "driver_opts": true, "stop_grace_period": true}
 	checked := 0
 	for _, m := range regexp.MustCompile("`(?:\\[[a-z.<>\\[\\]]+\\] )?([a-z]+(?:_[a-z]+)+)(?: = [^`]*)?`").FindAllStringSubmatch(text, -1) {
 		checked++

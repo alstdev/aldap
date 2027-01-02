@@ -14,6 +14,7 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/directory"
 	"aldap/internal/dirstate"
+	"aldap/internal/identity"
 )
 
 // person is an account a request or the log names.
@@ -69,10 +70,10 @@ func (d *daemon) knownPerson(ctx context.Context, name string) (person, error) {
 	return person{key: a.Key(), account: a.Name()}, nil
 }
 
-// refuseShared refuses a key people of two directories have.
+// refuseShared refuses a key that stands in two places (SPEC §50.2, rule 6).
 func (v *vaultState) refuseShared(key, name string) error {
-	if v != nil && v.shared.holds(key) {
-		return fmt.Errorf("%w: a person of another directory has the same record key as account %q, so the records may be of either", api.ErrBadRequest, name)
+	if v != nil && v.places.holds(key) {
+		return fmt.Errorf("%w: another entry has the same identifier as account %q, so the records may be of either", api.ErrBadRequest, name)
 	}
 	return nil
 }
@@ -101,7 +102,7 @@ func (d *daemon) personOfKey(key string) (person, error) {
 	if !v.dir.Loaded() {
 		return person{}, errOwnUnread
 	}
-	id := v.dir.UserID(func(id string) bool { return dirstate.IDKey(id) == key })
+	id := v.dir.UserID(func(id string) bool { return identity.UUIDKey(id) == key })
 	if id == "" {
 		return person{}, nil
 	}
@@ -147,7 +148,7 @@ func (v *vaultState) markedPerson(name string) (person, error) {
 }
 
 func ownPerson(u *directory.User) person {
-	return person{key: dirstate.IDKey(u.ID), account: u.UID, name: shownName(u), dirID: u.ID}
+	return person{key: identity.UUIDKey(u.ID), account: u.UID, name: shownName(u), dirID: u.ID}
 }
 
 // shownName is the name of a user for people.

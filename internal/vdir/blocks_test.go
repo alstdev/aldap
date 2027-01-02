@@ -20,13 +20,11 @@ const aliceUp = "CN=Alice Adams,OU=Office,DC=test,DC=aldap"
 // fakeBlocks blocks upstream DNs (case-insensitive) and records the
 // objectGUID it was asked about.
 type fakeBlocks struct {
-	// unread: a block may be of anybody.
-	unread bool
-	mu     sync.Mutex
-	dns    map[string]bool
-	guids  map[string]string // lower DN → guid seen
-	keys   map[string]bool   // account keys of blocked accounts keyed by id_attribute
-	any    bool
+	mu    sync.Mutex
+	dns   map[string]bool
+	guids map[string]string // lower DN → guid seen
+	keys  map[string]bool   // keys of blocked accounts
+	any   bool
 }
 
 func newFakeBlocks(dns ...string) *fakeBlocks {
@@ -44,17 +42,12 @@ func (b *fakeBlocks) Blocked(guid, dn string) bool {
 	return b.dns[strings.ToLower(dn)]
 }
 
-// BlockedAccount matches an account keyed by id_attribute by its keys, the
-// present and the former one (keys), and any other as Blocked.
-func (b *fakeBlocks) Unread() bool { return b.unread }
-
+// BlockedAccount matches an account by its key and by its DN.
 func (b *fakeBlocks) BlockedAccount(a *dirstate.Account) bool {
-	if a.ID == "" {
-		return b.Blocked(a.GUID, a.DN)
-	}
+	blocked := b.Blocked(a.GUID, a.DN)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.keys[a.Key()] || a.PrevKey != "" && b.keys[a.PrevKey]
+	return blocked || b.keys[a.OwnKey()]
 }
 
 func (b *fakeBlocks) Any() bool { return b.any }
@@ -130,11 +123,11 @@ func TestBlocks_UPNLookupError(t *testing.T) {
 	if res.Code != ldap.LDAPResultUnavailable || ev.last(events.BindFail).Reason != string(upstream.ReasonUpstreamError) || len(up.binds) != 0 {
 		t.Fatalf("lookup error: %v, binds %v", res, up.binds)
 	}
-	// Without blocks the UPN goes to the directory as before.
-	d.o.Blocks = &fakeBlocks{}
+	// Without the store the UPN goes to the directory as it is.
+	d.o.Blocks = nil
 	up.searchErr = nil
 	if res := d.Bind(context.Background(), &listener.Conn{}, "alice@test.aldap", []byte("x")); res.Code != 0 || strings.Join(up.binds, ";") != "alice@test.aldap" {
-		t.Fatalf("no blocks: %v, binds %v", res, up.binds)
+		t.Fatalf("no store: %v, binds %v", res, up.binds)
 	}
 }
 

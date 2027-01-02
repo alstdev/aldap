@@ -9,7 +9,9 @@ import (
 
 	ldap "github.com/go-ldap/ldap/v3"
 
+	"aldap/internal/identity"
 	"aldap/internal/ldapfilter"
+	"aldap/internal/testdir"
 	"aldap/internal/upstream"
 )
 
@@ -85,6 +87,13 @@ func (d *stateDir) Search(_ context.Context, req upstream.SearchRequest) (*upstr
 		}
 		return &upstream.Result{Entries: []upstream.Entry{e}}, nil
 	}
+	if req.Filter.Attr == identity.AttrUUID {
+		for _, e := range d.byDN {
+			if e.First(identity.AttrUUID) == req.Filter.Value {
+				return &upstream.Result{Entries: []upstream.Entry{e}}, nil
+			}
+		}
+	}
 	if req.Filter.Attr == "objectGUID" {
 		if e, ok := d.byGUID[req.Filter.Value]; ok {
 			return &upstream.Result{Entries: []upstream.Entry{e}}, nil
@@ -132,16 +141,20 @@ func TestState_PointLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 	const ann, ben = "uid=ann,ou=people,dc=example,dc=org", "uid=ben,ou=people,dc=example,dc=org"
-	gen := &stateDir{byDN: map[string]upstream.Entry{ann: {DN: ann}, ben: {DN: ben}}, off: map[string]bool{ben: true}}
-	gsrc := AdminSource{Up: gen, Kind: "generic", BaseDN: "dc=example,dc=org", Disabled: off}
-	for dn, want := range map[string]string{ann: StateActive, ben: StateDisabled, "uid=cat,ou=people,dc=example,dc=org": StateGone} {
-		_, got, err := gsrc.State(context.Background(), Account{DN: dn})
-		if err != nil || got != want {
-			t.Errorf("%s: %q %v, want %q", dn, got, err, want)
-		}
+	entry := func(dn, name string) upstream.Entry {
+		return upstream.Entry{DN: dn, Attrs: map[string][]string{"entryuuid": {testdir.UUID(name)}}}
 	}
-	if _, got, err := gsrc.State(context.Background(), Account{}); err != nil || got != StateGone {
-		t.Errorf("no key: %q %v", got, err)
+	gen := &stateDir{byDN: map[string]upstream.Entry{ann: entry(ann, "ann"), ben: entry(ben, "ben")}, off: map[string]bool{ben: true}}
+	gsrc := AdminSource{Up: gen, Kind: "generic", BaseDN: "dc=example,dc=org", Disabled: off}
+	// The entry with the DN an account had is another one without its key.
+	for name, want := range map[string]string{"ann": StateActive, "ben": StateDisabled, "cat": StateGone, "": StateGone} {
+		a := Account{DN: ann}
+		if name != "" {
+			a.ID = testdir.UUID(name)
+		}
+		if _, got, err := gsrc.State(context.Background(), a); err != nil || got != want {
+			t.Errorf("%q: %q %v, want %q", name, got, err, want)
+		}
 	}
 }
 

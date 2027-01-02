@@ -46,7 +46,7 @@ func TestStage38f_NotedNames(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					if key, err := RecordAccount(raw); err != nil || key != "ka" {
+					if s, err := decodeStored(k, raw); err != nil || s.Key != "ka" {
 						continue
 					}
 					all := map[string]any{}

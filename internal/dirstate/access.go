@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"aldap/internal/identity"
 )
 
 // Service attributes of an Active Directory account (SPEC §17.1). The
@@ -32,84 +34,71 @@ const (
 	ReasonLockout  = "locked_in_ad"
 )
 
-// Account holds the service fields of one directory account. GUID is the
-// raw objectGUID (empty for kind = generic), DN the upstream DN. UAC,
-// Expires and Lockout are the raw AD values (accountExpires and
-// lockoutTime in 100 ns intervals since 1601-01-01 UTC); zero means not
+// Account holds the service fields of one directory account. DN is the
+// upstream DN. UAC, Expires and Lockout are the raw AD values (accountExpires
+// and lockoutTime in 100 ns intervals since 1601-01-01 UTC); zero means not
 // set.
 type Account struct {
+	// GUID is the raw objectGUID of an Active Directory account, ID the
+	// entryUUID in lower-case digits of any other one: what its records are
+	// found by, and nothing else is (SPEC §50.2).
 	GUID    string `json:"guid,omitempty"`
+	ID      string `json:"id,omitempty"`
 	DN      string `json:"dn"`
 	SAM     string `json:"sam,omitempty"`
 	UPN     string `json:"upn,omitempty"`
 	UAC     int64  `json:"uac,omitempty"`
 	Expires int64  `json:"expires,omitempty"`
 	Lockout int64  `json:"lockout,omitempty"`
-	// ID is the value of [upstream] id_attribute of a kind = "generic"
-	// account (SPEC §16.1). NoID marks an account whose entry has no
-	// value of it or several while it is set: such an account has no key
-	// and no access in auth = "local" profiles and on the user page.
-	ID   string `json:"id,omitempty"`
-	NoID bool   `json:"no_id,omitempty"`
-	// Shared: a person of another directory has the same record key, so the
-	// records would be of both. The account is one without a key (NoID is set
-	// too); a block or a lock under that key holds for both (OwnKey).
+	// NoID: the account has no record key, and for the applications it does
+	// not exist. Shared, with NoID: it has one, and another entry has it too
+	// (identity.Repeated), so the records would be of both; a block or a lock
+	// under the key holds for both (OwnKey).
+	NoID   bool `json:"no_id,omitempty"`
 	Shared bool `json:"shared,omitempty"`
-	// PrevKey is the key of the account under the scheme the store still
-	// uses while its records move to a new one (KeyScheme.Moving); empty
-	// otherwise, or when that scheme cannot key the account.
-	PrevKey string `json:"prev_key,omitempty"`
-	// LeftKeys are the keys of the account under the schemes before: a
-	// record that stayed there when the records moved is found by them
-	// (KeyScheme.Former).
-	LeftKeys []string `json:"left_keys,omitempty"`
-	// Unsure: the store is locked and does not tell how it keys the
-	// records (KeyScheme.Unknown).
-	Unsure bool `json:"unsure,omitempty"`
-	// FormerUnknown: the records are moving, and the entry has no single
-	// value of the attribute they are still keyed by. LastKey is the key the
-	// last copy before had for the account with this DN, when its entry does
-	// not tell it any more (FormerUnknown, NoID); only a block and a lock are
-	// looked for under it: the DN may have been given to another account.
-	FormerUnknown bool   `json:"former_unknown,omitempty"`
-	LastKey       string `json:"last_key,omitempty"`
-	// Entry names the entry for good, whatever DN it gets (EntryID); ""
-	// when the directory does not say.
-	Entry string `json:"entry,omitempty"`
 }
 
-// Key is the key of the records of the account: the hex objectGUID, else
-// the SHA-256 of the value of id_attribute (IDKey), else the SHA-256 of
-// the DN (AccountKey). An account with NoID has none ("").
+// Identify reads the identifier of the account from the values of its entry.
+func (a *Account) Identify(s identity.Scheme, values func(attr string) []string) {
+	if s == identity.None {
+		return
+	}
+	id, ok := s.Read(values(s.Attr()))
+	switch {
+	case !ok:
+		a.NoID = true
+	case s == identity.GUID:
+		a.GUID = id
+	default:
+		a.ID = id
+	}
+}
+
+// Key is the key of the records of the account: the hex objectGUID, or the
+// SHA-256 of the entryUUID. An account with NoID has none ("").
 func (a *Account) Key() string {
-	if a.Shared {
+	if a.NoID {
 		return ""
 	}
 	return a.OwnKey()
 }
 
-// OwnKey is Key, also of an account that shares its key with a person of
-// another directory: for what keeps people out and for the search of such
-// accounts, never for a password or 2FA.
+// OwnKey is Key, also of an account that shares its key with another entry:
+// for what keeps people out and for the search of such accounts, never for a
+// password or 2FA. An identifier that a version before 0.122.0 stored and
+// that is no entryUUID gives none.
 func (a *Account) OwnKey() string {
 	switch {
 	case a.GUID != "":
-		return AccountKey(a.GUID, a.DN)
-	case a.ID != "":
-		return IDKey(a.ID)
-	case a.NoID && !a.Shared:
-		return ""
+		return identity.GUIDKey(a.GUID)
+	case identity.ValidUUID(a.ID):
+		return identity.UUIDKey(a.ID)
 	}
-	return AccountKey("", a.DN)
+	return ""
 }
 
-// Share sets or takes away Shared of an account with a key of its own.
+// Share sets or takes away Shared of an account with a key.
 func (a *Account) Share(on bool) { a.Shared, a.NoID = on, on }
-
-// EntryKey identifies the directory entry of the account (objectGUID or
-// DN) whatever the key scheme of its records: two copies are compared by
-// it.
-func (a *Account) EntryKey() string { return AccountKey(a.GUID, a.DN) }
 
 // Name is the account name for people: sAMAccountName, else the UPN,
 // else the DN.
@@ -192,9 +181,6 @@ const (
 	// AttrOwnExpires is the end of the account as a generalized time
 	// (20270301000000Z); absent: never.
 	AttrOwnExpires = "aldapAccountExpires"
-	// OwnIDAttr keys the records of the accounts of the own directory
-	// (SPEC §25.2: entryUUID is the fixed identity of an account).
-	OwnIDAttr = "entryUUID"
 )
 
 // GeneralizedTime is the form of AttrOwnExpires.

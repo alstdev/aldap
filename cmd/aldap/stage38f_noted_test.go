@@ -12,7 +12,7 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/chain"
 	"aldap/internal/directory"
-	"aldap/internal/dirstate"
+	"aldap/internal/identity"
 	"aldap/internal/store"
 )
 
@@ -175,7 +175,7 @@ func TestStage38f_NotedRecordsAreShown(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		from, to := dirstate.IDKey(id), dirstate.IDKey(bob.ID)
+		from, to := identity.UUIDKey(id), identity.UUIDKey(bob.ID)
 		for _, k := range keys {
 			if !strings.HasPrefix(k, from) {
 				continue

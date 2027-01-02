@@ -15,7 +15,7 @@ import (
 	"github.com/go-ldap/ldap/v3"
 
 	"aldap/internal/directory"
-	"aldap/internal/dirstate"
+	"aldap/internal/identity"
 	"aldap/internal/migrate"
 )
 
@@ -138,7 +138,7 @@ func TestNoSecretsInOutput_Import(t *testing.T) {
 		if err != nil || len(users) != 1 {
 			t.Fatalf("%s: %v %v", name, users, err)
 		}
-		key := dirstate.IDKey(users[0].ID)
+		key := identity.UUIDKey(users[0].ID)
 		if own, err := v.pw.HasOwn(key); err != nil || own {
 			t.Fatalf("%s before sign-in: own %v %v", name, own, err)
 		}

@@ -423,21 +423,6 @@ func (w *Writer) numbers(now time.Time, kind, as string, numbers []uint64) error
 	return nil
 }
 
-// Moved notes that the records of the accounts of pairs moved from the
-// former account key to the new one.
-func (l *Log) Moved(w *Writer, now time.Time, pairs map[string]string) error {
-	for part := range slices.Chunk(slices.Sorted(maps.Keys(pairs)), notePart) {
-		note := movedNote{Pairs: make(map[string]string, len(part))}
-		for _, from := range part {
-			note.Pairs[from] = pairs[from]
-		}
-		if err := w.Note(now, noteMoved, note); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // CheckOptions are what a check of a Log compares it with.
 type CheckOptions struct {
 	// Points are the ends of the chain in the seals; Kept is the first

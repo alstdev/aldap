@@ -195,7 +195,7 @@ func (f *fixture) key(t *testing.T, sam string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := rd.find(sam, profile.BindName{Form: profile.FormAccount, Account: sam}, true)
+	u := f.d.accountNamed(rd, &rd.people, sam, profile.BindName{Form: profile.FormAccount, Account: sam})
 	if u == nil {
 		t.Fatalf("no account %s in the copy", sam)
 	}
@@ -634,6 +634,7 @@ func TestLocal_GenericDirectory(t *testing.T) {
 			acct: dirstate.Account{DN: "uid=asmith,ou=people,dc=example,dc=org", SAM: "asmith", UPN: "j.doe@example.org"}},
 	}}
 	rd.index()
+	d := &Directory{rules: &profile.Rules{Kind: "generic"}}
 	tests := []struct {
 		name string
 		bn   profile.BindName
@@ -651,7 +652,7 @@ func TestLocal_GenericDirectory(t *testing.T) {
 	}
 	for _, tc := range tests {
 		got := ""
-		if u := rd.find(tc.name, tc.bn, false); u != nil {
+		if u := d.accountNamed(rd, &rd.people, tc.name, tc.bn); u != nil {
 			got = u.acct.SAM
 		}
 		if got != tc.want {

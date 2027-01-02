@@ -19,6 +19,7 @@ const (
 const (
 	UnappliedGroup      = "group"
 	UnappliedTwice      = "twice"
+	UnappliedUnknown    = "unknown"
 	UnappliedTransition = "transition"
 	UnappliedEdit       = "edit"
 	UnappliedApp        = "app"

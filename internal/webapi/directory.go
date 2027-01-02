@@ -27,6 +27,9 @@ const (
 	ReasonNotEnrolled = "totp_not_enrolled"
 	// ReasonNoAccess: the directory or a block here refuses the account.
 	ReasonNoAccess = "no_access"
+	// ReasonNoID: the entry of the account has no identifier of its own its
+	// records are found by, so for Insigno it does not exist (SPEC §50.2).
+	ReasonNoID = "no_id"
 	// ReasonLinkInvalid: the name and the code of a link do not match.
 	ReasonLinkInvalid = "link_invalid"
 	// ReasonNoConsolePassword: the account has no console password yet

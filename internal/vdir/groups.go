@@ -35,7 +35,7 @@ type member struct {
 	ids  []string
 	guid string
 	up   string // upstream DN
-	// acct holds the record keys, for the ALDAP blocks.
+	// acct holds the identifier, for the ALDAP blocks.
 	acct dirstate.Account
 }
 
@@ -298,10 +298,11 @@ func (d *Directory) searchScoped(ctx context.Context, target string, scope upstr
 
 // memberAttrs are fetched for membership entries.
 func (d *Directory) memberAttrs() []string {
-	return d.withKeyAttrs(append([]string{d.rules.RDNAttr, attrObjectGUID}, identityAttrs...))
+	return withAttrs(append([]string{d.rules.RDNAttr, attrObjectGUID}, identityAttrs...), d.keyAttrs())
 }
 
-// searchAll runs one upstream search and returns its entries; a base that
+// searchAll runs one upstream search and returns its entries that have a
+// record key, where records are kept (identified); a base that
 // does not exist (noSuchObject) yields none. With a replica only its sync
 // reads the membership, so a result the directory cut at its size limit
 // fails the sync (errTruncated) in every mode.
@@ -316,7 +317,7 @@ func (d *Directory) searchAll(ctx context.Context, base string, scope upstream.S
 	if r.Truncated && d.o.Replica != nil {
 		return nil, fmt.Errorf("base %s: %w", base, errTruncated)
 	}
-	return r.Entries, nil
+	return d.identified(r.Entries), nil
 }
 
 // adGroupMembers lists the users of an upstream group that belong to the

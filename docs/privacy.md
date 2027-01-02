@@ -273,8 +273,7 @@ actions, the history of the own directory and the file of the seals.
   such a record is tied when its hour is over. The check counts such
   records as «still counted»: until then it proves nothing about them.
 - **Records changed later.** An anonymisation takes the names out of records, or deletes them with their
-  person, and a change of `id_attribute` moves them to another key; a note of the log says from which
-  records, and the log still matches. The check shows for every log how many records match only by such
+  person; a note of the log says from which records, and the log still matches. The check shows for every log how many records match only by such
   a note and when the last of them was written («Changed later»; `noted`, `noted_at` in the API). Whoever
   has the store and both key halves can write such a note too: compare the number and the date with the
   deletions in the log of actions and with the changes of the settings. A note the core never writes is a
@@ -307,8 +306,8 @@ actions, the history of the own directory and the file of the seals.
 
 When a check finds something: copy the store and the file of the seals before anything else, compare
 the file with your copy outside the server, and find out who had access to the server since the
-seal the check names. The deletion at the end of the term, an anonymisation and a change of
-`id_attribute` do not break the check.
+seal the check names. The deletion at the end of the term and an anonymisation do not break the
+check.
 
 **After the store is restored from an older copy** the file holds seals of records that copy does
 not have, and the check says `short` or `seal`. Move `aldap-privacy-log.seals` away and keep it

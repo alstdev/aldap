@@ -128,25 +128,6 @@ type linkRecord struct {
 	Created  time.Time `json:"created"`
 	Expires  time.Time `json:"expires"`
 	Attempts int       `json:"attempts,omitempty"`
-	// MACKey is the account key the code was bound to when the record
-	// moved to a new key since (SPEC §16.1); empty: the record key.
-	MACKey string `json:"mac_key,omitempty"`
-}
-
-// MovedLink returns the edit of a link record that moves from the account
-// key from to another (SPEC §16.1): the code stays bound to from, so the
-// link keeps working under the new key.
-func MovedLink(from string) func([]byte) ([]byte, error) {
-	return func(raw []byte) ([]byte, error) {
-		var r linkRecord
-		if err := json.Unmarshal(raw, &r); err != nil {
-			return nil, fmt.Errorf("vault: link record: %w", store.ErrCorrupted)
-		}
-		if r.MACKey == "" {
-			r.MACKey = from
-		}
-		return json.Marshal(r)
-	}
 }
 
 // Link is a created link. Code is shown once and kept nowhere.
@@ -390,11 +371,7 @@ func (v *Vault) verifyLink(a *Account, code, purpose string) error {
 			return err
 		}
 	}
-	macKey := key
-	if rec != nil && rec.MACKey != "" {
-		macKey = rec.MACKey
-	}
-	got, err := v.linkMAC(macKey, purpose, canonical)
+	got, err := v.linkMAC(key, purpose, canonical)
 	if err != nil {
 		return err
 	}

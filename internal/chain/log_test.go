@@ -626,7 +626,7 @@ func TestLog_People(t *testing.T) {
 				}
 			})
 		}
-		writing(t, tx, func(w *Writer) error { return testLog.Moved(w, t0, pairs) })
+		writing(t, tx, func(w *Writer) error { return w.Note(t0, noteMoved, movedNote{Pairs: pairs}) })
 	}
 	move(map[string]string{"key 001": "x1", "key 003": "x3"})
 	move(map[string]string{"x1": "y", "x3": "y"})

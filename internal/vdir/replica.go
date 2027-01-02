@@ -4,13 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/go-ldap/ldap/v3"
+
 	"aldap/internal/dirstate"
+	"aldap/internal/identity"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/listener"
 	"aldap/internal/profile"
@@ -32,125 +36,103 @@ var errTruncated = errors.New("the directory cut the result at its size limit")
 type replicaData struct {
 	users []replicaUser // sorted by virtual DN
 	mem   *membership
-	// byKey indexes users by account key (dirstate.Account.Key), byUp by
-	// the canonical upstream DN. A user without a key (NoID) is in
-	// neither byKey nor the indexes of the binds; byShared has those who
-	// share their key with a person of another directory.
-	// byEntry indexes them by what names their entries for good
-	// (dirstate.Account.Entry), where the directory says it.
-	byKey    map[string]int
-	byShared map[string]int
-	byUp     map[string]int
-	byEntry  map[string]int
-	// byName, byAlias and byDN index users for the binds of an auth =
-	// "local" profile: by the lower-cased account name (sAMAccountName,
-	// uid), the lower-cased userPrincipalName (mail) and the canonical
-	// virtual DN. A name several users share lists them all.
-	byName, byAlias, byDN map[string][]int
+	// byKey indexes users by account key (dirstate.Account.Key); a user
+	// without one (NoID) is not in it. byShared has the first of those who
+	// share a key with another entry.
+	byKey, byShared map[string]int
+	// repeated are the keys that two entries of this directory have (SPEC
+	// §50.2, rule 6), one of them maybe in the copy of another profile.
+	repeated map[string]bool
+	// people are the names of the users with a key, for the binds of an auth
+	// = "local" profile; strays those of the others, which tell the event
+	// why a bind was refused and never let anybody in.
+	people, strays names
+	// strayAt are the canonical DNs of strays in the directory.
+	strayAt map[string]bool
 	// byMail indexes users by the lower-cased mail addresses the copy
 	// keeps; built when somebody is looked up by one first.
 	byMail   map[string][]int
 	mailOnce sync.Once
-	// keys is the key scheme the copy was read with; synced is set for a
-	// copy read from the directory in this process (not from replica.db).
-	keys   dirstate.KeyScheme
-	synced bool
-	// respelled is set when a former version gave the DN of a user another
-	// record key (dirstate.FormerDNKey).
-	respelled bool
 }
 
-// ReplicaKeyScheme returns the key scheme a copy of the profile was read
-// with and whether it was read from the directory in this process: only
-// such a copy names the former keys of its accounts for a move.
-func ReplicaKeyScheme(data any) (dirstate.KeyScheme, bool) {
-	rd, ok := data.(*replicaData)
-	if !ok || rd == nil {
-		return dirstate.KeyScheme{}, false
+// names index users of a copy by the lower-cased account name
+// (sAMAccountName, uid), the lower-cased userPrincipalName (mail) and the
+// canonical virtual DN. A name several users share lists them all.
+type names struct {
+	byName, byAlias, byDN map[string][]int
+}
+
+func newNames() names {
+	return names{byName: map[string][]int{}, byAlias: map[string][]int{}, byDN: map[string][]int{}}
+}
+
+// add indexes the user i.
+func (n *names) add(i int, u *replicaUser) {
+	if v := strings.ToLower(u.acct.SAM); v != "" {
+		n.byName[v] = append(n.byName[v], i)
 	}
-	return rd.keys, rd.synced
-}
-
-// ReplicaRespelled reports whether a former version gave the DN of a user
-// of a copy of the profile another record key (dirstate.FormerDNKey).
-func ReplicaRespelled(data any) bool {
-	rd, ok := data.(*replicaData)
-	return ok && rd != nil && rd.respelled
+	if v := strings.ToLower(u.acct.UPN); v != "" {
+		n.byAlias[v] = append(n.byAlias[v], i)
+	}
+	if dn, err := ldapfilter.ParseDN(u.full.dn); err == nil {
+		n.byDN[dn.Canonical()] = append(n.byDN[dn.Canonical()], i)
+	}
 }
 
 type replicaUser struct {
 	rdn  string
 	full *entry // transformed, unmasked
-	// guid and up identify the account for the ALDAP blocks.
+	// guid and up tell users of one name apart (leafID); up is the DN in the
+	// directory.
 	guid, up string
-	// acct holds the service fields (SPEC §17.1): with Options.Access
-	// only; clients never see them unless the profile returns them.
+	// acct holds the identifier and the service fields (SPEC §17.1); clients
+	// never see them unless the profile returns them.
 	acct dirstate.Account
 }
+
+// hidden reports a user without a record key, who does not exist for the
+// applications (SPEC §50.2, rule 2). One who shares the key with another
+// entry does exist and has no access.
+func (u *replicaUser) hidden() bool { return u.acct.NoID && !u.acct.Shared }
 
 // index builds the indexes and freezes the entries: from here on the copy
 // is shared by every search and bind of the profile and only read.
 func (rd *replicaData) index() {
-	rd.byKey, rd.byUp = make(map[string]int, len(rd.users)), make(map[string]int, len(rd.users))
-	rd.byEntry, rd.byShared = map[string]int{}, map[string]int{}
-	rd.byName, rd.byAlias, rd.byDN = map[string][]int{}, map[string][]int{}, map[string][]int{}
+	rd.byKey, rd.byShared = make(map[string]int, len(rd.users)), map[string]int{}
+	rd.people, rd.strays, rd.strayAt = newNames(), newNames(), map[string]bool{}
 	for i := range rd.users {
 		u := &rd.users[i]
 		u.full.freeze()
-		if dn, err := ldapfilter.ParseDN(u.up); err == nil {
-			rd.byUp[dn.Canonical()] = i
+		key := u.acct.OwnKey()
+		if rd.repeated[key] {
+			u.acct.Share(true)
 		}
-		if u.acct.Entry != "" {
-			rd.byEntry[u.acct.Entry] = i
-		}
-		rd.respelled = rd.respelled || u.acct.GUID == "" && dirstate.FormerDNKey(u.up) != ""
-		if u.acct.NoID {
-			if u.acct.Shared {
-				rd.byShared[u.acct.OwnKey()] = i
+		if !u.acct.NoID {
+			rd.people.add(i, u)
+			if key != "" {
+				rd.byKey[key] = i
 			}
-			continue // no key: unknown to the binds of local profiles (SPEC §16.1)
+			continue
 		}
-		rd.byKey[u.acct.Key()] = i
-		if n := strings.ToLower(u.acct.SAM); n != "" {
-			rd.byName[n] = append(rd.byName[n], i)
+		rd.strays.add(i, u)
+		if dn, err := ldapfilter.ParseDN(u.up); err == nil {
+			rd.strayAt[dn.Canonical()] = true
 		}
-		if a := strings.ToLower(u.acct.UPN); a != "" {
-			rd.byAlias[a] = append(rd.byAlias[a], i)
-		}
-		if dn, err := ldapfilter.ParseDN(u.full.dn); err == nil {
-			rd.byDN[dn.Canonical()] = append(rd.byDN[dn.Canonical()], i)
+		if _, ok := rd.byShared[key]; u.acct.Shared && !ok {
+			rd.byShared[key] = i
 		}
 	}
 }
 
-// lookupEntry returns the user of the upstream entry a bind resolved: by
-// objectGUID in Active Directory, else by the upstream DN, whatever key
-// its records have.
-func (rd *replicaData) lookupEntry(guid, dn string, ad bool) *replicaUser {
-	if ad {
-		return rd.lookup(dirstate.AccountKey(guid, dn))
-	}
-	p, err := ldapfilter.ParseDN(dn)
-	if err != nil {
-		return nil
-	}
-	if i, ok := rd.byUp[p.Canonical()]; ok {
-		return &rd.users[i]
-	}
-	return nil
-}
-
-// keepKey carries over from the copy before the key of an account whose
-// entry has no single value of id_attribute any more (Account.LastKey).
-func (rd *replicaData) keepKey(a *dirstate.Account) {
-	if rd == nil || !a.NoID || a.Shared || a.LastKey != "" {
-		return
-	}
-	if u := rd.lookupEntry("", a.DN, false); u != nil {
-		if a.LastKey = u.acct.LastKey; u.acct.ID != "" {
-			a.LastKey = u.acct.OwnKey()
+// known counts the users the applications can know.
+func (rd *replicaData) known() int {
+	n := 0
+	for i := range rd.users {
+		if !rd.users[i].hidden() {
+			n++
 		}
 	}
+	return n
 }
 
 // holder returns the user with this record key, shared or not.
@@ -178,51 +160,52 @@ func ReplicaHolder(data any, key string) (dirstate.Account, bool) {
 	return u.acct, true
 }
 
+// ReplicaRepeated reports whether two entries of the directory have the
+// record key, by a copy of the profile.
+func ReplicaRepeated(data any, key string) bool {
+	rd, ok := data.(*replicaData)
+	return ok && rd != nil && rd.repeated[key]
+}
+
 // ReplicaShared returns the accounts of a copy of the profile that share
-// their record key with a person of another directory.
+// their record key with another entry.
 func ReplicaShared(data any) []dirstate.Account {
 	rd, ok := data.(*replicaData)
 	if !ok || rd == nil {
 		return nil
 	}
-	out := make([]dirstate.Account, 0, len(rd.byShared))
-	for _, i := range rd.byShared {
-		out = append(out, rd.users[i].acct)
+	var out []dirstate.Account
+	for i := range rd.users {
+		if rd.users[i].acct.Shared {
+			out = append(out, rd.users[i].acct)
+		}
 	}
 	return out
 }
 
 // ShareKeys returns the copy with exactly those accounts marked as sharing
-// their record key (dirstate.Account.Share) that shared names: the same copy
-// when nothing changed, else a new one, for a copy in use is only read.
-func ShareKeys(data any, shared func(key string, a *dirstate.Account) bool) (marked any, changed bool) {
+// their record key (dirstate.Account.Share) whose key shared names or two
+// entries of the directory have: the same copy when nothing changed, else a
+// new one, for a copy in use is only read.
+func ShareKeys(data any, shared func(key string) bool) (marked any, changed bool) {
 	rd, ok := data.(*replicaData)
 	if !ok || rd == nil {
 		return data, false
 	}
-	marks := map[string]bool{}
-	for key, i := range rd.byKey {
-		if shared(key, &rd.users[i].acct) {
-			marks[key], changed = true, true
+	var flip []int
+	for i := range rd.users {
+		a := &rd.users[i].acct
+		if key := a.OwnKey(); key != "" && a.Shared != (rd.repeated[key] || shared(key)) {
+			flip = append(flip, i)
 		}
 	}
-	for key, i := range rd.byShared {
-		if shared(key, &rd.users[i].acct) {
-			marks[key] = true
-		} else {
-			changed = true
-		}
-	}
-	if !changed {
+	if len(flip) == 0 {
 		return data, false
 	}
-	out := &replicaData{users: slices.Clone(rd.users), mem: rd.mem, keys: rd.keys, synced: rd.synced}
-	for i := range out.users {
-		if a := &out.users[i].acct; a.GUID == "" {
-			if key := a.OwnKey(); key != "" {
-				a.Share(marks[key])
-			}
-		}
+	out := &replicaData{users: slices.Clone(rd.users), mem: rd.mem, repeated: rd.repeated}
+	for _, i := range flip {
+		a := &out.users[i].acct
+		a.Share(!a.Shared)
 	}
 	out.index()
 	return out, true
@@ -247,10 +230,7 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 		return nil, 0, errors.New("replica: profile has no upstream")
 	}
 	sc := &searchCtx{all: true}
-	// One key scheme for the whole copy: the store may finish moving the
-	// records while the sync runs.
-	keys := d.keyScheme()
-	attrs := d.withServiceAttrs(d.upstreamAttrs(sc), keys)
+	attrs := withAttrs(d.upstreamAttrs(sc), d.serviceAttrList())
 	reqs, err := d.scoped("", upstream.ScopeSub, nil)
 	if err != nil {
 		return nil, 0, fmt.Errorf("replica: %w", err)
@@ -282,11 +262,15 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 			if exclude && d.endPassed(e, now) {
 				continue // past its end: neither kept nor returned (SPEC §32.3)
 			}
-			if k := d.dedupeKey(e); !seen[k] {
+			if k := d.readKey(e); !seen[k] {
 				seen[k] = true
 				users = append(users, e)
 			}
 		}
+	}
+	users, repeated, err := d.repeats(ctx, users)
+	if err != nil {
+		return nil, 0, fmt.Errorf("replica: %w", err)
 	}
 	var disabled map[string]bool
 	if !exclude {
@@ -296,7 +280,7 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 	}
 	// Membership comes from the upstream at the same time (src is the
 	// upstream itself in replica mode).
-	all := users
+	all := slices.Clip(d.identified(users))
 	for _, h := range d.rules.Honeytokens() {
 		all = append(all, honeytokenEntry(h))
 	}
@@ -308,12 +292,10 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 	if d.rules.HasGroups() {
 		memberOf = mem
 	}
-	rd := &replicaData{mem: mem, users: make([]replicaUser, 0, len(users)), keys: keys, synced: true}
-	before, _ := d.replicaData() //nolint:errcheck // none before the first sync
+	rd := &replicaData{mem: mem, users: make([]replicaUser, 0, len(users)), repeated: repeated}
 	for _, e := range users {
 		rdn := d.virtualRDN(e)
-		acct := d.serviceFields(e, keys)
-		before.keepKey(&acct)
+		acct := d.serviceFields(e)
 		if disabled[canonicalDN(e.DN)] {
 			acct.MarkDisabled()
 		}
@@ -322,7 +304,93 @@ func (d *Directory) SyncReplica(ctx context.Context) (any, int, error) {
 	}
 	sort.Slice(rd.users, func(i, j int) bool { return rd.users[i].full.dn < rd.users[j].full.dn })
 	rd.index()
-	return rd, len(rd.users), nil
+	return rd, rd.known(), nil
+}
+
+// readKey tells the entries a sync reads apart: by the DN where records are
+// kept under the identifier, for two entries may have the same one (repeats).
+func (d *Directory) readKey(e upstream.Entry) string {
+	if d.keys() == identity.None {
+		return d.dedupeKey(e)
+	}
+	return dnKeyPrefix + canonicalDN(e.DN)
+}
+
+// maxRepeats is how many entries a sync reads once more to tell a repeated
+// key from an entry that was moved. One unit renamed moves many at once; the
+// rest are taken for moved ones.
+const maxRepeats = 200
+
+// repeats finds the record keys that two entries of the directory have (SPEC
+// §50.2, rule 6): among the entries of this sync and, with Options.Elsewhere,
+// those of the copies of other profiles. An entry that was moved meanwhile is
+// met under both its DNs, so the directory is asked for each DN once more:
+// one that does not hold the key any more is left out.
+func (d *Directory) repeats(ctx context.Context, users []upstream.Entry) ([]upstream.Entry, map[string]bool, error) {
+	if d.keys() == identity.None {
+		return users, nil, nil
+	}
+	dns := map[string][]string{}
+	for _, e := range users {
+		if a := d.entryAccount(e); !a.NoID {
+			dns[a.Key()] = append(dns[a.Key()], e.DN)
+		}
+	}
+	repeated, moved, asked := map[string]bool{}, map[string]bool{}, 0
+	for _, key := range slices.Sorted(maps.Keys(dns)) {
+		own := len(dns[key])
+		all := dns[key]
+		if d.o.Elsewhere != nil {
+			for _, dn := range d.o.Elsewhere(key) {
+				if !slices.ContainsFunc(all, func(o string) bool { return canonicalDN(o) == canonicalDN(dn) }) {
+					all = append(all, dn)
+				}
+			}
+		}
+		if len(all) < 2 {
+			continue
+		}
+		there := 0
+		for i, dn := range all {
+			if asked++; asked > maxRepeats && own < 2 {
+				break
+			}
+			ok, err := d.holds(ctx, dn, key)
+			switch {
+			case err != nil:
+				return nil, nil, err
+			case ok:
+				there++
+			case i < own:
+				moved[canonicalDN(dn)] = true
+			}
+		}
+		if there > 1 {
+			repeated[key] = true
+		}
+	}
+	if len(moved) > 0 {
+		users = slices.DeleteFunc(users, func(e upstream.Entry) bool { return moved[canonicalDN(e.DN)] })
+	}
+	return users, repeated, nil
+}
+
+// holds asks the directory whether the entry dn has the record key now.
+func (d *Directory) holds(ctx context.Context, dn, key string) (bool, error) {
+	r, err := d.up.Search(ctx, upstream.SearchRequest{Base: dn, Scope: upstream.ScopeBase, Filter: presentObjectClass, Attrs: d.keyAttrs()})
+	switch {
+	case ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("the entry of a repeated key: %w", err)
+	}
+	return len(r.Entries) == 1 && d.keyOf(r.Entries[0]) == key, nil
+}
+
+// keyOf is the record key of an entry; "" without one.
+func (d *Directory) keyOf(e upstream.Entry) string {
+	a := d.entryAccount(e)
+	return a.Key()
 }
 
 // adEnabled is the clause of a sync of an Active Directory copy that
@@ -476,7 +544,7 @@ func (d *Directory) replicaUsers(sc *searchCtx, leaf profile.Leaf) ([]listener.E
 	}
 	who := namedUser{leaf: leaf, rules: d.rules}
 	for _, u := range rd.users {
-		if who.is(u.rdn, u.guid, u.up, u.full.dn) && !d.blockedUser(&u) && !d.ownRefused(&u) {
+		if !u.hidden() && who.is(u.rdn, u.guid, u.up, u.full.dn) && !d.blockedUser(&u) && !d.ownRefused(&u) {
 			if shadow {
 				keep(d.withShadow(u.full, &u))
 				continue
