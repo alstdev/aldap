@@ -66,7 +66,7 @@ usage error.
 | `blocks [--json]` | `GET /v1/blocks` |
 | `user block <account> --reason TEXT [--for 24h]` * | `POST /v1/blocks` |
 | `user restore-access <account> [<profile>]` * | `POST /v1/users/{account}/restore-access`: gives back an account locked for inactivity or, with a profile, its access to that application (SPEC §34.4); the time of inactivity counts again from now; `404` when it is not locked for inactivity, `403` for an account with a role in the admin panel and the role `operator` |
-| `user unblock <account>` * | `DELETE /v1/blocks/{account}` |
+| `user unblock <account\|key>` * | `DELETE /v1/blocks/{account}`: the account is named by the name or the DN it has now, or the block by its key (`blocks`); `409 by_key` lists the keys when only a block shows the name |
 | `user list [--json]` | `GET /v1/users` |
 | `user show <account> [--json]` | `GET /v1/users/{account}` |
 | `user link <account>` * | `POST /v1/users/{account}/link`; prints the code once, and the link as a full address when the daemon knows the address of the user page (`[web.portal] base_url`) |

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.123.0]
+- **A password of the directory is checked with the entry of the person, and with no other.** Before it is sent, Insigno reads the entry on the same server, by the DN of the copy or by the identifier, and the password goes to the DN the entry has now. Somebody who got the former DN or login of a person does not sign in as that person, and a person who was renamed or moved a minute ago signs in as before. It holds in applications and on the user page in a transition period, in applications with 2FA over the directory, for a link that connects 2FA, and in the admin panel in `proxy`. A sign-in makes one request more to the directory.
+- The reason `entry_gone` tells that the directory has no entry with the identifier of the person any more; the password was sent nowhere. **A rule of a log collector that lists the reasons of refused sign-ins needs it.**
+- A name is looked up in the directory at every sign-in where records of people are kept, so after two people exchange their logins the block and the 2FA of each apply to them from the first sign-in.
+- **`aldapctl user unblock`, `DELETE /v1/blocks/{account}` and the admin panel lift a block by the name the person has now or by the key of the block.** The name a block shows may belong to somebody else by now: alone it gets the answer `409 by_key` with the keys to choose from.
+- `docs/update-from-0.19.md` and `docs/limitations.md` tell that with `[store]` a person of another domain of the forest or of a trusted domain does not sign in until that domain has an `[[upstream]]`.
+
 ## [0.122.0]
 - **Insigno knows a person by the identifier of the entry alone:** `objectGUID` in Active Directory, `entryUUID` (RFC 4530) in a directory with `kind = "generic"`. A rename, a move, another login, another name or server of the directory changes nothing; a name, a DN or a mail address never gives anybody the records of somebody else. Nothing changes for the keys of Active Directory.
 - **`[[upstream]] id_attribute` is removed.** Insigno does not start while the configuration file or a variable has it: take it out. A value saved in the admin panel does not apply, and the notice at the top of the admin panel gives the command that removes it.

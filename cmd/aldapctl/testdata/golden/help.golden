@@ -37,7 +37,7 @@ Commands:
   user require-change <account> <main|console|app> [<profile>] require a new password before its next use: main (the Insigno password), console or app (one application; needs the profile) *
   user block <account>           block an account in every profile until removed or --for has passed *
   user restore-access <account> [<profile>] give back an account locked for inactivity or, with a profile, its access to one application; the time of inactivity counts again from now *
-  user unblock <account>         remove the Insigno block of an account *
+  user unblock <account|key>     remove the Insigno block of an account, named as it is called now or by the key of the block *
   admins                         administrators of the admin panel from the directory: role, access, admin panel password, 2FA, last sign-in
   admins lost                    accounts that lost their role in the admin panel and keep data here
   lockdown on|off                switch the global lockdown *

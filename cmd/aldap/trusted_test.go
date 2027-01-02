@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"aldap/internal/config"
-	"aldap/internal/dirstate"
+	"aldap/internal/identity"
 	"aldap/internal/privacy"
 )
 
@@ -18,7 +18,7 @@ func TestGUIDOf(t *testing.T) {
 	for i := range raw {
 		raw[i] = byte(0xa0 + i)
 	}
-	text := dirstate.GUIDString(raw)
+	text := identity.GUIDString(string(raw))
 	for _, s := range []string{text, strings.ToUpper(text)} {
 		if got := guidOf(s); got != string(raw) {
 			t.Errorf("guidOf(%q) = %x", s, got)

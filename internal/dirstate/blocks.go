@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -336,26 +337,32 @@ func (b *Blocks) List() ([]Block, error) {
 	return out, nil
 }
 
-// Find returns the block of a key, an account name or a DN.
-func (b *Blocks) Find(id string) (Block, bool) {
+// Find returns the block of a record key.
+func (b *Blocks) Find(key string) (Block, bool) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	if blk, ok := b.byKey[strings.ToLower(id)]; ok {
-		return blk, true
+	blk, ok := b.byKey[strings.ToLower(key)]
+	return blk, ok
+}
+
+// Showing returns the blocks that show name as the account name or the DN of
+// the person, sorted by the key. It is how the person was called when the
+// block was set: somebody else may have the name now (SPEC §50.2, rule 7).
+func (b *Blocks) Showing(name string) []Block {
+	dn := ""
+	if strings.Contains(name, "=") {
+		dn = canonicalDN(name)
 	}
-	if k, ok := b.byDN[canonicalDN(id)]; ok && strings.Contains(id, "=") {
-		return b.byKey[k], true
-	}
-	var found []Block
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	var out []Block
 	for _, blk := range b.byKey {
-		if blk.Account != "" && strings.EqualFold(blk.Account, id) {
-			found = append(found, blk)
+		if blk.Account != "" && strings.EqualFold(blk.Account, name) || dn != "" && blk.DN != "" && canonicalDN(blk.DN) == dn {
+			out = append(out, blk)
 		}
 	}
-	if len(found) == 1 {
-		return found[0], true
-	}
-	return Block{}, false
+	slices.SortFunc(out, func(x, y Block) int { return strings.Compare(x.Key, y.Key) })
+	return out
 }
 
 // Set stores a new block and emits local_block_set. An existing block is

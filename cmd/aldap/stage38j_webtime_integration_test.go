@@ -173,6 +173,15 @@ func TestDirectoryTime(t *testing.T) {
 		if got := p.ctl.AdminDirectoryTime(); (got > 0) != console {
 			t.Errorf("%s: the admin panel counts %s of the directory, want any: %v", when, got, console)
 		}
+		// The read at the DN of the copy, the one by the identifier, the
+		// bind and one request to spare (Active Directory).
+		for what, got := range map[string]time.Duration{"user page": p.ctl.PortalDirectoryTime(), "admin panel": p.ctl.AdminDirectoryTime()} {
+			for _, up := range p.ctl.daemon().upstreams {
+				if got != 0 && got != 4*up.RequestTime() {
+					t.Errorf("%s: %s counts %s, want 4 requests of %s", when, what, got, up.RequestTime())
+				}
+			}
+		}
 	}
 	t.Run("own passwords", func(t *testing.T) {
 		wantTimes(t, startPage(t, ""), "without a transition period", false, false)

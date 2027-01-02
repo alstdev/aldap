@@ -2,7 +2,6 @@ package dirstate
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,7 +41,7 @@ func (s AdminSource) State(ctx context.Context, a Account) (Account, string, err
 	var req upstream.SearchRequest
 	switch {
 	case s.Kind == "ad" && len(a.GUID) == 16:
-		req = upstream.SearchRequest{Base: "<GUID=" + GUIDString([]byte(a.GUID)) + ">", Scope: upstream.ScopeBase, Filter: ldapfilter.True()}
+		req = upstream.SearchRequest{Base: "<GUID=" + identity.GUIDString(a.GUID) + ">", Scope: upstream.ScopeBase, Filter: ldapfilter.True()}
 	case identity.ValidUUID(a.ID):
 		req = upstream.SearchRequest{Base: s.BaseDN, Scope: upstream.ScopeSub,
 			Filter: &ldapfilter.Filter{Kind: ldapfilter.Equality, Attr: identity.AttrUUID, Value: a.ID}}
@@ -94,14 +93,6 @@ func (s AdminSource) underBase(dn string) bool {
 	}
 	d, err := ldapfilter.ParseDN(dn)
 	return err == nil && (d.Equal(base) || d.IsUnder(base))
-}
-
-// GUIDString writes an objectGUID of Active Directory as a UUID: the
-// first three parts are stored little-endian.
-func GUIDString(b []byte) string {
-	o := []byte{b[3], b[2], b[1], b[0], b[5], b[4], b[7], b[6], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]}
-	h := hex.EncodeToString(o)
-	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
 }
 
 // LostAccount is an account that left the copies or the selection of

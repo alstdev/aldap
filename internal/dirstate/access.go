@@ -97,6 +97,15 @@ func (a *Account) OwnKey() string {
 	return ""
 }
 
+// Identifier is the scheme and the value of the identifier of the account:
+// what its entry is looked for by in the directory.
+func (a *Account) Identifier() (identity.Scheme, string) {
+	if a.GUID != "" {
+		return identity.GUID, a.GUID
+	}
+	return identity.UUID, a.ID
+}
+
 // Share sets or takes away Shared of an account with a key.
 func (a *Account) Share(on bool) { a.Shared, a.NoID = on, on }
 

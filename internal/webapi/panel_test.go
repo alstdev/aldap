@@ -553,6 +553,7 @@ func TestPanel_Errors(t *testing.T) {
 		{api.ErrStoreLocked, http.StatusServiceUnavailable, "store_locked"},
 		{api.ErrExists, http.StatusConflict, "exists"},
 		{api.ErrAmbiguous, http.StatusConflict, "ambiguous"},
+		{api.ErrByKey, http.StatusConflict, "by_key"},
 		{api.ErrUnavailable, http.StatusServiceUnavailable, "unavailable"},
 		{api.ErrBadRequest, http.StatusBadRequest, "bad_request"},
 		{errors.New("bolt: page 7 corrupted"), http.StatusInternalServerError, "internal"},

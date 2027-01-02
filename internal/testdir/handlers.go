@@ -107,6 +107,11 @@ func (s *Server) handleBind(w *gldap.ResponseWriter, r *gldap.Request) {
 		s.svcBinds.Add(1)
 	} else {
 		s.userBinds.Add(1)
+		if err == nil {
+			s.boundMu.Lock()
+			s.tried = append(s.tried, m.UserName)
+			s.boundMu.Unlock()
+		}
 	}
 	s.sleep()
 	if err != nil {

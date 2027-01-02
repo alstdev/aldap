@@ -3505,10 +3505,12 @@ paths:
       x-scope: locks:write
       description: |
         Removes the block. 403 insufficient_scope without the scope admin for an account with a
-        role in the admin panel and for a block an administrator set (SPEC §43.11).
+        role in the admin panel and for a block an administrator set (SPEC §43.11). The name and
+        the DN are those the blocked person has now. 409 by_key: nobody who has the name now is
+        blocked, and the message lists the keys of the blocks that show it (SPEC §50.2).
       parameters:
-        - { name: account, in: path, required: true, schema: { type: string }, description: "account name, block key or upstream DN" }
-      responses: { "204": { description: removed }, "403": { $ref: "#/components/responses/Err" }, "404": { $ref: "#/components/responses/Err" }, "503": { $ref: "#/components/responses/Err" } }
+        - { name: account, in: path, required: true, schema: { type: string }, description: "account name or upstream DN of now, or block key" }
+      responses: { "204": { description: removed }, "403": { $ref: "#/components/responses/Err" }, "404": { $ref: "#/components/responses/Err" }, "409": { $ref: "#/components/responses/Err" }, "503": { $ref: "#/components/responses/Err" } }
   /v1/admins:
     get:
       x-scope: admin

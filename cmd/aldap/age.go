@@ -15,6 +15,7 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
+	"aldap/internal/identity"
 	"aldap/internal/privacy"
 	"aldap/internal/store"
 	"aldap/internal/vault"
@@ -409,7 +410,7 @@ func (d *daemon) copyRefs() map[string]accountRef {
 // objectGUID as a UUID (ad), else the entryUUID.
 func accountID(a dirstate.Account) string {
 	if len(a.GUID) == 16 {
-		return dirstate.GUIDString([]byte(a.GUID))
+		return identity.GUIDString(a.GUID)
 	}
 	return a.ID
 }

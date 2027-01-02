@@ -676,6 +676,18 @@ func (s *Server) panel(w http.ResponseWriter) (Panel, bool) {
 	return s.o.Panel, true
 }
 
+// nameConflict is the code of a name that does not say who is meant; "" for
+// any other error.
+func nameConflict(err error) string {
+	switch {
+	case errors.Is(err, api.ErrAmbiguous):
+		return "ambiguous"
+	case errors.Is(err, api.ErrByKey):
+		return "by_key"
+	}
+	return ""
+}
+
 // panelError maps the errors of a Panel to answers, like the API does.
 func (s *Server) panelError(w http.ResponseWriter, err error) {
 	switch {
@@ -697,8 +709,8 @@ func (s *Server) panelError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, "store_locked", err.Error())
 	case errors.Is(err, api.ErrExists):
 		writeError(w, http.StatusConflict, "exists", err.Error())
-	case errors.Is(err, api.ErrAmbiguous):
-		writeError(w, http.StatusConflict, "ambiguous", err.Error())
+	case nameConflict(err) != "":
+		writeError(w, http.StatusConflict, nameConflict(err), err.Error())
 	case errors.Is(err, api.ErrUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 	case errors.Is(err, api.ErrBadRequest):

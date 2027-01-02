@@ -473,7 +473,7 @@ func (d *Directory) directoryFallback(ctx context.Context, b *bindCtx, u *replic
 		return invalidCredentials
 	}
 	if d.inTransition() {
-		return d.transitionBind(ctx, b, u, password)
+		return d.transitionBind(ctx, b, password)
 	}
 	return d.captureBind(ctx, b, u, password)
 }
@@ -796,17 +796,15 @@ func (d *Directory) inTransition() bool {
 // transitionBind checks an account without an own password in the
 // upstream, as in proxy mode (SPEC §18.2). The password goes to the
 // directory and nowhere else: nothing of it is kept.
-func (d *Directory) transitionBind(ctx context.Context, b *bindCtx, u *replicaUser, password []byte) listener.Result {
+func (d *Directory) transitionBind(ctx context.Context, b *bindCtx, password []byte) listener.Result {
 	if d.up == nil {
 		b.reason = upstream.ReasonNoLocalPassword
 		return invalidCredentials
 	}
-	err := d.up.UserBind(ctx, u.up, string(password))
-	b.directory = directoryChecked(err)
-	if err != nil {
+	if err := d.bindPerson(ctx, b, password); err != nil {
 		return d.bindError(b, err)
 	}
-	b.upstreamDN, b.via = u.up, viaDirectory
+	b.upstreamDN, b.via = b.target, viaDirectory
 	return listener.Success
 }
 

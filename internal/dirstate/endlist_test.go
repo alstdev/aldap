@@ -265,7 +265,7 @@ func TestBlocks_LoadWith(t *testing.T) {
 	if err := again.Load(); err != nil {
 		t.Fatal(err)
 	}
-	if blk, ok := again.Find("bob"); !ok || blk.Source != SourceRestore || blk.Upstream != "corp" || !blk.Created.Equal(endNow) {
+	if blk, ok := again.Find(bob); !ok || blk.Source != SourceRestore || blk.Upstream != "corp" || !blk.Created.Equal(endNow) {
 		t.Errorf("the record: %+v %v", blk, ok)
 	}
 	if !again.BlockedAccount(named("uid=bob,dc=example,dc=org")) {

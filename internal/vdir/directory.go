@@ -32,6 +32,7 @@ type Searcher interface {
 	Name() string
 	Search(ctx context.Context, req upstream.SearchRequest) (*upstream.Result, error)
 	UserBind(ctx context.Context, name, password string) error
+	BindPerson(ctx context.Context, p upstream.Person, password string) (upstream.Entry, error)
 }
 
 // SearchSource answers upstream searches: the ttl cache in front of the

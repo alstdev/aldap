@@ -126,7 +126,7 @@ All answers are JSON except `GET /v1/config` (`application/toml`), `/metrics` (P
 | `POST /v1/profiles/{name}/sync` | asks the replica of the profile for a sync now: `202`; `404` unknown profile, `409 not_replica` without `cache.mode = replica`; the outcome is `replica_synced` / `replica_sync_failed` (`docs/cache.md`) |
 | `POST /v1/profiles/{name}/record` | `{"state": "on"\|"off"}` starts or stops the recorder of the profile (`internal/record`, docs/record.md); `404` unknown profile, `409 no_record_file` without `record.file`, `500` when the file cannot be opened (symbolic link, not a regular file, no permission) |
 | `POST /v1/baseline/{profile}/learn` | `ids.Engine.Learn` (the baseline window is process-wide) |
-| `GET /v1/blocks`, `POST /v1/blocks`, `DELETE /v1/blocks/{account}` | Insigno blocks (`internal/dirstate`, docs/vault.md): `404 no_store` without `[store]`, `503 store_locked` while the store is locked, `409 exists` (already blocked), `409 ambiguous` (the name matches several entries), `404 not_found`, `503 unavailable` (the directory cannot be asked) |
+| `GET /v1/blocks`, `POST /v1/blocks`, `DELETE /v1/blocks/{account}` | Insigno blocks (`internal/dirstate`, docs/vault.md): `404 no_store` without `[store]`, `503 store_locked` while the store is locked, `409 exists` (already blocked), `409 ambiguous` (the name matches several entries), `409 by_key` (nobody who has the name now is blocked; the message lists the keys of the blocks that show it), `404 not_found`, `503 unavailable` (the directory cannot be asked) |
 | `GET /v1/sync/{profile}/held`, `POST /v1/sync/{profile}/held` (`admin`) | the snapshot held by the sync guard and the decision on it (`{"decision": "approve"\|"reject", "id"}`, docs/vault.md): `404 not_held`, `409 held_changed` (a newer snapshot replaced the reviewed one), `404` unknown profile, `409 not_replica` |
 | `GET /v1/store` | state of the store (`mode`, `configured`, `state` = `none`/`locked`/`unlocked`, `reason`, `half2` = `file`/`keyholder`, `schema`, `blocks`, `admins`); never a key |
 | `POST /v1/store/unlock` (`admin`) | one more request for the second key half (`503 unavailable` with the reason when it fails) |
@@ -166,7 +166,9 @@ for any other combination, `404` when no such lock is active).
 block; `until` is optional (`null` = until removed) and must lie in the future; `reason` is required,
 at most 500 characters. The block names the account that the directory finds for `account`
 (`sAMAccountName`/`uid`, UPN/`mail`, `DOMAIN\user` or a DN under the profile subtrees of an upstream).
-`DELETE /v1/blocks/{account}` takes the account name, the DN or the block key → `204`. `by` is the
+`DELETE /v1/blocks/{account}` takes the account name or the DN the person has now, or the block key →
+`204`; `409 by_key` names the keys to choose from when only the block shows the name (docs/vault.md
+«Insigno blocks»). `by` is the
 token name (`ipc` over the IPC socket), `source` is `api` (`cli` over IPC). `source` `restore` is a
 block made after the backup the store was restored from (docs/privacy.md «Deleted and blocked people
 after a restore»): `reason` is empty, and `account` too until a copy of the directory knows the

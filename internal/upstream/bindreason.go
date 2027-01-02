@@ -30,6 +30,10 @@ const (
 	// ReasonNoID: the entry of the account has no identifier its records
 	// could be kept under, or another entry has the same one (SPEC §50.2).
 	ReasonNoID Reason = "no_id"
+	// ReasonEntryGone: the person is known from a copy, and the directory
+	// has no entry with the identifier of the person now; the password was
+	// not sent (SPEC §50.2, rule 5).
+	ReasonEntryGone Reason = "entry_gone"
 	// ReasonNoLocalPassword: an auth = "local" profile and no own password.
 	ReasonNoLocalPassword Reason = "no_local_password"
 	// ReasonNoAppPassword: a profile with password = "per_profile" and

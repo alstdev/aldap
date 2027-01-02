@@ -20,6 +20,7 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/identity"
 	"aldap/internal/migrate"
 	"aldap/internal/ratelimit"
 	"aldap/internal/store"
@@ -233,7 +234,7 @@ func (c *controller) PortalDirectoryTime() time.Duration {
 	v, longest := d.state.vault, time.Duration(0)
 	for _, sp := range d.profiles {
 		if v.pageAsksDirectory(sp) {
-			longest = max(longest, requestsTime(d.upstreams[sp.cfg.Upstream], bindRequests))
+			longest = max(longest, d.passwordTime(sp.cfg.Upstream))
 		}
 	}
 	if c := d.captureOf(); c != nil {
@@ -252,9 +253,17 @@ func (v *vaultState) pageAsksDirectory(sp *servedProfile) bool {
 	return sp.cfg.Auth == authLocal && v.pw != nil && v.now().Before(v.transitionUntil(sp.name, sp.cfg))
 }
 
-// bindRequests is what one check of a password in the directory counts for:
-// the bind and one request to spare, as for a bind of an application (vdir).
-const bindRequests = 2
+// passwordTime is how long a page takes to check a password in the directory
+// uname: the bind, what finds the entry before it (Upstream.BindPerson) and one
+// request to spare, as for a bind of an application (vdir); 0 without that
+// directory.
+func (d *daemon) passwordTime(uname string) time.Duration {
+	if d.upstreams[uname] == nil {
+		return 0
+	}
+	p := upstream.Person{Scheme: identity.Of(d.cfg.Upstreams[uname].Kind), Bases: d.entryBases(uname)}
+	return requestsTime(d.upstreams[uname], p.Requests()+1)
+}
 
 // requestsTime is how long a directory takes to answer n requests at most, as
 // a rule; 0 without a directory.

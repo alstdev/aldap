@@ -22,6 +22,9 @@ var (
 	ErrExists = errors.New("already exists")
 	// ErrAmbiguous: the name matches several directory accounts.
 	ErrAmbiguous = errors.New("the name matches several accounts")
+	// ErrByKey: nobody blocked has the name now, and blocks show it: the
+	// administrator names one of them by its key (SPEC §50.2, rule 7).
+	ErrByKey = errors.New("the name alone does not say whose block it is")
 	// ErrUnavailable: the directory or the Keyholder could not be reached
 	// or refused.
 	ErrUnavailable = errors.New("unavailable")
@@ -206,6 +209,8 @@ func vaultError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "exists", err.Error())
 	case errors.Is(err, ErrAmbiguous):
 		writeError(w, http.StatusConflict, "ambiguous", err.Error())
+	case errors.Is(err, ErrByKey):
+		writeError(w, http.StatusConflict, "by_key", err.Error())
 	case errors.Is(err, ErrUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 	case errors.Is(err, ErrBadRequest):

@@ -280,6 +280,9 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   entry has no `objectGUID` (AD) or `entryUUID` (`kind = "generic"`) the service account can read does not
   sign in. A directory that has no `entryUUID` at all cannot be connected with `[store]`
   (`docs/vault.md`, «Record keys»; `docs/upstream.md`).
+- **Whoever is not in a connected directory does not sign in:** with `[store]` a name such as
+  `user@domain` finds people only under `base_dn` of the directory and in `bases` of the application. A
+  person of another domain of the forest or of a trusted domain needs an `[[upstream]]` of that domain.
 - **An entry deleted and created again is a new person:** the directory gives it another identifier, so
   the person needs a link to set a password and connects 2FA again, also when the name is the same.
 - **The identifiers of a connected directory are trusted.** Insigno notices an identifier that stands in

@@ -37,6 +37,8 @@ type fakeServer struct {
 	// a test holds the answer back in it.
 	afterBind func(username string)
 	searchErr error
+	// refuse, when set, is the error of a search, nil for an answer.
+	refuse func(req *ldap.SearchRequest) error
 	// dialErr, when set, is what a dial returns (DNS, refused, TLS).
 	dialErr   error
 	referrals []string
@@ -126,6 +128,11 @@ func (c *fakeConn) Search(req *ldap.SearchRequest) (*ldap.SearchResult, error) {
 		return &ldap.SearchResult{Entries: []*ldap.Entry{ldap.NewEntry("", map[string][]string{
 			"defaultNamingContext": {"dc=x"}, "supportedControl": {ldap.ControlTypePaging},
 		})}}, nil
+	}
+	if c.srv.refuse != nil {
+		if err := c.srv.refuse(req); err != nil {
+			return nil, err
+		}
 	}
 	entries := c.srv.entries
 	if c.srv.answer != nil {

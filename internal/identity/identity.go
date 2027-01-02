@@ -83,6 +83,17 @@ func ValidGUID(raw string) bool {
 // objectGUID in hexadecimal digits.
 func GUIDKey(raw string) string { return hex.EncodeToString([]byte(raw)) }
 
+// GUIDString writes a raw objectGUID as a UUID: the first three parts are
+// stored little-endian. "" for anything else than 16 bytes.
+func GUIDString(raw string) string {
+	b := []byte(raw)
+	if len(b) != guidLen {
+		return ""
+	}
+	h := hex.EncodeToString([]byte{b[3], b[2], b[1], b[0], b[5], b[4], b[7], b[6], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]})
+	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
+}
+
 // uuidForm is the form of an entryUUID: 8-4-4-4-12 hexadecimal digits.
 const uuidForm = "00000000-0000-0000-0000-000000000000"
 

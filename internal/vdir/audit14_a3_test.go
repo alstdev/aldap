@@ -41,6 +41,10 @@ func (s *recSearcher) Name() string { return "fake" }
 
 func (s *recSearcher) UserBind(context.Context, string, string) error { return nil }
 
+func (s *recSearcher) BindPerson(_ context.Context, p upstream.Person, _ string) (upstream.Entry, error) {
+	return upstream.Entry{DN: p.DN}, nil
+}
+
 func (s *recSearcher) Search(_ context.Context, req upstream.SearchRequest) (*upstream.Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

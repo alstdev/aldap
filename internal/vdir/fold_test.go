@@ -46,6 +46,10 @@ func (d *foldDir) Search(_ context.Context, req upstream.SearchRequest) (*upstre
 	return res, nil
 }
 
+func (d *foldDir) BindPerson(ctx context.Context, p upstream.Person, pw string) (upstream.Entry, error) {
+	return upstream.Entry{DN: p.DN}, d.UserBind(ctx, p.DN, pw)
+}
+
 func (d *foldDir) UserBind(_ context.Context, name, pw string) error {
 	n, err := ldap.ParseDN(name)
 	if err != nil {

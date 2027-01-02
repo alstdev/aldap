@@ -144,13 +144,24 @@ func TestBlocks_SetBlockedRemove(t *testing.T) {
 	if got.Account != "alice" || got.Reason != "left the company" || got.Created.IsZero() || got.Pending {
 		t.Fatalf("stored = %+v", got)
 	}
-	for _, id := range []string{"ALICE", got.Key, strings.ToLower(aliceDN)} {
+	for _, id := range []string{got.Key, strings.ToUpper(got.Key)} {
 		if _, ok := b.Find(id); !ok {
 			t.Fatalf("Find(%q) failed", id)
 		}
 	}
-	if _, ok := b.Find("bob"); ok {
-		t.Fatal("found bob")
+	// What a block shows is not the key of the person (SPEC §50.2, rule 7).
+	for _, name := range []string{"ALICE", strings.ToLower(aliceDN)} {
+		if _, ok := b.Find(name); ok {
+			t.Fatalf("Find(%q) found a block by what it shows", name)
+		}
+		if s := b.Showing(name); len(s) != 1 || s[0].Key != got.Key {
+			t.Fatalf("Showing(%q) = %+v", name, s)
+		}
+	}
+	for _, name := range []string{"bob", "", "uid=bob,dc=example,dc=org", "=", got.Key} {
+		if s := b.Showing(name); len(s) != 0 {
+			t.Fatalf("Showing(%q) = %+v", name, s)
+		}
 	}
 
 	if err := b.Remove(got.Key, "operator", SourceAPI); err != nil {

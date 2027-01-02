@@ -753,30 +753,33 @@ func (u *Upstream) UserBind(ctx context.Context, dn, password string) error {
 	if dn == "" {
 		return &BindError{Reason: ReasonUnknownAccount, Err: errors.New("empty bind name")}
 	}
-	return u.do(ctx, "bind", true, func(ctx context.Context, s *server) error {
-		start := u.now()
-		c, err := s.bind.get(ctx)
-		if err != nil {
-			return err
-		}
-		err = c.Bind(dn, password)
-		if !isConnError(err) {
-			s.times.asked(u.now().Sub(start))
-		}
-		switch {
-		case err == nil:
-			s.bind.put(c, true)
-			return nil
-		case ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials):
-			s.bind.put(c, true)
-			reason, data := ClassifyBindError(err)
-			return &BindError{Reason: reason, Data: data, Err: err}
-		case isConnError(err) || c.IsClosing():
-			s.bind.put(c, false)
-			return fmt.Errorf("%w: %w", ErrConnect, sentPassword(err))
-		default:
-			s.bind.put(c, true)
-			return &BindError{Reason: ReasonUpstreamError, Err: err}
-		}
-	})
+	return u.do(ctx, "bind", true, func(ctx context.Context, s *server) error { return u.bindOn(ctx, s, dn, password) })
+}
+
+// bindOn sends the password to one server.
+func (u *Upstream) bindOn(ctx context.Context, s *server, dn, password string) error {
+	start := u.now()
+	c, err := s.bind.get(ctx)
+	if err != nil {
+		return err
+	}
+	err = c.Bind(dn, password)
+	if !isConnError(err) {
+		s.times.asked(u.now().Sub(start))
+	}
+	switch {
+	case err == nil:
+		s.bind.put(c, true)
+		return nil
+	case ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials):
+		s.bind.put(c, true)
+		reason, data := ClassifyBindError(err)
+		return &BindError{Reason: reason, Data: data, Err: err}
+	case isConnError(err) || c.IsClosing():
+		s.bind.put(c, false)
+		return fmt.Errorf("%w: %w", ErrConnect, sentPassword(err))
+	default:
+		s.bind.put(c, true)
+		return &BindError{Reason: ReasonUpstreamError, Err: err}
+	}
 }

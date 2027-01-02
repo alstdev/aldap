@@ -157,3 +157,8 @@ func (o *Own) Search(_ context.Context, req upstream.SearchRequest) (*upstream.R
 // UserBind implements Searcher: the own directory checks own passwords
 // only (auth = "local"), never through a directory bind.
 func (o *Own) UserBind(context.Context, string, string) error { return ErrOwnBind }
+
+// BindPerson implements Searcher, like UserBind.
+func (o *Own) BindPerson(context.Context, upstream.Person, string) (upstream.Entry, error) {
+	return upstream.Entry{}, ErrOwnBind
+}

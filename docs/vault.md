@@ -292,14 +292,18 @@ directory renames or moves («Renamed entries»).
 |---|---|---|
 | List | `GET /v1/blocks` | `aldapctl blocks` |
 | Block | `POST /v1/blocks {"account", "reason", "until"}` | `aldapctl user block <account> --reason TEXT [--for 24h]` |
-| Unblock | `DELETE /v1/blocks/{account}` | `aldapctl user unblock <account>` |
+| Unblock | `DELETE /v1/blocks/{account}` | `aldapctl user unblock <account>` or `<key>` |
 
 An account with a role in the admin panel is blocked and unblocked by the role `admin`, a token with the
 scope `admin` or `aldapctl` only, and so is the block an administrator set lifted (SPEC §43.11). A
 block set before version 0.102.0 counts as an administrator's.
 
 `account` is `sAMAccountName` (`uid`), a UPN (`mail`), `DOMAIN\user` or a DN; it must name exactly
-one entry under the subtrees of the profiles of an upstream (`404` none, `409` several). `reason` is
+one entry under the subtrees of the profiles of an upstream (`404` none, `409` several). To lift a block,
+name the person by the name or the DN they have now, or give the key of the block. The name a block shows
+is the one of the day it was set, and somebody else may have it by now: when nobody who has the name now is
+blocked, the answer is `409 by_key` with the keys of the blocks that show it, and `aldapctl blocks` lists
+them all. While the directory does not answer, only the key lifts a block. `reason` is
 required (at most 500 characters). Events: `local_block_set`, `local_block_removed` (`by`, `reason`,
 `until`, `source` = `api`, `cli`, `expiry`; the account in the envelope, hashed with
 `events.hash_accounts`).
@@ -696,6 +700,25 @@ the identifier stands in one place, the person of that entry has the records.
 - Only what the core reads can be compared: the copies of the directories, the administrators of the
   admin panel and the people an application without a copy asked about in the last 24 hours. So when the
   second entry leaves such a directory, the other person is let in again within 24 hours.
+
+### Whose password the directory checks
+
+A password of the directory is checked with the entry of the person, and with no other. Before it is sent,
+Insigno reads the entry on the same server: at the DN it knows from the copy, and, when another entry or
+none is there, by the identifier. The password goes to the DN the entry has now, once. So a person who was
+renamed or moved a minute ago signs in with the password as before, and somebody who got the former DN
+does not sign in as that person. When the directory has no such entry any more, nothing is sent, and the
+event gives the reason `entry_gone`; when the entry cannot be read, the answer is that the directory is
+unavailable. Blocks are checked with the entry that was read.
+
+This holds wherever Insigno knows the person from a copy or from the list of administrators: in an
+application and on the user page in a transition period, in an application with 2FA over the directory,
+for a link that connects 2FA, and for the sign-in to the admin panel in `proxy`. An application without a
+copy asks the directory for the name at every sign-in.
+
+Whoever has no entry under `base_dn` of a connected directory or in `bases` of the application does not sign
+in, by any form of the name: a person of another domain of the forest or of a trusted domain needs an
+`[[upstream]]` of that domain.
 
 ### Renamed entries
 
@@ -1303,6 +1326,7 @@ state of accounts into its copy, so `[directory] respect_lockout` applies to it.
 | the string has no code or no password, or the code is wrong | `totp_invalid` | address and account |
 | the right code of the 30 seconds before or after (`[totp] tolerance = 0`) | `totp_neighbor` | no |
 | the code was used already | `totp_replayed` | address |
+| the directory has no entry with the identifier of the person any more | `entry_gone` | address and account |
 | the answer of the directory | as without a code | as without a code |
 
 The admin panel and the CLI show who still has no 2FA: the filter «Without 2FA» on «Users»

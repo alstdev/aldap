@@ -135,6 +135,28 @@ func TestRefusal_OneTimeLocal(t *testing.T) {
 	}
 }
 
+// TestStage38o_OneTimeOfTheEntry: with a directory slower than a hash a person
+// whose entry is searched for by the identifier is answered with everybody
+// else in the transition period.
+func TestStage38o_OneTimeOfTheEntry(t *testing.T) {
+	t.Parallel()
+	const request = 2 * slowHash
+	f, fl := localFixture(t)
+	fl.cost = slowHash
+	_, sl := localGuard(t, f)
+	fl.until = sl.now().Add(time.Hour)
+	f.d.up = slowDirectory{Searcher: f.up, clock: sl, each: request, moved: true}
+	f.d.o.RequestTime = func() time.Duration { return request }
+	binds := f.userBinds()
+	moved := f.refusedAfter(t, sl, "198.51.100.1", "bob.brown", "wrong-1")
+	if f.userBinds() == binds {
+		t.Fatal("the wrong password did not reach the directory")
+	}
+	if nobody := f.refusedAfter(t, sl, "198.51.100.2", "nobody", "wrong-1"); nobody != moved {
+		t.Errorf("nobody is answered after %s, a person whose entry moved after %s", nobody, moved)
+	}
+}
+
 // TestRefusal_OneTimeCapture is TESTING.md 648 for an application: while
 // passwords are kept from the server the people were moved from, a person whom
 // that server checks is answered with everybody else.

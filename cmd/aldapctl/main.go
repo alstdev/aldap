@@ -346,7 +346,7 @@ var commands = []command{
 	{name: "user require-change", args: "<account> <main|console|app> [<profile>]", summary: "require a new password before its next use: main (the Insigno password), console or app (one application; needs the profile)", mutating: true, min: 2, max: 3, run: cmdUserRequireChange},
 	{name: "user block", args: "<account>", summary: "block an account in every profile until removed or --for has passed", mutating: true, flags: []string{"reason", "for"}, min: 1, max: 1, run: cmdUserBlock},
 	{name: "user restore-access", args: "<account> [<profile>]", summary: "give back an account locked for inactivity or, with a profile, its access to one application; the time of inactivity counts again from now", mutating: true, min: 1, max: 2, run: cmdUserRestoreAccess},
-	{name: "user unblock", args: "<account>", summary: "remove the Insigno block of an account", mutating: true, min: 1, max: 1, run: cmdUserUnblock},
+	{name: "user unblock", args: "<account|key>", summary: "remove the Insigno block of an account, named as it is called now or by the key of the block", mutating: true, min: 1, max: 1, run: cmdUserUnblock},
 	{name: "admins", summary: "administrators of the admin panel from the directory: role, access, admin panel password, 2FA, last sign-in", flags: []string{"json"}, run: cmdAdmins},
 	{name: "admins lost", summary: "accounts that lost their role in the admin panel and keep data here", flags: []string{"json"}, run: cmdAdminsLost},
 	{name: "lockdown", args: "on|off", summary: "switch the global lockdown", mutating: true, min: 1, max: 1, run: cmdLockdown},

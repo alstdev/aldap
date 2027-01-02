@@ -42,6 +42,9 @@ func (r *recUp) Search(ctx context.Context, req upstream.SearchRequest) (*upstre
 func (r *recUp) UserBind(ctx context.Context, name, password string) error {
 	return r.up.UserBind(ctx, name, password)
 }
+func (r *recUp) BindPerson(ctx context.Context, p upstream.Person, password string) (upstream.Entry, error) {
+	return r.up.BindPerson(ctx, p, password)
+}
 func (r *recUp) take() []upstream.SearchRequest {
 	r.mu.Lock()
 	defer r.mu.Unlock()

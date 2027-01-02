@@ -135,19 +135,49 @@ func (c *controller) BlockSet(ctx context.Context, req api.BlockRequest, by, sou
 	return blockView(stored), nil
 }
 
+// blockNamed is the block an administrator names: by its key, or by the
+// account name or the DN the blocked person has now. What a block shows is how
+// the person was called when it was set, and somebody else may be called so
+// by now: alone it names no block, and the error lists the keys to choose from
+// (SPEC §50.2, rule 7).
+func (c *controller) blockNamed(ctx context.Context, v *vaultState, name string) (dirstate.Block, error) {
+	if b, ok := v.blocks.Find(name); ok {
+		return b, nil
+	}
+	if v.Locked() {
+		return dirstate.Block{}, api.ErrStoreLocked
+	}
+	acct, err := c.daemon().resolveAccount(ctx, name)
+	if err == nil {
+		if b, ok := v.blocks.Find(acct.key); ok {
+			return b, nil
+		}
+	}
+	var keys []string
+	for _, b := range v.blocks.Showing(name) {
+		keys = append(keys, fmt.Sprintf("%s (set %s)", b.Key, b.Created.Format(time.DateOnly)))
+	}
+	switch {
+	case len(keys) == 0 && err != nil:
+		return dirstate.Block{}, err
+	case len(keys) == 0:
+		return dirstate.Block{}, fmt.Errorf("block %q: %w", name, api.ErrNotFound)
+	case err != nil && !errors.Is(err, api.ErrNotFound):
+		return dirstate.Block{}, fmt.Errorf("%w; a block that shows this name is lifted by its key: %s", err, strings.Join(keys, "; "))
+	}
+	return dirstate.Block{}, fmt.Errorf("%w: nobody called %q now is blocked; a block that shows this name is lifted by its key: %s", api.ErrByKey, name, strings.Join(keys, "; "))
+}
+
 // BlockRemove implements api.Vault: account is the account name, the
-// block key or the upstream DN.
+// block key or the upstream DN (blockNamed).
 func (c *controller) BlockRemove(ctx context.Context, account, by, source, role string) error {
 	v, err := c.vault()
 	if err != nil {
 		return err
 	}
-	b, ok := v.blocks.Find(strings.TrimSpace(account))
-	if !ok {
-		if v.Locked() {
-			return api.ErrStoreLocked
-		}
-		return fmt.Errorf("block %q: %w", account, api.ErrNotFound)
+	b, err := c.blockNamed(ctx, v, strings.TrimSpace(account))
+	if err != nil {
+		return err
 	}
 	if v.Locked() {
 		return api.ErrStoreLocked

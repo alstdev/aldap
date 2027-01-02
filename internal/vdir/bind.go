@@ -190,7 +190,10 @@ func (d *Directory) formTime(form profile.BindForm, password []byte) time.Durati
 		}
 		usual := time.Duration(d.refusalHashes(password)) * d.o.Local.Passwords.DummyCost(len(password))
 		if d.fromDirectory(d.asksSecond()) {
-			usual += 2 * d.requestTime() // the bind and one request to spare
+			// The bind, what finds the entry before it (bindPerson) and one
+			// request to spare.
+			p := upstream.Person{Scheme: d.keys(), Bases: d.rules.AccountBases()}
+			usual += time.Duration(p.Requests()+1) * d.requestTime()
 		}
 		if d.o.Local.Capture != nil && !d.asksSecond() {
 			usual += d.o.Local.Capture.Time()
@@ -336,14 +339,19 @@ func (d *Directory) rekeyTo(b *bindCtx, key string) bool {
 
 // resolveIdentity looks the presented UPN/account up through the service
 // account to learn its canonical key; failures and unknown names leave the
-// presented key in place. Results are cached briefly per profile.
+// presented key in place. Where nothing is kept about people the answer only
+// names the limits, and it is remembered for a few minutes; else it says who
+// signs in, and every bind asks (SPEC §50.2, rule 7).
 func (d *Directory) resolveIdentity(ctx context.Context, b *bindCtx, bn profile.BindName) *upstream.Entry {
 	if d.up == nil || bn.Account == "" {
 		return nil
 	}
 	ck := strings.ToLower(bn.Upstream + "\x00" + bn.Account)
-	if e, ok := d.identityCached(ck); ok {
-		return e
+	remember := d.keys() == identity.None
+	if remember {
+		if e, ok := d.identityCached(ck); ok {
+			return e
+		}
 	}
 	id := d.identityAttr()
 	terms := []*ldapfilter.Filter{{Kind: ldapfilter.Equality, Attr: id, Value: bn.Account}}
@@ -366,7 +374,9 @@ func (d *Directory) resolveIdentity(ctx context.Context, b *bindCtx, bn profile.
 	if !ok {
 		return nil
 	}
-	d.identityStore(ck, found)
+	if remember {
+		d.identityStore(ck, found)
+	}
 	return found
 }
 
@@ -387,7 +397,7 @@ func (d *Directory) identityIn(ctx context.Context, b *bindCtx, bases []string, 
 		}
 		if len(r.Entries) == 1 {
 			e := r.Entries[0]
-			found = &e
+			found, b.read = &e, r.Server
 		}
 	}
 	return found, true
@@ -462,7 +472,10 @@ type bindCtx struct {
 	// identity lookup.
 	target   string
 	resolved bool
-	acct     dirstate.Account
+	// read is the server that told the entry of the account in this bind, ""
+	// for an account of a copy.
+	read string
+	acct dirstate.Account
 	// passwordSet is when the own password was set, read before it is
 	// checked: one set meanwhile counts as another password.
 	passwordSet time.Time
@@ -600,8 +613,14 @@ func (d *Directory) directoryBind(ctx context.Context, b *bindCtx, bn profile.Bi
 			return *res
 		}
 	}
-	err := d.up.UserBind(ctx, bn.Upstream, string(password))
-	b.directory = directoryChecked(err)
+	var err error
+	if d.keys() == identity.None {
+		err = d.up.UserBind(ctx, bn.Upstream, string(password))
+		b.directory = directoryChecked(err)
+	} else {
+		err = d.bindPerson(ctx, b, password)
+		realDN = b.target
+	}
 	if err != nil {
 		return d.bindError(b, err)
 	}
@@ -622,6 +641,30 @@ func (d *Directory) directoryBind(ctx context.Context, b *bindCtx, bn profile.Bi
 		}
 	}
 	return listener.Success
+}
+
+// errEntryBlocked refuses the entry of a person, as the directory has it now,
+// for a block of Insigno.
+var errEntryBlocked = errors.New("the entry of the account has a block")
+
+// bindPerson sends the password of the directory to the entry of the account
+// the bind resolved to, which is the one with the identifier its records are
+// kept under, wherever it lies now, and to no other (SPEC §50.2, rule 5).
+func (d *Directory) bindPerson(ctx context.Context, b *bindCtx, password []byte) error {
+	p := upstream.Person{DN: b.target, Server: b.read, Bases: d.rules.AccountBases(), Attrs: []string{d.identityAttr()},
+		Refuse: func(e upstream.Entry) error {
+			if d.blockedEntry(e) {
+				return errEntryBlocked
+			}
+			return nil
+		}}
+	p.Scheme, p.ID = b.acct.Identifier()
+	e, err := d.up.BindPerson(ctx, p, string(password))
+	b.directory = directoryChecked(err)
+	if err == nil {
+		b.target = e.DN
+	}
+	return err
 }
 
 // directoryChecked reports whether a password was checked by the directory,
@@ -733,6 +776,9 @@ func (d *Directory) pinAccount(ctx context.Context, b *bindCtx, bn *profile.Bind
 			return "", &res
 		}
 		b.server = r.Server
+		if len(r.Entries) > 0 {
+			b.read = r.Server
+		}
 		for _, e := range r.Entries {
 			key := e.DN
 			if dn, err := ldapfilter.ParseDN(e.DN); err == nil && len(dn.RDNs) > 0 {
@@ -894,6 +940,12 @@ func (d *Directory) bindError(b *bindCtx, err error) listener.Result {
 			return listener.Result{Code: ldap.LDAPResultUnavailable, Diagnostic: "directory unavailable"}
 		}
 		return invalidCredentials
+	case errors.Is(err, upstream.ErrNotThere):
+		b.reason, b.guardReason = upstream.ReasonEntryGone, upstream.ReasonUnknownAccount
+		return invalidCredentials
+	case errors.Is(err, errEntryBlocked):
+		b.reason = upstream.ReasonBlockedLocal
+		return invalidCredentials
 	case errors.Is(err, upstream.ErrUnavailable), errors.Is(err, upstream.ErrClosed):
 		b.reason = upstream.ReasonUpstreamError
 		d.log.Warn("upstream unavailable for bind", "conn_id", b.conn.ID(), "err", err)
@@ -944,6 +996,9 @@ func (d *Directory) lookupUser(ctx context.Context, b *bindCtx, f *ldapfilter.Fi
 		}
 		if id != "" {
 			es = slices.DeleteFunc(es, func(e upstream.Entry) bool { return leafID(e.First(attrObjectGUID), e.DN) != id })
+		}
+		if len(es) > 0 {
+			b.read = r.Server
 		}
 		found = append(found, es...)
 		if len(found) > 1 {

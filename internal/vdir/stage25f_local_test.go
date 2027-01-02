@@ -62,6 +62,9 @@ type slowDirectory struct {
 	// t, when set, fails for a search that is not marked as one of a bind:
 	// its time would not count for RequestTime.
 	t *testing.T
+	// moved makes BindPerson take as long as for a person whose entry is no
+	// longer where the copy has it.
+	moved bool
 }
 
 func (s slowDirectory) Search(ctx context.Context, req upstream.SearchRequest) (*upstream.Result, error) {
@@ -75,6 +78,18 @@ func (s slowDirectory) Search(ctx context.Context, req upstream.SearchRequest) (
 func (s slowDirectory) UserBind(ctx context.Context, name, password string) error {
 	s.clock.sleep(ctx, s.each)
 	return s.Searcher.UserBind(ctx, name, password)
+}
+
+func (s slowDirectory) BindPerson(ctx context.Context, p upstream.Person, password string) (upstream.Entry, error) {
+	requests := 1
+	if p.Server == "" {
+		requests++ // the entry is read first
+	}
+	if s.moved {
+		requests = p.Requests()
+	}
+	s.clock.sleep(ctx, time.Duration(requests)*s.each)
+	return s.Searcher.BindPerson(ctx, p, password)
 }
 
 // localGuard gives a local fixture the guard of the defaults (negative

@@ -215,6 +215,9 @@ func (c *controller) AdminSignIn(ctx context.Context, name, password, code strin
 	if errors.Is(err, webapi.ErrLocked) {
 		return webapi.SignIn{Reason: webapi.ReasonBlocked}, nil
 	}
+	if reason := unboundReason(err); reason != "" {
+		return webapi.SignIn{Reason: reason}, nil
+	}
 	if err != nil {
 		return webapi.SignIn{}, err
 	}
@@ -251,7 +254,7 @@ func (c *controller) AdminDirectoryTime() time.Duration {
 	if d == nil || d.state.vault == nil || d.state.vault.pw != nil {
 		return 0
 	}
-	return requestsTime(d.upstreams[d.cfg.Web.Admin.UpstreamName(d.cfg)], bindRequests)
+	return d.passwordTime(d.cfg.Web.Admin.UpstreamName(d.cfg))
 }
 
 // adminUnseen is the refusal of a sign-in whose password is not looked at.
@@ -297,7 +300,8 @@ func (v *vaultState) linkedTOTP(key string) (bool, error) {
 // directory of [web.admin] in proxy mode (SPEC §19.2). The password of the
 // directory is used for this one bind and kept nowhere. The lock of the
 // directory applies to it and a refused one counts towards that lock, as
-// for a bind (SPEC §38.1): webapi.ErrLocked while the account is locked.
+// for a bind (SPEC §38.1): webapi.ErrLocked while the account is locked. The
+// errors of unboundReason say that no password was sent.
 func (c *controller) adminPassword(ctx context.Context, d *daemon, v *vaultState, a *dirstate.Account, password string) (vault.Outcome, error) {
 	if v.pw != nil {
 		out, err := v.pw.CheckConsolePassword(ctx, a.Key(), []byte(password))
@@ -312,7 +316,8 @@ func (c *controller) adminPassword(ctx context.Context, d *daemon, v *vaultState
 		}
 		return out, nil
 	}
-	up := d.upstreams[d.cfg.Web.Admin.UpstreamName(d.cfg)]
+	uname := d.cfg.Web.Admin.UpstreamName(d.cfg)
+	up := d.upstreams[uname]
 	if up == nil {
 		return vault.Wrong, fmt.Errorf("%w: the directory of [web.admin] is not configured", api.ErrUnavailable)
 	}
@@ -325,7 +330,7 @@ func (c *controller) adminPassword(ctx context.Context, d *daemon, v *vaultState
 		return vault.Wrong, webapi.ErrLocked
 	}
 	defer try.Done()
-	err = up.UserBind(ctx, a.DN, password)
+	_, err = up.BindPerson(ctx, d.entryOf(uname, a), password)
 	var be *upstream.BindError
 	switch {
 	case err == nil:
@@ -333,6 +338,9 @@ func (c *controller) adminPassword(ctx context.Context, d *daemon, v *vaultState
 	case errors.As(err, &be) && be.Reason != upstream.ReasonUpstreamError:
 		try.Failed(true)
 		return vault.Wrong, nil
+	case errors.Is(err, upstream.ErrNotThere), errors.Is(err, errEntryBlocked):
+		try.Failed(false) // the directory checked no password
+		return vault.Wrong, err
 	case errors.Is(err, upstream.ErrNoAnswer):
 		try.NoAnswer()
 	}

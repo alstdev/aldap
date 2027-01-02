@@ -30,6 +30,9 @@ const (
 	// ReasonNoID: the entry of the account has no identifier of its own its
 	// records are found by, so for Insigno it does not exist (SPEC §50.2).
 	ReasonNoID = "no_id"
+	// ReasonEntryGone: the directory has no entry with the identifier of the
+	// account now; the password was not sent (SPEC §50.2, rule 5).
+	ReasonEntryGone = "entry_gone"
 	// ReasonLinkInvalid: the name and the code of a link do not match.
 	ReasonLinkInvalid = "link_invalid"
 	// ReasonNoConsolePassword: the account has no console password yet

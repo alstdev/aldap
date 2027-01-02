@@ -512,6 +512,10 @@ func (f *fakeUp) UserBind(_ context.Context, name, _ string) error {
 	return f.bindErr
 }
 
+func (f *fakeUp) BindPerson(ctx context.Context, p upstream.Person, password string) (upstream.Entry, error) {
+	return upstream.Entry{DN: p.DN}, f.UserBind(ctx, p.DN, password)
+}
+
 func fakeDirectory(t *testing.T, up *fakeUp, mut func(p *config.Profile)) (*Directory, *sink) {
 	t.Helper()
 	p := baseProfile()

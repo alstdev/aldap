@@ -124,8 +124,8 @@ func (c *controller) directorySignIn(ctx context.Context, d *daemon, v *vaultSta
 	case err != nil:
 	case res.Reason == webapi.ReasonInvalid:
 		try.Failed(true)
-	case res.Reason == webapi.ReasonTOTPInvalid, res.Reason == webapi.ReasonTOTPReplayed:
-		try.Failed(false) // the directory was not asked
+	case res.Reason == webapi.ReasonTOTPInvalid, res.Reason == webapi.ReasonTOTPReplayed, res.Reason == webapi.ReasonEntryGone:
+		try.Failed(false) // the directory checked no password
 	}
 	return res, err
 }
@@ -141,7 +141,7 @@ func (d *daemon) codeSignIn(ctx context.Context, v *vaultState, u *portalUser, s
 	case reason != "":
 		return v.refuseHashed(ctx, in.Password, reason)
 	}
-	res, err := v.directoryBind(ctx, d.upstreams[sp.cfg.Upstream], u, in.Password)
+	res, err := d.directoryBind(ctx, v, sp, u, in.Password)
 	if err != nil || res.Reason != "" {
 		return res, err
 	}
@@ -170,7 +170,7 @@ func (d *daemon) enrolSignIn(ctx context.Context, v *vaultState, u *portalUser, 
 	if role != "" || in.Code != "" || !d.selfEnrolFrom(v, in.Addr) {
 		return v.refuseHashed(ctx, in.Password, webapi.ReasonNotEnrolled)
 	}
-	res, err := v.directoryBind(ctx, d.upstreams[sp.cfg.Upstream], u, in.Password)
+	res, err := d.directoryBind(ctx, v, sp, u, in.Password)
 	if err == nil && res.Reason == "" {
 		res.Step = webapi.StepConnectApp
 	}
@@ -186,7 +186,7 @@ func (d *daemon) portalDirectorySignIn(ctx context.Context, v *vaultState, u *po
 	if sp == nil || d.upstreams[sp.cfg.Upstream] == nil {
 		return v.refuseHashed(ctx, password, webapi.ReasonNoPassword)
 	}
-	res, err := v.directoryBind(ctx, d.upstreams[sp.cfg.Upstream], u, password)
+	res, err := d.directoryBind(ctx, v, sp, u, password)
 	if err != nil || res.Reason != "" {
 		return res, err
 	}
@@ -228,12 +228,16 @@ func (v *vaultState) goodCode(key, code string) (step uint64, reason string, err
 // that of an account with an own password whenever the directory answers
 // faster than a hash is computed. The answer names the user when the
 // directory accepted the password.
-func (v *vaultState) directoryBind(ctx context.Context, up *upstream.Upstream, u *portalUser, password string) (webapi.UserSignIn, error) {
+func (d *daemon) directoryBind(ctx context.Context, v *vaultState, sp *servedProfile, u *portalUser, password string) (webapi.UserSignIn, error) {
+	up := d.upstreams[sp.cfg.Upstream]
 	if up == nil {
 		return webapi.UserSignIn{}, fmt.Errorf("%w: the directory of the account is not configured", api.ErrUnavailable)
 	}
 	bound := make(chan error, 1)
-	go func() { bound <- up.UserBind(ctx, u.acct.DN, password) }()
+	go func() {
+		_, err := up.BindPerson(ctx, d.entryOf(sp.cfg.Upstream, &u.acct), password)
+		bound <- err
+	}()
 	dummyErr := v.twofa.Dummy(ctx, []byte(password))
 	bindErr := <-bound
 	var be *upstream.BindError
@@ -248,6 +252,8 @@ func (v *vaultState) directoryBind(ctx context.Context, up *upstream.Upstream, u
 		return webapi.UserSignIn{Reason: webapi.ReasonInvalid, Checked: dummyErr == nil}, nil
 	case dummyErr != nil:
 		return webapi.UserSignIn{}, portalError(dummyErr)
+	case unboundReason(bindErr) != "":
+		return webapi.UserSignIn{Reason: unboundReason(bindErr), Checked: true}, nil
 	case bindErr != nil:
 		return webapi.UserSignIn{Checked: true}, directoryDown(bindErr)
 	}

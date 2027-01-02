@@ -68,7 +68,7 @@ type stateDir struct {
 func (d *stateDir) Search(_ context.Context, req upstream.SearchRequest) (*upstream.Result, error) {
 	d.reqs = append(d.reqs, req)
 	for guid, e := range d.byGUID {
-		if req.Base == "<GUID="+GUIDString([]byte(guid))+">" {
+		if req.Base == "<GUID="+identity.GUIDString(guid)+">" {
 			return &upstream.Result{Entries: []upstream.Entry{e}}, nil
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -140,7 +141,9 @@ type Server struct {
 	killed bool
 	wg     sync.WaitGroup
 
-	bound   map[int]string
+	bound map[int]string
+	// tried are the names the passwords of users were sent for.
+	tried   []string
 	boundMu sync.Mutex
 
 	// bad counts wrong passwords per canonical DN (WithLockout).
@@ -449,6 +452,17 @@ func (s *Server) ResetCalls() {
 	s.searches.Store(0)
 	s.rootDSE.Store(0)
 	s.others.Store(0)
+	s.boundMu.Lock()
+	s.tried = nil
+	s.boundMu.Unlock()
+}
+
+// Tried are the names the passwords of users were sent for since the last
+// ResetCalls, in the order of the binds.
+func (s *Server) Tried() []string {
+	s.boundMu.Lock()
+	defer s.boundMu.Unlock()
+	return slices.Clone(s.tried)
 }
 
 // OpenConns is the number of live client connections.

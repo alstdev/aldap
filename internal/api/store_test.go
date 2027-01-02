@@ -245,6 +245,9 @@ func (f *fakeVault) BlockRemove(_ context.Context, account, by, source, _ string
 			return nil
 		}
 	}
+	if account == "renamed" {
+		return fmt.Errorf("%w: k1 (set 2026-12-01)", ErrByKey)
+	}
 	return fmt.Errorf("block %q: %w", account, ErrNotFound)
 }
 
@@ -278,6 +281,9 @@ func TestBlocks_CreateListDelete(t *testing.T) {
 	}
 	if w := e.do("DELETE", "/v1/blocks/alice", tokLocksW, ""); w.Code != http.StatusNotFound {
 		t.Fatalf("second delete: %d", w.Code)
+	}
+	if w := e.do("DELETE", "/v1/blocks/renamed", tokLocksW, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"by_key"`) || !strings.Contains(w.Body.String(), "k1 (set") {
+		t.Fatalf("a name only a block shows: %d %s", w.Code, w.Body)
 	}
 	if got := e.records("api_call"); len(got) < 3 {
 		t.Fatalf("api_call events: %d", len(got))

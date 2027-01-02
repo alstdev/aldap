@@ -51,6 +51,14 @@ func (r *a2Recorder) UserBind(ctx context.Context, name, password string) error 
 	return r.Searcher.UserBind(ctx, name, password)
 }
 
+func (r *a2Recorder) BindPerson(ctx context.Context, p upstream.Person, password string) (upstream.Entry, error) {
+	e, err := r.Searcher.BindPerson(ctx, p, password)
+	r.mu.Lock()
+	r.binds = append(r.binds, e.DN)
+	r.mu.Unlock()
+	return e, err
+}
+
 func (r *a2Recorder) reset() {
 	r.mu.Lock()
 	defer r.mu.Unlock()

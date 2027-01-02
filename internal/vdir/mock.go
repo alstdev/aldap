@@ -263,3 +263,23 @@ func (m *Mock) UserBind(_ context.Context, name, password string) error {
 	}
 	return &upstream.BindError{Reason: upstream.ReasonInvalidPassword}
 }
+
+// BindPerson implements Searcher: the one entry with the identifier of the
+// person, whatever its DN.
+func (m *Mock) BindPerson(ctx context.Context, p upstream.Person, password string) (upstream.Entry, error) {
+	var found []upstream.Entry
+	for _, me := range m.entries {
+		if e := mockProject(me.e, nil); p.Is(e) {
+			found = append(found, e)
+		}
+	}
+	if len(found) != 1 {
+		return upstream.Entry{}, upstream.ErrNotThere
+	}
+	if p.Refuse != nil {
+		if err := p.Refuse(found[0]); err != nil {
+			return upstream.Entry{}, err
+		}
+	}
+	return found[0], m.UserBind(ctx, found[0].DN, password)
+}

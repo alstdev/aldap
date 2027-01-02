@@ -246,13 +246,16 @@ func (c *controller) passwordOf(ctx context.Context, sp *servedProfile, u *porta
 		return webapi.ErrLocked
 	}
 	defer try.Done()
-	err = up.UserBind(ctx, u.acct.DN, password)
+	_, err = up.BindPerson(ctx, d.entryOf(sp.cfg.Upstream, &u.acct), password)
 	var be *upstream.BindError
 	switch {
 	case err == nil:
 		return nil
 	case errors.As(err, &be) && be.Reason != upstream.ReasonUpstreamError:
 		try.Failed(true)
+		return webapi.ErrPassword
+	case errors.Is(err, upstream.ErrNotThere), errors.Is(err, errEntryBlocked):
+		try.Failed(false) // the directory checked no password
 		return webapi.ErrPassword
 	case errors.Is(err, upstream.ErrNoAnswer):
 		try.NoAnswer()

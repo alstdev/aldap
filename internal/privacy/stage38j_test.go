@@ -120,6 +120,7 @@ const (
 	noTerm   = "the password has to be replaced: the person does it on the user page"
 	noServer = "the state of the server, the same for everyone"
 	noID     = "the directory does not tell who the person is: its entry has no identifier of its own"
+	noEntry  = "the directory has no entry of the person any more, or not where Insigno looks for people"
 	noPace   = "too many requests at once: the next one passes"
 )
 
@@ -145,7 +146,7 @@ var refusals = map[string]string{
 
 	"upstream_error": noServer, "service_refused": noServer, "store_locked": noServer, "store_error": noServer, "unavailable": noServer,
 
-	"no_id": noID,
+	"no_id": noID, "entry_gone": noEntry,
 
 	"rate_limited": noPace, "busy": noPace, "approve_busy": noPace,
 }

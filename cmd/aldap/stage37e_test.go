@@ -23,9 +23,9 @@ import (
 
 	"aldap/internal/api"
 	"aldap/internal/approve"
-	"aldap/internal/dirstate"
 	"aldap/internal/events"
 	"aldap/internal/events/schematest"
+	"aldap/internal/identity"
 	"aldap/internal/privacy"
 	"aldap/internal/upstream"
 	"aldap/internal/webapi"
@@ -177,7 +177,7 @@ func (s *systemsRun) guidText(t *testing.T, name string) string {
 	if err != nil || ca.acct.GUID == "" {
 		t.Fatalf("%s: no objectGUID: %v", name, err)
 	}
-	return dirstate.GUIDString([]byte(ca.acct.GUID))
+	return identity.GUIDString(ca.acct.GUID)
 }
 
 // TestStage37e_Answer is TESTING.md 313, 314, 321 and 364 in both modes: a
