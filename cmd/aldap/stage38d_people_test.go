@@ -176,7 +176,7 @@ func TestStage38d_FormerLoginOfDirectory(t *testing.T) {
 	if err := v.pruneNames(left.AddDate(0, 0, v.graceDays()+1)); err != nil || len(v.logins.Of(bob)) != 0 {
 		t.Errorf("the names past the term: %q, %v", v.logins.Of(bob), err)
 	}
-	if err := v.forgetLost(key); err != nil || len(v.logins.Of(key)) != 0 {
+	if err := v.forgetLost(key, false); err != nil || len(v.logins.Of(key)) != 0 {
 		t.Errorf("the names of an anonymised account: %q, %v", v.logins.Of(key), err)
 	}
 	check("anonymised", "")

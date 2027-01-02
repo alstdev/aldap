@@ -254,7 +254,7 @@ func (c *controller) passwordOf(ctx context.Context, sp *servedProfile, u *porta
 	case errors.As(err, &be) && be.Reason != upstream.ReasonUpstreamError:
 		try.Failed(true)
 		return webapi.ErrPassword
-	case errors.Is(err, upstream.ErrNotThere), errors.Is(err, errEntryBlocked):
+	case unboundReason(err) != "":
 		try.Failed(false) // the directory checked no password
 		return webapi.ErrPassword
 	case errors.Is(err, upstream.ErrNoAnswer):

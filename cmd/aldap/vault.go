@@ -905,6 +905,7 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 		o.Elsewhere = func(key string) []string { return v.places.elsewhere(name, up, key) }
 		o.Repeated = func(a *dirstate.Account) bool { return v.places.repeated(up, a) }
 		o.Names, o.LinkOnly = v.names.guard(up), v.names.links.Has
+		o.EntryBases = func() []string { return d.entryBases(up) }
 		v.inactiveOptions(p, &o)
 		switch {
 		case v.own != nil:

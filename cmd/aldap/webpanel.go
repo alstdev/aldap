@@ -615,7 +615,7 @@ func (c *controller) UserBlock(ctx context.Context, account string, req webapi.B
 	if _, ok := v.blocks.Of(&ca.acct); ok {
 		return api.Block{}, blockError(dirstate.ErrBlocked)
 	}
-	b := dirstate.Block{Key: ca.acct.Key(), Account: ca.acct.Name(), DN: ca.acct.DN, Upstream: ca.upstream, Reason: req.Reason, By: by, Source: dirstate.SourcePanel, Role: role}
+	b := dirstate.Block{Key: ca.acct.Key(), Account: ca.acct.Name(), DN: ca.acct.DN, Upstream: ca.upstream, ID: ca.acct.ID, Reason: req.Reason, By: by, Source: dirstate.SourcePanel, Role: role}
 	if req.Until != nil {
 		b.Until = *req.Until
 	}

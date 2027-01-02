@@ -28,6 +28,7 @@ func TestStore_LockedRefusesEveryCall(t *testing.T) {
 		"DeleteMany":    func() error { return s.DeleteMany(BucketSettings, []string{"k"}) },
 		"DeleteBefore":  func() error { _, err := s.DeleteBefore(BucketSettings, "z", 10); return err },
 		"ForEach":       func() error { return s.ForEach(BucketSettings, walk) },
+		"ReadEach":      func() error { _, err := s.ReadEach(BucketSettings, walk); return err },
 		"ForEachPrefix": func() error { return s.ForEachPrefix(BucketSettings, "k", walk) },
 		"ForEachRange":  func() error { return s.ForEachRange(BucketSettings, "", "", false, walk) },
 		"HasPrefix":     func() error { _, err := s.HasPrefix(BucketSettings, "k"); return err },
@@ -63,6 +64,7 @@ func TestStore_LockedRefusesEveryCall(t *testing.T) {
 	// A walk of a bucket that is not there finds nothing.
 	for name, call := range map[string]func() error{
 		"ForEach":       func() error { return s.ForEach("none", walk) },
+		"ReadEach":      func() error { _, err := s.ReadEach("none", walk); return err },
 		"ForEachPrefix": func() error { return s.ForEachPrefix("none", "k", walk) },
 	} {
 		if err := call(); err != nil {

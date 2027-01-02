@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -148,8 +149,8 @@ func NewHolds(st Store, now func() time.Time) *Holds {
 	return &Holds{st: st, now: now, byKey: map[string]Hold{}}
 }
 
-// Load reads the records, the keys alone while the store is locked. When the
-// records cannot be read, the keys still wait and the error is returned.
+// Load reads the records, the keys alone while the store is locked. An account
+// whose record cannot be read still waits, and the error names it.
 func (h *Holds) Load() error {
 	h.writing.Lock()
 	defer h.writing.Unlock()
@@ -162,15 +163,19 @@ func (h *Holds) Load() error {
 		byKey[k] = Hold{Key: k, Pending: true}
 	}
 	if !h.st.Locked() {
-		err = h.st.ForEach(store.BucketNameHeld, func(k string, raw []byte) error {
+		var unread []string
+		unread, err = h.st.ReadEach(store.BucketNameHeld, func(k string, raw []byte) error {
 			var r Hold
-			if err := json.Unmarshal(raw, &r); err != nil {
-				return fmt.Errorf("record %s: %w", k, store.ErrCorrupted)
+			if json.Unmarshal(raw, &r) != nil {
+				return store.ErrCorrupted
 			}
 			r.Key = k
 			byKey[k] = r
 			return nil
 		})
+		if err == nil && len(unread) > 0 {
+			err = fmt.Errorf("%d records, the first of the key %s: %w", len(unread), unread[0], store.ErrCorrupted)
+		}
 	}
 	h.mu.Lock()
 	h.byKey = byKey
@@ -221,40 +226,63 @@ func (h *Holds) List() []Hold {
 	return out
 }
 
-// Add makes the account of a directory wait because of the entries of; fresh
-// reports whether it did not wait before. It waits from this moment even when
-// the record cannot be written: the error tells that a restart would forget it.
-func (h *Holds) Add(a *Account, upstream string, of []Former) (fresh bool, err error) {
-	h.writing.Lock()
-	defer h.writing.Unlock()
-	key := a.Key()
-	r, known := h.Find(key)
-	if r.Pending {
-		return false, nil // it waits, and its record is read with the others
-	}
-	if !known {
-		r = Hold{Key: key, Since: h.now().UTC().Truncate(time.Second)}
-	}
-	r.Account, r.Upstream, r.Of = *a, upstream, slices.Clone(r.Of)
-	for _, f := range of {
-		if i := slices.IndexFunc(r.Of, func(x Former) bool { return x.Key == f.Key }); i >= 0 {
-			r.Of[i].Unasked = r.Of[i].Unasked && f.Unasked
-		} else {
-			r.Of = append(r.Of, f)
-		}
-	}
-	h.mu.Lock()
-	h.byKey[key] = r
-	h.mu.Unlock()
-	return !known, h.put(r)
+// Waiting is an account with the entries it waits because of.
+type Waiting struct {
+	Account *Account
+	Of      []Former
 }
 
-func (h *Holds) put(r Hold) error {
-	raw, err := json.Marshal(r)
-	if err == nil {
-		err = h.st.Put(store.BucketNameHeld, r.Key, raw)
+// Add makes accounts of a directory wait, all written at once; fresh are those
+// that did not wait before. They wait from this moment even when the records
+// cannot be written: the error tells that a restart would forget it.
+func (h *Holds) Add(upstream string, who ...Waiting) (fresh []*Account, err error) {
+	h.writing.Lock()
+	defer h.writing.Unlock()
+	next := make(map[string]Hold, len(who))
+	for _, w := range who {
+		key := w.Account.Key()
+		r, known := next[key]
+		if !known {
+			r, known = h.Find(key)
+		}
+		if r.Pending {
+			continue // it waits, and its record is read with the others
+		}
+		if !known {
+			r = Hold{Key: key, Since: h.now().UTC().Truncate(time.Second)}
+			fresh = append(fresh, w.Account)
+		}
+		r.Account, r.Upstream, r.Of = *w.Account, upstream, slices.Clone(r.Of)
+		for _, f := range w.Of {
+			if i := slices.IndexFunc(r.Of, func(x Former) bool { return x.Key == f.Key }); i >= 0 {
+				r.Of[i].Unasked = r.Of[i].Unasked && f.Unasked
+			} else {
+				r.Of = append(r.Of, f)
+			}
+		}
+		next[key] = r
 	}
-	if err != nil {
+	if len(next) == 0 {
+		return nil, nil
+	}
+	h.mu.Lock()
+	maps.Copy(h.byKey, next)
+	h.mu.Unlock()
+	return fresh, h.update(next, nil)
+}
+
+// update writes the records puts and deletes those of the keys gone; the caller
+// holds writing.
+func (h *Holds) update(puts map[string]Hold, gone []string) error {
+	raws := make(map[string][]byte, len(puts))
+	for key := range puts {
+		raw, err := json.Marshal(puts[key])
+		if err != nil {
+			return fmt.Errorf("accounts that wait for a decision: %w", err)
+		}
+		raws[key] = raw
+	}
+	if err := h.st.Update(store.BucketNameHeld, raws, gone); err != nil {
 		return fmt.Errorf("accounts that wait for a decision: %w", err)
 	}
 	return nil
@@ -263,25 +291,45 @@ func (h *Holds) put(r Hold) error {
 // Settle ends the wait of the account key because of the entries formers: it
 // signs in once no other one is left.
 func (h *Holds) Settle(key string, formers ...string) error {
-	h.writing.Lock()
-	defer h.writing.Unlock()
-	r, ok := h.Find(key)
-	switch {
+	switch r, ok := h.Find(key); {
 	case !ok:
 		return ErrNotHeld
 	case r.Pending:
 		return store.ErrLocked
 	}
-	r.Of = slices.DeleteFunc(slices.Clone(r.Of), func(f Former) bool { return slices.Contains(formers, f.Key) })
-	if len(r.Of) == 0 {
-		return h.forget(key)
+	return h.SettleAll(map[string][]string{key: formers})
+}
+
+// SettleAll is Settle for many accounts, by key, all written at once; those
+// that do not wait or cannot be read yet stay as they are.
+func (h *Holds) SettleAll(formers map[string][]string) error {
+	h.writing.Lock()
+	defer h.writing.Unlock()
+	left, gone := map[string]Hold{}, []string{}
+	for key, of := range formers {
+		r, ok := h.Find(key)
+		if !ok || r.Pending {
+			continue
+		}
+		r.Of = slices.DeleteFunc(slices.Clone(r.Of), func(f Former) bool { return slices.Contains(of, f.Key) })
+		if len(r.Of) == 0 {
+			gone = append(gone, key)
+		} else {
+			left[key] = r
+		}
 	}
-	if err := h.put(r); err != nil {
+	if len(left)+len(gone) == 0 {
+		return nil
+	}
+	if err := h.update(left, gone); err != nil {
 		return err
 	}
 	h.mu.Lock()
-	h.byKey[key] = r
-	h.mu.Unlock()
+	defer h.mu.Unlock()
+	maps.Copy(h.byKey, left)
+	for _, key := range gone {
+		delete(h.byKey, key)
+	}
 	return nil
 }
 

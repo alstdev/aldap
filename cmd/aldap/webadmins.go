@@ -338,7 +338,7 @@ func (c *controller) adminPassword(ctx context.Context, d *daemon, v *vaultState
 	case errors.As(err, &be) && be.Reason != upstream.ReasonUpstreamError:
 		try.Failed(true)
 		return vault.Wrong, nil
-	case errors.Is(err, upstream.ErrNotThere), errors.Is(err, errEntryBlocked):
+	case unboundReason(err) != "":
 		try.Failed(false) // the directory checked no password
 		return vault.Wrong, err
 	case errors.Is(err, upstream.ErrNoAnswer):

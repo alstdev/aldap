@@ -653,8 +653,11 @@ var errEntryBlocked = errors.New("the entry of the account has a block")
 func (d *Directory) bindPerson(ctx context.Context, b *bindCtx, password []byte) error {
 	p := d.person(b)
 	p.Refuse = d.refuseEntry
-	if d.o.Names == nil || d.o.Names.Known(&b.acct) {
+	switch {
+	case d.o.Names == nil || d.o.Names.Known(&b.acct):
 		p.Server = b.read // what was read says it all
+	case d.o.EntryBases != nil:
+		p.Others = d.o.EntryBases()
 	}
 	e, err := d.up.BindPerson(ctx, p, string(password))
 	b.directory = directoryChecked(err)

@@ -658,8 +658,11 @@ func (v *vaultState) graceDays() int {
 }
 
 // forgetLost deletes the record of lost access, the mark of activity and
-// the former logins of an anonymised account.
-func (v *vaultState) forgetLost(key string) error {
+// the former logins of an anonymised account. With refused, its block or its
+// wait for a decision stays until the entry is gone, and so does what the
+// directory is asked about it by. What an administrator decided about it stays
+// as long as the account it was compared with has records.
+func (v *vaultState) forgetLost(key string, refused bool) error {
 	v.lostMu.Lock()
 	err := dirstate.DeleteLost(v.st, key)
 	v.lostMu.Unlock()
@@ -676,7 +679,7 @@ func (v *vaultState) forgetLost(key string) error {
 			return err
 		}
 	}
-	if err := v.logins.Forget(key); err != nil {
+	if err := v.logins.Strip(key, refused, nameMemory{v}.Recorded); err != nil {
 		return err
 	}
 	v.rebuildLost()

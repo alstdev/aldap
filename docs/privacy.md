@@ -387,8 +387,16 @@ In `vault` and `proxy` the directory decides who is gone:
   term starts, and the steps already planned wait. The tab says so, and the overview names the
   directory. Everybody else's data go on time.
 - A block of Insigno does not end with the term: before the block goes, the core asks every directory
-  for the entry with the key of the person, and the block stays as long as one has it. A directory
+  for the entry with the key of the person, and the block stays as long as one has it. With it stay the
+  name and the DN the block shows and the identifier of the entry. The term then starts again, and at its
+  end the directories are asked once more: when the entry is gone, all of this is deleted. A directory
   that does not answer leaves the whole step for the next pass.
+- An account that waits for a decision about its name ([vault.md](vault.md) «A name of another account»)
+  is asked about in the same way: as long as its entry is in the directory, the wait stays, with the login,
+  the `userPrincipalName`, the DN and the identifier. In `proxy` so does the mark that the account starts
+  with a link; it holds the record key alone.
+- What an administrator decided about a name stays as long as anything is kept of the earlier account: two
+  record keys, without a name.
 
 The events in the store, the sign-in history among them, are kept for `signin_history_days` (default
 `365`; `0`: none); the same pass deletes the records past the term, and anonymisation removes the names

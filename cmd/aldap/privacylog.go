@@ -123,15 +123,6 @@ func (d *daemon) copyOfKey(key string) (copyAccount, bool) {
 	return copyAccount{}, false
 }
 
-// accountOfKey is copyOfKey as a block names its account.
-func (d *daemon) accountOfKey(key string) resolvedAccount {
-	ca, ok := d.copyOfKey(key)
-	if !ok {
-		return resolvedAccount{}
-	}
-	return resolvedAccount{key: key, account: ca.acct.Name(), dn: ca.acct.DN, upstream: ca.upstream}
-}
-
 // What of the entries made from the history of the own directory and of
 // the vault records.
 const (

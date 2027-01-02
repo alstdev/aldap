@@ -203,6 +203,25 @@ func TestEndList_Missing(t *testing.T) {
 	}
 }
 
+// TestBlocks_LoadWithLonger: a block of the list that ends after the one of
+// the store takes its place and is about the same account.
+func TestBlocks_LoadWithLonger(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	b := New(f.st, Options{Now: func() time.Time { return endNow }})
+	old := Block{Key: endKey("ann"), Account: "ann", DN: "uid=ann,dc=example,dc=org", Upstream: "corp", ID: testdir.UUID("ann"), Reason: "on leave", Until: endNow.Add(time.Hour)}
+	if err := b.Set(old); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := b.LoadWith([]Block{{Key: old.Key, Source: SourceRestore, Created: endNow}}); err != nil || len(added) != 1 {
+		t.Fatalf("added: %+v %v", added, err)
+	}
+	got, _ := b.Find(old.Key)
+	if !got.Until.IsZero() || got.Source != SourceRestore || got.Account != old.Account || got.DN != old.DN || got.Upstream != old.Upstream || got.ID != old.ID {
+		t.Errorf("the block: %+v", got)
+	}
+}
+
 // TestBlocks_LoadWith: the blocks of the list hold from the load: by the
 // key while the store is locked, as records once it is open. A block the
 // store holds stays as it is, and one whose end passed is not written.
@@ -253,19 +272,19 @@ func TestBlocks_LoadWith(t *testing.T) {
 	if got := locked.Nameless(); !slices.Equal(got, []string{bob}) {
 		t.Fatalf("nameless: %q", got)
 	}
-	for _, name := range []string{"", "bob"} {
-		if err := locked.Describe(bob, name, "uid=bob,dc=example,dc=org", "corp"); err != nil {
+	for _, a := range []Account{{}, {SAM: "bob", DN: "uid=bob,dc=example,dc=org", ID: testdir.UUID("bob")}} {
+		if err := locked.Describe(bob, "corp", &a); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := locked.Describe(cid, "cid", "", ""); err != nil {
+	if err := locked.Describe(cid, "", &Account{SAM: "cid"}); err != nil {
 		t.Errorf("no block: %v", err)
 	}
 	again := New(f.st, Options{})
 	if err := again.Load(); err != nil {
 		t.Fatal(err)
 	}
-	if blk, ok := again.Find(bob); !ok || blk.Source != SourceRestore || blk.Upstream != "corp" || !blk.Created.Equal(endNow) {
+	if blk, ok := again.Find(bob); !ok || blk.Source != SourceRestore || blk.Upstream != "corp" || blk.ID != testdir.UUID("bob") || !blk.Created.Equal(endNow) {
 		t.Errorf("the record: %+v %v", blk, ok)
 	}
 	if got := again.Having("uid=bob,dc=example,dc=org"); !slices.Equal(got, []string{bob}) {

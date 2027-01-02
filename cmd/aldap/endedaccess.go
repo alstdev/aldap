@@ -441,7 +441,7 @@ func (e *endedAccess) describe() {
 	}
 	for _, key := range v.blocks.Nameless() {
 		a := h.account(key)
-		if err := v.blocks.Describe(key, a.account, a.dn, a.upstream); err != nil {
+		if err := v.blocks.Describe(key, a.upstream, &a.acct); err != nil {
 			v.logger().Warn("the account of a block not noted", "err", err)
 			return
 		}

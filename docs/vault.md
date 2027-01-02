@@ -747,8 +747,10 @@ or 2FA would be gone by deleting and creating an entry. So the account **waits f
 - under that key there is, or was until its term ended, an Insigno password, 2FA, an Insigno block or a
   lock for inactivity;
 - the directory of the account, asked for the entry with that other key, answers that there is none. A
-  disabled entry is one. When the directory does not answer, a new copy makes the account wait until the
-  next one, which asks again; a bind is answered `unavailable`.
+  disabled entry is one, and so is an entry only another application reads. When the directory does not
+  answer, a new copy makes the account wait until the next one, which asks again; a bind is answered
+  `unavailable`. An earlier entry whose identifier is not kept (`kind = "generic"` and a block older than
+  0.124.0) cannot be asked about: the account waits.
 
 Nobody waits whose namesake is in the same directory: they are two people. Nobody waits whom Insigno
 knows by this name already: a directory that is taken out, added or given another name stops nobody it had
@@ -760,7 +762,8 @@ While an account waits, every sign-in to an application, to the user page and to
 like one with an unknown name (`name_held`), its password is not sent to the directory, and the searches do
 not show it. The state is kept in the store under the new key. It does not end by itself: not with the
 term of the former records, not when they are deleted, not with a restart. It is in force while the store is
-locked too; new names are not looked at then.
+locked too; new names are not looked at then. Once the waiting account itself is gone from the directory, the
+state is deleted with its other data, when their term ends.
 
 An administrator with the role `admin` decides in the admin panel («Waiting for a decision», from the alert
 or from the list of users) or with the CLI; a fresh 2FA code is needed in the admin panel. Both show what is
@@ -770,7 +773,7 @@ entry in the directory.
 
 | Decision | What happens |
 |---|---|
-| `same`: the same person | the block and the locks for inactivity apply to the new account too, with the same reason and end, and come back after the restore of an older copy of the store ([privacy.md](privacy.md) «Deleted and blocked people after a restore»). An Insigno password and 2FA do not pass: create a link on the card of the account. Until the person uses it, the password of the directory opens no application with `auth = "local"` in a transition period, sets no Insigno password and connects no 2FA |
+| `same`: the same person | the block and the locks for inactivity apply to the new account too, with the same reason and end; when it has a block already, the one that ends later applies, and only the role `admin` lifts it when that role set either of the two. They come back after the restore of an older copy of the store ([privacy.md](privacy.md) «Deleted and blocked people after a restore»). An Insigno password and 2FA do not pass: create a link on the card of the account. Until the person uses it, the password of the directory opens no application with `auth = "local"` in a transition period, sets no Insigno password and connects no 2FA. In `proxy` this ends with the term of planned deletion only when the directory does not have the account any more |
 | `other`: another person | the account signs in as a new one. What is kept of the earlier account stays under its own key and is deleted when its term ends |
 
 🟢
@@ -785,12 +788,13 @@ aldapctl user held
 aldapctl user admit ACCOUNT --as same
 ```
 
-The decision holds for this pair of record keys. Events: `account_held`, `account_admitted`
+The decision holds for this pair of record keys as long as anything is kept of the earlier account, also when
+the other data of the new one are deleted by their term meanwhile. Events: `account_held`, `account_admitted`
 ([events.md](events.md)).
 
 - **A rebuilt directory gives everybody a new identifier.** After a change of the settings its copy is
   applied, and everybody with records waits. Decide about many accounts at once: 200 rows at a time on the
-  page, any number of names in one command.
+  page, any number of accounts in one command.
 - **Whoever lost 2FA or an Insigno password with the term of planned deletion** starts with a link too when
   the access comes back: the password of the directory alone does not replace what was there.
 - **At the first start of a version with this rule** the people of the kept copies are known and do not

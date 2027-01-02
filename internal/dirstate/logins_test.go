@@ -146,7 +146,7 @@ func TestLogins_Writes(t *testing.T) {
 }
 
 // TestLogins_Locked: a locked store knows nobody and keeps no name; a
-// damaged record is an error.
+// damaged record is an error and does not stop the names of the others.
 func TestLogins_Locked(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -159,12 +159,12 @@ func TestLogins_Locked(t *testing.T) {
 	if err := l.Load(); !errors.Is(err, store.ErrCorrupted) {
 		t.Errorf("a damaged record: %v", err)
 	}
-	if err := l.Note([]Account{{GUID: strings.Repeat("a", 16), SAM: "ann"}}); !errors.Is(err, store.ErrCorrupted) || l.Owner("ann") != "" {
-		t.Errorf("a name noted over a damaged record: %v", err)
+	if err := l.Note([]Account{{GUID: strings.Repeat("a", 16), SAM: "ann"}}); err != nil || l.Owner("ann") == "" {
+		t.Errorf("a name noted next to a damaged record: %v", err)
 	}
 	f.open(t, false)
 	l = NewLogins(f.st, nil)
-	if err := l.Note([]Account{{GUID: strings.Repeat("a", 16), SAM: "ann"}}); !errors.Is(err, store.ErrLocked) {
+	if err := l.Note([]Account{{GUID: strings.Repeat("a", 16), SAM: "ann"}}); !errors.Is(err, store.ErrLocked) || l.Owner("ann") != "" {
 		t.Errorf("a locked store: %v", err)
 	}
 }

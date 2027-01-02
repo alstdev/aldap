@@ -144,6 +144,32 @@ func TestUserHeld_RealAPI(t *testing.T) {
 	}
 }
 
+// TestUserAdmit_Many: two hundred accounts that wait because of two entries
+// each are decided about with one command, and nobody is left out or split.
+func TestUserAdmit_Many(t *testing.T) {
+	const n = 200
+	names := &realNames{}
+	args := append(make([]string, 0, n+5), "user", "admit", "--as", "other", "--yes")
+	for i := range n {
+		key := fmt.Sprintf("key-%03d", i)
+		names.names = append(names.names, api.HeldName{Account: fmt.Sprintf("user%03d", i), Key: key, Former: []api.FormerEntry{{Key: "a"}, {Key: "b"}}})
+		args = append(args, key)
+	}
+	r := newRealAPIWith(t, func(o *api.Options) { o.Names = names })
+	for name, conn := range r.conns(t) {
+		t.Run(name, func(t *testing.T) {
+			names.calls = nil
+			res := runApp(t, "", false, append(append([]string{}, conn...), args...)...)
+			if res.code != 0 || strings.Count(res.stdout, "may sign in") != n {
+				t.Errorf("exit %d, %d decided\n%s", res.code, strings.Count(res.stdout, "may sign in"), res.stderr)
+			}
+			if len(names.calls) != 2 || strings.Count(strings.Join(names.calls, ""), "key-") != 2*n {
+				t.Errorf("%d requests", len(names.calls))
+			}
+		})
+	}
+}
+
 // TestHeldNames_Mirror: the types of aldapctl have every field the API sends.
 func TestHeldNames_Mirror(t *testing.T) {
 	for _, p := range [][2]any{{heldName{}, api.HeldName{}}, {formerEntry{}, api.FormerEntry{}}, {namePair{}, api.NamePair{}}, {namesDecided{}, api.NamesDecided{}}, {nameDecided{}, api.NameDecided{}}} {

@@ -29,6 +29,9 @@ type Person struct {
 	DN, Server string
 	// Bases are the subtrees the entry may lie in, when it is not at DN.
 	Bases []string
+	// Others are the subtrees another entry is looked for in (Has), of every
+	// application of the directory; nil: Bases.
+	Others []string
 	// Attrs are the attributes Refuse looks at.
 	Attrs []string
 	// Refuse looks at the entry as it is now, before the password is sent;
@@ -127,6 +130,9 @@ func (u *Upstream) Has(ctx context.Context, p Person, id string) (bool, error) {
 // hasOn is Has on a server that has the entry of p.
 func (u *Upstream) hasOn(ctx context.Context, s *server, p *Person, id string) (bool, error) {
 	o := Person{Scheme: p.Scheme, ID: id, Bases: p.Bases}
+	if p.Others != nil {
+		o.Bases = p.Others
+	}
 	for _, req := range o.lookups() {
 		es, err := u.entriesOn(ctx, s, &o, req)
 		if err != nil {

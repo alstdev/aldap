@@ -13,7 +13,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -24,6 +23,7 @@ import (
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/events"
+	"aldap/internal/identity"
 	"aldap/internal/store"
 	"aldap/internal/upstream"
 	"aldap/internal/vdir"
@@ -117,6 +117,7 @@ func (w *nameWatch) start() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	all := make([]dirstate.Account, 0, len(accts))
+	wait := map[string][]dirstate.Waiting{}
 	for _, key := range sortedKeys(accts) {
 		p := accts[key]
 		var of []dirstate.Former
@@ -124,9 +125,12 @@ func (w *nameWatch) start() {
 			of = append(of, dirstate.Former{Key: k, Unasked: true})
 		}
 		if len(of) > 0 {
-			w.hold(p.upstream, &p.acct, of)
+			wait[p.upstream] = append(wait[p.upstream], dirstate.Waiting{Account: &p.acct, Of: of})
 		}
 		all = append(all, p.acct)
+	}
+	for _, up := range sortedKeys(wait) {
+		w.hold(up, wait[up]...)
 	}
 	err = v.logins.Note(all)
 	if err == nil {
@@ -214,10 +218,23 @@ func (m nameMemory) Recorded(key string) bool {
 
 func (m nameMemory) Decided(key, former string) bool { return m.v.logins.Decided(key, former) }
 
+// toldApart reports whether what is kept of the account key tells it from
+// another one that has records: it was compared with that one, or had the name
+// before.
+func (m nameMemory) toldApart(key string) bool {
+	if slices.ContainsFunc(m.v.logins.Compared(key), m.Recorded) {
+		return true
+	}
+	names, _ := m.Names(key)
+	return slices.ContainsFunc(names, func(n string) bool {
+		return slices.ContainsFunc(m.Having(n), func(k string) bool { return k != key && m.Recorded(k) })
+	})
+}
+
 // there asks the directory of a about the entry with the key former.
 func (w *nameWatch) there(a *dirstate.Account, former string, has upstream.Has) (bool, error) {
 	scheme, _ := a.Identifier()
-	id, ok, known := w.v.logins.Identifier(scheme, former)
+	id, ok, known := w.v.identifier(scheme, former)
 	switch {
 	case !ok:
 		return false, nil // no entry of this directory has such a key
@@ -225,6 +242,18 @@ func (w *nameWatch) there(a *dirstate.Account, former string, has upstream.Has) 
 		return false, errNoIdentifier
 	}
 	return has(id)
+}
+
+// identifier is Logins.Identifier with what a block keeps: it names an account
+// that was in no copy.
+func (v *vaultState) identifier(s identity.Scheme, key string) (id string, ok, known bool) {
+	id, ok, known = v.logins.Identifier(s, key)
+	if !known {
+		if b, blocked := v.blocks.Find(key); blocked && b.ID != "" {
+			return b.ID, true, true
+		}
+	}
+	return id, ok, known
 }
 
 // guard is vdir.Options.Names of an application of the directory up.
@@ -272,29 +301,36 @@ func (w *nameWatch) look(up string, a *dirstate.Account, has upstream.Has) (bool
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.hold(up, a, missing)
+	w.hold(up, dirstate.Waiting{Account: a, Of: missing})
 	w.note([]dirstate.Account{*a})
 	return w.holds.Held(key), nil
 }
 
-// hold makes an account of the directory up wait because of the entries of,
-// but for those it was compared with already; the caller holds mu.
-func (w *nameWatch) hold(up string, a *dirstate.Account, of []dirstate.Former) {
-	key := a.Key()
-	of = slices.DeleteFunc(slices.Clone(of), func(f dirstate.Former) bool { return w.v.logins.Decided(key, f.Key) })
-	if len(of) == 0 {
+// hold makes accounts of the directory up wait, but for the entries they were
+// compared with already; the caller holds mu.
+func (w *nameWatch) hold(up string, who ...dirstate.Waiting) {
+	var wait []dirstate.Waiting
+	for _, x := range who {
+		key := x.Account.Key()
+		x.Of = slices.DeleteFunc(slices.Clone(x.Of), func(f dirstate.Former) bool { return w.v.logins.Decided(key, f.Key) })
+		if len(x.Of) > 0 {
+			wait = append(wait, x)
+		}
+	}
+	if len(wait) == 0 {
 		return
 	}
-	fresh, err := w.holds.Add(a, up, of)
+	fresh, err := w.holds.Add(up, wait...)
 	if err != nil {
-		w.v.logger().Error("an account that waits for a decision not written: a restart forgets that it waits", "upstream", up, "err", err)
+		w.v.logger().Error("accounts that wait for a decision not written: a restart forgets that they wait", "upstream", up, "err", err)
 	}
-	if !fresh {
-		return
+	for _, a := range fresh {
+		w.v.ev.Emit(events.Event{Event: events.AccountHeld, Level: events.LevelMedium, Upstream: up, Account: a.Name(),
+			Data: map[string]any{"upstream": up, "reason": events.HeldName}})
 	}
-	w.v.ev.Emit(events.Event{Event: events.AccountHeld, Level: events.LevelMedium, Upstream: up, Account: a.Name(),
-		Data: map[string]any{"upstream": up, "reason": events.HeldName}})
-	w.v.logger().Warn("an account has a name that belonged to another entry of the directory: it signs in once an administrator decided whether it is the same person", "upstream", up)
+	if len(fresh) > 0 {
+		w.v.logger().Warn("accounts have a name that belonged to another entry of the directory: each signs in once an administrator decided whether it is the same person", "upstream", up, "accounts", len(fresh))
+	}
 }
 
 // note remembers the names of accounts that were looked at; the caller holds
@@ -328,7 +364,7 @@ func (w *nameWatch) sweep(up string, accts []dirstate.Account) {
 			return w.there(a, former, func(id string) (bool, error) { return (*ask)(ctx, up, a, id) })
 		}
 	}
-	missing := map[int][]dirstate.Former{}
+	var wait []dirstate.Waiting
 	var failed error
 	for i := range accts {
 		formers := dirstate.Formers(&accts[i], nameMemory{w.v})
@@ -336,7 +372,7 @@ func (w *nameWatch) sweep(up string, accts []dirstate.Account) {
 			continue
 		}
 		of, err := dirstate.Missing(formers, there(&accts[i]))
-		missing[i], failed = of, cmp.Or(failed, err)
+		wait, failed = append(wait, dirstate.Waiting{Account: &accts[i], Of: of}), cmp.Or(failed, err)
 	}
 	w.askAgain(up, accts, there)
 	if failed != nil && !errors.Is(failed, errNoIdentifier) {
@@ -344,9 +380,7 @@ func (w *nameWatch) sweep(up string, accts []dirstate.Account) {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for _, i := range slices.Sorted(maps.Keys(missing)) {
-		w.hold(up, &accts[i], missing[i])
-	}
+	w.hold(up, wait...)
 	w.note(accts)
 }
 
@@ -356,13 +390,14 @@ func (w *nameWatch) askAgain(up string, accts []dirstate.Account, there func(*di
 	if !w.holds.Any() {
 		return
 	}
+	var gone []dirstate.Waiting
+	back := map[string][]string{}
 	for i := range accts {
 		h, ok := w.holds.Find(accts[i].Key())
 		if !ok || h.Pending {
 			continue
 		}
-		var back []string
-		var gone []dirstate.Former
+		var of []dirstate.Former
 		for _, f := range h.Of {
 			if !f.Unasked {
 				continue
@@ -370,29 +405,35 @@ func (w *nameWatch) askAgain(up string, accts []dirstate.Account, there func(*di
 			switch ok, err := there(&accts[i])(f.Key); {
 			case err != nil:
 			case ok:
-				back = append(back, f.Key)
+				back[h.Key] = append(back[h.Key], f.Key)
 			default:
-				gone = append(gone, dirstate.Former{Key: f.Key})
+				of = append(of, dirstate.Former{Key: f.Key})
 			}
 		}
-		w.mu.Lock()
-		w.hold(up, &accts[i], gone)
-		if len(back) > 0 {
-			if err := w.holds.Settle(h.Key, back...); err != nil && !errors.Is(err, dirstate.ErrNotHeld) {
-				w.v.logger().Warn("an account that need not wait any more still waits", "err", err)
-			}
-		}
-		w.mu.Unlock()
+		gone = append(gone, dirstate.Waiting{Account: &accts[i], Of: of})
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.hold(up, gone...)
+	if err := w.holds.SettleAll(back); err != nil {
+		w.v.logger().Warn("accounts that need not wait any more still wait", "err", err)
 	}
 }
 
 // forget deletes what is kept of an anonymised account: nobody waits because
-// its own name passed to somebody else any less for it.
-func (w *nameWatch) forget(key string) error {
+// its own name passed to somebody else any less for it. With there, a directory
+// still has the entry, and its own wait goes on; in proxy so does the mark of an
+// account that starts with a link alone.
+func (w *nameWatch) forget(key string, there bool) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if err := w.links.Remove(key); err != nil {
-		return err
+	if !there || w.v.pw != nil {
+		if err := w.links.Remove(key); err != nil {
+			return err
+		}
+	}
+	if there {
+		return nil
 	}
 	return w.holds.Forget(key)
 }
@@ -424,7 +465,8 @@ func (d *daemon) askDirectory(ctx context.Context, uname string, a *dirstate.Acc
 
 // pruneNames forgets the names of the accounts without records that no
 // directory had for the term of a lost account (a task of the pass of
-// deletion).
+// deletion). Those of an account that shares a name with one that has records
+// stay as long: without them it would wait for a decision once more.
 func (v *vaultState) pruneNames(now time.Time) error {
 	if v.own != nil || !v.names.watching() {
 		return nil
@@ -432,24 +474,28 @@ func (v *vaultState) pruneNames(now time.Time) error {
 	m := nameMemory{v}
 	var gone []string
 	for _, key := range v.logins.Unseen(now.AddDate(0, 0, -max(v.graceDays(), 1))) {
-		if !m.Recorded(key) && !v.names.held(key) {
+		if !m.Recorded(key) && !v.names.held(key) && !m.toldApart(key) {
 			gone = append(gone, key)
 		}
 	}
 	return v.logins.Forget(gone...)
 }
 
-// alerts name the accounts that wait for a decision about their name.
+// alerts name the accounts that wait for a decision about their name: those the
+// list of decisions shows.
 func (w *nameWatch) alerts() []api.Alert {
 	byUp := map[string]*api.Alert{}
 	for _, h := range w.holds.List() {
+		if h.Pending {
+			continue // its directory is not known while its record cannot be read
+		}
 		a := byUp[h.Upstream]
 		if a == nil {
 			a = &api.Alert{Reason: api.RecordsNameHeld, Object: h.Upstream, Since: h.Since}
 			byUp[h.Upstream] = a
 		}
 		a.Accounts++
-		if len(a.Names) < sharedNames && !h.Pending {
+		if len(a.Names) < sharedNames {
 			a.Names = append(a.Names, h.Account.Name())
 		}
 		if h.Since.Before(a.Since) {

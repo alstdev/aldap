@@ -136,6 +136,10 @@ type Options struct {
 	// (SPEC §50.3); nil for the own directory and where nothing is kept about
 	// people.
 	Names NameGuard
+	// EntryBases are the subtrees of every application of the directory: what
+	// Names asks it about may lie in one this application does not read; nil:
+	// those of this application.
+	EntryBases func() []string
 	// LinkOnly reports an account key that gets a password and 2FA with a link
 	// of an administrator alone (SPEC §50.3); nil: nobody.
 	LinkOnly func(key string) bool

@@ -859,6 +859,38 @@ func (s *Store) ForEach(bucket string, fn func(key string, value []byte) error) 
 	})
 }
 
+// ReadEach calls fn with every record of bucket that can be read and returns
+// the keys of the others: those that do not open and those fn answers
+// ErrCorrupted for. Any other error of fn ends the walk.
+func (s *Store) ReadEach(bucket string, fn func(key string, value []byte) error) (unread []string, err error) {
+	aead, err := s.key()
+	if err != nil {
+		return nil, err
+	}
+	err = s.viewIn(bucket, func(tx *bolt.Tx) error {
+		unread = nil
+		b := tx.Bucket([]byte(bucket))
+		if b == nil {
+			return nil
+		}
+		return b.ForEach(func(k, v []byte) error {
+			if v == nil {
+				return nil // nested bucket
+			}
+			pt, err := unseal(aead, bucket, string(k), v)
+			if err == nil {
+				err = fn(string(k), pt)
+			}
+			if errors.Is(err, ErrCorrupted) {
+				unread = append(unread, string(k))
+				return nil
+			}
+			return err
+		})
+	})
+	return unread, err
+}
+
 // ForEachPrefix calls fn with every record of bucket whose key starts with
 // prefix, in key order. A record that does not open stops the walk with
 // ErrCorrupted.

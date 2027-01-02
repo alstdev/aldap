@@ -123,7 +123,7 @@ func (c *controller) BlockSet(ctx context.Context, req api.BlockRequest, by, sou
 	if err := c.daemon().adminOnlyKey(acct.key, acct.account, role, "blocks it"); err != nil {
 		return api.Block{}, err
 	}
-	b := dirstate.Block{Key: acct.key, Account: acct.account, DN: acct.dn, Upstream: acct.upstream, Reason: req.Reason, By: by, Source: source, Role: role}
+	b := dirstate.Block{Key: acct.key, Account: acct.account, DN: acct.dn, Upstream: acct.upstream, ID: acct.id, Reason: req.Reason, By: by, Source: source, Role: role}
 	if req.Until != nil {
 		b.Until = *req.Until
 	}
@@ -220,6 +220,8 @@ func blockView(b dirstate.Block) api.Block {
 // resolvedAccount is a directory account found for a block.
 type resolvedAccount struct {
 	key, account, dn, upstream string
+	// id is Account.ID.
+	id string
 }
 
 // accountLookupTimeout bounds the directory lookups of one block request.
@@ -316,7 +318,7 @@ func (d *daemon) findAccount(ctx context.Context, uname, name string, dn *ldapfi
 				return fmt.Errorf("%w: account %q has no %s that the service account can read, so Insigno keeps no records for it; block it in the directory", api.ErrBadRequest, acct, keys.Attr())
 			}
 			key := a.Key()
-			found[key] = resolvedAccount{key: key, account: acct, dn: e.DN, upstream: uname}
+			found[key] = resolvedAccount{key: key, account: acct, dn: e.DN, upstream: uname, id: a.ID}
 		}
 		if dn != nil {
 			return nil

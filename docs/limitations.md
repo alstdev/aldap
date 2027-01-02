@@ -111,7 +111,8 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   down may not be in the list.
 - **An Insigno block outlives the terms in `proxy`:** a block of an account that lost its access is
   deleted with the rest only once the account is not in the directory: until then the person may use
-  a profile that checks no 2FA code.
+  a profile that checks no 2FA code. A block of an account that was in no copy of the directory starts no
+  term: it stays until it is lifted.
 - **A held snapshot is lost on restart:** the next sync is checked again.
 - **A profile named `review`, `approve` or `reject`** cannot use the short form `aldapctl sync
   <profile>`; use the API (`POST /v1/profiles/{name}/sync`) or the admin panel.
@@ -296,6 +297,10 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
 - **While the store is locked, a new account with a name of another one is not recognized.** Accounts that
   waited before still wait, and blocks and 2FA hold for their accounts. New names are looked at as soon as
   the store is open.
+- **A damaged record in the store stops the check for its own account:** when the names of an account cannot
+  be read, somebody who gets one of them does not wait; the names of all the others are in force. An account
+  whose wait cannot be read still waits and is not in the list of decisions. The log tells at the start that
+  there are such records; restore the store from a backup.
 - **The names of people who left before the update from 0.19.3 are not known,** except those an Insigno
   block holds: 0.19.3 kept no names. Somebody who gets the login of such a person does not wait. The records
   of the person who left go to nobody all the same.

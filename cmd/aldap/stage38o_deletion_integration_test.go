@@ -173,8 +173,16 @@ func TestStage38o_PlannedDeletion(t *testing.T) {
 				if rec, ok := v.blocks.Find(keys["bob.brown"]); !ok || rec.Reason != "left" {
 					t.Error("the block of an entry that is in the directory ended with the anonymisation")
 				}
-				if len(p.events(events.DataAnonymised, nil)) != 2 {
-					t.Error("not two events of an anonymisation")
+				erased := 0.0 // in proxy both wait for the answer and go with one pass
+				for _, e := range p.events(events.DataAnonymised, nil) {
+					n, _ := e.Data["count"].(float64)
+					erased += n
+				}
+				if erased != 2 {
+					t.Errorf("%v accounts anonymised", erased)
+				}
+				if v.names.linkOnly(keys["bob.brown"]) != (mode == "proxy") || v.names.linkOnly(keys["dan.davis"]) {
+					t.Error("only in proxy whoever is in the directory goes on with a link alone")
 				}
 				if !v.names.held(second) {
 					t.Error("nobody has to decide any more once the former account is anonymised")

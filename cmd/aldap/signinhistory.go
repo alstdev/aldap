@@ -140,7 +140,7 @@ func (v *vaultState) pruneSignins(now time.Time) (int, error) {
 // former one; with the store locked the unlock does it.
 func (v *vaultState) loadLogins() {
 	if err := v.logins.Load(); err != nil && !errors.Is(err, store.ErrLocked) {
-		v.logger().Error("former logins not read: a sign-in under one is of no account", "err", err)
+		v.logger().Error("former logins not read: a sign-in under one is of no account, and an entry that gets the name of a former one is not recognized by it", "err", err)
 	}
 }
 

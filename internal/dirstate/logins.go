@@ -20,8 +20,8 @@ const (
 	// maxLogins bounds the names kept of one account; the oldest go first.
 	maxLogins = 50
 	// seenStep is how old the time an account was last seen gets before it is
-	// written again: nobody needs it to the day.
-	seenStep = 7 * 24 * time.Hour
+	// written again: terms are counted in days.
+	seenStep = 24 * time.Hour
 )
 
 // login is a name an account signs in with and when the account got it.
@@ -113,7 +113,9 @@ func loginName(name string) string {
 	return strings.ToLower(name)
 }
 
-// Load reads the records once the store is unlocked.
+// Load reads the records once the store is unlocked. A record that cannot be
+// read stops nothing but itself: the names of the others are in force, and the
+// error tells how many were lost.
 func (l *Logins) Load() error {
 	l.writing.Lock()
 	defer l.writing.Unlock()
@@ -123,20 +125,34 @@ func (l *Logins) Load() error {
 // load is Load; the caller holds l.writing.
 func (l *Logins) load() error {
 	book := NewNameBook()
-	err := l.st.ForEach(store.BucketLogins, func(key string, value []byte) error {
+	unread, err := l.st.ReadEach(store.BucketLogins, func(key string, value []byte) error {
 		var r loginRecord
-		if err := json.Unmarshal(value, &r); err != nil {
-			return fmt.Errorf("former logins: %w", store.ErrCorrupted)
+		if json.Unmarshal(value, &r) != nil {
+			return store.ErrCorrupted
 		}
 		book.put(key, &accountLogins{loginRecord: r})
 		return nil
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("former logins: %w", err)
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	l.book, l.loaded = book, true
+	l.mu.Unlock()
+	if len(unread) > 0 {
+		return fmt.Errorf("former logins: %d records: %w", len(unread), store.ErrCorrupted)
+	}
+	return nil
+}
+
+// ready reads the records when nobody has; the caller holds l.writing.
+func (l *Logins) ready() error {
+	if l.loaded {
+		return nil
+	}
+	if err := l.load(); err != nil && !l.loaded {
+		return err
+	}
 	return nil
 }
 
@@ -334,10 +350,8 @@ func (a *accountLogins) trim() {
 func (l *Logins) Note(accts []Account) error {
 	l.writing.Lock()
 	defer l.writing.Unlock()
-	if !l.loaded {
-		if err := l.load(); err != nil {
-			return err
-		}
+	if err := l.ready(); err != nil {
+		return err
 	}
 	at := l.now().UTC().Truncate(time.Second)
 	next, write := map[string]*accountLogins{}, map[string]bool{}
@@ -354,10 +368,8 @@ func (l *Logins) Note(accts []Account) error {
 func (l *Logins) Decide(key string, former ...string) error {
 	l.writing.Lock()
 	defer l.writing.Unlock()
-	if !l.loaded {
-		if err := l.load(); err != nil {
-			return err
-		}
+	if err := l.ready(); err != nil {
+		return err
 	}
 	return l.write(map[string]*accountLogins{key: l.book.decided(key, former)}, map[string]bool{key: true})
 }
@@ -469,6 +481,17 @@ func (l *Logins) Decided(key, former string) bool {
 	return l.book.Decided(key, former)
 }
 
+// Compared are the entries an administrator compared the account key with.
+func (l *Logins) Compared(key string) []string {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	a := l.book.byKey[key]
+	if a == nil {
+		return nil
+	}
+	return slices.Clone(a.Decided)
+}
+
 // Identifier is the identifier of the account key in a directory of scheme s:
 // what its entry is looked for by there. ok is false when the key is not of
 // such a directory, which then has no such entry; known is false when nothing
@@ -513,23 +536,57 @@ func (l *Logins) Known(a *Account) bool {
 	return true
 }
 
-// Unseen lists the accounts no directory had since before.
+// Unseen lists the accounts no directory had since before: none that had been
+// seen since is among them, and one may come up to seenStep later.
 func (l *Logins) Unseen(before time.Time) []string {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	var out []string
 	for key, a := range l.book.byKey {
-		if a.Seen.Before(before) {
+		if a.Seen.Before(before.Add(-seenStep)) {
 			out = append(out, key)
 		}
 	}
 	return out
 }
 
+// Strip deletes the names of the account key. With id it keeps the identifier,
+// by which the directory is asked about the entry; it always keeps that the
+// account was compared with the entries recorded reports.
+func (l *Logins) Strip(key string, id bool, recorded func(former string) bool) error {
+	l.writing.Lock()
+	defer l.writing.Unlock()
+	if err := l.ready(); err != nil {
+		return err
+	}
+	old := l.book.byKey[key]
+	if old == nil {
+		return l.forget(key)
+	}
+	left := loginRecord{Seen: old.Seen}
+	if id {
+		left.ID = old.ID
+	}
+	for _, former := range old.Decided {
+		if recorded(former) {
+			left.Decided = append(left.Decided, former)
+		}
+	}
+	if left.ID == "" && len(left.Decided) == 0 {
+		return l.forget(key)
+	}
+	return l.write(map[string]*accountLogins{key: {loginRecord: left}}, map[string]bool{key: true})
+}
+
 // Forget deletes the names of the accounts keys.
 func (l *Logins) Forget(keys ...string) error {
 	l.writing.Lock()
 	defer l.writing.Unlock()
+	return l.forget(keys...)
+}
+
+// forget is Forget; the caller holds l.writing.
+func (l *Logins) forget(keys ...string) error {
 	for _, key := range keys {
 		if err := l.st.Delete(store.BucketLogins, key); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return fmt.Errorf("former logins: %w", err)

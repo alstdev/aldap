@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -133,6 +134,8 @@ func TestNamesakes(t *testing.T) {
 	}
 }
 
+func waits(a *Account, of ...Former) Waiting { return Waiting{Account: a, Of: of} }
+
 // TestHolds: who waits is kept by the key, readable while the store is locked,
 // and only a decision about every entry, or the erasing of the account, ends
 // the wait.
@@ -145,19 +148,19 @@ func TestHolds(t *testing.T) {
 		t.Fatalf("an empty store: %v", err)
 	}
 	ann, bea := guidAcct('a', "zoe"), guidAcct('b', "Bea")
-	if fresh, err := h.Add(&ann, "corp", []Former{{Key: "k1", Unasked: true}, {Key: "k2"}}); err != nil || !fresh {
+	if fresh, err := h.Add("corp", waits(&ann, Former{Key: "k1", Unasked: true}, Former{Key: "k2"})); err != nil || len(fresh) != 1 {
 		t.Fatalf("add: %v %v", fresh, err)
 	}
 	clk.t = clk.t.Add(time.Hour)
-	if fresh, err := h.Add(&bea, "corp", []Former{{Key: "k1"}}); err != nil || !fresh {
+	if fresh, err := h.Add("corp", waits(&bea, Former{Key: "k1"})); err != nil || len(fresh) != 1 {
 		t.Fatalf("add: %v %v", fresh, err)
 	}
 	// Seen again: the directory answered about k1 and named k3; the time stays.
-	if fresh, err := h.Add(&ann, "corp", []Former{{Key: "k1"}, {Key: "k3"}}); err != nil || fresh {
+	if fresh, err := h.Add("corp", waits(&ann, Former{Key: "k1"}, Former{Key: "k3"})); err != nil || len(fresh) != 0 {
 		t.Errorf("added again: %v %v", fresh, err)
 	}
 	// What the directory said once is not taken back by a silent one.
-	if _, err := h.Add(&ann, "corp", []Former{{Key: "k2", Unasked: true}}); err != nil {
+	if _, err := h.Add("corp", waits(&ann, Former{Key: "k2", Unasked: true})); err != nil {
 		t.Fatal(err)
 	}
 	check := func(when string, h *Holds) {
@@ -188,7 +191,7 @@ func TestHolds(t *testing.T) {
 	if err := h.Settle(ann.Key(), "k1"); !errors.Is(err, store.ErrLocked) {
 		t.Errorf("decided while locked: %v", err)
 	}
-	if fresh, err := h.Add(&ann, "corp", []Former{{Key: "k9"}}); fresh || err != nil {
+	if fresh, err := h.Add("corp", waits(&ann, Former{Key: "k9"})); len(fresh) != 0 || err != nil {
 		t.Errorf("added while its record cannot be read: %v %v", fresh, err)
 	}
 	if err := f.st.Unlock(f.half1, f.half2); err != nil {
@@ -224,25 +227,98 @@ func TestHolds(t *testing.T) {
 func TestHolds_Damaged(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
+	ann, bea := guidAcct('a', "ann"), guidAcct('b', "bea")
+	h := NewHolds(f.st, nil)
+	if _, err := h.Add("corp", waits(&bea, Former{Key: "k2"})); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.st.Put(store.BucketNameHeld, "k1", []byte("{no JSON")); err != nil {
 		t.Fatal(err)
 	}
-	h := NewHolds(f.st, nil)
-	if err := h.Load(); !errors.Is(err, store.ErrCorrupted) || !h.Held("k1") {
+	h = NewHolds(f.st, nil)
+	if err := h.Load(); !errors.Is(err, store.ErrCorrupted) || !strings.Contains(err.Error(), "k1") || !h.Held("k1") {
 		t.Errorf("a damaged record: %v, held %v", err, h.Held("k1"))
 	}
 	if r, _ := h.Find("k1"); !r.Pending {
 		t.Error("a damaged record shows its account")
 	}
+	// The others are read, and a decision about one of them ends its wait.
+	if r, _ := h.Find(bea.Key()); r.Pending || r.Account.SAM != "bea" {
+		t.Errorf("the record next to a damaged one: %+v", r)
+	}
+	if err := h.Settle(bea.Key(), "k2"); err != nil || h.Held(bea.Key()) || !h.Held("k1") {
+		t.Errorf("decided next to a damaged record: %v", err)
+	}
 	f.open(t, false)
 	h = NewHolds(f.st, nil)
-	ann := guidAcct('a', "ann")
-	if fresh, err := h.Add(&ann, "corp", []Former{{Key: "k1"}}); !fresh || !errors.Is(err, store.ErrLocked) || !h.Held(ann.Key()) {
+	if fresh, err := h.Add("corp", waits(&ann, Former{Key: "k1"})); len(fresh) != 1 || !errors.Is(err, store.ErrLocked) || !h.Held(ann.Key()) {
 		t.Errorf("not written: %v %v, held %v", fresh, err, h.Held(ann.Key()))
 	}
 	_ = f.st.Close()
 	if err := NewHolds(f.st, nil).Load(); err == nil {
 		t.Error("a closed store is read")
+	}
+}
+
+// countingStore counts the writes.
+type countingStore struct {
+	*store.Store
+	writes int
+}
+
+func (s *countingStore) Update(bucket string, puts map[string][]byte, deletes []string) error {
+	s.writes++
+	return s.Store.Update(bucket, puts, deletes)
+}
+
+// TestHolds_Many: a directory that was made again makes everybody wait with one
+// write, and a directory that has the former entries after all ends it with one.
+func TestHolds_Many(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	st := &countingStore{Store: f.st}
+	h := NewHolds(st, nil)
+	const n = 2000
+	accts, who, back := make([]Account, n), make([]Waiting, n), map[string][]string{}
+	for i := range accts {
+		sam := "user" + strconv.Itoa(i)
+		accts[i] = uuidAcct(sam, "uid="+sam+",ou=people,dc=example,dc=org")
+		who[i] = waits(&accts[i], Former{Key: "k1"}, Former{Key: "k2"})
+		back[accts[i].Key()] = []string{"k1"}
+	}
+	if fresh, err := h.Add("corp", who...); err != nil || len(fresh) != n || st.writes != 1 {
+		t.Fatalf("added %d with %d writes: %v", len(fresh), st.writes, err)
+	}
+	// The same account twice at once is one that waits because of both.
+	zoe := uuidAcct("zoe", "uid=zoe,ou=people,dc=example,dc=org")
+	if fresh, err := h.Add("corp", waits(&zoe, Former{Key: "k1"}), waits(&zoe, Former{Key: "k2"})); err != nil || len(fresh) != 1 {
+		t.Errorf("one account twice: %v %v", fresh, err)
+	}
+	if r, _ := h.Find(zoe.Key()); len(r.Of) != 2 {
+		t.Errorf("one account twice waits because of %+v", r.Of)
+	}
+	if err := h.Forget(zoe.Key()); err != nil {
+		t.Fatal(err)
+	}
+	st.writes = 1
+	back["nobody"] = []string{"k1"}
+	back[accts[0].Key()] = []string{"k1", "k2"}
+	if err := h.SettleAll(back); err != nil || st.writes != 2 {
+		t.Fatalf("settled with %d writes: %v", st.writes, err)
+	}
+	if err := h.SettleAll(map[string][]string{"nobody": {"k1"}}); err != nil || st.writes != 2 {
+		t.Errorf("nobody settled with %d writes: %v", st.writes, err)
+	}
+	for _, h := range []*Holds{h, NewHolds(st, nil)} {
+		if err := h.Load(); err != nil {
+			t.Fatal(err)
+		}
+		if h.Held(accts[0].Key()) || len(h.List()) != n-1 {
+			t.Errorf("%d wait", len(h.List()))
+		}
+		if r, _ := h.Find(accts[1].Key()); len(r.Of) != 1 || r.Of[0].Key != "k2" {
+			t.Errorf("left to decide: %+v", r.Of)
+		}
 	}
 }
 
@@ -335,11 +411,116 @@ func TestLogins_Decided(t *testing.T) {
 			t.Errorf("what %s is asked for by: %q %v %v, want %+v", c.key, id, ok, known, c)
 		}
 	}
-	if got := l.Unseen(at); len(got) != 2 {
+	// Somebody seen since is not in the list, whenever that was last written.
+	if got := l.Unseen(at); len(got) != 0 {
 		t.Errorf("unseen: %q", got)
 	}
 	note(t, l, ann)
+	at = at.Add(time.Second)
 	if got := l.Unseen(at); !slices.Equal(got, []string{uma.Key()}) {
 		t.Errorf("unseen after a copy with one: %q", got)
+	}
+}
+
+// TestLogins_Strip: of an account whose block stays only its identifier is
+// left; without one nothing is.
+func TestLogins_Strip(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	at := time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)
+	l := loginsAt(t, f.st, &at)
+	ann, uma, vic := guidAcct('a', "ann"), uuidAcct("uma", "uid=uma,ou=people,dc=example,dc=org"), uuidAcct("vic", "uid=vic,ou=people,dc=example,dc=org")
+	note(t, l, ann, uma, vic)
+	never := func(string) bool { return false }
+	for _, k := range []string{ann.Key(), uma.Key(), "nobody"} {
+		if err := l.Strip(k, true, never); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, l := range []*Logins{l, loginsAt(t, f.st, &at)} {
+		if _, ok := l.Names(ann.Key()); ok || len(l.Having("ann")) != 0 {
+			t.Error("the names of an account without an identifier are left")
+		}
+		if names, _ := l.Names(uma.Key()); len(names) != 0 || len(l.Having(loginName(uma.DN))) != 0 || len(l.Of(uma.Key())) != 0 {
+			t.Errorf("the names are left: %q", names)
+		}
+		if id, ok, known := l.Identifier(identity.UUID, uma.Key()); id != uma.ID || !ok || !known {
+			t.Errorf("the identifier: %q %v %v", id, ok, known)
+		}
+		if got := l.Having(loginName(vic.DN)); !slices.Equal(got, []string{vic.Key()}) {
+			t.Errorf("the names of somebody else: %q", got)
+		}
+	}
+	raw, err := f.st.Get(store.BucketLogins, uma.Key())
+	if err != nil || strings.Contains(string(raw), "uma") || strings.Contains(string(raw), "people") {
+		t.Errorf("the record: %s %v", raw, err)
+	}
+}
+
+// TestLogins_StripDecided: that an administrator compared the account with an
+// entry is left as long as that entry has records.
+func TestLogins_StripDecided(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	at := time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)
+	l := loginsAt(t, f.st, &at)
+	ann, uma := guidAcct('a', "ann"), uuidAcct("uma", "uid=uma,ou=people,dc=example,dc=org")
+	note(t, l, ann, uma)
+	for _, a := range []Account{ann, uma} {
+		if err := l.Decide(a.Key(), "k1", "k2"); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.Strip(a.Key(), false, func(former string) bool { return former == "k2" }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, l := range []*Logins{l, loginsAt(t, f.st, &at)} {
+		for _, a := range []Account{ann, uma} {
+			if got := l.Compared(a.Key()); !slices.Equal(got, []string{"k2"}) {
+				t.Errorf("%s was compared with %q", a.Name(), got)
+			}
+			if names, _ := l.Names(a.Key()); len(names) != 0 {
+				t.Errorf("the names of %s are left: %q", a.Name(), names)
+			}
+		}
+		if _, _, known := l.Identifier(identity.UUID, uma.Key()); known {
+			t.Error("the identifier of an entry that is gone is left")
+		}
+	}
+	if err := l.Strip(ann.Key(), true, func(string) bool { return false }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.Get(store.BucketLogins, ann.Key()); !errors.Is(err, store.ErrNotFound) || l.Compared(ann.Key()) != nil {
+		t.Errorf("a record nobody needs: %v", err)
+	}
+}
+
+// TestLogins_Damaged: a record that cannot be read takes its own names along
+// and no others.
+func TestLogins_Damaged(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	at := time.Date(2027, 1, 2, 9, 0, 0, 0, time.UTC)
+	ann, uma := guidAcct('a', "ann"), uuidAcct("uma", "uid=uma,ou=people,dc=example,dc=org")
+	note(t, loginsAt(t, f.st, &at), ann, uma)
+	if err := f.st.Put(store.BucketLogins, uma.Key(), []byte("{no JSON")); err != nil {
+		t.Fatal(err)
+	}
+	l := NewLogins(f.st, func() time.Time { return at })
+	if err := l.Load(); !errors.Is(err, store.ErrCorrupted) || !strings.Contains(err.Error(), "1 records") || !l.Loaded() {
+		t.Errorf("one damaged record: %v, loaded %v", err, l.Loaded())
+	}
+	if got := l.Having("ann"); !slices.Equal(got, []string{ann.Key()}) || len(l.Having(loginName(uma.DN))) != 0 {
+		t.Errorf("the names left: %q", got)
+	}
+	// The next copy writes the damaged record again, without a Load before.
+	l = NewLogins(f.st, func() time.Time { return at })
+	note(t, l, uma)
+	if err := loginsAt(t, f.st, &at).Load(); err != nil {
+		t.Errorf("after a copy: %v", err)
+	}
+	_ = f.st.Close()
+	if l := NewLogins(f.st, nil); l.Load() == nil || l.Loaded() {
+		t.Error("a closed store is read")
 	}
 }

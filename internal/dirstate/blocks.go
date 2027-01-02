@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"aldap/internal/config"
 	"aldap/internal/events"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/store"
@@ -35,6 +36,7 @@ type Store interface {
 	Delete(bucket, key string) error
 	Update(bucket string, puts map[string][]byte, deletes []string) error
 	ForEach(bucket string, fn func(key string, value []byte) error) error
+	ReadEach(bucket string, fn func(key string, value []byte) error) (unread []string, err error)
 }
 
 // Sources of a change (event data.source).
@@ -69,14 +71,21 @@ type Block struct {
 	Account  string `json:"account"`
 	DN       string `json:"dn"`
 	Upstream string `json:"upstream"`
-	Reason   string `json:"reason"`
-	By       string `json:"by"`
-	Source   string `json:"source"`
+	// ID is the identifier of the entry where the key does not give it back
+	// (Account.ID): what the directory is asked about the entry by. "" in a
+	// block of a version before 0.124.0.
+	ID     string `json:"id,omitempty"`
+	Reason string `json:"reason"`
+	By     string `json:"by"`
+	Source string `json:"source"`
 	// Role is the role of who set it, admin or operator; "" in a block of
 	// a version before 0.102.0 and in one a restore brought back.
 	Role    string    `json:"role,omitempty"`
 	Created time.Time `json:"created"`
 	Until   time.Time `json:"until,omitzero"`
+	// Left: the other records of the account are erased, and the block stays
+	// only because a directory still has the entry (SPEC §50.2, rule 9).
+	Left bool `json:"left,omitempty"`
 	// Pending marks a key whose record cannot be read yet (store locked).
 	Pending bool `json:"-"`
 }
@@ -217,7 +226,7 @@ func (b *Blocks) repeat(byKey map[string]Block, ended []Block) ([]Block, error) 
 				continue
 			}
 			// The account is the same; the reason was that of the other block.
-			blk.Account, blk.DN, blk.Upstream = old.Account, old.DN, old.Upstream
+			blk.Account, blk.DN, blk.Upstream, blk.ID = old.Account, old.DN, old.Upstream, old.ID
 		}
 		raw, err := json.Marshal(blk)
 		if err != nil {
@@ -251,25 +260,58 @@ func (b *Blocks) Nameless() []string {
 	return out
 }
 
-// Describe gives the block of key the account it is about.
-func (b *Blocks) Describe(key, account, dn, upstream string) error {
+// Describe gives the block of key the account a it is about.
+func (b *Blocks) Describe(key, upstream string, a *Account) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	blk, ok := b.byKey[key]
-	if !ok || blk.Pending || account == "" {
+	if !ok || blk.Pending || a.Name() == "" {
 		return nil
 	}
-	blk.Account, blk.DN, blk.Upstream = account, dn, upstream
+	blk.Account, blk.DN, blk.Upstream, blk.ID = a.Name(), a.DN, upstream, a.ID
+	if err := b.put(blk); err != nil {
+		return err
+	}
+	b.index()
+	return nil
+}
+
+// put stores blk as it is; the caller holds mu.
+func (b *Blocks) put(blk Block) error {
 	raw, err := json.Marshal(blk)
 	if err != nil {
 		return err
 	}
-	if err := b.st.Put(store.BucketBlocks, key, raw); err != nil {
+	if err := b.st.Put(store.BucketBlocks, blk.Key, raw); err != nil {
 		return fmt.Errorf("blocks: %w", err)
 	}
-	b.byKey[key] = blk
-	b.index()
+	b.byKey[blk.Key] = blk
 	return nil
+}
+
+// Leave marks the block of key as the last record of its account.
+func (b *Blocks) Leave(key string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	blk, ok := b.byKey[key]
+	if !ok || blk.Pending || blk.Left {
+		return nil
+	}
+	blk.Left = true
+	return b.put(blk)
+}
+
+// Left are the keys of the blocks that are the last records of their accounts.
+func (b *Blocks) Left() []string {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	var out []string
+	for key := range b.byKey {
+		if b.byKey[key].Left {
+			out = append(out, key)
+		}
+	}
+	return out
 }
 
 // index names the blocks anew; the caller holds mu.
@@ -394,7 +436,15 @@ func (b *Blocks) Showing(name string) []Block {
 
 // Set stores a new block and emits local_block_set. An existing block is
 // not overwritten (ErrBlocked).
-func (b *Blocks) Set(blk Block) error {
+func (b *Blocks) Set(blk Block) error { return b.set(blk, false) }
+
+// Pass is Set for a block another entry of the same person has: it takes the
+// place of a block that ends earlier. ErrBlocked: the account has one that
+// lasts as long. When an administrator set either of the two, only one lifts
+// the block that stays.
+func (b *Blocks) Pass(blk Block) error { return b.set(blk, true) }
+
+func (b *Blocks) set(blk Block, longer bool) error {
 	blk.Reason = strings.TrimSpace(blk.Reason)
 	if blk.Reason == "" {
 		return ErrReason
@@ -413,22 +463,30 @@ func (b *Blocks) Set(blk Block) error {
 	if !blk.Until.IsZero() {
 		blk.Until = blk.Until.UTC()
 	}
-	data, err := json.Marshal(blk)
-	if err != nil {
-		return err
-	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.st.Locked() {
 		return ErrLocked
 	}
 	if old, ok := b.byKey[blk.Key]; ok && old.Active(now) {
-		return ErrBlocked
+		switch {
+		case !longer || old.Pending:
+			return ErrBlocked
+		case !blk.outlasts(&old):
+			if old.Role == config.RoleOperator && blk.Role != config.RoleOperator {
+				old.Role = blk.Role
+				if err := b.put(old); err != nil {
+					return err
+				}
+			}
+			return ErrBlocked
+		case old.Role != config.RoleOperator:
+			blk.Role = old.Role
+		}
 	}
-	if err := b.st.Put(store.BucketBlocks, blk.Key, data); err != nil {
-		return fmt.Errorf("blocks: %w", err)
+	if err := b.put(blk); err != nil {
+		return err
 	}
-	b.byKey[blk.Key] = blk
 	b.index()
 	b.changed()
 	b.emit(events.LocalBlockSet, blk, blk.By, blk.Source)

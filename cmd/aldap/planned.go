@@ -50,7 +50,7 @@ type plannedHooks struct {
 	lost func(now time.Time) (lost []privacy.Lost, ok bool)
 	// account finds the account of a key in the own directory or in the
 	// copies; the zero value when neither has it.
-	account func(key string) resolvedAccount
+	account func(key string) copyAccount
 	// named are the keys of the accounts that have a name now.
 	named func(name string) []string
 	// there asks the directories whether one of them has the entry with the
@@ -263,17 +263,21 @@ func (v *vaultState) markErased(key string) error {
 // Anonymise deletes the secrets and the block of the account and, in
 // standalone, its entry of the own directory, last: until then the next
 // pass finds the user again. Nothing is deleted while a directory does not say
-// whether the block stays.
+// whether what refuses the entry stays.
 func (e eraser) Anonymise(ctx context.Context, p privacy.Planned) error {
-	stays, err := e.v.blockStays(ctx, p.ID)
+	stays, err := e.v.refusalStays(ctx, p.ID)
 	if err != nil {
 		return err
 	}
 	if err := e.DeleteSecrets(ctx, p); err != nil {
 		return err
 	}
-	if e.v.blocks != nil && !stays {
-		if _, err := e.v.blocks.Forget(p.ID); err != nil {
+	if e.v.blocks != nil {
+		end := func() error { _, err := e.v.blocks.Forget(p.ID); return err }
+		if stays {
+			end = func() error { return e.v.blocks.Leave(p.ID) }
+		}
+		if err := end(); err != nil {
 			return err
 		}
 	}
@@ -282,14 +286,14 @@ func (e eraser) Anonymise(ctx context.Context, p privacy.Planned) error {
 	if err := e.v.forgetSignins(p.ID, e.v.signinNames(p)); err != nil {
 		return err
 	}
-	// Nothing says any more that the account had secrets or waited for a
-	// decision (SPEC §50.3).
-	if err := e.v.names.forget(p.ID); err != nil {
+	// Nothing says any more that the account had secrets or, once the entry is
+	// gone, waited for a decision (SPEC §50.3).
+	if err := e.v.names.forget(p.ID, stays); err != nil {
 		return err
 	}
 	// The record of lost access and the mark of activity name the
 	// account too (SPEC §32.3).
-	if err := e.v.forgetLost(p.ID); err != nil {
+	if err := e.v.forgetLost(p.ID, stays); err != nil {
 		return err
 	}
 	if e.v.dir != nil && p.DirID != "" {
@@ -302,14 +306,24 @@ func (e eraser) Anonymise(ctx context.Context, p privacy.Planned) error {
 	return nil
 }
 
-// blockStays reports whether the block of an anonymised account outlives its
-// other records: as long as a directory has the entry, whoever has access to
-// it is refused (SPEC §50.2, rule 9).
-func (v *vaultState) blockStays(ctx context.Context, key string) (bool, error) {
+// refusalStays reports whether the block of an anonymised account and its wait
+// for a decision outlive its other records: as long as a directory has the
+// entry, whoever has access to it is refused (SPEC §50.2, rule 9; §50.3). In
+// proxy, where an account in no copy may have signed in all the while, the mark
+// of one that starts with a link alone does so too.
+func (v *vaultState) refusalStays(ctx context.Context, key string) (bool, error) {
 	if v.blocks == nil || v.own != nil {
 		return false, nil
 	}
-	if _, ok := v.blocks.Find(key); !ok {
+	_, refused := v.blocks.Find(key)
+	refused = refused || v.names.held(key)
+	if !refused && v.pw == nil {
+		var err error
+		if refused, err = v.hadSecrets(key); err != nil {
+			return false, err
+		}
+	}
+	if !refused {
 		return false, nil
 	}
 	h := v.planned.Load()
@@ -318,7 +332,7 @@ func (v *vaultState) blockStays(ctx context.Context, key string) (bool, error) {
 	}
 	there, err := h.there(ctx, key)
 	if err != nil {
-		return false, fmt.Errorf("the entry of a blocked account not looked up: %w", err)
+		return false, fmt.Errorf("the entry of an account that is refused not looked up: %w", err)
 	}
 	return there, nil
 }
@@ -335,7 +349,7 @@ func (d *daemon) entryThere(ctx context.Context, key string) (bool, error) {
 	var failed error
 	for _, name := range sortedKeys(d.upstreams) {
 		p := upstream.Person{DN: cmp.Or(rec.Account.DN, blk.DN), Scheme: identity.Of(d.cfg.Upstreams[name].Kind), Bases: d.entryBases(name)}
-		id, ok, known := v.logins.Identifier(p.Scheme, key)
+		id, ok, known := v.identifier(p.Scheme, key)
 		if !known && lost {
 			_, id = rec.Account.Identifier()
 			known = id != ""
@@ -441,7 +455,8 @@ func (d *daemon) copiesFresh(now time.Time) bool {
 // disabled or past their end in a copy, or in no copy. It answers only
 // when every tracked profile keeps a copy synced with the directory within
 // copyFresh: otherwise nobody's absence is known. In proxy mode a block
-// alone does not count: the person may use a profile without a copy.
+// alone does not count: the person may use a profile without a copy. One left
+// of an erased account does, until the entry is gone.
 func (d *daemon) lostVault(v *vaultState, now time.Time, secrets map[string]bool) ([]privacy.Lost, bool) {
 	if !d.copiesFresh(now) {
 		return nil, false
@@ -450,9 +465,13 @@ func (d *daemon) lostVault(v *vaultState, now time.Time, secrets map[string]bool
 	for k := range secrets {
 		known[k] = true
 	}
-	buckets := []string{store.BucketNoticeAcks, store.BucketActivity, store.BucketAccessLost}
+	buckets := []string{store.BucketNoticeAcks, store.BucketActivity, store.BucketAccessLost, store.BucketNameHeld, store.BucketLinkOnly}
 	if v.pw != nil {
 		buckets = append(buckets, store.BucketBlocks)
+	} else {
+		for _, k := range v.blocks.Left() {
+			known[k] = true
+		}
 	}
 	for _, b := range buckets {
 		keys, err := v.st.Keys(b)
@@ -481,10 +500,18 @@ func (d *daemon) lostVault(v *vaultState, now time.Time, secrets map[string]bool
 	defer v.namesMu.Unlock()
 	before := v.lastNames
 	// An account that left the copies keeps the name it had there while
-	// the core holds data of it.
+	// the core holds data of it; one that waits for a decision and was in none
+	// has the name it waits with.
 	for k := range known {
-		if _, ok := names[k]; !ok && before[k] != "" {
-			names[k] = before[k]
+		if _, ok := names[k]; ok {
+			continue
+		}
+		name := before[k]
+		if h, ok := v.names.holds.Find(k); ok {
+			name = cmp.Or(name, h.Account.Name())
+		}
+		if name != "" {
+			names[k] = name
 		}
 	}
 	v.lastNames = names

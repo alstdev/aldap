@@ -38,8 +38,8 @@ func (c *controller) HeldNames() ([]api.HeldName, error) {
 	}
 	out := []api.HeldName{}
 	for _, h := range v.names.holds.List() {
-		if h.Pending { // its record cannot be read: nothing says who it is
-			return nil, vaultAPIError(store.ErrCorrupted)
+		if h.Pending {
+			continue // its record cannot be read, which the log named at the start
 		}
 		n := api.HeldName{Account: cmp.Or(h.Account.Name(), h.Key), Key: h.Key, DN: h.Account.DN, Upstream: h.Upstream, Since: h.Since.UTC()}
 		for _, f := range h.Of {
@@ -200,15 +200,16 @@ func (w *nameWatch) decide(key, former string, same bool, by, source string) (na
 
 // pass writes what the entry former stops its person with for the account h as
 // well: the block with its reason and its end, and the locks for inactivity. A
-// password of Insigno or 2FA of former leaves the account with a link alone.
-// blocked reports a new block. The caller holds mu.
+// password of Insigno or 2FA of former leaves the account with a link alone. A
+// block the account has already stays only when it ends later. blocked reports a
+// new block. The caller holds mu.
 func (w *nameWatch) pass(former string, h *dirstate.Hold, by, source string) (blocked bool, err error) {
 	v := w.v
 	if b, ok := v.blocks.Find(former); ok && v.blocks.Active(former) {
 		if b.Pending {
 			return false, store.ErrLocked
 		}
-		err := v.blocks.Set(dirstate.Block{Key: h.Key, Account: cmp.Or(h.Account.Name(), b.Account), DN: h.Account.DN, Upstream: h.Upstream,
+		err := v.blocks.Pass(dirstate.Block{Key: h.Key, Account: cmp.Or(h.Account.Name(), b.Account), DN: h.Account.DN, Upstream: h.Upstream, ID: h.Account.ID,
 			Reason: b.Reason, Until: b.Until, By: by, Source: source, Role: b.Role})
 		if err != nil && !errors.Is(err, dirstate.ErrBlocked) {
 			return false, err

@@ -169,6 +169,34 @@ func cmdUserAdmit(s *session, args []string) error {
 	if err := s.confirm(action); err != nil {
 		return err
 	}
+	for len(chosen) > 0 {
+		n := fitHeld(chosen)
+		if err := decideHeld(s, c, chosen[:n]); err != nil {
+			return err
+		}
+		chosen = chosen[n:]
+	}
+	return nil
+}
+
+// maxPairs is how many pairs the API takes at once (maxNames of package api).
+const maxPairs = 200
+
+// fitHeld is how many of the accounts, at least one, go into one request with
+// every entry they wait because of.
+func fitHeld(chosen []heldName) int {
+	pairs := 0
+	for i := range chosen {
+		if pairs += len(chosen[i].Former); pairs > maxPairs && i > 0 {
+			return i
+		}
+	}
+	return len(chosen)
+}
+
+// decideHeld decides about the accounts shown with one request and says what
+// came of each.
+func decideHeld(s *session, c *client, chosen []heldName) error {
 	var pairs []namePair
 	for _, n := range chosen {
 		for _, f := range n.Former {
