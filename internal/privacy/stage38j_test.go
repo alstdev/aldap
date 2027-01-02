@@ -109,6 +109,7 @@ var automatedLines = map[string]func(*Inputs){
 	"notice.automated_inactivity": func(in *Inputs) { in.Inactivity = true },
 	"notice.automated_pause":      func(in *Inputs) { in.Approvals = true },
 	"notice.automated_lockdown":   func(in *Inputs) { in.Lockdown = true },
+	"notice.automated_names":      func(in *Inputs) { in.Names = true },
 }
 
 // Why a refusal needs no line of its own.
@@ -130,6 +131,7 @@ var refusals = map[string]string{
 	"ip_locked": "notice.automated_failures", "account_locked": "notice.automated_failures", "blocked": "notice.automated_failures",
 	"account_inactive": "notice.automated_inactivity", "app_inactive": "notice.automated_inactivity",
 	"approve_paused": "notice.automated_pause", "lockdown": "notice.automated_lockdown",
+	"name_held": "notice.automated_names",
 
 	"invalid_password": noWrong, "invalid_credentials": noWrong, "unknown_account": noWrong, "anonymous": noWrong, "negative_cache": noWrong,
 	"totp_invalid": noWrong, "totp_neighbor": noWrong, "totp_replayed": noWrong, "step_up_invalid": noWrong, "link_invalid": noWrong,
@@ -232,6 +234,7 @@ func TestAutomated_Stale(t *testing.T) {
 	}{
 		"lockdown on":             {Inputs{}, Inputs{Lockdown: true}, []string{ReasonLocks}},
 		"lockdown off":            {Inputs{Lockdown: true}, Inputs{}, []string{ReasonLocks}},
+		"names, a version before": {Inputs{}, Inputs{Names: true}, []string{ReasonLocks}},
 		"approvals on":            {Inputs{}, Inputs{Approvals: true, Pause: true}, []string{ReasonApprovals}},
 		"approvals off":           {Inputs{Approvals: true, Pause: true}, Inputs{}, []string{ReasonApprovals}},
 		"approvals from an older": {Inputs{Approvals: true}, Inputs{Approvals: true, Pause: true}, []string{ReasonLocks}},

@@ -91,7 +91,7 @@ var copyFieldKeys = map[string]string{
 // fields, as on the user card.
 var copyWhatKeys = map[string]string{
 	"collect/record": "collect_record", "collect/copy": "collect_copy",
-	"restrict/block": "block", "change/block": "unblock", "delete/totp": "totp", "delete/app_password": "app_password",
+	"restrict/block": "block", "change/block": "unblock", "change/name": "name", "change/role": "role", "delete/totp": "totp", "delete/app_password": "app_password",
 	"restrict/disabled": "disabled", "change/disabled": "enabled",
 	"restrict/deletion": "deleted", "change/deletion": "restored",
 	"export/acknowledgements": "export_acks", "export/notice_unread": "export_unread", "export/copy": "export_copy", "export/copy_download": "download_copy",
@@ -227,6 +227,12 @@ func (c *catalog) accessTable(d *CopyData) copyTable {
 		{Head: c.t("copy.blocks"), Cells: []string{blocks}},
 	}}
 	row := func(head, cell string) { t.Rows = append(t.Rows, copyRow{Head: head, Cells: []string{cell}}) }
+	if d.HeldSince != nil {
+		row(c.t("copy.held"), c.t("copy.held_since", "date", c.date(*d.HeldSince)))
+	}
+	if d.LinkOnly {
+		row(c.t("copy.link_only"), c.t("copy.link_only_text"))
+	}
 	if d.LastAction != nil {
 		row(c.t("copy.last_action"), c.date(*d.LastAction))
 	}

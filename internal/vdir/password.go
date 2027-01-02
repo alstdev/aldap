@@ -151,7 +151,7 @@ func (d *Directory) changeAccount(c *listener.Conn, req *listener.PasswordChange
 			return nil, d.refuseChange(c, req, ldap.LDAPResultInsufficientAccessRights, "only the own password can be changed", changeOtherAccount), false
 		}
 	}
-	if d.o.Closed || (d.blocksActive() && d.o.Blocks.BlockedAccount(&u.acct)) || (d.o.Access != nil && u.acct.Refusal(d.now(), d.o.Access.RespectLockout) != "") ||
+	if d.o.Closed || d.hides(&u.acct) || (d.o.Access != nil && u.acct.Refusal(d.now(), d.o.Access.RespectLockout) != "") ||
 		(d.o.Inactive != nil && d.inactiveRefusal(&u.acct) != "") {
 		return nil, d.refuseChange(c, req, ldap.LDAPResultInsufficientAccessRights, "", changeNoAccess), false
 	}

@@ -43,8 +43,8 @@ func TestAdmins_LeavesOutDisabled(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		names := make([]string, 0, len(got))
-		for _, a := range got {
+		names := make([]string, 0, len(got.Admins))
+		for _, a := range got.Admins {
 			names = append(names, a.Account.SAM)
 		}
 		if strings.Join(names, ",") != tt.want {

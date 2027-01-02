@@ -117,17 +117,21 @@ func (v *vaultState) signinDays() int {
 }
 
 // pruneSignins deletes the records of the history past the term; with 0
-// days every record, and the former logins with them (a task of the pass
-// of deletion).
+// days every record, and the former logins of the own directory with them:
+// those of another one tell a name that belonged to somebody else (SPEC
+// §50.3), and go with their accounts (a task of the pass of deletion).
 func (v *vaultState) pruneSignins(now time.Time) (int, error) {
 	days := v.signinDays()
 	if days < 0 {
 		return 0, nil
 	}
-	if days == 0 {
+	if days == 0 && v.own != nil {
 		if err := v.logins.Clear(); err != nil {
 			return 0, err
 		}
+	}
+	if err := v.pruneNames(now); err != nil {
+		return 0, err
 	}
 	return v.history.h.Prune(now, days)
 }
@@ -140,9 +144,9 @@ func (v *vaultState) loadLogins() {
 	}
 }
 
-// noteLogins remembers the names of the accounts of a copy of the
-// directory (SPEC §38.5): where Insigno erases people and keeps the
-// sign-in history.
+// noteLogins remembers the names of the accounts of the own directory (SPEC
+// §38.5): where Insigno erases people and keeps the sign-in history. Those of
+// another directory are looked at first (nameWatch).
 func (v *vaultState) noteLogins(accts []dirstate.Account) {
 	if v.section() == nil || v.signinDays() == 0 {
 		return

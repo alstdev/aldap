@@ -268,8 +268,8 @@ func TestBlocks_LoadWith(t *testing.T) {
 	if blk, ok := again.Find(bob); !ok || blk.Source != SourceRestore || blk.Upstream != "corp" || !blk.Created.Equal(endNow) {
 		t.Errorf("the record: %+v %v", blk, ok)
 	}
-	if !again.BlockedAccount(named("uid=bob,dc=example,dc=org")) {
-		t.Error("not found by its DN")
+	if got := again.Having("uid=bob,dc=example,dc=org"); !slices.Equal(got, []string{bob}) {
+		t.Errorf("the blocks that show its DN = %q", got)
 	}
 }
 

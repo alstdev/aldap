@@ -39,9 +39,9 @@ type Change struct {
 // Diff compares a new snapshot with the current copy.
 type Diff struct {
 	// Before and After count the accounts of the current copy and of the
-	// new snapshot; Lost counts the accounts of the current copy that the
-	// snapshot removes or disables, expires or locks out (Changes lists
-	// them by name).
+	// new snapshot; Lost counts the accounts of the current copy with access
+	// that the snapshot removes or disables, expires or locks out (Changes
+	// lists them by name).
 	Before  int      `json:"before"`
 	After   int      `json:"after"`
 	Lost    int      `json:"lost"`
@@ -50,10 +50,10 @@ type Diff struct {
 }
 
 // Compare lists what the new accounts remove from the current ones or
-// take out of use at now: an account the access state refuses in the new
-// snapshot (disabled, expired, or locked out with respectLockout, as
-// Account.Refusal) counts only when it was not refused before, with the
-// reason as the change. Accounts are told apart by their key alone (SPEC
+// take out of use at now: an account that is gone or that the access state
+// refuses in the new snapshot (disabled, expired, or locked out with
+// respectLockout, as Account.Refusal) counts only when it was not refused
+// before, with the reason as the change. Accounts are told apart by their key alone (SPEC
 // §50.2, rule 10): one that lost its key is removed, and one created again
 // with the same DN is another one.
 func Compare(before, after []Account, now time.Time, respectLockout bool) Diff {
@@ -66,11 +66,14 @@ func Compare(before, after []Account, now time.Time, respectLockout bool) Diff {
 			continue // it had no access: it does not lose it
 		}
 		d.Before++
+		if a.Refusal(now, respectLockout) != "" {
+			continue // it had no access either
+		}
 		n, ok := next[key]
 		switch {
 		case !ok:
 			d.Changes = append(d.Changes, Change{Account: a.Name(), DN: a.DN, Change: ChangeRemoved})
-		case a.Refusal(now, respectLockout) == "":
+		default:
 			if r := n.Refusal(now, respectLockout); r != "" {
 				d.Changes = append(d.Changes, Change{Account: n.Name(), DN: n.DN, Change: r})
 			}

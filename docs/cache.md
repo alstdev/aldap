@@ -53,7 +53,8 @@ in every mode. Passwords are never stored (the negative cache of the rate limite
   size limits and paging as usual; `upstream_queries` is 0 and `cache_hit` true. Before the first successful
   sync every search of the virtual tree is answered `unavailable`.
 - In `server.mode = "vault"` the copy is also kept in the store and read back at start; syncs
-  that lose too many accounts are held for review (docs/vault.md).
+  that lose too many accounts are held for review. Accounts with a name that belonged to another entry of
+  the directory wait for a decision of an administrator, in every mode with `[store]` (docs/vault.md).
 - **RDN collisions** are decided over the whole copy (every user of the profile, every group member and the
   honeytokens): a user whose `rdn_attr` value is shared gets the `+objectGUID` suffix in every search and in
   every group `member` value. In `none`/`ttl` the suffix is decided per result set and per membership set

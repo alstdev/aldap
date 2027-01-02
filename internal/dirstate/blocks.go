@@ -122,12 +122,13 @@ type Blocks struct {
 
 	mu    sync.RWMutex
 	byKey map[string]Block
-	byDN  map[string]string // canonical DN → key
+	// named are the keys by the names the blocks show, in the form of Logins.
+	named map[string][]string
 }
 
 // New returns the blocks of st; call Load before use.
 func New(st Store, o Options) *Blocks {
-	b := &Blocks{st: st, ev: o.Events, log: o.Logger, now: o.Now, changed: o.Changed, byKey: map[string]Block{}, byDN: map[string]string{}}
+	b := &Blocks{st: st, ev: o.Events, log: o.Logger, now: o.Now, changed: o.Changed, byKey: map[string]Block{}}
 	if b.changed == nil {
 		b.changed = func() {}
 	}
@@ -160,13 +161,13 @@ func (b *Blocks) Load() error {
 func (b *Blocks) LoadWith(ended []Block) ([]Block, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	byKey, byDN := map[string]Block{}, map[string]string{}
+	byKey := map[string]Block{}
 	keys, err := b.st.Keys(store.BucketBlocks)
 	if err != nil {
 		return nil, fmt.Errorf("blocks: %w", err)
 	}
 	pending := func() {
-		byKey, byDN = map[string]Block{}, map[string]string{}
+		byKey = map[string]Block{}
 		for _, k := range keys {
 			byKey[k] = Block{Key: k, Pending: true}
 		}
@@ -186,9 +187,6 @@ func (b *Blocks) LoadWith(ended []Block) ([]Block, error) {
 			}
 			blk.Key = k
 			byKey[k] = blk
-			if blk.DN != "" {
-				byDN[canonicalDN(blk.DN)] = k
-			}
 			return nil
 		})
 		if err == nil {
@@ -199,7 +197,8 @@ func (b *Blocks) LoadWith(ended []Block) ([]Block, error) {
 			loadErr = fmt.Errorf("blocks: %w", err)
 		}
 	}
-	b.byKey, b.byDN = byKey, byDN
+	b.byKey = byKey
+	b.index()
 	return added, loadErr
 }
 
@@ -269,10 +268,45 @@ func (b *Blocks) Describe(key, account, dn, upstream string) error {
 		return fmt.Errorf("blocks: %w", err)
 	}
 	b.byKey[key] = blk
-	if dn != "" {
-		b.byDN[canonicalDN(dn)] = key
-	}
+	b.index()
 	return nil
+}
+
+// index names the blocks anew; the caller holds mu.
+func (b *Blocks) index() {
+	b.named = map[string][]string{}
+	for key := range b.byKey {
+		blk := b.byKey[key]
+		for _, n := range []string{loginName(blk.Account), loginName(blk.DN)} {
+			if n != "" && !slices.Contains(b.named[n], key) {
+				b.named[n] = append(b.named[n], key)
+			}
+		}
+	}
+}
+
+// Having are the keys of the blocks in force that show name, in the form of
+// Logins, as the login or the DN: nobody has them by this name alone, but an
+// entry that gets it is looked at (SPEC §50.3).
+func (b *Blocks) Having(name string) []string {
+	now := b.now()
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	var out []string
+	for _, key := range b.named[name] {
+		if _, ok := b.ofKey(key, now); ok {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
+// Active reports whether the account key has a block in force.
+func (b *Blocks) Active(key string) bool {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	_, ok := b.ofKey(key, b.now())
+	return ok
 }
 
 // BlockedAccount reports whether an account is blocked now (Of).
@@ -282,8 +316,7 @@ func (b *Blocks) BlockedAccount(a *Account) bool {
 }
 
 // Of returns the block of an account in force now: by its key, which an
-// account that shares it with another entry has for this too (OwnKey), or by
-// the DN of the record, for an account deleted and created again.
+// account that shares it with another entry has for this too (OwnKey).
 func (b *Blocks) Of(a *Account) (Block, bool) {
 	now := b.now()
 	b.mu.RLock()
@@ -291,13 +324,7 @@ func (b *Blocks) Of(a *Account) (Block, bool) {
 	if len(b.byKey) == 0 {
 		return Block{}, false
 	}
-	if blk, ok := b.ofKey(a.OwnKey(), now); ok {
-		return blk, true
-	}
-	if a.DN == "" {
-		return Block{}, false
-	}
-	return b.ofKey(b.byDN[canonicalDN(a.DN)], now)
+	return b.ofKey(a.OwnKey(), now)
 }
 
 // ofKey is the active block under key; the caller holds mu.
@@ -402,9 +429,7 @@ func (b *Blocks) Set(blk Block) error {
 		return fmt.Errorf("blocks: %w", err)
 	}
 	b.byKey[blk.Key] = blk
-	if blk.DN != "" {
-		b.byDN[canonicalDN(blk.DN)] = blk.Key
-	}
+	b.index()
 	b.changed()
 	b.emit(events.LocalBlockSet, blk, blk.By, blk.Source)
 	b.log.Info("account blocked here", "account", blk.Account, "by", blk.By, "source", blk.Source)
@@ -430,11 +455,7 @@ func (b *Blocks) removeLocked(key, by, source string) error {
 		return fmt.Errorf("blocks: %w", err)
 	}
 	delete(b.byKey, key)
-	for dn, k := range b.byDN {
-		if k == key {
-			delete(b.byDN, dn)
-		}
-	}
+	b.index()
 	b.changed()
 	b.emit(events.LocalBlockRemoved, blk, by, source)
 	b.log.Info("block removed", "account", blk.Account, "by", by, "source", source)
@@ -457,11 +478,7 @@ func (b *Blocks) Forget(key string) (bool, error) {
 		return false, fmt.Errorf("blocks: %w", err)
 	}
 	delete(b.byKey, key)
-	for dn, k := range b.byDN {
-		if k == key {
-			delete(b.byDN, dn)
-		}
-	}
+	b.index()
 	b.changed()
 	return true, nil
 }

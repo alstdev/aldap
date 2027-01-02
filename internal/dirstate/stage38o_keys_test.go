@@ -55,9 +55,8 @@ func TestAccount_FormerID(t *testing.T) {
 }
 
 // TestBlocks_ByKey: a block holds by the key whatever name the entry has now,
-// with the store open and locked, and for nobody else. An account created
-// again with the DN of a blocked one stays blocked while the records can be
-// read.
+// with the store open and locked, and for nobody else: an entry created again
+// with the DN of a blocked one waits for a decision instead (TestFormers).
 func TestBlocks_ByKey(t *testing.T) {
 	f := newFixture(t)
 	bob := uuidAcct("bob", bobDN)
@@ -68,7 +67,7 @@ func TestBlocks_ByKey(t *testing.T) {
 	moved, again, other := uuidAcct("bob", "uid=robert,ou=former,dc=example,dc=org"), uuidAcct("bob 2", bobDN), uuidAcct("alice", aliceDN)
 	shared, none := bob, Account{DN: bobDN, NoID: true}
 	shared.Share(true)
-	check := func(when string, byName bool) {
+	check := func(when string) {
 		t.Helper()
 		for _, c := range []struct {
 			name string
@@ -76,7 +75,7 @@ func TestBlocks_ByKey(t *testing.T) {
 			want bool
 		}{
 			{"the account", &bob, true}, {"renamed", &moved, true}, {"sharing its key", &shared, true},
-			{"created again", &again, byName}, {"without a key", &none, byName}, {"another one", &other, false},
+			{"created again", &again, false}, {"without a key", &none, false}, {"another one", &other, false},
 			{"another one of ad", &Account{GUID: aliceGUID, DN: aliceDN}, false},
 		} {
 			if got := b.BlockedAccount(c.a); got != c.want {
@@ -84,13 +83,13 @@ func TestBlocks_ByKey(t *testing.T) {
 			}
 		}
 	}
-	check("store open", true)
+	check("store open")
 	f.open(t, false)
 	b = New(f.st, Options{})
 	if err := b.Load(); err != nil {
 		t.Fatal(err)
 	}
-	check("store locked", false)
+	check("store locked")
 }
 
 // TestAccount_Shared: an account that shares its key has none for records,

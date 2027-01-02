@@ -64,6 +64,16 @@ const (
 	// RecordsNoKey: accounts of a copy have no identifier the service account
 	// can read, so they do not sign in.
 	RecordsNoKey = "no_key"
+	// RecordsNameHeld: accounts have a name that belonged to another entry and
+	// wait until an administrator decides whether it is the same person (SPEC
+	// §50.3).
+	RecordsNameHeld = "name_held"
+	// RecordsAdmins: the selection of administrators was read in part, so the
+	// roles are taken away and the rest waits (SPEC §50.2, rule 8).
+	RecordsAdmins = "admins_partial"
+	// RecordsCopyLoss: the first copy for other settings of an application or
+	// a directory lacks many accounts of the copy before (SPEC §17.3).
+	RecordsCopyLoss = "copy_loss"
 )
 
 // Reasons of AlertEnded and of ended_access_failed.

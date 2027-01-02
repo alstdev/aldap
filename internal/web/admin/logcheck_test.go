@@ -206,6 +206,24 @@ func TestLogCheck_Access(t *testing.T) {
 			t.Errorf("%s: want %q", c.alert.Reason, c.want)
 		}
 	}
+	// The reasons with a page of their own lead there under a title of their own.
+	for _, c := range []struct {
+		alert             core.Alert
+		want, title, path string
+	}{
+		{core.Alert{Names: []string{"ann", "bob"}, Reason: "name_held", Accounts: 7}, cat.T("overview.alert.records_name_held", "names", "ann, bob", "count", "7"), "overview.alert.records_name_held_title", pathHeld},
+		{core.Alert{Object: "cn=admins", Reason: "admins_partial", Accounts: 2}, cat.T("overview.alert.records_admins_partial", "group", "cn=admins", "count", "2"), "overview.alert.records_admins_partial_title", pathAdmins},
+		{core.Alert{Object: "chat", Reason: "copy_loss", Accounts: 45}, cat.T("overview.alert.records_copy_loss", "app", "chat", "count", "45"), "overview.alert.records_copy_loss_title", pathApps},
+	} {
+		c.alert.Cause, c.alert.Since = core.AlertRecords, testNow
+		e.core.set(func(f *fakeCore) { f.alerts = []core.Alert{c.alert} })
+		r = e.get(pathHome)
+		e.has(r, c.title, recordCauses[c.alert.Reason].action)
+		e.hasNot(r, "overview.alert.records", "overview.alert.records_open")
+		if !strings.Contains(r.body, c.want) || strings.Contains(c.want, "{") || !strings.Contains(r.body, `class="btn" href="`+c.path+`"`) {
+			t.Errorf("%s: want %q and a button to %s", c.alert.Reason, c.want, c.path)
+		}
+	}
 	for _, c := range []struct {
 		alert core.Alert
 		want  string

@@ -105,6 +105,42 @@ func (r *running) staysOut(t *testing.T, when string) {
 	}
 }
 
+// TestStage38f_FormerDNGivenAgain: another person gets the DN of a blocked one
+// whose entry moved. The directory has both, so the other one signs in at once
+// and waits for nothing, and the blocked one stays out (SPEC §50.3).
+func TestStage38f_FormerDNGivenAgain(t *testing.T) {
+	for _, first := range []string{"a sign-in", "a sync"} {
+		t.Run(first+" comes first", func(t *testing.T) {
+			r, _ := namedStore(t, "proxy")
+			key := r.keyOf(t, "generic", bobDN)
+			r.closeOut(t, "block", key, bobDN)
+			r.renameBob(t, bobMoved)
+			r.addPerson(t, bobDN, "new.brown", "E-9001")
+			r.setDirAttr(t, bobDN, "entryUUID", "0a1b2c3d-0000-4000-8000-000000009001")
+			if first == "a sync" {
+				r.syncCopy(t)
+				r.staysOut(t, "after a sync")
+			}
+			if err := r.plainBind(t, "new.brown", "new.brown-pass"); err != nil {
+				t.Errorf("new.brown: %v", err)
+			}
+			if err := r.plainBind(t, "bob.brown", "bob.brown-pass"); err == nil {
+				t.Error("bob.brown signs in")
+			}
+			r.syncCopy(t)
+			r.staysOut(t, "after a sync")
+			for app, bind := range r.bothBinds() {
+				if err := bind(t, "new.brown", "new.brown-pass"); err != nil {
+					t.Errorf("new.brown, application %s, after a sync: %v", app, err)
+				}
+			}
+			if r.d.state.vault.names.holds.Any() {
+				t.Errorf("somebody waits: %+v", r.d.state.vault.names.holds.List())
+			}
+		})
+	}
+}
+
 // TestStage38f_LockedByAPass: an account the pass locked for inactivity stays
 // out under another name.
 func TestStage38f_LockedByAPass(t *testing.T) {

@@ -106,6 +106,7 @@ type richPanel struct {
 	events   []events.Record
 	apps     []App
 	admins   []Admin
+	names    []HeldName
 	settings Settings
 	guard    Guard
 	inds     []Indicator
@@ -145,11 +146,15 @@ func (p *richPanel) UserCard(_ context.Context, account string) (UserCard, error
 	return p.card, nil
 }
 
-func (p *richPanel) Locks() []Lock                    { return p.locks }
-func (p *richPanel) Blocks() ([]api.Block, error)     { return p.blocks, nil }
-func (p *richPanel) Apps() []App                      { return p.apps }
-func (p *richPanel) Admins() ([]Admin, error)         { return p.admins, nil }
-func (p *richPanel) LostAdmins() ([]LostAdmin, error) { return nil, nil }
+func (p *richPanel) Locks() []Lock                { return p.locks }
+func (p *richPanel) Blocks() ([]api.Block, error) { return p.blocks, nil }
+func (p *richPanel) Apps() []App                  { return p.apps }
+func (p *richPanel) Admins() ([]Admin, error)     { return p.admins, nil }
+func (p *richPanel) LostAdmins() ([]LostAdmin, error) {
+	t := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	return []LostAdmin{{Account: "m.bondar", Key: "k-lost", Role: config.RoleOperator, Group: "cn=ops", Waiting: true, State: api.LostActive, Since: t, Checked: &t, Deletes: &t}}, nil
+}
+func (p *richPanel) HeldNames() ([]HeldName, error) { return p.names, nil }
 
 func (p *richPanel) CheckUpstreams() error       { return nil }
 func (p *richPanel) Guard() Guard                { return p.guard }
@@ -199,7 +204,7 @@ func TestWebClient_AdminContract(t *testing.T) {
 	fill(reflect.ValueOf(&panel.overview).Elem(), &n)
 	fill(reflect.ValueOf(&panel.held).Elem(), &n)
 	panel.held.Profile = "chat"
-	for _, v := range []any{&panel.users, &panel.card, &panel.locks, &panel.blocks, &panel.events, &panel.apps, &panel.admins, &panel.settings, &panel.guard, &panel.inds,
+	for _, v := range []any{&panel.users, &panel.card, &panel.locks, &panel.blocks, &panel.events, &panel.apps, &panel.admins, &panel.names, &panel.settings, &panel.guard, &panel.inds,
 		&panel.appPage, &panel.logins} {
 		fill(reflect.ValueOf(v).Elem(), &n)
 	}
@@ -342,6 +347,8 @@ func TestWebClient_AdminContract(t *testing.T) {
 	if panel.admins[0].Link == nil {
 		t.Fatalf("the sample administrators have empty fields: %+v", panel.admins)
 	}
+	names, err := c.AdminHeldNames(ctx, who)
+	same("held names", names, panel.names, err)
 	settings, err := c.AdminSettings(ctx, who)
 	same("settings", settings, panel.settings, err)
 	guard, err := c.AdminGuard(ctx, who)
@@ -401,6 +408,14 @@ func TestWebClient_AdminContract(t *testing.T) {
 		"settings": func() error { _, err := c.AdminSettingsPut(ctx, who, sent); return err },
 		"approve":  func() error { return c.AdminHeldDecide(ctx, who, "chat", core.DecisionApprove, "h1") },
 		"reject":   func() error { return c.AdminHeldDecide(ctx, who, "chat", core.DecisionReject, "h1") },
+		"names": func() error {
+			out, err := c.AdminDecideNames(ctx, who, core.NameSame, []core.NamePair{{Key: "k2", Former: "k1"}, {Key: "k3"}})
+			if err == nil && (out.As != core.NameSame || len(out.Decided) != 2 || out.Decided[0] != (core.NameDecided{Account: "name of k2", Key: "k2", Former: "k1"}) ||
+				len(out.Waiting) != 0 || len(out.Links) != 1) {
+				err = fmt.Errorf("the decision: %+v", out)
+			}
+			return err
+		},
 		"lock": func() error {
 			l, err := c.AdminLock(ctx, who, core.TargetAccount, "j.smith/../x", 90*time.Minute, "ticket & 42")
 			if err == nil && (l.Key != "j.smith/../x" || l.Reason != "ticket & 42" || l.Source != "panel") {
@@ -433,6 +448,7 @@ func TestWebClient_AdminContract(t *testing.T) {
 		"link-revoke alice by " + rescueUser, "totp-reset alice by " + rescueUser + " as admin", "unlock ip 203.0.113.24",
 		"unlock account j.smith/../x app chat",
 		"transition chat " + until.Format(time.RFC3339), "transition chat reset", "admin-link bob by " + rescueUser, "set-settings",
+		"names same [{k2 k1} {k3 }] by " + rescueUser + " from panel",
 		"decide chat true by " + rescueUser, "decide chat false by " + rescueUser,
 		`lock account j.smith/../x 1h30m0s "ticket & 42"`, "set-lockdown true", "set-lockdown false", "sync chat", "learn 36h0m0s",
 		"admin-link-revoke bob/../x by " + rescueUser, "reload", "backup-now",
@@ -441,8 +457,8 @@ func TestWebClient_AdminContract(t *testing.T) {
 			t.Errorf("the core was not asked %q; calls: %v", want, panel.noted())
 		}
 	}
-	if len(noted) != 25 {
-		t.Errorf("%d calls of the admin panel for 25 actions: %v", len(noted), panel.noted())
+	if len(noted) != 26 {
+		t.Errorf("%d calls of the admin panel for 26 actions: %v", len(noted), panel.noted())
 	}
 	res, err := c.AdminAppTest(ctx, who, "chat", core.AppTest{Base: "ou=people,dc=example,dc=org", Scope: "one", Filter: "(uid=dan)", Attrs: []string{"mail"}, SizeLimit: 5})
 	if err != nil {

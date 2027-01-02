@@ -164,10 +164,10 @@ func (d *daemon) codeSignIn(ctx context.Context, v *vaultState, u *portalUser, s
 // enrolSignIn is a sign-in with the password of the directory of an
 // account without 2FA: only in the window, from its networks, without a
 // role in the console (its app is connected with a console link, SPEC
-// §32.1) and without a code. The session connects 2FA and does nothing
-// else.
+// §32.1), without a code, and not one that starts with a link alone (SPEC
+// §50.3). The session connects 2FA and does nothing else.
 func (d *daemon) enrolSignIn(ctx context.Context, v *vaultState, u *portalUser, sp *servedProfile, role string, in webapi.UserCredentials) (webapi.UserSignIn, error) {
-	if role != "" || in.Code != "" || !d.selfEnrolFrom(v, in.Addr) {
+	if role != "" || in.Code != "" || !d.selfEnrolFrom(v, in.Addr) || v.names.linkOnly(u.acct.Key()) {
 		return v.refuseHashed(ctx, in.Password, webapi.ReasonNotEnrolled)
 	}
 	res, err := d.directoryBind(ctx, v, sp, u, in.Password)
@@ -289,7 +289,7 @@ func (c *controller) selfEnrolAccount(key string, addr netip.Addr) (*vaultState,
 		return nil, nil, err
 	}
 	d := c.daemon()
-	if v.pageProfile(u) == nil || !d.selfEnrolFrom(v, addr) {
+	if v.pageProfile(u) == nil || !d.selfEnrolFrom(v, addr) || v.names.linkOnly(key) {
 		return nil, nil, webapi.ErrRefused
 	}
 	role, err := d.panelRole(&u.acct)

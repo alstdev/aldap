@@ -225,7 +225,7 @@ func (d *daemon) userRow(ca *copyAccount, st *panelState) webapi.UserRow {
 		Link: linkInfo(st.links, a.Key()), TOTPLink: linkInfo(st.totpLinks, a.Key())}
 	if v := d.state.vault; v != nil {
 		now = v.now()
-		u.Blocked = v.blocks.BlockedAccount(a)
+		u.Blocked, u.Held = v.blocks.BlockedAccount(a), v.names.held(a.Key())
 	}
 	if r := a.Refusal(now, d.cfg.Directory.RespectLockout); r != "" {
 		u.Access = r
@@ -1015,7 +1015,7 @@ func (c *controller) Admins() ([]webapi.Admin, error) {
 		a := &admins[i].Account
 		key := a.Key()
 		origin, totp := origins[key]
-		adm := webapi.Admin{Account: a.Name(), Key: key, Role: admins[i].Role, Access: api.AccessOK, Blocked: v.blocks.BlockedAccount(a),
+		adm := webapi.Admin{Account: a.Name(), Key: key, Role: admins[i].Role, Access: api.AccessOK, Blocked: v.blocks.BlockedAccount(a), Held: v.names.held(key),
 			TOTP: totp, TOTPOrigin: origin, ConsolePasswordApplies: v.pw != nil}
 		if r := a.Refusal(v.now(), d.cfg.Directory.RespectLockout); r != "" {
 			adm.Access = r

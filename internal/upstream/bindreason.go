@@ -30,6 +30,10 @@ const (
 	// ReasonNoID: the entry of the account has no identifier its records
 	// could be kept under, or another entry has the same one (SPEC §50.2).
 	ReasonNoID Reason = "no_id"
+	// ReasonNameHeld: the account has a name that belonged to another entry,
+	// and an administrator has not decided yet whether it is the same person
+	// (SPEC §50.3).
+	ReasonNameHeld Reason = "name_held"
 	// ReasonEntryGone: the person is known from a copy, and the directory
 	// has no entry with the identifier of the person now; the password was
 	// not sent (SPEC §50.2, rule 5).

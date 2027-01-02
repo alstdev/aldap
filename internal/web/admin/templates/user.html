@@ -18,6 +18,7 @@
 <span><span class="muted">{{.T "user.directory.label"}}</span> <span class="strong">{{.Directory}}</span>{{if .Checked}} <span class="fine muted">{{.Checked}}</span>{{end}}</span>
 <span><span class="muted">{{.T "user.here.label"}}</span> <span class="strong">{{.Here}}</span></span>
 {{if .BlockNote}}<span>{{.BlockNote}}</span>{{end}}
+{{if .Held}}<span>{{.T "user.held"}}{{if .Admin}} <a class="link" href="/users/held">{{.T "user.held_open"}}</a>{{end}}</span>{{end}}
 <span class="small muted">{{.T "user.block.text"}}</span>
 {{template "account-block" .}}
 </section>

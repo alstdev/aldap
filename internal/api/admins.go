@@ -7,7 +7,9 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -18,6 +20,37 @@ type AdminLister interface {
 	// LostAdmins lists the accounts that lost their role, or acted in
 	// the console and then left the selection (SPEC §32.3).
 	LostAdmins() ([]LostAdmin, error)
+	// ConfirmLost confirms the loss of a role of the accounts with the keys,
+	// which a reading of the groups that was not complete left open (SPEC
+	// §50.2, rule 8), and returns their names; ErrLossKnown when none waits.
+	ConfirmLost(ctx context.Context, keys []string, by string) ([]string, error)
+}
+
+// ErrLossKnown says that none of the accounts waits for a confirmation.
+var ErrLossKnown = errors.New("no such account waits for a confirmation that it lost its role")
+
+// LossConfirm is the body of POST /v1/admins/lost.
+type LossConfirm struct {
+	Keys []string `json:"keys"`
+}
+
+// LossConfirmed is the answer of POST /v1/admins/lost.
+type LossConfirmed struct {
+	// Confirmed are the names of the accounts that waited.
+	Confirmed []string `json:"confirmed"`
+}
+
+// Check reports what is wrong with a confirmation; "" for a valid one.
+func (l *LossConfirm) Check() string {
+	switch {
+	case len(l.Keys) == 0:
+		return "keys is empty"
+	case len(l.Keys) > maxNames:
+		return "too many keys"
+	case slices.ContainsFunc(l.Keys, func(k string) bool { return k == "" || len(k) > 128 }):
+		return "a key is not valid"
+	}
+	return ""
 }
 
 // AdminLinks creates and revokes the link an administrator from the
@@ -41,6 +74,8 @@ type Admin struct {
 	// Access is the access state in the directory (User.Access).
 	Access  string `json:"access"`
 	Blocked bool   `json:"blocked"`
+	// Held: waits for a decision about its name, as in User.
+	Held bool `json:"held"`
 	// TOTP reports a connected authenticator app, TOTPOrigin how it was
 	// connected: link (with a link from an administrator; the only one the
 	// console accepts) or self (on the user page).
@@ -74,6 +109,10 @@ type LostAdmin struct {
 	// Role is the role it lost; Group the role group it was in.
 	Role  string `json:"role"`
 	Group string `json:"group,omitempty"`
+	// Waiting: the groups of the administrators were not read in full, so the
+	// loss of the role is not confirmed (SPEC §50.2, rule 8). The role is taken;
+	// the admin panel password and the link stay.
+	Waiting bool `json:"waiting"`
 	// State is what the directory tells now: active (it left the group),
 	// disabled, expired or gone; absent until the directory is asked.
 	State string `json:"state,omitempty"`
@@ -113,6 +152,32 @@ func (s *Server) handleLostAdmins(w http.ResponseWriter, _ *http.Request, _ *cal
 		out = []LostAdmin{}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleConfirmLost(w http.ResponseWriter, r *http.Request, c *call) {
+	if s.o.Admins == nil {
+		vaultError(w, ErrNoStore)
+		return
+	}
+	var req LossConfirm
+	if !decodeJSON(w, r, &req, false) {
+		return
+	}
+	if text := req.Check(); text != "" {
+		writeError(w, http.StatusBadRequest, "bad_request", text)
+		return
+	}
+	by, _ := blockSource(c)
+	out, err := s.o.Admins.ConfirmLost(r.Context(), req.Keys, by)
+	if errors.Is(err, ErrLossKnown) {
+		writeError(w, http.StatusNotFound, "not_waiting", err.Error())
+		return
+	}
+	if err != nil {
+		vaultError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, LossConfirmed{Confirmed: out})
 }
 
 func (s *Server) adminLinks(w http.ResponseWriter) (AdminLinks, bool) {

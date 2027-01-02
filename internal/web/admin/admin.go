@@ -84,6 +84,9 @@ type Core interface {
 	AdminAppTest(ctx context.Context, who core.Caller, name string, req core.AppTest) (core.AppTestResult, error)
 	AdminAdmins(ctx context.Context, who core.Caller) ([]core.Admin, error)
 	AdminLostAdmins(ctx context.Context, who core.Caller) ([]core.LostAdmin, error)
+	AdminConfirmLost(ctx context.Context, who core.Caller, keys []string) ([]string, error)
+	AdminHeldNames(ctx context.Context, who core.Caller) ([]core.HeldName, error)
+	AdminDecideNames(ctx context.Context, who core.Caller, as string, names []core.NamePair) (core.NamesDecided, error)
 	AdminSettings(ctx context.Context, who core.Caller) (core.Settings, error)
 	AdminStepUp(ctx context.Context, who core.Caller, code string) error
 	AdminBlock(ctx context.Context, who core.Caller, account, reason string, until *time.Time) error
@@ -323,6 +326,8 @@ func New(o Options) (*Handler, error) {
 	h.mux.HandleFunc("GET "+pathUser, h.user)
 	h.mux.HandleFunc("GET "+pathPasswordAge, h.passwordAge)
 	h.mux.HandleFunc("GET "+pathInactivity, h.inactivity)
+	h.mux.HandleFunc("GET "+pathHeld, h.heldNames)
+	h.mux.HandleFunc("POST "+pathHeld, h.heldNamesDecide)
 	h.mux.HandleFunc("GET "+pathLocks, h.locks)
 	h.mux.HandleFunc("GET "+pathEvents, h.events)
 	h.mux.HandleFunc("POST "+pathEventsExport, h.eventsExport)

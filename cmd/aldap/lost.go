@@ -11,6 +11,7 @@ package main
 // from.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -127,9 +128,42 @@ func (v *vaultState) copiesNow() (map[string]seenAccount, bool) {
 	return out, true
 }
 
+// unsure are the keys of the accounts the copies cannot tell about (SPEC
+// §50.2, rule 9): an entry with a name of the account has no identifier, or
+// its own identifier stands in two places. Nobody knows whether such an
+// account is gone: nothing is recorded, and the deletion of its data waits.
+func (v *vaultState) unsure() map[string]bool {
+	v.repMu.Lock()
+	disks := slices.Clone(v.replicas)
+	v.repMu.Unlock()
+	out := map[string]bool{}
+	for _, p := range disks {
+		if p.rep == nil {
+			continue
+		}
+		data, _, ok := p.rep.Current()
+		if !ok {
+			continue
+		}
+		for _, a := range vdir.ReplicaAccounts(data) {
+			switch {
+			case a.Shared:
+				out[a.OwnKey()] = true
+			case a.NoID:
+				for _, k := range dirstate.Namesakes(&a, nameMemory{v}.Having) {
+					out[k] = true
+				}
+			}
+		}
+	}
+	delete(out, "")
+	return out
+}
+
 // traceKeys returns the keys of the accounts with traces of activity in
 // the store (SPEC §32.3): an own password, 2FA, a link or a console
-// password, a block, an acknowledgement of the notice, a mark of
+// password, a block, a decision about the name that is waited for, a
+// link still to be used, an acknowledgement of the notice, a mark of
 // activity, a request about personal data, or an entry of the log of
 // actions with personal data other than the automatic collection. The
 // entries of the log come separately: logged tells which keys have
@@ -145,7 +179,7 @@ func (v *vaultState) traceKeys() (traces, logged map[string]bool, err error) {
 			traces[strings.TrimPrefix(k, adminKeyPrefix)] = true
 		}
 	}
-	for _, b := range []string{store.BucketBlocks, store.BucketNoticeAcks, store.BucketActivity} {
+	for _, b := range []string{store.BucketBlocks, store.BucketNameHeld, store.BucketLinkOnly, store.BucketNoticeAcks, store.BucketActivity} {
 		keys, err := v.st.Keys(b)
 		if err != nil {
 			return nil, nil, err
@@ -237,7 +271,7 @@ func (v *vaultState) departed() []string {
 		log.Warn("accounts that left the copies not checked: the store is not readable", "err", err)
 		return nil
 	}
-	now := v.now().UTC()
+	now, unsure := v.now().UTC(), v.unsure()
 	var gone, fresh []string
 	changed := false
 	candidates := make(map[string]bool, len(v.seen)+len(logged))
@@ -248,7 +282,7 @@ func (v *vaultState) departed() []string {
 		candidates[k] = true
 	}
 	for k := range candidates {
-		if present[k] {
+		if present[k] || unsure[k] {
 			continue
 		}
 		if !traces[k] {
@@ -270,6 +304,11 @@ func (v *vaultState) departed() []string {
 	}
 	if v.returned(copies, records) {
 		changed = true
+	}
+	for k := range unsure {
+		if s, ok := v.seen[k]; ok && !present[k] {
+			copies[k] = s // the next pass compares with it again
+		}
 	}
 	v.seen = copies
 	v.forgetGone(gone)
@@ -345,7 +384,9 @@ func (v *vaultState) returned(copies map[string]seenAccount, records map[string]
 }
 
 // forgetGone deletes the entries of the accounts without traces that
-// left the copies with the same sync.
+// left the copies with the same sync. The names of people of a directory stay
+// for the term of a lost account (pruneNames): a directory that was taken away
+// and comes back brings people the core knows (SPEC §50.3).
 func (v *vaultState) forgetGone(gone []string) {
 	if len(gone) == 0 {
 		return
@@ -363,9 +404,11 @@ func (v *vaultState) forgetGone(gone []string) {
 			}
 		}
 	}
-	if err := v.logins.Forget(gone...); err != nil {
-		log.Warn("records of accounts that left the copies not deleted", "err", err)
-		return
+	if v.own != nil {
+		if err := v.logins.Forget(gone...); err != nil {
+			log.Warn("records of accounts that left the copies not deleted", "err", err)
+			return
+		}
 	}
 	// The accounts left the copy with the same sync: no names.
 	if p := v.section(); p != nil {
@@ -442,10 +485,11 @@ func (v *vaultState) lostRoles(before, after []dirstate.Admin) []string {
 		if !ok {
 			rec = dirstate.LostAccount{Account: a, Upstream: up, Since: now}
 		}
-		if rec.Role == before[i].Role {
+		role := before[i].Had()
+		if rec.Role == role {
 			continue
 		}
-		rec.Role, rec.Group = before[i].Role, groups[before[i].Role]
+		rec.Role, rec.Group = role, groups[role]
 		if err := dirstate.SaveLost(v.st, k, rec); err != nil {
 			log.Warn("record of lost access not written", "err", err)
 			continue
@@ -764,8 +808,8 @@ func lostAccess(state string) string {
 }
 
 // LostAdmins implements webapi.Panel and api.AdminLister: the accounts
-// that lost their role with traces of activity, the latest first (SPEC
-// §32.3).
+// whose loss of a role waits for a confirmation (SPEC §50.2, rule 8), then those
+// that lost it with traces of activity, the latest first (SPEC §32.3).
 func (c *controller) LostAdmins() ([]api.LostAdmin, error) {
 	if !c.AdminsEnabled() {
 		return []api.LostAdmin{}, nil
@@ -781,6 +825,16 @@ func (c *controller) LostAdmins() ([]api.LostAdmin, error) {
 	due := v.deletionDates()
 	grace := time.Duration(v.graceDays()) * 24 * time.Hour
 	out := []api.LostAdmin{}
+	admins, err := v.fullSelection()
+	if err != nil {
+		return nil, vaultAPIError(err)
+	}
+	v.adminMu.Lock()
+	groups := v.adminGroups
+	v.adminMu.Unlock()
+	for _, a := range waitingAdmins(admins) {
+		out = append(out, api.LostAdmin{Account: cmp.Or(a.Account.Name(), a.Account.OwnKey()), Key: a.Account.OwnKey(), Role: a.Was, Group: groups[a.Was], Since: a.Since.UTC(), Waiting: true})
+	}
 	for _, l := range list {
 		if l.Role == "" {
 			continue
@@ -804,6 +858,32 @@ func (c *controller) LostAdmins() ([]api.LostAdmin, error) {
 		out = append(out, la)
 	}
 	return out, nil
+}
+
+// ConfirmLost implements webapi.Panel and api.AdminLister.
+func (c *controller) ConfirmLost(ctx context.Context, keys []string, by string) ([]string, error) {
+	if !c.AdminsEnabled() {
+		return nil, api.ErrLossKnown
+	}
+	d, v, err := c.adminStore()
+	if err != nil {
+		return nil, err
+	}
+	lost, err := v.confirmLoss(keys)
+	if err != nil {
+		return nil, vaultAPIError(err)
+	}
+	if len(lost) == 0 {
+		return nil, api.ErrLossKnown
+	}
+	names := make([]string, len(lost))
+	for i := range lost {
+		a := &lost[i].Account
+		names[i] = cmp.Or(a.Name(), a.OwnKey())
+		d.recordData(ctx, a.OwnKey(), privacy.LogEntry{Action: privacy.ActChange, What: []string{whatRole}})
+		v.logger().Info("loss of a role of the admin panel confirmed", "account", names[i], "role", lost[i].Was, "by", by)
+	}
+	return names, nil
 }
 
 // deletionDates returns when the planned deletion runs its next step for

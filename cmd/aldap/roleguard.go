@@ -75,7 +75,7 @@ func (c *controller) LockAllowed(key, role string) error {
 	if v.Locked() {
 		return api.ErrStoreLocked
 	}
-	admins, err := v.selection()
+	admins, err := v.guarded()
 	if err != nil {
 		return vaultAPIError(err)
 	}

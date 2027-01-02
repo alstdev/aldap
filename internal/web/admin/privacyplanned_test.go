@@ -144,7 +144,13 @@ func TestPlanned_List(t *testing.T) {
 	if !strings.Contains(r.body, `href="/privacy/planned/held"`) || !strings.Contains(r.body, "Deletion held: 20 accounts") {
 		t.Errorf("no banner of the held pass:\n%s", r.body)
 	}
-	e.hasNot(r, "planned.form.days")
+	e.hasNot(r, "planned.form.days", "planned.waits")
+	v.Items[0].Waits, v.Items[len(v.Items)-1].Waits = true, true
+	w := plannedEnv(t, "en", v)
+	w.now = e.now
+	if r := w.get(pathPlanned); strings.Count(r.body, w.text("planned.waits")) != 2 || strings.Count(r.body, w.text("planned.not_run")) != 1 {
+		t.Errorf("states of the steps that wait:\n%s", r.body)
+	}
 
 	// A step no longer planned: the list says the state changed.
 	r = e.get(postponeGet("gone"))

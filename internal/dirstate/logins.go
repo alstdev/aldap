@@ -1,25 +1,37 @@
 package dirstate
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"aldap/internal/identity"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/store"
 )
 
-// maxLogins bounds the names kept of one account; the oldest go first.
-const maxLogins = 50
+const (
+	// maxLogins bounds the names kept of one account; the oldest go first.
+	maxLogins = 50
+	// seenStep is how old the time an account was last seen gets before it is
+	// written again: nobody needs it to the day.
+	seenStep = 7 * 24 * time.Hour
+)
 
 // login is a name an account signs in with and when the account got it.
 type login struct {
 	Name  string    `json:"n"`
 	Since time.Time `json:"t"`
+	// Leaf: only the first part of a DN is this name. An application signs in
+	// with it, so the sign-in belongs to the account; but it is no login, UPN
+	// or DN, and nobody is stopped for it (SPEC §50.3).
+	Leaf bool `json:"l,omitempty"`
 	// now: the account had it when it was last noted (not stored).
 	now bool
 }
@@ -27,18 +39,48 @@ type login struct {
 // loginRecord is the stored record of an account.
 type loginRecord struct {
 	Names []login `json:"names"`
+	// ID is the entryUUID of an account whose key is made of it: what the
+	// directory is asked by. The objectGUID is the key itself.
+	ID string `json:"id,omitempty"`
+	// Seen is when a directory had the account last, to seenStep.
+	Seen time.Time `json:"seen,omitzero"`
+	// Decided are the keys of the entries an administrator compared the
+	// account with (SPEC §50.3).
+	Decided []string `json:"decided,omitempty"`
 }
 
 // accountLogins are the names of an account; noted: Note saw it since the
 // record was read.
 type accountLogins struct {
-	names []login
+	loginRecord
 	noted bool
+}
+
+// NameBook is the memory of Logins: the names the accounts have and had. It
+// is not safe for concurrent use.
+type NameBook struct {
+	byKey  map[string]*accountLogins
+	byName map[string][]string
+}
+
+// NewNameBook returns a book without accounts.
+func NewNameBook() *NameBook {
+	return &NameBook{byKey: map[string]*accountLogins{}, byName: map[string][]string{}}
+}
+
+// Clone returns a book that changes apart from b.
+func (b *NameBook) Clone() *NameBook {
+	c := &NameBook{byKey: maps.Clone(b.byKey), byName: make(map[string][]string, len(b.byName))}
+	for name, keys := range b.byName {
+		c.byName[name] = slices.Clone(keys)
+	}
+	return c
 }
 
 // Logins remembers the names the accounts of the directory had, keyed by
 // account key: a sign-in under a former name still belongs to its account
-// (SPEC §38.5). It is safe for concurrent use.
+// (SPEC §38.5), and an entry that gets the name of another one is looked at
+// before it signs in (SPEC §50.3). It is safe for concurrent use.
 type Logins struct {
 	st  *store.Store
 	now func() time.Time
@@ -48,8 +90,7 @@ type Logins struct {
 	writing sync.Mutex
 	mu      sync.RWMutex
 	loaded  bool
-	byKey   map[string]*accountLogins
-	byName  map[string][]string
+	book    *NameBook
 }
 
 // NewLogins returns the names kept in st; now is the clock (nil: time.Now).
@@ -57,7 +98,7 @@ func NewLogins(st *store.Store, now func() time.Time) *Logins {
 	if now == nil {
 		now = time.Now
 	}
-	return &Logins{st: st, now: now}
+	return &Logins{st: st, now: now, book: NewNameBook()}
 }
 
 // loginName is the form names are compared in: a DN canonical, all without
@@ -72,8 +113,7 @@ func loginName(name string) string {
 	return strings.ToLower(name)
 }
 
-// Load reads the records: once the store is unlocked, and again after they
-// moved to other keys.
+// Load reads the records once the store is unlocked.
 func (l *Logins) Load() error {
 	l.writing.Lock()
 	defer l.writing.Unlock()
@@ -82,13 +122,13 @@ func (l *Logins) Load() error {
 
 // load is Load; the caller holds l.writing.
 func (l *Logins) load() error {
-	byKey := map[string]*accountLogins{}
+	book := NewNameBook()
 	err := l.st.ForEach(store.BucketLogins, func(key string, value []byte) error {
 		var r loginRecord
 		if err := json.Unmarshal(value, &r); err != nil {
 			return fmt.Errorf("former logins: %w", store.ErrCorrupted)
 		}
-		byKey[key] = &accountLogins{names: r.Names}
+		book.put(key, &accountLogins{loginRecord: r})
 		return nil
 	})
 	if err != nil {
@@ -96,49 +136,201 @@ func (l *Logins) load() error {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.byKey, l.byName, l.loaded = byKey, map[string][]string{}, true
-	for key, a := range byKey {
-		l.index(key, a)
-	}
+	l.book, l.loaded = book, true
 	return nil
 }
 
-// namesOf are the names the account a signs in with: the login, the UPN,
-// the DN and, for a DN of an application, the value of its first RDN.
+// namesOf are the names of an account in the form they are compared in: the
+// login, the UPN and the DN.
 func namesOf(a *Account) []string {
-	out := []string{a.SAM, a.UPN, a.DN}
-	if dn, err := ldapfilter.ParseDN(a.DN); err == nil && len(dn.RDNs) > 0 {
-		out = append(out, dn.RDN().AVAs[0].Value)
+	out := make([]string, 0, 4)
+	for _, n := range []string{a.SAM, a.UPN, a.DN} {
+		if n = loginName(n); n != "" && !slices.Contains(out, n) {
+			out = append(out, n)
+		}
 	}
 	return out
 }
 
-func (l *Logins) index(key string, a *accountLogins) {
-	for _, n := range a.names {
-		if !slices.Contains(l.byName[n.Name], key) {
-			l.byName[n.Name] = append(l.byName[n.Name], key)
+// leafOf is the value of the first part of a DN, which an application signs
+// in with.
+func leafOf(dn string) string {
+	if d, err := ldapfilter.ParseDN(dn); err == nil && len(d.RDNs) > 0 {
+		return loginName(d.RDN().AVAs[0].Value)
+	}
+	return ""
+}
+
+// put replaces the record of key.
+func (b *NameBook) put(key string, a *accountLogins) {
+	b.drop(key)
+	b.byKey[key] = a
+	for _, n := range a.Names {
+		if !slices.Contains(b.byName[n.Name], key) {
+			b.byName[n.Name] = append(b.byName[n.Name], key)
 		}
 	}
 }
 
-func (l *Logins) unindex(key string) {
-	a := l.byKey[key]
+// drop takes the record of key out.
+func (b *NameBook) drop(key string) {
+	a := b.byKey[key]
 	if a == nil {
 		return
 	}
-	for _, n := range a.names {
-		if left := slices.DeleteFunc(l.byName[n.Name], func(k string) bool { return k == key }); len(left) > 0 {
-			l.byName[n.Name] = left
+	for _, n := range a.Names {
+		left := make([]string, 0, len(b.byName[n.Name]))
+		for _, k := range b.byName[n.Name] {
+			if k != key {
+				left = append(left, k)
+			}
+		}
+		if len(left) > 0 {
+			b.byName[n.Name] = left
 		} else {
-			delete(l.byName, n.Name)
+			delete(b.byName, n.Name)
 		}
 	}
-	delete(l.byKey, key)
+	delete(b.byKey, key)
 }
 
-// Note remembers the names of the accounts of a copy of the directory. It
-// writes only the accounts with a name that is new for them, all in one
-// transaction.
+// Names are the logins, UPNs and DNs the account key has and had; ok is false
+// when the book does not know it.
+func (b *NameBook) Names(key string) (names []string, ok bool) {
+	a := b.byKey[key]
+	if a == nil {
+		return nil, false
+	}
+	for _, n := range a.Names {
+		if !n.Leaf {
+			names = append(names, n.Name)
+		}
+	}
+	return names, true
+}
+
+// Having are the keys of the accounts that have or had name as a login, a UPN
+// or a DN.
+func (b *NameBook) Having(name string) []string {
+	var out []string
+	for _, key := range b.byName[name] {
+		if slices.ContainsFunc(b.byKey[key].Names, func(n login) bool { return n.Name == name && !n.Leaf }) {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
+// Decided reports whether an administrator compared the account key with the
+// entry former.
+func (b *NameBook) Decided(key, former string) bool {
+	a := b.byKey[key]
+	return a != nil && slices.Contains(a.Decided, former)
+}
+
+// Decide is Logins.Decide of the book alone.
+func (b *NameBook) Decide(key string, former ...string) { b.put(key, b.decided(key, former)) }
+
+// decided returns the record of the account key once it was compared with the
+// entries former.
+func (b *NameBook) decided(key string, former []string) *accountLogins {
+	a := b.byKey[key]
+	if a == nil {
+		a = &accountLogins{}
+	}
+	next := &accountLogins{loginRecord: a.loginRecord, noted: a.noted}
+	next.Decided = slices.Clone(a.Decided)
+	for _, f := range former {
+		if !slices.Contains(next.Decided, f) {
+			next.Decided = append(next.Decided, f)
+		}
+	}
+	return next
+}
+
+// Note remembers the names of an account with a key; changed reports whether
+// its record is another one now.
+func (b *NameBook) Note(a *Account, at time.Time) (changed bool) {
+	if a.Key() == "" {
+		return false
+	}
+	next, changed := b.noted(a, at)
+	b.keep(a.Key(), next, changed)
+	return changed
+}
+
+// keep takes what noted returned.
+func (b *NameBook) keep(key string, next *accountLogins, changed bool) {
+	if changed {
+		b.put(key, next)
+		return
+	}
+	b.byKey[key] = next
+}
+
+// noted returns the record of an account once it has the names it has now,
+// and whether it differs from the stored one: a name it did not have before,
+// or had before others since, is its name from now on.
+func (b *NameBook) noted(a *Account, at time.Time) (next *accountLogins, changed bool) {
+	old := b.byKey[a.Key()]
+	if old == nil {
+		old, changed = &accountLogins{}, true
+	}
+	next = &accountLogins{loginRecord: old.loginRecord, noted: true}
+	next.Names = slices.Clone(old.Names)
+	had := make([]bool, len(next.Names))
+	for i := range next.Names {
+		had[i], next.Names[i].now = next.Names[i].now, false
+	}
+	have := func(name string, leaf bool) {
+		if name == "" {
+			return
+		}
+		i := slices.IndexFunc(next.Names, func(x login) bool { return x.Name == name })
+		switch {
+		case i < 0:
+			next.Names, changed = append(next.Names, login{Name: name, Since: at, Leaf: leaf, now: true}), true
+			return
+		case next.Names[i].Leaf && !leaf:
+			next.Names[i].Leaf, next.Names[i].Since, changed = false, at, true
+		case old.noted && i < len(had) && !had[i] && !next.Names[i].now:
+			next.Names[i].Since, changed = at, true
+		}
+		next.Names[i].now = true
+	}
+	for _, n := range namesOf(a) {
+		have(n, false)
+	}
+	have(leafOf(a.DN), true)
+	next.trim()
+	if a.GUID == "" && next.ID != a.ID {
+		next.ID, changed = a.ID, true
+	}
+	if at.Sub(next.Seen) >= seenStep {
+		next.Seen, changed = at, true
+	}
+	return next, changed
+}
+
+// trim leaves the latest names, those the account has now before the others.
+func (a *accountLogins) trim() {
+	if len(a.Names) <= maxLogins {
+		return
+	}
+	slices.SortStableFunc(a.Names, func(x, y login) int {
+		if x.now != y.now {
+			if x.now {
+				return 1
+			}
+			return -1
+		}
+		return x.Since.Compare(y.Since)
+	})
+	a.Names = a.Names[len(a.Names)-maxLogins:]
+}
+
+// Note remembers the names of accounts a directory has. It writes only the
+// accounts whose record changes, all in one transaction.
 func (l *Logins) Note(accts []Account) error {
 	l.writing.Lock()
 	defer l.writing.Unlock()
@@ -148,28 +340,45 @@ func (l *Logins) Note(accts []Account) error {
 		}
 	}
 	at := l.now().UTC().Truncate(time.Second)
-	next, write := map[string]*accountLogins{}, map[string][]byte{}
+	next, write := map[string]*accountLogins{}, map[string]bool{}
 	for i := range accts {
-		a := &accts[i]
-		if a.NoID {
+		if key := accts[i].Key(); key != "" {
+			a, changed := l.book.noted(&accts[i], at)
+			next[key], write[key] = a, changed
+		}
+	}
+	return l.write(next, write)
+}
+
+// Decide remembers that the account key was compared with the entries former.
+func (l *Logins) Decide(key string, former ...string) error {
+	l.writing.Lock()
+	defer l.writing.Unlock()
+	if !l.loaded {
+		if err := l.load(); err != nil {
+			return err
+		}
+	}
+	return l.write(map[string]*accountLogins{key: l.book.decided(key, former)}, map[string]bool{key: true})
+}
+
+// write stores the records of next that write names, then takes all of next
+// into the book; the caller holds l.writing.
+func (l *Logins) write(next map[string]*accountLogins, write map[string]bool) error {
+	raws := map[string][]byte{}
+	for key, a := range next {
+		if !write[key] {
 			continue
 		}
-		key := a.Key()
-		names, changed := l.noted(key, namesOf(a), at)
-		next[key] = &accountLogins{names: names, noted: true}
-		if !changed {
-			continue
-		}
-		rec := loginRecord{Names: names}
-		raw, err := json.Marshal(rec)
+		raw, err := json.Marshal(a.loginRecord)
 		if err != nil {
 			return fmt.Errorf("former logins: %w", err)
 		}
-		write[key] = raw
+		raws[key] = raw
 	}
-	if len(write) > 0 {
+	if len(raws) > 0 {
 		err := l.st.DataUpdate(func(tx *store.Tx) error {
-			for key, raw := range write {
+			for key, raw := range raws {
 				if err := tx.Put(store.BucketLogins, key, raw); err != nil {
 					return err
 				}
@@ -183,55 +392,9 @@ func (l *Logins) Note(accts []Account) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for key, a := range next {
-		if write[key] != nil {
-			l.unindex(key)
-			l.index(key, a)
-		}
-		l.byKey[key] = a
+		l.book.keep(key, a, write[key])
 	}
 	return nil
-}
-
-// noted returns the names of the account key once it has the names now, and
-// whether the record changes: a name it did not have before, or had
-// before others since, is its name from now on.
-func (l *Logins) noted(key string, now []string, at time.Time) (names []login, changed bool) {
-	a := l.byKey[key]
-	if a == nil {
-		a = &accountLogins{}
-	}
-	names = slices.Clone(a.names)
-	had := make([]bool, len(names))
-	for i := range names {
-		had[i], names[i].now = names[i].now, false
-	}
-	for _, n := range now {
-		if n = loginName(n); n == "" {
-			continue
-		}
-		i := slices.IndexFunc(names, func(x login) bool { return x.Name == n })
-		switch {
-		case i < 0:
-			names, changed = append(names, login{Name: n, Since: at, now: true}), true
-		case a.noted && i < len(had) && !had[i]:
-			names[i].Since, names[i].now, changed = at, true, true
-		default:
-			names[i].now = true
-		}
-	}
-	if len(names) > maxLogins {
-		slices.SortStableFunc(names, func(a, b login) int {
-			if a.now != b.now {
-				if a.now {
-					return 1
-				}
-				return -1
-			}
-			return a.Since.Compare(b.Since)
-		})
-		names = names[len(names)-maxLogins:]
-	}
-	return names, changed
 }
 
 // Owner returns the key of the account that has or had the first of names
@@ -244,8 +407,8 @@ func (l *Logins) Owner(names ...string) string {
 	for _, name := range names {
 		name = loginName(name)
 		owner, last, several, holders := "", time.Time{}, false, 0
-		for _, key := range l.byName[name] {
-			for _, n := range l.byKey[key].names {
+		for _, key := range l.book.byName[name] {
+			for _, n := range l.book.byKey[key].Names {
 				if n.now && n.Name == name {
 					holders++
 				}
@@ -272,15 +435,93 @@ func (l *Logins) Owner(names ...string) string {
 func (l *Logins) Of(key string) []string {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	a := l.byKey[key]
+	a := l.book.byKey[key]
 	if a == nil {
 		return nil
 	}
-	names := slices.Clone(a.names)
+	names := slices.Clone(a.Names)
 	slices.SortStableFunc(names, func(a, b login) int { return a.Since.Compare(b.Since) })
 	out := make([]string, len(names))
 	for i := range names {
 		out[i] = names[i].Name
+	}
+	return out
+}
+
+// Names is NameBook.Names.
+func (l *Logins) Names(key string) (names []string, ok bool) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.book.Names(key)
+}
+
+// Having is NameBook.Having.
+func (l *Logins) Having(name string) []string {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.book.Having(name)
+}
+
+// Decided is NameBook.Decided.
+func (l *Logins) Decided(key, former string) bool {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.book.Decided(key, former)
+}
+
+// Identifier is the identifier of the account key in a directory of scheme s:
+// what its entry is looked for by there. ok is false when the key is not of
+// such a directory, which then has no such entry; known is false when nothing
+// says what to look for.
+func (l *Logins) Identifier(s identity.Scheme, key string) (id string, ok, known bool) {
+	if identity.IsUUIDKey(key) != (s == identity.UUID) {
+		return "", false, true
+	}
+	if s == identity.GUID {
+		raw, err := hex.DecodeString(key)
+		return string(raw), true, err == nil
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if a := l.book.byKey[key]; a != nil && a.ID != "" {
+		return a.ID, true, true
+	}
+	return "", true, false
+}
+
+// Loaded reports whether the records were read.
+func (l *Logins) Loaded() bool {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.loaded
+}
+
+// Known reports whether the account is remembered by every name it has now,
+// and as somebody the directory had of late: Note would change nothing.
+func (l *Logins) Known(a *Account) bool {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	r := l.book.byKey[a.Key()]
+	if r == nil || l.now().Sub(r.Seen) >= seenStep {
+		return false
+	}
+	for _, n := range namesOf(a) {
+		if !slices.ContainsFunc(r.Names, func(x login) bool { return x.Name == n && x.now && !x.Leaf }) {
+			return false
+		}
+	}
+	return true
+}
+
+// Unseen lists the accounts no directory had since before.
+func (l *Logins) Unseen(before time.Time) []string {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	var out []string
+	for key, a := range l.book.byKey {
+		if a.Seen.Before(before) {
+			out = append(out, key)
+		}
 	}
 	return out
 }
@@ -294,7 +535,7 @@ func (l *Logins) Forget(keys ...string) error {
 			return fmt.Errorf("former logins: %w", err)
 		}
 		l.mu.Lock()
-		l.unindex(key)
+		l.book.drop(key)
 		l.mu.Unlock()
 	}
 	return nil

@@ -3,6 +3,7 @@ package dirstate
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -113,8 +114,13 @@ func TestBlocks_SetBlockedRemove(t *testing.T) {
 	if !b.Any() || !b.BlockedAccount(&alice) || !b.BlockedAccount(&Account{GUID: aliceGUID}) {
 		t.Fatal("block not effective")
 	}
-	if !b.BlockedAccount(named("cn=alice,ou=users,dc=example,dc=org")) {
-		t.Fatal("block not found by DN")
+	if b.BlockedAccount(named("cn=alice,ou=users,dc=example,dc=org")) {
+		t.Fatal("a block found by the DN alone")
+	}
+	for _, name := range []string{"cn=alice,ou=users,dc=example,dc=org", "alice"} {
+		if got := b.Having(name); !slices.Equal(got, []string{alice.Key()}) {
+			t.Fatalf("the blocks that show %q = %q", name, got)
+		}
 	}
 	if b.BlockedAccount(&bob) {
 		t.Fatal("bob blocked")

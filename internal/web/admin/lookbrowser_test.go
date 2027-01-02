@@ -7,6 +7,7 @@ package admin
 // with `make browser`.
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -43,11 +44,20 @@ all('.cell-name~span').forEach(function(e){if(!/\s/.test(e.textContent.trim())&&
 all('td time').forEach(function(e){if(lines(e).length>1)out.push('the time '+T(e)+' in '+lines(e).length+' lines')});
 all('.head-row').forEach(function(e){var k=all(':scope>*',e);if(k.length===2&&k[0].matches('.muted')&&innerWidth>1000&&R(k[1]).top>=R(k[0]).bottom)out.push(T(k[1])+' under its text')});
 all('.card').forEach(function(c){all('li,p,dd,dt,code,h2,h3',c).forEach(function(e){var o=Math.max.apply(null,[0].concat(lines(e).map(function(q){return q.right-R(c).right})));if(o>0.5&&!e.closest('.table-box,.code-block'))out.push(T(e)+' '+o.toFixed(1)+' px past the edge of its card')})});
+all('.banner').forEach(function(c){all('h2,span,a,button',c).forEach(function(e){var o=Math.max.apply(null,[0].concat(lines(e).map(function(q){return q.right-R(c).right})));if(o>0.5)out.push(T(e)+' '+o.toFixed(1)+' px past the edge of its banner')})});
 return out.join('; ')})()`
+
+// recordAlerts are the ones about records of accounts with a page of their own;
+// the name of a group is as long as directories make it.
+var recordAlerts = []core.Alert{
+	{Cause: core.AlertRecords, Since: testNow.Add(-time.Hour), Reason: recordsNameHeld, Object: "corp", Names: []string{"o.koval", "m.bondar"}, Accounts: 3},
+	{Cause: core.AlertRecords, Since: testNow.Add(-time.Hour), Reason: recordsAdmins, Object: "CN=insigno-administrators-of-the-head-office,OU=Groups,DC=example,DC=org", Accounts: 1},
+	{Cause: core.AlertRecords, Since: testNow.Add(-time.Hour), Reason: recordsCopyLoss, Object: "chat", Accounts: 312},
+}
 
 // TestBrowser_ConsoleLook is TESTING.md 442.
 func TestBrowser_ConsoleLook(t *testing.T) {
-	vault := []string{pathHome, pathLocks, pathAdmins, pathSettings, editHref("ratelimit.ip.window"), pathDraft, pathUsers, appHref("chat"), pathAccount}
+	vault := []string{pathHome, pathLocks, pathAdmins, pathSettings, editHref("ratelimit.ip.window"), pathDraft, pathUsers, pathHeld, appHref("chat"), pathAccount}
 	directory := []string{pathLocks, pathUsers, pathDir, pathDirUserNew, pathGroupNew, pathFieldList, pathFieldNew, pathRequests, pathBreaches}
 	people := []string{pathHome, pathUsers, pathLocks, pathEvents, pathAccount}
 	for _, tc := range []struct {
@@ -64,9 +74,9 @@ func TestBrowser_ConsoleLook(t *testing.T) {
 			}
 			e.core.set(func(f *fakeCore) {
 				f.role, f.apps[0].Cache, f.sessions = tc.role, "replica", openSessions()
-				f.guard.Lockdown, f.alerts = true, everyAlert
+				f.guard.Lockdown, f.alerts = true, append(slices.Clone(everyAlert), recordAlerts...)
 				f.overview.Warnings = []core.SettingWarning{{Key: "events.syslog.allow_plaintext"}, {Key: "notify.channel[0].allow_plaintext"}}
-				f.drafts.keys = sampleDraftKeys()
+				f.drafts.keys, f.heldNames = sampleDraftKeys(), sampleNames()
 			})
 			b := webtest.StartBrowser(t, testHost, spki)
 			b.Open(base + pathSignIn)

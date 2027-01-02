@@ -45,8 +45,10 @@ type Planned struct {
 	Days int    `json:"days"`
 	Rule string `json:"rule"`
 	// Due is when the term ends; At is the pass that runs the step.
-	Due       time.Time     `json:"due"`
-	At        time.Time     `json:"at"`
+	Due time.Time `json:"due"`
+	At  time.Time `json:"at"`
+	// Waits: the directory does not tell whether the account is gone.
+	Waits     bool          `json:"waits,omitempty"`
 	Postponed *Postponement `json:"postponed,omitempty"`
 }
 

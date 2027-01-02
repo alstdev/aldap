@@ -210,6 +210,10 @@ type Inputs struct {
 	// an automated decision; false in a version with Approvals from before
 	// that.
 	Pause bool `json:"approval_pause,omitempty"`
+	// Names: an account with a name that belonged to another entry of the
+	// directory waits for a decision (SPEC §50.3); false in the own directory
+	// and in a version from before that.
+	Names bool `json:"name_holds,omitempty"`
 	// Systems get the requests to confirm a sign-in (SPEC §36.7).
 	Systems []System `json:"systems,omitempty"`
 	// Receivers are the other systems that get data; Places are the
@@ -323,7 +327,7 @@ func changed(a, b Inputs) []string {
 	add(a.BrowserDays != b.BrowserDays, ReasonBrowsers)
 	add(a.ValueDays != b.ValueDays, ReasonValues)
 	add(a.EventDays != b.EventDays, ReasonEvents)
-	add(a.Failures != b.Failures || a.Inactivity != b.Inactivity || a.Lockdown != b.Lockdown ||
+	add(a.Failures != b.Failures || a.Inactivity != b.Inactivity || a.Lockdown != b.Lockdown || a.Names != b.Names ||
 		a.Approvals == b.Approvals && a.Pause != b.Pause, ReasonLocks)
 	add(a.Approvals != b.Approvals, ReasonApprovals)
 	return out
@@ -574,6 +578,8 @@ func (s *Service) inputs(ctx context.Context) (Inputs, Basis, error) {
 	}
 	if in.Mode == ModeStandalone { // elsewhere the log has no data of people
 		in.ValueDays = t.ChangeValuesDays
+	} else {
+		in.Names = true
 	}
 	if in.Fields == nil {
 		in.Fields = []Field{}

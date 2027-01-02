@@ -154,9 +154,9 @@ func TestStage38o_EntryUnread(t *testing.T) {
 	}
 }
 
-// TestStage38o_BlockOfTheEntry: a block that holds the DN the entry has now
-// stops the sign-in before the password is sent (rule 5: the blocks are
-// checked with the entry that was read).
+// TestStage38o_BlockOfTheEntry: the blocks are asked about the entry that was
+// read from the directory, not about the one of the copy, before the password
+// is sent (rule 5). The fake blocks answer by the DN, which tells the two apart.
 func TestStage38o_BlockOfTheEntry(t *testing.T) {
 	for app, start := range map[string]func(t *testing.T) *fixture{
 		"directory": func(t *testing.T) *fixture {

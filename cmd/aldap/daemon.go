@@ -859,6 +859,10 @@ func (d *daemon) takeOver(ctx context.Context, pool *socketPool, old *daemon) er
 	d.state.seals.configure(d.cfg, d.log)
 	d.state.seals.start()
 	d.startUpstreams(ctx)
+	if v := d.state.vault; v != nil {
+		ask := askFunc(d.askDirectory)
+		v.names.ask.Store(&ask)
+	}
 	names := make([]string, 0, len(d.profiles))
 	for _, sp := range d.profiles {
 		names = append(names, sp.name)

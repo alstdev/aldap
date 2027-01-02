@@ -544,7 +544,7 @@ func (d *Directory) replicaUsers(sc *searchCtx, leaf profile.Leaf) ([]listener.E
 	}
 	who := namedUser{leaf: leaf, rules: d.rules}
 	for _, u := range rd.users {
-		if !u.hidden() && who.is(u.rdn, u.guid, u.up, u.full.dn) && !d.blockedUser(&u) && !d.ownRefused(&u) {
+		if !u.hidden() && who.is(u.rdn, u.guid, u.up, u.full.dn) && !d.hides(&u.acct) && !d.ownRefused(&u) {
 			if shadow {
 				keep(d.withShadow(u.full, &u))
 				continue

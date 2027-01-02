@@ -344,6 +344,8 @@ the source of `GET dir/import` has `"hidden": true` in place of its address, bas
 | `DELETE users/{account}/app-passwords`, `DELETE users/{account}/app-passwords/{profile}` | operator | yes |
 | `POST users/{account}/require-change` | operator | yes |
 | `POST users/{account}/restore-access` | operator | yes |
+| `GET held-names` | admin | |
+| `POST held-names` | admin | yes |
 | `GET locks` | viewer | |
 | `POST locks` | operator | yes |
 | `DELETE locks/{target}/{key}` | operator | |
@@ -364,6 +366,7 @@ the source of `GET dir/import` has `"hidden": true` in place of its address, bas
 | `POST console/notice/close`, `POST console/notice/reset` | admin | |
 | `POST apps/{profile}/sync` | operator | |
 | `GET admins`, `GET admins/lost` | admin | |
+| `POST admins/lost` | admin | yes |
 | `POST admins/{account}/link`, `DELETE admins/{account}/link` | admin | yes |
 | `POST reload`, `POST store/backup` | admin | yes |
 | `POST store/unlock` | admin, permission of the server | |
@@ -428,7 +431,10 @@ the source of `GET dir/import` has `"hidden": true` in place of its address, bas
   included) and `fields` (`[web.admin] user_fields`, read from the copies); the list has them for
   the accounts of the returned page only.
 - `GET admins/lost` lists the accounts that lost their role and have traces of activity
-  (docs/vault.md «Disabled accounts and lost access»), the latest first.
+  (docs/vault.md «Disabled accounts and lost access»), the latest first; before them, with
+  `waiting`, those whose loss of the role is not confirmed: the role groups were not read in full.
+  `POST admins/lost` with `{"keys": [...]}` confirms the loss → `{"confirmed": ["name"]}`; it
+  records `admin_action` `role_loss_confirm` for each, `404 not_waiting` when none waits.
 - `POST upstreams/check` checks every directory server at once with the service account (SPEC
   §32.4); a second check of the same upstream within 10 seconds does nothing → `204`.
 - `GET breached` is the state of the lists of breached passwords as `GET /v1/breached` gives it
@@ -474,6 +480,10 @@ the source of `GET dir/import` has `"hidden": true` in place of its address, bas
   account with a role in the admin panel. The settings of the group `policy` carry
   `inactive_lock_after_s`, `app_inactive_after_s` and `inactive_warning_s`; the admin panel values of
   an application of the file carry `inactive_after`, `inactive_warning` and `inactive_restore`.
+- `GET held-names` lists the accounts with a name that belonged to another entry of the directory, and
+  `POST held-names` decides about them, as `GET` and `POST /v1/held-names` do (SPEC §50.3), with
+  `source` `panel`: `404 not_held` when nobody named waits any more. The list of users, the card and the
+  list of administrators carry `held`: the account signs in nowhere until the decision.
 - `GET events` returns records oldest first, with `seq > after`; `tail=true` returns the newest
   `limit` records.
 - `GET sign-ins` answers a selection of sign-ins (SPEC §38.5) with the parameters of `GET /v1/events`

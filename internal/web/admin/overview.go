@@ -307,6 +307,7 @@ var eventKeys = map[string]string{ //nolint:gosec // G101: catalog keys of the e
 	"api_call": "event.api_call", "api_denied": "event.api_denied", "startup": "event.startup", "shutdown": "event.shutdown",
 	"store_locked": "event.store_locked", "store_unlocked": "event.store_unlocked",
 	"local_block_set": "event.local_block_set", "local_block_removed": "event.local_block_removed",
+	"account_held": "event.account_held", "account_admitted": "event.account_admitted",
 	"sync_held": "event.sync_held", "sync_approved": "event.sync_approved", "sync_rejected": "event.sync_rejected",
 	"sync_expiry_warning": "event.sync_expiry_warning", "store_keys_migrated": "event.store_keys_migrated",
 	"store_backup_done": "event.store_backup_done", "store_backup_failed": "event.store_backup_failed",

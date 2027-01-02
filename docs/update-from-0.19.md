@@ -58,6 +58,7 @@ Go through the table before the update. Each row says what happens when its step
 | Files of the configuration are regular files of a bounded size, and `server.include` takes files only from the directory of the configuration file | a certificate file over 4 MiB, a pipe or a file from elsewhere stops the start with its name | move or replace the file |
 | Each line of the file of `[events.file]` has the hash of the one before | after `logrotate` the check of the logs reports a break | take the file out of `logrotate`; set `max_size_mb` and `max_files` |
 | A person is known by the identifier of the entry alone: `objectGUID` in Active Directory, `entryUUID` in a directory with `kind = "generic"`; `id_attribute` is removed | Insigno does not start while the file has `id_attribute`. A store with records of people of a directory with `kind = "generic"` does not open together with such a directory | take `id_attribute` out of the file. For a directory with `kind = "generic"` set up a new store and send the people links to set a password ([vault.md](vault.md) «Creating the store»). Nothing changes for Active Directory |
+| An account whose name belonged to another entry of the directory waits for a decision, when that entry had a block, 2FA or an Insigno password here | somebody whose entry was deleted and created again signs in nowhere until the decision, with a right password too. At the first start only those wait whose name stands in a block of an entry that is gone | decide on «Waiting for a decision» in the admin panel or with `aldapctl user admit`, step 6 ([vault.md](vault.md) «A name of another account»). People whose entry was deleted before the update are known only by their block: 0.19.3 kept no names |
 | The service account has to read the identifier of every person | whoever has none the service account can read does not sign in | Active Directory gives `objectGUID` to every account that reads the entry. For another directory `aldap check --online` of the new version tells it (the row `identifier`) |
 | Two `[[upstream]]` entries of one directory are one directory only when they name a server in common | with two entries of one domain and different servers nobody whom both read signs in: the same identifier stands in two places | name one common server in `servers` of both entries; `aldap check` warns about the same `base_dn` without one |
 | The store gets a new schema | 0.19.3 does not open the store any more | the copy of step 3: a return is possible only from it |
@@ -195,7 +196,11 @@ docker compose -f vault.yml exec aldap aldapctl console values
 ```
 
 - `status`: the version is the new one, the directory is `up`, and each copy has the number of accounts of step 1.
-  A copy has fewer by the accounts disabled in the directory.
+  A copy has fewer by the accounts disabled in the directory. «Many accounts disappeared after a change of
+  settings» among the alerts says that the settings of step 4 narrowed what an application reads: compare its
+  `bases` and `filter` with the former ones.
+- «Accounts wait for a decision» among the alerts: `aldapctl user held` shows them with what is kept of the
+  earlier account.
 - `check`: `0 errors`. Now it also compares the file with the admin panel: «set in two places» names the keys
   whose values differ.
 - `console values`: `no` in the column `APPLIES` beside a value means that the file decides.

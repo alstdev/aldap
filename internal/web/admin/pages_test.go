@@ -515,13 +515,15 @@ func TestLocks_States(t *testing.T) {
 	for _, want := range []string{
 		`<td>Account</td><td class="mono">o.koval</td><td><time datetime="2026-12-10T10:46:00Z">10:46</time></td><td>10 failed sign-ins</td><td class="mono">chat</td>`,
 		`<td>Address</td><td class="mono">203.0.113.24</td><td><time datetime="2026-12-10T11:15:00Z">11:15</time></td><td>—</td><td>—</td>`,
-		`<a class="strong" href="/users/card?account=CN%3DAlex&#43;Marchenko%2COU%3DOffice%2CDC%3Dexample%2CDC%3Dorg">a.marchenko</a>`,
+		`<a class="strong" href="/users/card?account=key-a.marchenko">a.marchenko</a>`,
 		`<td>Left the company</td><td>j.smith</td><td><time datetime="2026-12-02T14:00:00Z">2 Dec, 14:00</time></td><td>Until removed</td>`,
 	} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("the page lacks %s", want)
 		}
 	}
+
+	// The link is by the key: the DN may be that of another entry by now.
 
 	// A block with an end and without a known entry of the directory.
 	until := day(12, 24, 9, 0)
@@ -911,10 +913,15 @@ func TestAdmins_States(t *testing.T) {
 			{Account: "a.marchenko", Role: core.RoleViewer, State: core.LostExpired, Since: since},
 			{Account: "i.shevchenko", Role: "<auditor>", State: core.LostGone, Since: since},
 			{Account: "x.new", Role: core.RoleViewer, Since: since},
+			{Account: "p.waits", Key: "key-p.waits", Role: core.RoleAdmin, Waiting: true, Since: since},
 		}
 	})
 	r = e.get(pathAdmins)
+	e.has(r, "admins.wait.title", "admins.wait.lead", "admins.wait.confirm")
 	for _, want := range []string{
+		// Who waits for a confirmation is a section of its own.
+		`<span class="cell-name mono">p.waits</span></td><td>Administrator</td><td><time datetime="` + since.UTC().Format(time.RFC3339) + `">2 Dec 2026</time></td><td><form method="post" action="/admins/lost">`,
+		`<input type="hidden" name="account" value="key-p.waits"><button class="btn-plain btn-small" type="submit" aria-label="Confirm that p.waits has no role any more">`,
 		`<h2 id="lo-h">Lost access · 6</h2>`,
 		`<span class="cell-name mono">m.bondar</span></td><td>Operator</td><td>Removed from the directory group aldap-operators</td><td><time datetime="` + since.UTC().Format(time.RFC3339) + `">2 Dec 2026</time></td><td>1 Jan 2027</td>`,
 		`<td>Viewer</td><td>Removed from the role group in the directory</td>`,
@@ -928,7 +935,7 @@ func TestAdmins_States(t *testing.T) {
 		}
 	}
 	e.has(r, "admins.lost.lead")
-	if strings.Contains(r.body, "key-m.bondar") {
+	if strings.Contains(r.body, "key-m.bondar") || strings.Count(r.body, "key-p.waits") != 1 {
 		t.Error("the page shows the key of an account")
 	}
 

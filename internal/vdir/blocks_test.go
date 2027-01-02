@@ -42,7 +42,8 @@ func (b *fakeBlocks) Blocked(guid, dn string) bool {
 	return b.dns[strings.ToLower(dn)]
 }
 
-// BlockedAccount matches an account by its key and by its DN.
+// BlockedAccount blocks an account by its key, as the product does, or by the
+// DN a test named.
 func (b *fakeBlocks) BlockedAccount(a *dirstate.Account) bool {
 	blocked := b.Blocked(a.GUID, a.DN)
 	b.mu.Lock()

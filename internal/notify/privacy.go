@@ -45,6 +45,8 @@ var notifyData = map[string][]string{
 	events.StoreUnlocked:                {"reason"},
 	events.LocalBlockSet:                {"until", "source"},
 	events.LocalBlockRemoved:            {"source"},
+	events.AccountHeld:                  {"upstream", "reason", "accounts"},
+	events.AccountAdmitted:              {"upstream", "as"},
 	events.SyncHeld:                     {"profile", "before", "lost", "percent"},
 	events.SyncApproved:                 {"profile", "before", "lost", "percent"},
 	events.SyncRejected:                 {"profile", "before", "lost", "percent"},

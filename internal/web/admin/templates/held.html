@@ -1,0 +1,42 @@
+{{define "content"}}{{template "top-panel" .}}
+<div class="frame">
+{{template "nav" .}}
+<main class="main" id="main">
+{{template "pinned" .}}
+<div class="head head-start">
+<nav class="crumbs" aria-label="{{.T "user.path"}}">{{template "crumbs" .Crumbs}}</nav>
+<h1>{{.T "held.title"}}</h1>
+<span class="muted">{{.T "held.lead"}}</span>
+</div>
+{{if .Error}}{{template "alert" .Error}}{{end}}
+{{if .Notice}}{{template "notice" .Notice}}{{end}}
+{{if .Rows}}<form class="bulk" method="post" action="/users/held" data-once>
+{{template "csrf" .}}
+<div class="table-box stretch">
+<table class="table-wide">
+<thead><tr><th scope="col">{{.T "dir.select"}}</th><th scope="col">{{.T "held.col.account"}}</th><th scope="col">{{.T "held.col.former"}}</th><th scope="col">{{.T "held.col.kept"}}</th><th scope="col">{{.T "held.col.since"}}</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr>
+<td><input class="check" type="checkbox" name="names" value="{{.Value}}" aria-label="{{.Pick}}"{{if $.Only}} checked{{end}}></td>
+<td><a class="strong" href="{{.Href}}" aria-label="{{.OpenLabel}}">{{.Account}}</a><span class="cell-sub mono break">{{.Sub}}</span></td>
+<td><span class="cell-name">{{.Former}}</span><span class="cell-sub">{{.Gone}}</span></td>
+<td>{{range .Kept}}<span class="cell-line">{{.}}</span>{{end}}</td>
+<td><time datetime="{{.ISO}}">{{.Since}}</time></td>
+</tr>
+{{end}}</tbody>
+</table>
+</div>
+{{if .More}}<span class="small muted">{{.More}}</span>{{end}}
+<fieldset class="set">
+<legend>{{.T "held.decide"}}</legend>
+<span class="hint" id="hs-hint">{{.T "held.same_text"}}</span>
+<span class="hint" id="ho-hint">{{.T "held.another_text"}}</span>
+<div class="actions">
+<button class="btn-plain" type="submit" name="as" value="same" aria-describedby="hs-hint">{{.T "held.same"}}</button>
+<button class="btn-plain" type="submit" name="as" value="other" aria-describedby="ho-hint">{{.T "held.another"}}</button>
+</div>
+</fieldset>
+</form>{{else}}<div class="table-box"><div class="empty">{{.T "held.none"}}</div></div>{{end}}
+</main>
+</div>
+{{template "foot" .}}{{end}}

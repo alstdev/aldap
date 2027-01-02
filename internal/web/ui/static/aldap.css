@@ -121,7 +121,7 @@ button.link{padding:0;font:inherit;font-weight:600;text-decoration:underline;bac
 .banner{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:16px 20px;background:var(--warn-bg);border:1px solid var(--warn);border-radius:12px}
 .banner-body{flex:1 1 420px;min-width:0;display:flex;gap:12px}
 .banner-body .icon{margin-top:2px;color:var(--warn)}
-.banner-text{display:flex;flex-direction:column;gap:2px}
+.banner-text{min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
 .banner h2{font-size:1.0625rem}
 .banner-bad{background:var(--bad-bg);border-color:var(--bad)}
 .banner-bad .banner-body .icon{color:var(--bad)}

@@ -191,6 +191,8 @@ type Person struct {
 	// Access is the state of the access, as in User.
 	Access  string `json:"access"`
 	Blocked bool   `json:"blocked"`
+	// Held: waits for a decision about its name, as in User.
+	Held bool `json:"held"`
 	// NoTOTP: the application asks for a 2FA code and the person has not
 	// connected 2FA, so it refuses the person.
 	NoTOTP bool `json:"no_totp,omitempty"`

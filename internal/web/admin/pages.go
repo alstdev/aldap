@@ -124,8 +124,9 @@ func (h *Handler) locksPage(w http.ResponseWriter, r *http.Request, base *panelP
 	for _, b := range blocks {
 		reason, by := blockOrigin(cat, &b)
 		v := blockView{Name: cmp.Or(b.Account, b.Key), Reason: reason, By: by, ISO: ui.ISO(b.Created), Since: cat.DayTime(b.Created, p.Now), Until: p.T("locks.blocks.forever")}
+		// By the key: the DN may be that of another entry by now.
 		if b.DN != "" {
-			v.Href = cardHref(b.DN)
+			v.Href = cardHref(b.Key)
 		}
 		if b.Until != nil {
 			v.Until = cat.DayTime(*b.Until, p.Now)
@@ -153,7 +154,7 @@ var eventGroups = []struct {
 	{value: "passwords", key: "events.show.passwords", types: []string{"password_set", "password_changed", "password_removed", "password_captured", "password_link_created", "password_link_used",
 		"password_link_revoked", "totp_enrolled", "totp_reset", "totp_merged", "self_enrolled", "totp_self_enrolled", "console_password_set", "console_password_removed",
 		"app_password_set", "app_password_revoked", "password_breached", "password_must_change", "breached_passwords_found"}},
-	{value: "administrators", key: "events.show.admins", admin: true, types: []string{"admin_action", "server_request", "config_changed", "recipient_changed", "settings_changed", "dir_changed", "dir_import", "api_call", "api_denied", "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning"}},
+	{value: "administrators", key: "events.show.admins", admin: true, types: []string{"admin_action", "server_request", "config_changed", "recipient_changed", "settings_changed", "dir_changed", "dir_import", "api_call", "api_denied", "sync_held", "sync_approved", "sync_rejected", "sync_expiry_warning", "account_held", "account_admitted"}},
 	{value: "service", key: "events.show.service", admin: true, types: []string{"startup", "shutdown", "config_reload", "insecure_config", "upstream_down", "upstream_up", "upstream_service_bind_suspended",
 		"stale_served", "replica_synced", "replica_sync_failed", "cert_expiring", "cert_renewed", "store_locked", "store_unlocked", "store_keys_migrated",
 		"store_backup_done", "store_backup_failed", "store_backup_downloaded", "privacy_seal_failed", "privacy_log_mismatch", "log_mismatch", "log_records_lost", "log_unchecked", "ended_access_repeated", "ended_access_failed", "disk_low", "disk_ok", "breached_list_updated", "breached_list_failed", "breached_list_missing", "technical_login_failed", "recipient_blocked"}},
@@ -261,6 +262,9 @@ type lostView struct {
 	Name, Role, What string
 	When, ISO        string
 	Deletes          string
+	// Key and Label are of the button of an account that waits for a
+	// confirmation.
+	Key, Label string
 }
 
 // adminsPage is the data of the page of administrators (SPEC §21.3,
@@ -268,7 +272,10 @@ type lostView struct {
 type adminsPage struct {
 	*panelPage
 	Roles []roleView
-	Lost  []lostView
+	// Waiting are the accounts whose loss of a role an administrator
+	// confirms (SPEC §50.2, rule 8).
+	Waiting []lostView
+	Lost    []lostView
 	// LostTitle heads the section of the lost accounts.
 	LostTitle string
 	// Passwords: the console asks for console passwords (vault and
@@ -328,7 +335,13 @@ func (h *Handler) adminsPage(w http.ResponseWriter, r *http.Request, base *panel
 	p.Roles = roleViews(&p, list)
 	cat := p.Catalog()
 	for _, l := range lost {
-		p.Lost = append(p.Lost, lostOf(&p, l))
+		v := lostOf(&p, l)
+		if l.Waiting {
+			v.Key, v.Label = l.Key, p.T("admins.wait.label", "name", l.Account)
+			p.Waiting = append(p.Waiting, v)
+			continue
+		}
+		p.Lost = append(p.Lost, v)
 	}
 	p.LostTitle = p.T("admins.lost.title", "n", cat.Num(len(p.Lost)))
 	h.render.Render(w, http.StatusOK, "admins", p)
@@ -364,7 +377,7 @@ func roleViews(p *adminsPage, list []core.Admin) []roleView {
 func adminOf(p *adminsPage, a core.Admin) adminView {
 	cat := p.Catalog()
 	v := adminView{Name: a.Account, App: p.T("admins.app.none"), Last: p.T("admins.last.never"), Label: p.T("admins.link.label", "name", a.Account)}
-	if c := accessChip(cat, &core.User{Access: a.Access, Blocked: a.Blocked}, p.Now); c.Kind != "ok" {
+	if c := accessChip(cat, &core.User{Access: a.Access, Blocked: a.Blocked, Held: a.Held}, p.Now); c.Kind != "ok" {
 		v.Access = &c
 	}
 	switch {

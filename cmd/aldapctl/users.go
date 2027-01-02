@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -24,6 +25,7 @@ type userView struct {
 	Access      string        `json:"access"`
 	Expires     *time.Time    `json:"expires,omitempty"`
 	Blocked     bool          `json:"blocked"`
+	Held        bool          `json:"held"`
 	OwnPassword bool          `json:"own_password"`
 	TOTP        bool          `json:"totp"`
 	Link        *userLinkInfo `json:"link,omitempty"`
@@ -192,7 +194,7 @@ func userRows(u userView) [][2]string {
 	if u.Expires != nil {
 		rows = append(rows, [2]string{"expires", fmtTime(*u.Expires)})
 	}
-	rows = append(rows, [2]string{"blocked here", mark(u.Blocked)}, [2]string{"Insigno password", mark(u.OwnPassword)}, [2]string{"2FA", mark(u.TOTP)})
+	rows = append(rows, [2]string{"blocked here", mark(u.Blocked)}, [2]string{"waits for a decision", mark(u.Held)}, [2]string{"Insigno password", mark(u.OwnPassword)}, [2]string{"2FA", mark(u.TOTP)})
 	return append(rows, [2]string{"link", linkRow(u.Link)}, [2]string{"2FA link", linkRow(u.TOTPLink)})
 }
 
@@ -412,6 +414,7 @@ type lostAdminView struct {
 	Key     string     `json:"key"`
 	Role    string     `json:"role"`
 	Group   string     `json:"group,omitempty"`
+	Waiting bool       `json:"waiting"`
 	State   string     `json:"state,omitempty"`
 	Since   time.Time  `json:"since"`
 	Checked *time.Time `json:"checked,omitempty"`
@@ -469,7 +472,7 @@ func cmdAdmins(s *session, _ []string) error {
 		return nil
 	}
 	tw := table(s.out())
-	putln(tw, "ACCOUNT\tROLE\tACCESS\tBLOCKED\tCONSOLE PASSWORD\t2FA\tLINK UNTIL\tLAST SIGN-IN")
+	putln(tw, "ACCOUNT\tROLE\tACCESS\tBLOCKED\tADMIN PANEL PASSWORD\t2FA\tLINK UNTIL\tLAST SIGN-IN")
 	for _, a := range admins {
 		link, last := "-", "-"
 		if a.Link != nil {
@@ -483,8 +486,24 @@ func cmdAdmins(s *session, _ []string) error {
 	return tw.Flush()
 }
 
+// ConfirmLost confirms that the accounts with the keys lost their role; it
+// returns the names of those that waited for it.
+func (c *client) ConfirmLost(ctx context.Context, keys []string) ([]string, error) {
+	in := struct {
+		Keys []string `json:"keys"`
+	}{keys}
+	var v struct {
+		Confirmed []string `json:"confirmed"`
+	}
+	err := c.sendJSON(ctx, http.MethodPost, "/v1/admins/lost", in, &v)
+	return v.Confirmed, err
+}
+
 // lostState renders what the directory tells of a lost account.
 func lostState(l lostAdminView) string {
+	if l.Waiting {
+		return "waits for a confirmation"
+	}
 	switch l.State {
 	case "":
 		return "not checked yet"
@@ -510,6 +529,11 @@ func cmdAdminsLost(s *session, _ []string) error {
 		putln(s.out(), "no account lost its role while keeping data here")
 		return nil
 	}
+	return writeLost(s, lost)
+}
+
+// writeLost prints the accounts that lost their role.
+func writeLost(s *session, lost []lostAdminView) error {
 	tw := table(s.out())
 	putln(tw, "ACCOUNT\tROLE\tGROUP\tSTATE\tSINCE\tDATA DELETED")
 	for _, l := range lost {
@@ -523,4 +547,47 @@ func cmdAdminsLost(s *session, _ []string) error {
 		putf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", l.Account, l.Role, group, lostState(l), fmtTime(l.Since), deletes)
 	}
 	return tw.Flush()
+}
+
+// cmdAdminsConfirmLoss confirms the loss of a role that waits since the role
+// groups were not read in full.
+func cmdAdminsConfirmLoss(s *session, args []string) error {
+	c, err := s.client()
+	if err != nil {
+		return err
+	}
+	lost, err := c.LostAdmins(s.ctx())
+	if err != nil {
+		return err
+	}
+	var chosen []lostAdminView
+	var keys []string
+	for _, arg := range args {
+		var found []lostAdminView
+		for _, l := range lost {
+			if l.Waiting && (l.Key == arg || strings.EqualFold(l.Account, arg)) {
+				found = append(found, l)
+			}
+		}
+		switch {
+		case len(found) == 0:
+			return usagef("admins confirm-loss: %s does not wait for a confirmation; see admins lost", arg)
+		case len(found) > 1:
+			return usagef("admins confirm-loss: %d accounts named %s wait; name one by its key, see admins lost --json", len(found), arg)
+		case !slices.Contains(keys, found[0].Key):
+			chosen, keys = append(chosen, found[0]), append(keys, found[0].Key)
+		}
+	}
+	if err := writeLost(s, chosen); err != nil {
+		return err
+	}
+	if err := s.confirm("confirm that these accounts lost the role: their admin panel password and link are deleted"); err != nil {
+		return err
+	}
+	done, err := c.ConfirmLost(s.ctx(), keys)
+	if err != nil {
+		return err
+	}
+	putf(s.out(), "confirmed: %s\n", strings.Join(done, ", "))
+	return nil
 }

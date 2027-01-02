@@ -53,11 +53,11 @@ func TestAdmins_GenericDisabledFilter(t *testing.T) {
 		dir.entries[strings.ToLower(e.DN)] = e
 	}
 	got, err := AdminSource{Up: dir, Kind: "generic", Disabled: f, IncludeDisabled: true}.Members(context.Background(), []RoleGroup{{"admin", admins}})
-	if err != nil || len(got) != 2 {
+	if err != nil || len(got.Admins) != 2 {
 		t.Fatalf("members = %+v, %v", got, err)
 	}
 	now := time.Now()
-	for _, a := range got {
+	for _, a := range got.Admins {
 		want := ""
 		if a.Account.DN == ben {
 			want = ReasonDisabled
@@ -68,7 +68,7 @@ func TestAdmins_GenericDisabledFilter(t *testing.T) {
 	}
 	// Without the filter nobody is disabled.
 	got, err = AdminSource{Up: dir, Kind: "generic"}.Members(context.Background(), []RoleGroup{{"admin", admins}})
-	if err != nil || len(got) != 2 || got[0].Account.Refusal(now, false) != "" || got[1].Account.Refusal(now, false) != "" {
+	if err != nil || len(got.Admins) != 2 || got.Admins[0].Account.Refusal(now, false) != "" || got.Admins[1].Account.Refusal(now, false) != "" {
 		t.Fatalf("without disabled_filter: %+v, %v", got, err)
 	}
 }

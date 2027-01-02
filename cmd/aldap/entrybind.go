@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"aldap/internal/dirstate"
+	"aldap/internal/identity"
 	"aldap/internal/ldapfilter"
 	"aldap/internal/upstream"
 	"aldap/internal/webapi"
@@ -13,6 +14,9 @@ import (
 // errEntryBlocked refuses the entry of a person, as the directory has it now,
 // for a block of Insigno.
 var errEntryBlocked = errors.New("the entry of the account has a block")
+
+// errNameHeld refuses it for a name that belonged to another entry.
+var errNameHeld = errors.New("the name of the account belonged to another entry")
 
 // unboundReason is why the password of a person went to no entry of the
 // directory, as the reason of a refused sign-in on a page; "" for any other
@@ -23,6 +27,8 @@ func unboundReason(err error) string {
 		return webapi.ReasonEntryGone
 	case errors.Is(err, errEntryBlocked):
 		return webapi.ReasonNoAccess
+	case errors.Is(err, errNameHeld):
+		return webapi.ReasonNameHeld
 	}
 	return ""
 }
@@ -34,15 +40,26 @@ func (d *daemon) entryOf(uname string, a *dirstate.Account) upstream.Person {
 	p := upstream.Person{DN: a.DN}
 	p.Scheme, p.ID = a.Identifier()
 	p.Bases = d.entryBases(uname)
-	if v := d.state.vault; v != nil && v.blocks != nil {
-		p.Refuse = func(e upstream.Entry) error {
-			now := dirstate.Account{DN: e.DN}
-			now.Identify(p.Scheme, e.Get)
-			if v.blocks.BlockedAccount(&now) {
-				return errEntryBlocked
-			}
-			return nil
+	v := d.state.vault
+	if v == nil || v.blocks == nil {
+		return p
+	}
+	login, upn := dirstate.AttrSAMAccountName, dirstate.AttrUserPrincipalName
+	if p.Scheme == identity.UUID {
+		login, upn = "uid", "mail"
+	}
+	p.Attrs = []string{login, upn}
+	p.Refuse = func(e upstream.Entry, has upstream.Has) error {
+		now := dirstate.Account{DN: e.DN, SAM: e.First(login), UPN: e.First(upn)}
+		now.Identify(p.Scheme, e.Get)
+		if v.blocks.BlockedAccount(&now) {
+			return errEntryBlocked
 		}
+		held, err := v.names.look(uname, &now, has)
+		if held {
+			return errNameHeld
+		}
+		return err
 	}
 	return p
 }

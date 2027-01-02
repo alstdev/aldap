@@ -363,8 +363,11 @@ const (
 	backupStale = "stale"
 	backupAhead = "ahead"
 
-	recordsTwoDirs = "two_directories"
-	recordsNoKey   = "no_key"
+	recordsTwoDirs  = "two_directories"
+	recordsNoKey    = "no_key"
+	recordsNameHeld = "name_held"
+	recordsAdmins   = "admins_partial"
+	recordsCopyLoss = "copy_loss"
 
 	namesLookAlike = "look_alike"
 

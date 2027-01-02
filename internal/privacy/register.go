@@ -287,6 +287,9 @@ func registerTerms(c *catalog, in *registerInputs) []string {
 		item(c.t("register.terms_signin_history", "period", c.period(in.SigninDays)))
 		item(c.t("register.terms_logins"))
 	}
+	if n.Names {
+		item(c.t("register.terms_names", "period", c.period(n.GraceDays)))
+	}
 	if in.ValuesDays > 0 {
 		item(c.t("register.terms_change_values", "period", c.period(in.ValuesDays)))
 	}

@@ -49,6 +49,8 @@ var peopleData = map[string]dataRow{
 	"systems":           {"notice.recipients_system_paired", "register.data_systems", "copy.systems_text"},
 	"change_values":     {"notice.data_admin", "register.terms_change_values", "copy.admin_actions_text"}, // who changed a setting
 	"logins":            {"notice.terms_logins", "register.terms_logins", "copy.signins_names"},
+	"name_held":         {"notice.automated_names", "register.terms_names", "copy.held_since"},
+	"link_only":         {"notice.data_own", "register.terms_names", "copy.link_only_text"},
 	"replica":           {"notice.data_text", "notice.data_text", "copy.record"},
 	"dir_entries":       {"notice.data_text", "notice.data_text", "copy.record"},
 	"dir_history":       {"notice.terms_log", "register.terms_log", "copy.log_text"},
@@ -133,7 +135,7 @@ func everything(t *testing.T, lang string) (notice, register, copied string) {
 	t.Helper()
 	in, texts := mockupNotice(lang)
 	in.Mode, in.AppPasswords, in.Linux, in.BackupDays, in.BrowserDays, in.EventDays, in.ValueDays = ModeStandalone, true, true, 14, 90, 365, 90
-	in.Failures, in.Inactivity, in.Approvals = true, true, true
+	in.Failures, in.Inactivity, in.Approvals, in.Names = true, true, true, true
 	in.Systems = []System{{Name: "Phone", Fields: []string{SystemID}, Paired: true}}
 	doc, err := render(lang, in, texts)
 	if err != nil {
@@ -146,6 +148,7 @@ func everything(t *testing.T, lang string) (notice, register, copied string) {
 	}
 	d, this, reqs, acks := mockupCopy(lang)
 	d.LastAction, d.ConsolePasswordSet, d.Role = &now, &now, RoleAdmin
+	d.HeldSince, d.LinkOnly = &now, true
 	d.AppUses = []CopyAppUse{{App: "Mail", Last: now}}
 	d.AppPasswords = []CopyAppPassword{{App: "Mail", Set: now}}
 	d.Systems = []CopySystem{{Name: "Phone", Fields: []string{SystemID}, Since: &now}}

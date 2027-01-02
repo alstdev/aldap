@@ -720,6 +720,10 @@ type env struct {
 	// step is how far the clock goes before every request: with a minute the
 	// log leaves no line out, so a test can look for what it must not hold.
 	step time.Duration
+	// last is the time of the last request; still: a request came no minute
+	// after the one before it.
+	last  time.Time
+	still bool
 }
 
 func newEnv(t *testing.T) *env {
@@ -797,7 +801,10 @@ func (e *env) do(method, target string, form url.Values) resp {
 	for name, value := range e.cookies {
 		r.AddCookie(&http.Cookie{Name: name, Value: value})
 	}
-	e.set(func() { e.now = e.now.Add(e.step) })
+	e.set(func() {
+		e.now = e.now.Add(e.step)
+		e.still, e.last = e.still || e.now.Sub(e.last) < time.Minute, e.now
+	})
 	w := httptest.NewRecorder()
 	e.srv.ServeHTTP(w, r)
 	webtest.CheckForbidden(e.t, "portal", r.URL.Path, w.Header())
@@ -816,7 +823,7 @@ func (e *env) do(method, target string, form url.Values) resp {
 func (e *env) wholeLog() string {
 	e.t.Helper()
 	logs := e.logs.String()
-	if e.step < time.Minute || strings.Contains(logs, "suppressed=") {
+	if e.still || strings.Contains(logs, "suppressed=") {
 		e.t.Fatalf("lines were left out of the log:\n%s", logs)
 	}
 	return logs

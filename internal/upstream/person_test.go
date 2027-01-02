@@ -158,7 +158,7 @@ func TestBindPerson_Refused(t *testing.T) {
 		{"the person has no identifier", map[string]string{oldDN: own}, func(p *Person) { p.ID = "" }, "pw-old", ErrNotThere},
 		{"not an identifier", map[string]string{oldDN: own}, func(p *Person) { p.ID = "*" }, "pw-old", ErrNotThere},
 		{"no scheme", map[string]string{oldDN: own}, func(p *Person) { p.Scheme = identity.None }, "pw-old", ErrNotThere},
-		{"blocked", map[string]string{oldDN: own}, func(p *Person) { p.Refuse = func(Entry) error { return blocked } }, "pw-old", blocked},
+		{"blocked", map[string]string{oldDN: own}, func(p *Person) { p.Refuse = func(Entry, Has) error { return blocked } }, "pw-old", blocked},
 		{"no password", map[string]string{oldDN: own}, nil, "", ErrEmptyPassword},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -203,7 +203,7 @@ func TestBindPerson_Refused(t *testing.T) {
 	u, fss, _ = newFake(t, testConfig("ldap://a"))
 	pl = newPlace(fss[0], identity.UUID, map[string]string{oldDN: other, newDN: own})
 	seen := ""
-	p := Person{Scheme: identity.UUID, ID: own, DN: oldDN, Bases: []string{"dc=x"}, Refuse: func(e Entry) error { seen = e.DN; return blocked }}
+	p := Person{Scheme: identity.UUID, ID: own, DN: oldDN, Bases: []string{"dc=x"}, Refuse: func(e Entry, _ Has) error { seen = e.DN; return blocked }}
 	if _, err := u.BindPerson(context.Background(), p, "pw-new"); !errors.Is(err, blocked) || seen != newDN {
 		t.Errorf("err %v, it looked at %q", err, seen)
 	}

@@ -344,6 +344,9 @@ type fakePanel struct {
 	mu       sync.Mutex
 	err      error
 	calls    []string
+	// partly is after how many accounts a decision about names fails, 0 for
+	// never.
+	partly int
 	// approvals are the requests to confirm a sign-in that wait.
 	approvals []api.Approval
 	// keys are the keys SetSettings reports as changed.
@@ -666,6 +669,30 @@ func (p *fakePanel) SetTransition(profile string, until *time.Time, _, _ string)
 
 func (p *fakePanel) Admins() ([]Admin, error)         { return nil, p.note("admins") }
 func (p *fakePanel) LostAdmins() ([]LostAdmin, error) { return nil, p.note("lost_admins") }
+
+func (p *fakePanel) ConfirmLost(_ context.Context, keys []string, by string) ([]string, error) {
+	if err := p.note("confirm_lost %v by %s", keys, by); err != nil {
+		return nil, err
+	}
+	if slices.Contains(keys, "k-nobody") {
+		return nil, api.ErrLossKnown
+	}
+	return []string{"name of " + keys[0]}, nil
+}
+func (p *fakePanel) HeldNames() ([]HeldName, error) { return nil, p.note("held_names") }
+
+func (p *fakePanel) DecideNames(_ context.Context, d NameDecision, by, source string) (NamesDecided, error) {
+	out := NamesDecided{As: d.As, Waiting: []string{}, Links: []string{"k2"}}
+	for i, n := range d.Names {
+		if p.partly > 0 && i == p.partly {
+			return out, errors.New("the record of the next one is not written")
+		}
+		if p.err == nil {
+			out.Decided = append(out.Decided, api.NameDecided{Account: "name of " + n.Key, Key: n.Key, Former: n.Former})
+		}
+	}
+	return out, p.note("names %s %v by %s from %s", d.As, d.Names, by, source)
+}
 
 func (p *fakePanel) CheckUpstreams() error { return p.note("check_upstreams") }
 

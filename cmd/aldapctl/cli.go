@@ -317,6 +317,12 @@ func recordsText(a alertView, object string) string {
 		return fmt.Sprintf("several people have the same identifier (directories: %s), %d identifiers in all, %s among these people: none of them signs in until the identifier stands with one entry; if it is one directory connected twice, name the same server in both sections; disconnect a restored or a test copy of a directory", object, a.Accounts, dash(safeField(strings.Join(a.Names, ", "))))
 	case recordsNoKey:
 		return fmt.Sprintf("directory %s: %d accounts have no identifier that the service account can read, so these people cannot sign in: give it the right to read entryUUID, or objectGUID in Active Directory; where it has the right, the entries have none, and the directory has to create it", object, a.Accounts)
+	case recordsNameHeld:
+		return fmt.Sprintf("directory %s: %d accounts have a name that belonged to another entry, %s among them: they sign in nowhere until an administrator says whether it is the same person: aldapctl user held", object, a.Accounts, dash(safeField(strings.Join(a.Names, ", "))))
+	case recordsAdmins:
+		return fmt.Sprintf("the groups of the administrators were not read in full (%s): %d accounts lost their role but keep the admin panel password and links; check that the groups exist and that the service account can read their members, or confirm the loss: aldapctl admins confirm-loss", object, a.Accounts)
+	case recordsCopyLoss:
+		return fmt.Sprintf("application %s: the first copy of the directory after a change of settings lacks %d accounts that had access, so these people cannot sign in: check the directory of the application and its bases and filters", object, a.Accounts)
 	}
 	return strings.TrimSpace(safeField(a.Cause+" "+a.Reason) + " " + object)
 }

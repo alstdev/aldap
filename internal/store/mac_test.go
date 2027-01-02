@@ -81,32 +81,34 @@ func TestStore_MAC(t *testing.T) {
 // passwords of applications in schema 12, the drafts of the console in
 // schema 13, the lock for inactivity in schema 14, the sign-in history
 // in schema 15, the links for connecting 2FA in schema 16, the log of
-// values in schema 19, the chain of the log of actions in schema 20) and
-// keeps its records.
+// values in schema 19, the chain of the log of actions in schema 20, the
+// accounts that wait for a decision and those that start with a link in schema
+// 23) and keeps its records.
 func TestMigrate_AddsBuckets(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
 		schema uint32
 		added  []string
 	}{
-		{2, []string{BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{3, []string{BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{4, []string{BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{5, []string{BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{6, []string{BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{7, []string{BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{8, []string{BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{9, []string{BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{11, []string{BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{12, []string{BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{14, []string{BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{15, []string{BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{16, []string{BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{17, []string{BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{18, []string{BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{19, []string{BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{20, []string{BucketSigninChain, BucketValuesChain, BucketLogins}},
-		{21, []string{BucketLogins}},
+		{2, []string{BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{3, []string{BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{4, []string{BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{5, []string{BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{6, []string{BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{7, []string{BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{8, []string{BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{9, []string{BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{11, []string{BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{12, []string{BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{14, []string{BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{15, []string{BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{16, []string{BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{17, []string{BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{18, []string{BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{19, []string{BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{20, []string{BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{21, []string{BucketLogins, BucketNameHeld, BucketLinkOnly}},
+		{22, []string{BucketNameHeld, BucketLinkOnly}},
 	} {
 		t.Run(fmt.Sprintf("from_%d", tt.schema), func(t *testing.T) {
 			t.Parallel()
@@ -129,7 +131,7 @@ func TestMigrate_AddsBuckets(t *testing.T) {
 				t.Fatal(err)
 			}
 			s2 := mustOpen(t, dir)
-			if s2.Schema() != SchemaVersion || SchemaVersion != 22 {
+			if s2.Schema() != SchemaVersion || SchemaVersion != 23 {
 				t.Fatalf("schema = %d", s2.Schema())
 			}
 			if err := s2.Unlock(h1, h2); err != nil {

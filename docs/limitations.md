@@ -48,8 +48,8 @@ environment cannot do, or a feature deliberately left out. Status as of Stage 29
   position. Bluetooth is not in the header: Chromium does not know the name `bluetooth` and would report an error on
   every page.
 - **An answer that the HTTP server gives before the code of a web container has none of the headers of
-  `docs/web.md`:** `400` to what is no HTTP request and to HTTP sent to the port of TLS, `417`, `431` and `501`. It
-  carries the name of the refusal and nothing of a page.
+  `docs/web.md`:** `400` to what is no HTTP request and to HTTP sent to the port of TLS, `417`, `431`, `501` and
+  `505`. It carries the name of the refusal and nothing of a page.
 - **A flood from thousands of addresses is not stopped by Insigno.** The limits of connections, sizes and time keep a
   web container alive, and its log does not grow with the flood, but people may not get through. The network in front
   of the server stops such a flood: the provider, a firewall or a filtering service.
@@ -283,8 +283,22 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
 - **Whoever is not in a connected directory does not sign in:** with `[store]` a name such as
   `user@domain` finds people only under `base_dn` of the directory and in `bases` of the application. A
   person of another domain of the forest or of a trusted domain needs an `[[upstream]]` of that domain.
-- **An entry deleted and created again is a new person:** the directory gives it another identifier, so
-  the person needs a link to set a password and connects 2FA again, also when the name is the same.
+- **An entry deleted and created again is a new person until an administrator decides:** the directory
+  gives it another identifier. When the former entry had an Insigno password, 2FA, an Insigno block or a
+  lock for inactivity, the new one signs in nowhere until the decision (`docs/vault.md`, «A name of another
+  account»); the person gets a link to set a password and connects 2FA again.
+- **A second account of the same person under another name is another person to Insigno.** A block of one
+  account does not stop the other: block both.
+- **Insigno takes the decision of an administrator as it is.** With «Another person» for somebody who is
+  the same one, a block does not pass and the password of the directory is enough in a transition period;
+  with «The same person» for somebody else, a block of another person applies. The log of actions keeps who
+  decided; the block can be set or lifted afterwards.
+- **While the store is locked, a new account with a name of another one is not recognized.** Accounts that
+  waited before still wait, and blocks and 2FA hold for their accounts. New names are looked at as soon as
+  the store is open.
+- **The names of people who left before the update from 0.19.3 are not known,** except those an Insigno
+  block holds: 0.19.3 kept no names. Somebody who gets the login of such a person does not wait. The records
+  of the person who left go to nobody all the same.
 - **The identifiers of a connected directory are trusted.** Insigno notices an identifier that stands in
   two places only among the people it reads. Whoever runs a connected directory can give an entry the
   identifier of a person of another one: of somebody who is in no copy, who left, is disabled or is
@@ -292,6 +306,10 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
   somebody who is in a copy, and then neither signs in. Connect only directories whose administrators are
   trusted with the access of the people of all the others, and never a restored or a test copy of a
   directory next to the real one.
+- **The planned deletion waits where the directory does not tell who is gone:** while the entry of a person
+  has no readable identifier, or the identifier stands in two places, or the directory does not answer
+  about a blocked person, nothing of that person is deleted, however long it lasts (`docs/privacy.md`). The
+  overview names the directory; give the service account the right to read the identifier.
 - **Without a copy of the directory an identifier in two places is found by sign-ins only:** the core
   compares the people an application without a copy (`cache.mode` other than `replica`) asked about in the
   last 24 hours. When the second entry has left the directory, the other person is let in again within
@@ -335,6 +353,9 @@ The findings behind these points are in `docs/AUDIT.md`, «Stage 25e».
 - **Network file systems are recognized on Linux only,** by the list in docs/vault.md; every FUSE
   file system is refused, a local one too. GFS2, OCFS2 and some other cluster file systems are not
   on the list.
+- **After a change of the settings of an application or of its directory a copy is applied whatever it
+  lacks:** the former copy is served to nobody, so there is nothing to keep. The alert «Many accounts
+  disappeared after a change of settings» tells the number (`docs/vault.md`, «Sync guard»).
 - **The sync guard compares each sync with the copy in force only:** a directory that removes or
   disables accounts over several syncs, each under `directory.guard_percent`, is never held,
   because every applied sync becomes the base of the next. Watch the size of the copy

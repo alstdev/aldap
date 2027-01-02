@@ -446,6 +446,9 @@ func (v *Vault) RedeemLink(a *Account, code, purpose string, action func() error
 	if err := v.st.Delete(bucket, a.Key); err != nil {
 		return storeErr(err)
 	}
+	if v.linkUsed != nil {
+		v.linkUsed(a.Key)
+	}
 	v.linkEvent(events.PasswordLinkUsed, events.LevelLow, rec, rec.By, "")
 	return nil
 }

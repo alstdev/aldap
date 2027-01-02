@@ -50,6 +50,8 @@ var accountBuckets = []accountBucket{
 	{name: store.BucketActivity},
 	{name: store.BucketAccessLost},
 	{name: store.BucketLogins},
+	{name: store.BucketNameHeld},
+	{name: store.BucketLinkOnly},
 	{name: store.BucketPlannedDeletion},
 	{name: store.BucketPrivacyLog, account: logAccount},
 	{name: store.BucketDataRequests, inValue: true},

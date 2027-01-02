@@ -168,6 +168,10 @@ func (d *daemon) copyUse(v *vaultState, key string, out *privacy.CopyData) error
 	if ok {
 		out.LastAction = &m.Last
 	}
+	if h, ok := v.names.holds.Find(key); ok {
+		out.HeldSince = &h.Since
+	}
+	out.LinkOnly = v.names.linkOnly(key)
 	binds, err := v.inactive.BindsOf(key)
 	if err != nil {
 		return vaultAPIError(err)

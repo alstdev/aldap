@@ -31,6 +31,7 @@ const (
 	pathSync           = "/sync"
 	pathTransition     = "/apps/transition"
 	pathAdminLink      = "/admins/link"
+	pathAdminLost      = "/admins/lost"
 )
 
 // Bounds of the values of the forms.
@@ -54,7 +55,9 @@ var doneKeys = map[string]string{
 	"changed": "done.changed", "no-storage": "done.no_storage", "not-allowed": "done.not_allowed",
 	"app-saved": "done.app_saved", "app-deleted": "done.app_deleted", "notice-closed": "done.notice_closed", "notice-reset": "done.notice_reset",
 	"confirm-needed": "done.confirm_needed",
-	"session-ended":  "sessions.ended", "sessions-ended": "sessions.others_ended",
+	"role-lost":      "done.role_lost",
+	"held-same":      "done.held_same", "held-other": "done.held_other", "held-links": "done.held_links", "held-waiting": "done.held_waiting", "held-partial": "done.held_partial",
+	"session-ended": "sessions.ended", "sessions-ended": "sessions.others_ended",
 	"notice-saved": "done.notice_saved", "notice-published": "done.notice_published",
 	"request-closed": "done.request_closed", "request-registered": "done.request_registered", "copy-formed": "done.copy_formed",
 	"postponed": "done.postponed", "deletion-done": "done.deletion_done", "deletion-partial": "done.deletion_partial",

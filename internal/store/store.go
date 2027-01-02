@@ -53,7 +53,7 @@ const (
 
 // SchemaVersion is the newest schema this binary reads and writes.
 // Migrations only add; a newer schema is refused.
-const SchemaVersion = 22
+const SchemaVersion = 23
 
 // Buckets of vault.db known to this schema.
 const (
@@ -166,13 +166,21 @@ const (
 	// included, so that a refused sign-in under a former name is found with
 	// its person (SPEC §38.5); keyed by account key (schema 22).
 	BucketLogins = "logins"
+	// BucketNameHeld holds the accounts with a name that belonged to another
+	// entry, which wait for a decision of an administrator (SPEC §50.3),
+	// keyed by account key (schema 23).
+	BucketNameHeld = "name_held"
+	// BucketLinkOnly holds the accounts whose password and 2FA start with a
+	// link of an administrator alone (SPEC §50.3), keyed by account key
+	// (schema 23).
+	BucketLinkOnly = "link_only"
 	// BucketReplica holds the directory copy of each profile, keyed by
 	// profile name. It lives in replica.db.
 	BucketReplica = "replica"
 )
 
 // dataBuckets are created by Init and by the migrations.
-var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins}
+var dataBuckets = []string{BucketBlocks, BucketAdmins, BucketPasswords, BucketLinks, BucketTOTP, BucketSettings, BucketWebCounters, BucketPrivacy, BucketNoticeAcks, BucketPrivacyLog, BucketDataRequests, BucketDataCopies, BucketPlannedDeletion, BucketConsolePasswords, BucketConsoleLinks, BucketActivity, BucketAccessLost, BucketConsoleApps, BucketAppPasswords, BucketConsoleConfig, BucketInactivity, BucketSigninHistory, BucketTOTPLinks, BucketBrowsers, BucketSystems, BucketChangeValues, BucketPrivacyChain, BucketSigninChain, BucketValuesChain, BucketLogins, BucketNameHeld, BucketLinkOnly}
 
 // Sentinel errors, matched with errors.Is. None of them carries a value
 // of a record or a key.

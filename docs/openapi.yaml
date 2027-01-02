@@ -266,9 +266,9 @@ components:
       properties:
         cause: { type: string, enum: [directory_down, store_locked, backup_failed, lockdown, attack, sync_held, disk_low, log_seal, ended_access, breached_list, technical_login, proxy_address, account_records, directory_names, privacy_term, recipients_closed], description: "a later version may add causes; log_seal, ended_access, breached_list, technical_login, proxy_address, account_records, directory_names, privacy_term and recipients_closed are for the scope and the role admin only" }
         since: { type: string, format: date-time }
-        object: { type: string, description: "what the alert is about: the upstream of directory_down, the profile of sync_held, the kind of the attack, the volume of disk_low (store, backup, seals, events), the log of log_seal with the reason lost or unchecked (as in LogMismatch), the application of technical_login, the web application of proxy_address (portal, admin), the upstreams of account_records, of directory_names the DN of the group, with the reason look_alike the first of the names, of privacy_term the earliest term: a date with the reason requests, a time with the reason breaches" }
-        names: { type: array, items: { type: string }, maxItems: 20, description: "account_records with the reason two_directories: the names of the accounts, the first 20; recipients_closed: the names of the recipients, the first 5" }
-        reason: { type: string, description: "directory_down: refused when the directory refuses the service account; store_locked: why the store is locked; backup_failed: dir, write or rotate, stale when the copies are late, ahead when a copy is named with a time after the clock of the server; log_seal: not_set or unavailable when the logs get no seals, mismatch when the last check of the logs found one, lost for a day after records of a log were never written, unchecked when the last check could not read a log; ended_access: unavailable when the list of deleted and blocked people cannot be written, damaged when it has lines this server did not write, missing for 7 days after the list was found gone, other for 7 days after another list than the store knew was found and repeated; account_records: two_directories while the same identifier stands in two directories or twice in one, so that none of these people signs in, no_key while accounts of a copy have no identifier the service account can read, so that they do not sign in; directory_names: no_role_group while the own directory has no group with the DN of a role group of [web.admin], look_alike while units, groups or mail addresses hold letters LDAP reads as others; privacy_term: requests while data requests without an answer are near or past the term to consider them, breaches while the 72 hours of an open data breach end within 24 hours or are over" }
+        object: { type: string, description: "what the alert is about: the upstream of directory_down, the profile of sync_held, the kind of the attack, the volume of disk_low (store, backup, seals, events), the log of log_seal with the reason lost or unchecked (as in LogMismatch), the application of technical_login, the web application of proxy_address (portal, admin), of account_records the upstreams, with the reason admins_partial the DN of the groups and with copy_loss the profile, of directory_names the DN of the group, with the reason look_alike the first of the names, of privacy_term the earliest term: a date with the reason requests, a time with the reason breaches" }
+        names: { type: array, items: { type: string }, maxItems: 20, description: "account_records with the reasons two_directories and name_held: the names of the accounts, the first 20; recipients_closed: the names of the recipients, the first 5" }
+        reason: { type: string, description: "directory_down: refused when the directory refuses the service account; store_locked: why the store is locked; backup_failed: dir, write or rotate, stale when the copies are late, ahead when a copy is named with a time after the clock of the server; log_seal: not_set or unavailable when the logs get no seals, mismatch when the last check of the logs found one, lost for a day after records of a log were never written, unchecked when the last check could not read a log; ended_access: unavailable when the list of deleted and blocked people cannot be written, damaged when it has lines this server did not write, missing for 7 days after the list was found gone, other for 7 days after another list than the store knew was found and repeated; account_records: two_directories while the same identifier stands in two directories or twice in one, so that none of these people signs in, no_key while accounts of a copy have no identifier the service account can read, so that they do not sign in, name_held while accounts have a name that belonged to another entry and wait for the decision of an administrator, admins_partial while the groups of the roles were not read in full and accounts lost their role without a confirmation, copy_loss for a day after the first copy for other settings of an application or its directory lacks more than directory.guard_percent of the accounts that had access, or until they are back; directory_names: no_role_group while the own directory has no group with the DN of a role group of [web.admin], look_alike while units, groups or mail addresses hold letters LDAP reads as others; privacy_term: requests while data requests without an answer are near or past the term to consider them, breaches while the 72 hours of an open data breach end within 24 hours or are over" }
         accounts: { type: integer, description: "attack: how many accounts it tried; account_records: how many accounts it is about, with the reason two_directories how many identifiers; directory_names with the reason look_alike: how many names; privacy_term: how many requests or breaches; recipients_closed: how many recipients get no data (SPEC §47.5)" }
         addresses: { type: integer, description: "attack: from how many addresses" }
         address: { type: string, description: "technical_login: the address the wrong passwords come from; proxy_address: the address of the proxy that arrives instead of those of people" }
@@ -398,7 +398,7 @@ components:
         admin_only: { type: boolean, description: "only the role or the scope admin removes the block: an administrator set it, or it is older than version 0.102.0 (SPEC §43.11)" }
     User:
       type: object
-      required: [account, key, dn, profiles, access, blocked, own_password, totp]
+      required: [account, key, dn, profiles, access, blocked, held, own_password, totp]
       description: An account of the directory copies; never a hash, a 2FA secret or a link code.
       properties:
         account: { type: string, description: "sAMAccountName or uid" }
@@ -410,6 +410,7 @@ components:
         left: { type: string, format: date-time, description: "when an account with traces of activity left every copy; profiles then are the profiles it was in" }
         expires: { type: string, format: date-time, description: "end of the account in the directory" }
         blocked: { type: boolean, description: "has an Insigno block" }
+        held: { type: boolean, description: "the name belonged to another entry of the directory: waits for a decision of an administrator" }
         own_password: { type: boolean }
         totp: { type: boolean, description: "2FA is connected" }
         link:
@@ -1437,7 +1438,7 @@ components:
         via_dn: { type: string, description: "the subtree, the source or the group" }
     Person:
       type: object
-      required: [account, key, dn, access, blocked, via]
+      required: [account, key, dn, access, blocked, held, via]
       properties:
         account: { type: string }
         key: { type: string }
@@ -1445,6 +1446,7 @@ components:
         upn: { type: string }
         access: { type: string, enum: [ok, disabled, expired, locked_in_ad] }
         blocked: { type: boolean }
+        held: { type: boolean, description: "the name belonged to another entry of the directory: waits for a decision of an administrator" }
         no_totp: { type: boolean, description: "the application asks for a 2FA code and the person has not connected 2FA: it refuses the person" }
         via: { type: string, enum: [subtree, source, group, filter] }
         via_dn: { type: string }
@@ -1464,7 +1466,7 @@ components:
         until: { type: string, format: date-time, description: in the future }
     WebAdmin:
       type: object
-      required: [account, key, role, access, blocked, totp, console_password_applies]
+      required: [account, key, role, access, blocked, held, totp, console_password_applies]
       description: An account that has a role by the groups of the directory.
       properties:
         account: { type: string }
@@ -1472,20 +1474,90 @@ components:
         role: { type: string, enum: [viewer, operator, admin] }
         access: { type: string, enum: [ok, disabled, expired, locked_in_ad] }
         blocked: { type: boolean }
+        held: { type: boolean, description: "the name belonged to another entry of the directory: waits for a decision of an administrator" }
         totp: { type: boolean, description: an authenticator app is connected }
         totp_origin: { type: string, enum: [link, self, user_link, window], description: "link: connected with an admin panel link, the only one the admin panel accepts; self: connected on the user page; user_link: connected with a link for connecting 2FA (SPEC §35.4)" }
         console_password: { type: string, format: date-time, description: "when the admin panel password was set (server.mode = vault or standalone); absent without one" }
         console_password_applies: { type: boolean, description: "the admin panel asks for an admin panel password (server.mode = vault or standalone)" }
         last_console: { type: string, format: date-time, description: "the last sign-in to the admin panel; absent without one" }
+    HeldName:
+      type: object
+      required: [account, key, dn, upstream, since, former]
+      description: An account with a name that belonged to another entry of the directory; it waits for a decision.
+      properties:
+        account: { type: string }
+        key: { type: string }
+        dn: { type: string, description: upstream DN }
+        upstream: { type: string, description: the directory it is in }
+        since: { type: string, format: date-time }
+        former: { type: array, items: { $ref: "#/components/schemas/FormerEntry" }, description: the entries that had the name before }
+    FormerEntry:
+      type: object
+      required: [key, unasked, blocked, inactive, password, totp, erased]
+      description: An entry a name belonged to, with what is kept under its key.
+      properties:
+        key: { type: string }
+        account: { type: string, description: the last name kept of it; absent when none is kept }
+        unasked: { type: boolean, description: the directory has not answered whether it still has the entry }
+        blocked: { type: boolean, description: has an Insigno block in force }
+        reason: { type: string, description: the reason of the block }
+        until: { type: string, format: date-time, description: the end of the block; absent without one }
+        inactive: { type: boolean, description: "locked for inactivity, in an application or as a whole" }
+        password: { type: boolean, description: an Insigno password is kept }
+        totp: { type: boolean, description: 2FA is kept }
+        erased: { type: boolean, description: "an Insigno password or 2FA it had was deleted by its term" }
+        role: { type: string, enum: [viewer, operator, admin], description: the role it had in the admin panel }
+    NameDecision:
+      type: object
+      required: [as, names]
+      additionalProperties: false
+      properties:
+        as: { type: string, enum: [same, other], description: "same: the same person; other: another person" }
+        names:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: object
+            required: [key]
+            additionalProperties: false
+            properties:
+              key: { type: string, maxLength: 128, description: the key of the account that waits }
+              former: { type: string, maxLength: 128, description: the key of the former entry; absent means every one the account waits because of }
+    NamesDecided:
+      type: object
+      required: [as, decided, waiting, links]
+      properties:
+        as: { type: string, enum: [same, other] }
+        decided:
+          type: array
+          items:
+            type: object
+            required: [account, key, former]
+            properties: { account: { type: string }, key: { type: string }, former: { type: string } }
+        waiting: { type: array, items: { type: string }, description: the keys of those that still wait because of another entry }
+        links: { type: array, items: { type: string }, description: "the keys of those that start with a link: an Insigno password or 2FA did not pass" }
+    LossConfirm:
+      type: object
+      required: [keys]
+      additionalProperties: false
+      properties:
+        keys: { type: array, minItems: 1, maxItems: 200, items: { type: string, minLength: 1, maxLength: 128 }, description: the keys of the accounts that wait }
+    LossConfirmed:
+      type: object
+      required: [confirmed]
+      properties:
+        confirmed: { type: array, items: { type: string }, description: the names of the accounts that waited }
     LostAdmin:
       type: object
-      required: [account, key, role, since]
-      description: An account that had a role in the admin panel and left the selection of administrators with traces of activity here; never a secret.
+      required: [account, key, role, waiting, since]
+      description: An account that had a role in the admin panel and left the selection of administrators with traces of activity here, or waits for the confirmation that it lost the role; never a secret.
       properties:
         account: { type: string }
         key: { type: string }
         role: { type: string, enum: [viewer, operator, admin], description: the role it lost }
         group: { type: string, description: the DN of the role group it was in }
+        waiting: { type: boolean, description: "the role groups were not read in full (one is missing, is empty or has a member without an identifier): the role is taken away, the admin panel password and the link stay until the groups are read in full or an administrator confirms the loss" }
         state: { type: string, enum: [active, disabled, expired, gone], description: "what the directory tells now: active (it left the group), disabled, expired or gone; absent until the directory is asked" }
         since: { type: string, format: date-time, description: when it left the selection }
         checked: { type: string, format: date-time, description: when the directory was last asked }
@@ -2277,6 +2349,7 @@ components:
         rule: { type: string, enum: [grace_days, anonymise_after_days] }
         due: { type: string, format: date-time, description: the end of the term or of the postponement }
         at: { type: string, format: date-time, description: the pass that runs the step }
+        waits: { type: boolean, description: "true: an entry of the directory with a name of the account has no identifier, or the identifier of the account stands in two directories; the step waits until it is known whether the account is gone" }
         postponed:
           type: object
           required: [until, reason, by, at]
@@ -3531,6 +3604,45 @@ paths:
         first. 404 no_store without [store], 503 store_locked while the store is locked.
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LostAdmin" } } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: admin
+      description: |
+        Confirms that accounts with waiting lost their role (SPEC §50.2, rule 8): their admin panel password
+        and link are deleted. An account that no longer waits is left out of the answer; 404
+        not_waiting when none of them waits.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LossConfirm" } } } }
+      responses:
+        "200": { description: confirmed, content: { application/json: { schema: { $ref: "#/components/schemas/LossConfirmed" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/held-names:
+    get:
+      x-scope: admin
+      description: |
+        The accounts with a name that belonged to another entry of the directory (SPEC §50.3): each
+        signs in nowhere until an administrator decides whether it is the same person. Of every
+        former entry the answer tells what is kept under its key. 404 no_store without [store],
+        503 store_locked while the store is locked.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/HeldName" } } } } }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: admin
+      description: |
+        Decides about accounts that wait (event account_admitted for each account). same: the block and
+        the locks for inactivity of the former entry apply to the account too, with the same reason
+        and end; a password of Insigno and 2FA do not pass, and the person starts with a link. other:
+        nothing of the former entry passes. Without former the decision is about every entry the
+        account waits because of. A name that no longer waits is left out of the answer; 404
+        not_held when none of them waits.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/NameDecision" } } } }
+      responses:
+        "200": { description: decided, content: { application/json: { schema: { $ref: "#/components/schemas/NamesDecided" } } } }
+        "400": { $ref: "#/components/responses/Err" }
         "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/users:
@@ -6290,6 +6402,44 @@ paths:
         "401": { $ref: "#/components/responses/Err" }
         "403": { $ref: "#/components/responses/Err" }
         "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: web:admin
+      description: |
+        Confirms that accounts with waiting lost their role, as POST /v1/admins/lost. Emits admin_action
+        role_loss_confirm for each. 404 not_waiting when none of them waits any more. Role admin; sensitive action.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LossConfirm" } } } }
+      responses:
+        "200": { description: confirmed, content: { application/json: { schema: { $ref: "#/components/schemas/LossConfirmed" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "409": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+  /v1/web/admin/held-names:
+    get:
+      x-scope: web:admin
+      description: The accounts that wait for a decision about a name that belonged to another entry of the directory. Role admin.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/HeldName" } } } } }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
+        "503": { $ref: "#/components/responses/Err" }
+    post:
+      x-scope: web:admin
+      description: |
+        Decides whether accounts that wait are the same persons as the entries that had their names, as
+        POST /v1/held-names. Emits admin_action name_same or name_other for each decision. 404 not_held when
+        none of them waits any more. Role admin; sensitive action.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/NameDecision" } } } }
+      responses:
+        "200": { description: decided, content: { application/json: { schema: { $ref: "#/components/schemas/NamesDecided" } } } }
+        "400": { $ref: "#/components/responses/Err" }
+        "401": { $ref: "#/components/responses/Err" }
+        "403": { $ref: "#/components/responses/Err" }
+        "404": { $ref: "#/components/responses/Err" }
         "503": { $ref: "#/components/responses/Err" }
   /v1/web/admin/admins/{account}/link:
     post:

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -277,7 +278,11 @@ func (m *Mock) BindPerson(ctx context.Context, p upstream.Person, password strin
 		return upstream.Entry{}, upstream.ErrNotThere
 	}
 	if p.Refuse != nil {
-		if err := p.Refuse(found[0]); err != nil {
+		has := func(id string) (bool, error) {
+			o := upstream.Person{Scheme: p.Scheme, ID: id}
+			return slices.ContainsFunc(m.entries, func(me mockEntry) bool { return o.Is(mockProject(me.e, nil)) }), nil
+		}
+		if err := p.Refuse(found[0], has); err != nil {
 			return upstream.Entry{}, err
 		}
 	}

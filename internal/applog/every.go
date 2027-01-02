@@ -70,11 +70,13 @@ type kind struct {
 }
 
 // take reports whether a line with the text may be written now, and how many
-// were left out before it. A clock that was put back does not hold a line.
+// were left out before it. A clock that was put back does not hold a line;
+// the clock is read under the lock, so a line that came together with another
+// one is not taken for such a clock.
 func (k *kinds) take(text string) (left int64, ok bool) {
-	now := k.now()
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	now := k.now()
 	last := k.seen[text]
 	if last == nil {
 		k.seen[text] = &kind{at: now}

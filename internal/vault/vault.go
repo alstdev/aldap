@@ -168,6 +168,8 @@ type Options struct {
 	// removed (Secret*), and by whom; "" is the service itself. It is
 	// called with no lock of the vault held, after the change is stored.
 	Changed func(a Account, secret, by string)
+	// LinkUsed is told of every account that used a link, for any purpose.
+	LinkUsed func(key string)
 }
 
 // The secrets Options.Changed names.
@@ -260,6 +262,9 @@ type Vault struct {
 	scannedAt time.Time
 	written   atomic.Bool
 
+	// linkUsed is Options.LinkUsed.
+	linkUsed func(key string)
+
 	// sleep waits d or until ctx ends; tests replace it.
 	sleep func(ctx context.Context, d time.Duration)
 }
@@ -277,7 +282,7 @@ func New(o Options, c Config) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &Vault{st: o.Store, ev: o.Events, log: o.Logger, now: o.Now, onChange: o.Changed, h: h, sleep: sleepCtx, appTouch: appTouches{written: map[string]time.Time{}}}
+	v := &Vault{st: o.Store, ev: o.Events, log: o.Logger, now: o.Now, onChange: o.Changed, linkUsed: o.LinkUsed, h: h, sleep: sleepCtx, appTouch: appTouches{written: map[string]time.Time{}}}
 	if v.ev == nil {
 		v.ev = events.Discard
 	}

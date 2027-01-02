@@ -64,6 +64,11 @@ type CopyData struct {
 	Access string
 	// Blocks are the blocks of the account with their reason.
 	Blocks []CopyBlock
+	// HeldSince is when the account began to wait for a decision about its
+	// name, nil when it does not; LinkOnly tells that its password and 2FA
+	// are set up with a link alone (SPEC §50.3).
+	HeldSince *time.Time
+	LinkOnly  bool
 	// Inactivity is the lock for inactivity of the account and of its
 	// access to applications (SPEC §34.5): set or coming, with the date.
 	Inactivity []CopyInactive

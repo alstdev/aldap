@@ -227,12 +227,15 @@ func (d *Directory) localUnknown(ctx context.Context, b *bindCtx, rd *replicaDat
 	return d.localRefuse(ctx, b, password, reason)
 }
 
-// localLock is the state of an account that ALDAP locked: an ALDAP block
-// or a lock for inactivity; decided is also true for an account the
+// localLock is the state of an account that ALDAP locked: an ALDAP block, a
+// name that waits for a decision or a lock for inactivity; decided is also true for an account the
 // access state refuses (refused under its own key, no state).
 func (d *Directory) localLock(b *bindCtx, u *replicaUser) (r upstream.Reason, decided bool) {
 	if d.blocksActive() && d.o.Blocks.BlockedAccount(&u.acct) {
 		return upstream.ReasonBlockedLocal, true
+	}
+	if d.waits(&u.acct) {
+		return upstream.ReasonNameHeld, true
 	}
 	if d.o.Access != nil && u.acct.Refusal(d.now(), d.o.Access.RespectLockout) != "" {
 		return "", true
@@ -290,7 +293,7 @@ func (d *Directory) localState(b *bindCtx, u *replicaUser, password []byte) (ups
 			switch {
 			case hasApp:
 				return d.ageState(key, false, true), nil
-			case d.fromDirectory(second):
+			case d.opensFromDirectory(key, second):
 				return "", nil // checked in the directory (SPEC §35.7)
 			}
 			return upstream.ReasonNoAppPassword, nil
@@ -566,7 +569,7 @@ func (d *Directory) typedSecond(ctx context.Context, b *bindCtx, u *replicaUser,
 	case !coded && !d.asksPerson():
 		return d.localRefuse(ctx, b, password, upstream.ReasonTOTPInvalid), true
 	}
-	if d.fromDirectory(true) {
+	if d.opensFromDirectory(key, true) {
 		switch lacks, err := d.lacksPassword(key); {
 		case err != nil:
 			return d.localError(b, err), true
@@ -664,7 +667,7 @@ func (d *Directory) checkPassword(ctx context.Context, b *bindCtx, u *replicaUse
 		switch {
 		case err != nil:
 			return out, "", d.localError(b, err), true
-		case out == vault.NoPassword && d.fromDirectory(second) && !second:
+		case out == vault.NoPassword && d.opensFromDirectory(u.acct.Key(), second) && !second:
 			b.password = ""
 			return out, "", listener.Result{}, false // checked in the directory (SPEC §35.7)
 		case out == vault.NoPassword:
@@ -723,7 +726,13 @@ func (d *Directory) checkCode(b *bindCtx, key string, password []byte, code stri
 // is checked in the directory: the transition period or the capture of
 // a moved account (SPEC §18.2, §26.3), which takes no second factor.
 func (d *Directory) mainFromDirectory(u *replicaUser, second bool) bool {
-	return d.fromDirectory(second) || !second && d.capturing(u)
+	return d.opensFromDirectory(u.acct.Key(), second) || !second && d.capturing(u) && !d.linkOnly(u.acct.Key())
+}
+
+// opensFromDirectory is fromDirectory for the account key: one that starts with
+// a link alone does not (SPEC §50.3).
+func (d *Directory) opensFromDirectory(key string, second bool) bool {
+	return d.fromDirectory(second) && !d.linkOnly(key)
 }
 
 // fromDirectory reports whether an account without the password the

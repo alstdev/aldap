@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -36,11 +37,83 @@ type RoleGroup struct {
 
 // Admin is one administrator of the selection.
 type Admin struct {
+	// Role is the role by the last reading of the groups; "" for an account
+	// the reading did not find while its loss of the role is not confirmed.
 	Role    string  `json:"role"`
 	Account Account `json:"account"`
 	// Repeated: two members have the key of the account, so it shares it
 	// whatever the other directories say.
 	Repeated bool `json:"repeated,omitempty"`
+	// Was is the higher role it had before a reading that was not complete
+	// (SPEC §50.2, rule 8), Since the time of that reading. A complete
+	// reading or an administrator confirms the loss.
+	Was   string    `json:"was,omitempty"`
+	Since time.Time `json:"since,omitzero"`
+}
+
+// Had is the role the limits of the account go by: a role whose loss is not
+// confirmed still counts.
+func (a *Admin) Had() string {
+	if a.Was != "" {
+		return a.Was
+	}
+	return a.Role
+}
+
+// Reading is what one read of the role groups gave.
+type Reading struct {
+	Admins []Admin
+	// Unclear are the groups that were not found or have a member without a
+	// record key, Empty those without a member.
+	Unclear, Empty []RoleGroup
+}
+
+// After is the selection after before (SPEC §50.2, rule 8), with the groups
+// that were not read in full: an unclear one, or an empty one somebody had the
+// role of. Without such a group the selection is what was read. Otherwise whoever
+// is missing or has a lower role than before keeps the former one as not
+// confirmed (Admin.Was); a role whose group is not configured any more is not
+// kept. groups come highest role first.
+func (r Reading) After(before []Admin, groups []RoleGroup, now time.Time) ([]Admin, []RoleGroup) {
+	unclear := slices.Clone(r.Unclear)
+	for _, g := range r.Empty {
+		if slices.ContainsFunc(before, func(a Admin) bool { return a.Role == g.Role || a.Was == g.Role }) {
+			unclear = append(unclear, g)
+		}
+	}
+	if len(unclear) == 0 {
+		return r.Admins, nil
+	}
+	rank, at := map[string]int{}, map[string]int{}
+	for i, g := range groups {
+		rank[g.Role] = len(groups) - i
+	}
+	out := slices.Clone(r.Admins)
+	for i := range out {
+		at[out[i].Account.OwnKey()] = i
+	}
+	for _, a := range before {
+		key, role := a.Account.OwnKey(), a.Had()
+		i, here := at[key]
+		if key == "" || rank[role] == 0 || here && rank[out[i].Role] >= rank[role] {
+			continue
+		}
+		if a.Since.IsZero() {
+			a.Since = now
+		}
+		if here {
+			out[i].Was, out[i].Since = role, a.Since
+			continue
+		}
+		a.Role, a.Was = "", role
+		out = append(out, a)
+	}
+	sortAdmins(out)
+	return out, unclear
+}
+
+func sortAdmins(admins []Admin) {
+	sort.Slice(admins, func(i, j int) bool { return admins[i].Account.OwnKey() < admins[j].Account.OwnKey() })
 }
 
 // ruleInChain is LDAP_MATCHING_RULE_IN_CHAIN (MS-ADTS 3.1.1.3.4.4.3):
@@ -99,13 +172,20 @@ func ADEnabled() *ldapfilter.Filter { return adEnabled }
 // size limit, fails the whole read, so a partial selection never replaces
 // a complete one. Two members with one key are one record that shares it
 // (Account.Shared): neither has the role.
-func (s AdminSource) Members(ctx context.Context, groups []RoleGroup) ([]Admin, error) {
+func (s AdminSource) Members(ctx context.Context, groups []RoleGroup) (Reading, error) {
+	var read Reading
 	byKey := map[string]Admin{}
 	now := s.now()
 	for _, g := range groups {
-		accts, err := s.groupMembers(ctx, g.DN)
+		accts, found, err := s.groupMembers(ctx, g.DN)
 		if err != nil {
-			return nil, fmt.Errorf("group %s: %w", g.DN, err)
+			return Reading{}, fmt.Errorf("group %s: %w", g.DN, err)
+		}
+		switch {
+		case !found || slices.ContainsFunc(accts, func(a Account) bool { return a.NoID }):
+			read.Unclear = append(read.Unclear, g)
+		case len(accts) == 0:
+			read.Empty = append(read.Empty, g)
 		}
 		for _, a := range accts {
 			if a.NoID {
@@ -126,12 +206,12 @@ func (s AdminSource) Members(ctx context.Context, groups []RoleGroup) ([]Admin, 
 			}
 		}
 	}
-	out := make([]Admin, 0, len(byKey))
+	read.Admins = make([]Admin, 0, len(byKey))
 	for _, a := range byKey {
-		out = append(out, a)
+		read.Admins = append(read.Admins, a)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Account.OwnKey() < out[j].Account.OwnKey() })
-	return out, nil
+	sortAdmins(read.Admins)
+	return read, nil
 }
 
 func (s AdminSource) attrs() []string {
@@ -158,32 +238,52 @@ func (s AdminSource) account(e upstream.Entry) Account {
 	return a
 }
 
-func (s AdminSource) groupMembers(ctx context.Context, groupDN string) ([]Account, error) {
-	if s.Kind == "ad" {
-		f := &ldapfilter.Filter{Kind: ldapfilter.And, Children: []*ldapfilter.Filter{
-			{Kind: ldapfilter.Equality, Attr: "objectCategory", Value: "person"},
-			{Kind: ldapfilter.Equality, Attr: "objectClass", Value: "user"},
-			{Kind: ldapfilter.Extensible, Attr: "memberOf", MatchingRule: ruleInChain, Value: groupDN},
-		}}
-		if !s.IncludeDisabled {
-			f.Children = append(f.Children, adEnabled)
+// groupMembers returns the accounts of a group; found is false when the
+// directory has no such group. With Active Directory a group whose members are
+// all disabled gives these, for Members to leave out: it is not empty.
+func (s AdminSource) groupMembers(ctx context.Context, groupDN string) (accts []Account, found bool, err error) {
+	if s.Kind != "ad" {
+		g, err := s.read(ctx, groupDN)
+		if err != nil || g == nil {
+			return nil, false, err
 		}
-		r, err := s.Up.Search(ctx, upstream.SearchRequest{Base: s.BaseDN, Scope: upstream.ScopeSub, Filter: f, Attrs: s.attrs()})
-		if err != nil {
-			return nil, err
-		}
-		if r.Truncated {
-			return nil, errTruncated
-		}
-		out := make([]Account, 0, len(r.Entries))
-		for _, e := range r.Entries {
-			out = append(out, s.account(e))
-		}
-		return out, nil
+		err = s.walk(ctx, *g, 0, map[string]bool{canonicalDN(groupDN): true}, &accts)
+		return accts, true, err
 	}
-	var out []Account
-	if err := s.walk(ctx, groupDN, 0, map[string]bool{}, &out); err != nil {
+	accts, err = s.inChain(ctx, groupDN, !s.IncludeDisabled)
+	if err != nil || len(accts) > 0 {
+		return accts, true, err
+	}
+	if g, err := s.read(ctx, groupDN); err != nil || g == nil {
+		return nil, false, err
+	}
+	if !s.IncludeDisabled {
+		accts, err = s.inChain(ctx, groupDN, false)
+	}
+	return accts, true, err
+}
+
+// inChain returns the members of a group of Active Directory, without the
+// disabled ones when enabled is set.
+func (s AdminSource) inChain(ctx context.Context, groupDN string, enabled bool) ([]Account, error) {
+	f := &ldapfilter.Filter{Kind: ldapfilter.And, Children: []*ldapfilter.Filter{
+		{Kind: ldapfilter.Equality, Attr: "objectCategory", Value: "person"},
+		{Kind: ldapfilter.Equality, Attr: "objectClass", Value: "user"},
+		{Kind: ldapfilter.Extensible, Attr: "memberOf", MatchingRule: ruleInChain, Value: groupDN},
+	}}
+	if enabled {
+		f.Children = append(f.Children, adEnabled)
+	}
+	r, err := s.Up.Search(ctx, upstream.SearchRequest{Base: s.BaseDN, Scope: upstream.ScopeSub, Filter: f, Attrs: s.attrs()})
+	if err != nil {
 		return nil, err
+	}
+	if r.Truncated {
+		return nil, errTruncated
+	}
+	out := make([]Account, 0, len(r.Entries))
+	for _, e := range r.Entries {
+		out = append(out, s.account(e))
 	}
 	return out, nil
 }
@@ -191,16 +291,7 @@ func (s AdminSource) groupMembers(ctx context.Context, groupDN string) ([]Accoun
 // walk reads the member values of a generic group: a member with members
 // of its own is a nested group (followed up to maxGroupDepth), any other
 // existing entry is an account.
-func (s AdminSource) walk(ctx context.Context, groupDN string, depth int, seen map[string]bool, out *[]Account) error {
-	key := canonicalDN(groupDN)
-	if seen[key] {
-		return nil
-	}
-	seen[key] = true
-	g, err := s.read(ctx, groupDN)
-	if err != nil || g == nil {
-		return err
-	}
+func (s AdminSource) walk(ctx context.Context, g upstream.Entry, depth int, seen map[string]bool, out *[]Account) error {
 	for _, mdn := range append(g.Get("member"), g.Get("uniqueMember")...) {
 		if seen[canonicalDN(mdn)] {
 			continue
@@ -209,17 +300,17 @@ func (s AdminSource) walk(ctx context.Context, groupDN string, depth int, seen m
 		if err != nil {
 			return err
 		}
+		if m != nil && isGroup(*m) && depth+1 >= maxGroupDepth {
+			continue // another way to it may be shorter
+		}
+		seen[canonicalDN(mdn)] = true
 		switch {
 		case m == nil:
-			seen[canonicalDN(mdn)] = true
 		case isGroup(*m):
-			if depth+1 < maxGroupDepth {
-				if err := s.walk(ctx, mdn, depth+1, seen, out); err != nil {
-					return err
-				}
+			if err := s.walk(ctx, *m, depth+1, seen, out); err != nil {
+				return err
 			}
 		default:
-			seen[canonicalDN(mdn)] = true
 			a := s.account(*m)
 			off, err := s.disabled(ctx, mdn)
 			if err != nil {

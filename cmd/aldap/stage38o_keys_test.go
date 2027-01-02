@@ -11,6 +11,7 @@ import (
 	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
+	"aldap/internal/events"
 	"aldap/internal/identity"
 	"aldap/internal/store"
 )
@@ -34,7 +35,7 @@ func twoOfThree() *config.Config {
 // watchOf is the watch of a store whose selection of administrators is the
 // account with the identifier.
 func watchOf(clk *webClock, id string) *keyWatch {
-	v := &vaultState{now: clk.now, log: slog.New(slog.DiscardHandler), adminsLoaded: true}
+	v := &vaultState{now: clk.now, log: slog.New(slog.DiscardHandler), ev: &eventList{}, adminsLoaded: true}
 	v.admins = []dirstate.Admin{{Role: config.RoleAdmin, Account: dirstate.Account{DN: bobEntry, SAM: "bob", ID: id}}}
 	v.places = &keyWatch{v: v}
 	return v.places
@@ -134,6 +135,11 @@ func TestStage38o_KeyWatch_WithoutCopy(t *testing.T) {
 	if !s.repeated("ad", &v.admins[0].Account) {
 		t.Error("the other person is not refused")
 	}
+	// One event for the whole time, however often they sign in.
+	if told := v.ev.(*eventList).take(); len(told) != 1 || told[0].Event != events.AccountHeld || told[0].Account != "" ||
+		told[0].Data["reason"] != events.HeldKey || told[0].Data["upstream"] != "ad, two" || told[0].Data["accounts"] != 1 {
+		t.Errorf("events: %+v", told)
+	}
 	clk.add(metTerm)
 	if told := s.alerts(); len(told) != 0 || s.holds(key) {
 		t.Errorf("a day after the last sign-in: %+v", told)
@@ -158,7 +164,7 @@ func TestStage38o_KeyWatch_WithoutCopy(t *testing.T) {
 	}
 
 	// A selection that comes back with the key is marked before it is in use.
-	got, err := s.publishAdmins([]dirstate.Admin{{Account: dirstate.Account{DN: bobEntry, ID: sevenID}}}, set)
+	got, err := s.publishAdmins([]dirstate.Admin{{Role: config.RoleAdmin, Account: dirstate.Account{DN: bobEntry, ID: sevenID}}}, set)
 	if err != nil || len(got) != 1 || !got[0].Account.Shared || got[0].Account.Key() != "" || role() {
 		t.Errorf("the key is back: %+v, %v", got, err)
 	}
@@ -204,7 +210,7 @@ func TestStage38o_KeyWatch_ChangedPlace(t *testing.T) {
 		t.Errorf("a selection not stored: %v", err)
 	}
 	// Once it is read again it counts.
-	if _, err := s.publishAdmins([]dirstate.Admin{{Account: dirstate.Account{DN: petro.DN, ID: nineID}}}, func(a []dirstate.Admin) error { s.v.setSelection(a); return nil }); err != nil {
+	if _, err := s.publishAdmins([]dirstate.Admin{{Role: config.RoleAdmin, Account: dirstate.Account{DN: petro.DN, ID: nineID}}}, func(a []dirstate.Admin) error { s.v.setSelection(a); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if !s.repeated("two", petro) {
@@ -217,7 +223,7 @@ func TestStage38o_KeyWatch_ChangedPlace(t *testing.T) {
 // the new one replaces it, and two members with one key are out as well.
 func TestStage38o_KeyWatch_Selection(t *testing.T) {
 	t.Parallel()
-	all := []dirstate.Admin{{Account: dirstate.Account{DN: bobEntry, ID: sevenID}}, {Account: dirstate.Account{DN: "uid=ann,dc=example,dc=org", ID: nineID}}}
+	all := []dirstate.Admin{{Role: config.RoleAdmin, Account: dirstate.Account{DN: bobEntry, ID: sevenID}}, {Role: config.RoleAdmin, Account: dirstate.Account{DN: "uid=ann,dc=example,dc=org", ID: nineID}}}
 	marked := shareAdmins(all, func(key string) bool { return key == identity.UUIDKey(sevenID) })
 	if all[0].Account.Shared || !marked[0].Account.Shared || marked[1].Account.Shared {
 		t.Fatalf("marked: %+v of %+v", marked, all)
@@ -247,7 +253,7 @@ func TestStage38o_KeyWatch_NoStore(t *testing.T) {
 	var none *keyWatch
 	none.configure(keyPlacesOf(twoOfThree(), nil))
 	none.check()
-	in := []dirstate.Admin{{Account: dirstate.Account{DN: bobEntry, ID: sevenID}}}
+	in := []dirstate.Admin{{Role: config.RoleAdmin, Account: dirstate.Account{DN: bobEntry, ID: sevenID}}}
 	out, err := none.publishAdmins(in, func([]dirstate.Admin) error { return nil })
 	if err != nil || len(out) != 1 || none.repeated("two", &in[0].Account) || none.holds(identity.UUIDKey(sevenID)) || none.alerts() != nil || none.publisher("two") != nil || none.elsewhere("app", "two", "k") != nil {
 		t.Error("without a store")

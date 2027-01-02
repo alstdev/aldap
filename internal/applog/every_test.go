@@ -138,6 +138,44 @@ func TestEveryMinute_ClockBack(t *testing.T) {
 	}
 }
 
+// TestEveryMinute_ClockRead is TESTING.md 692: of two lines that come together
+// one is written, whichever of them reads the clock first.
+func TestEveryMinute_ClockRead(t *testing.T) {
+	t.Parallel()
+	out := &bytes.Buffer{}
+	start := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	reads := 0
+	read, goOn := make(chan struct{}), make(chan struct{})
+	quiet := EveryMinute(slog.New(slog.NewTextHandler(out, nil)), func() time.Time {
+		mu.Lock()
+		reads++
+		n := reads
+		mu.Unlock()
+		if n == 1 { // the earlier time is slow to come back
+			close(read)
+			<-goOn
+		}
+		return start.Add(time.Duration(n) * time.Millisecond)
+	})
+	var wg sync.WaitGroup
+	wg.Go(func() { quiet.Warn("refused") })
+	<-read
+	second := make(chan struct{})
+	wg.Go(func() { quiet.Warn("refused"); close(second) })
+	// With the clock outside the lock the second line is written here, and
+	// the first one comes with a time before it.
+	select {
+	case <-second:
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(goOn)
+	wg.Wait()
+	if n := strings.Count(out.String(), "refused"); n != 1 {
+		t.Errorf("%d lines, want 1:\n%s", n, out)
+	}
+}
+
 // TestEveryMinute_Together: requests that come together lose no count, and
 // the clock of the system is the default one.
 func TestEveryMinute_Together(t *testing.T) {

@@ -3,6 +3,7 @@ package privacy
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -585,5 +586,75 @@ func TestTrack_SinceFloor(t *testing.T) {
 	}
 	if _, _, err := f.s.Track([]Lost{{Key: "k4", Cause: CauseAccess, Since: old}}, true); !errors.Is(err, store.ErrCorrupted) {
 		t.Fatalf("a damaged time of the check: %v", err)
+	}
+}
+
+// TestPlanned_Waits: an account nobody knows to be gone (SPEC §50.2, rule 9,
+// TESTING 684). No count starts; one that runs goes on, its step waits and
+// counts for no notice and no held pass; it is run once it is known that the
+// account is gone, and the count ends once it is back.
+func TestPlanned_Waits(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, ModeVault)
+	start := f.now
+	lost := func(key string, waits bool) Lost {
+		return Lost{Key: key, Account: key + ".login", Cause: CauseAccess, Secrets: true, Waits: waits}
+	}
+	if started, _ := mustTrack(t, f, true, lost("k1", false), lost("k2", false), lost("k3", true)); started != 2 {
+		t.Errorf("counts started: %d", started)
+	}
+	f.now = start.AddDate(0, 0, 29)
+	if started, ended := mustTrack(t, f, true, Lost{Key: "k1", Cause: CauseAccess, Waits: true}, lost("k2", false), lost("k3", true)); started != 0 || ended != 0 {
+		t.Errorf("counts: %d started, %d ended", started, ended)
+	}
+	waits := func() map[string]bool {
+		t.Helper()
+		v, err := f.s.Planned()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, p := range v.Items {
+			out[p.Account] = p.Waits
+			if !p.Since.Equal(start) {
+				t.Errorf("%s since %v, want %v", p.Account, p.Since, start)
+			}
+		}
+		return out
+	}
+	if got := waits(); !maps.Equal(got, map[string]bool{"k1.login": true, "k2.login": false}) {
+		t.Errorf("planned: %v", got)
+	}
+
+	// The term of both has passed: only the step of k2 is run. With a guard of
+	// one account nothing is held, since k1 does not count.
+	f.now = start.AddDate(0, 0, 31)
+	f.ev.reset()
+	if err := f.s.SetTermsOverride(TermsOverride{Days: map[string]int{"mass_guard": 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.NotifyPlanned(); err != nil {
+		t.Fatal(err)
+	}
+	if ev := f.ev.data(events.DeletionPlanned); len(ev) != 1 || ev[0]["count"] != 1 {
+		t.Errorf("notice: %v", ev)
+	}
+	ex := &fakeExec{}
+	if res, err := f.s.Pass(t.Context(), ex); err != nil || res.Held != 0 || res.Secrets != 1 || !slices.Equal(ex.secrets, []string{"k2"}) {
+		t.Errorf("pass: %+v, %v, %q", res, err, ex.secrets)
+	}
+	if got := waits(); !got["k1.login"] {
+		t.Errorf("planned after the pass: %v", got)
+	}
+
+	// It is gone after all.
+	mustTrack(t, f, true, lost("k1", false), Lost{Key: "k2", Cause: CauseAccess})
+	if res, err := f.s.Pass(t.Context(), ex); err != nil || res.Secrets != 1 || !slices.Equal(ex.secrets, []string{"k2", "k1"}) {
+		t.Errorf("pass once it is known: %+v, %v, %q", res, err, ex.secrets)
+	}
+	// Or it is back.
+	mustTrack(t, f, true, Lost{Key: "k2", Cause: CauseAccess, Waits: true})
+	if _, ended := mustTrack(t, f, true); ended != 1 {
+		t.Errorf("counts ended: %d", ended)
 	}
 }

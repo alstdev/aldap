@@ -241,22 +241,7 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 		sec("abroad", para(plain(c.t("notice.abroad_default"))...))
 	}
 
-	terms := [][]Run{
-		plain(c.t("notice.terms_access")),
-		plain(c.t(c.in(in.Mode, "notice.terms_grace"), "period", c.period(in.GraceDays))),
-		plain(upperFirst(c.t("notice.terms_anonymise", "period", c.period(in.AnonymiseAfterDays)))),
-		plain(c.t("notice.terms_log")), plain(c.t("notice.terms_copy")),
-	}
-	if in.EventDays > 0 {
-		terms = append(terms, plain(c.t("notice.terms_events", "period", c.period(in.EventDays))), plain(c.t("notice.terms_logins")))
-	}
-	if in.ValueDays > 0 {
-		terms = append(terms, plain(upperFirst(c.t("notice.terms_values", "period", c.period(in.ValueDays)))))
-	}
-	if in.BackupDays > 0 {
-		terms = append(terms, plain(c.t("notice.terms_backup", "period", c.period(in.BackupDays))))
-	}
-	sec("terms", Block{List: append(terms, plain(c.t("notice.terms_outside")))})
+	sec("terms", Block{List: c.terms(&in)})
 
 	if where := adminText(t.Where.In(c.lang)); len(where) > 0 {
 		sec("where", where...)
@@ -276,6 +261,29 @@ func render(lang string, in Inputs, t Texts) (Doc, error) {
 	return d, nil
 }
 
+// terms are the retention terms, a line each.
+func (c *catalog) terms(in *Inputs) [][]Run {
+	terms := [][]Run{
+		plain(c.t("notice.terms_access")),
+		plain(c.t(c.in(in.Mode, "notice.terms_grace"), "period", c.period(in.GraceDays))),
+		plain(upperFirst(c.t("notice.terms_anonymise", "period", c.period(in.AnonymiseAfterDays)))),
+		plain(c.t("notice.terms_log")), plain(c.t("notice.terms_copy")),
+	}
+	if in.EventDays > 0 {
+		terms = append(terms, plain(c.t("notice.terms_events", "period", c.period(in.EventDays))))
+	}
+	if in.EventDays > 0 || in.Names {
+		terms = append(terms, plain(c.t("notice.terms_logins")))
+	}
+	if in.ValueDays > 0 {
+		terms = append(terms, plain(upperFirst(c.t("notice.terms_values", "period", c.period(in.ValueDays)))))
+	}
+	if in.BackupDays > 0 {
+		terms = append(terms, plain(c.t("notice.terms_backup", "period", c.period(in.BackupDays))))
+	}
+	return append(terms, plain(c.t("notice.terms_outside")))
+}
+
 // automated explains the decisions about access Insigno makes itself: when,
 // from what data, how they end and the rights of the person (SPEC §47.3).
 func (c *catalog) automated(in *Inputs, contact map[string]string) []Block {
@@ -291,6 +299,9 @@ func (c *catalog) automated(in *Inputs, contact map[string]string) []Block {
 	}
 	if in.Lockdown {
 		items = append(items, plain(c.t("notice.automated_lockdown")))
+	}
+	if in.Names {
+		items = append(items, plain(c.t("notice.automated_names")))
 	}
 	if len(items) == 0 {
 		return []Block{para(plain(c.t("notice.automated_none"))...)}

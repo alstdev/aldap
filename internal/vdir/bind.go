@@ -651,14 +651,11 @@ var errEntryBlocked = errors.New("the entry of the account has a block")
 // the bind resolved to, which is the one with the identifier its records are
 // kept under, wherever it lies now, and to no other (SPEC §50.2, rule 5).
 func (d *Directory) bindPerson(ctx context.Context, b *bindCtx, password []byte) error {
-	p := upstream.Person{DN: b.target, Server: b.read, Bases: d.rules.AccountBases(), Attrs: []string{d.identityAttr()},
-		Refuse: func(e upstream.Entry) error {
-			if d.blockedEntry(e) {
-				return errEntryBlocked
-			}
-			return nil
-		}}
-	p.Scheme, p.ID = b.acct.Identifier()
+	p := d.person(b)
+	p.Refuse = d.refuseEntry
+	if d.o.Names == nil || d.o.Names.Known(&b.acct) {
+		p.Server = b.read // what was read says it all
+	}
 	e, err := d.up.BindPerson(ctx, p, string(password))
 	b.directory = directoryChecked(err)
 	if err == nil {
@@ -813,7 +810,7 @@ func (d *Directory) pinAccount(ctx context.Context, b *bindCtx, bn *profile.Bind
 // accountAttrs lists the attributes of an account lookup: the identity
 // attribute and the identifier its records are kept under.
 func (d *Directory) accountAttrs(id string) []string {
-	return append([]string{id}, d.keyAttrs()...)
+	return withAttrs([]string{id}, append(d.keyAttrs(), d.nameAttrs()...))
 }
 
 // setTarget records the account a user bind resolved to.
@@ -829,11 +826,6 @@ func (d *Directory) blocksActive() bool {
 	return d.o.Blocks != nil && d.o.Blocks.Any()
 }
 
-// blockedUser reports whether a user of a copy has an ALDAP block.
-func (d *Directory) blockedUser(u *replicaUser) bool {
-	return d.blocksActive() && d.o.Blocks.BlockedAccount(&u.acct)
-}
-
 // recordKey is the record key of the account the bind resolved (Event.Key);
 // "" when it resolved none.
 func (d *Directory) recordKey(b *bindCtx) string {
@@ -843,13 +835,13 @@ func (d *Directory) recordKey(b *bindCtx) string {
 	return b.acct.Key()
 }
 
-// blockedEntry reports whether an upstream user entry has an ALDAP block.
-func (d *Directory) blockedEntry(e upstream.Entry) bool {
-	if !d.blocksActive() {
+// hidesEntry is hides for an entry of the directory.
+func (d *Directory) hidesEntry(e upstream.Entry) bool {
+	if !d.blocksActive() && d.o.Names == nil {
 		return false
 	}
 	a := d.entryAccount(e)
-	return d.o.Blocks.BlockedAccount(&a)
+	return d.hides(&a)
 }
 
 // noID refuses an account without a record key of its own (SPEC §50.2, rules 2
@@ -861,8 +853,8 @@ func (b *bindCtx) noID() *listener.Result {
 
 // localChecks applies what ALDAP decides itself before the password goes
 // to the upstream: an ALDAP block (SPEC §17.4), a record key the account does
-// not have (SPEC §50.2) and the access state of the directory copy (SPEC
-// §17.2).
+// not have (SPEC §50.2), a name that waits for a decision (SPEC §50.3) and the
+// access state of the directory copy (SPEC §17.2).
 func (d *Directory) localChecks(b *bindCtx) *listener.Result {
 	if d.blocksActive() {
 		if !b.resolved {
@@ -882,6 +874,9 @@ func (d *Directory) localChecks(b *bindCtx) *listener.Result {
 		}
 		if b.acct.NoID {
 			return b.noID()
+		}
+		if d.waits(&b.acct) {
+			return b.nameHeld()
 		}
 	}
 	if res := d.accessCheck(b); res != nil {
@@ -946,6 +941,8 @@ func (d *Directory) bindError(b *bindCtx, err error) listener.Result {
 	case errors.Is(err, errEntryBlocked):
 		b.reason = upstream.ReasonBlockedLocal
 		return invalidCredentials
+	case errors.Is(err, errNameHeld):
+		return *b.nameHeld()
 	case errors.Is(err, upstream.ErrUnavailable), errors.Is(err, upstream.ErrClosed):
 		b.reason = upstream.ReasonUpstreamError
 		d.log.Warn("upstream unavailable for bind", "conn_id", b.conn.ID(), "err", err)
@@ -983,7 +980,7 @@ func (d *Directory) lookupUser(ctx context.Context, b *bindCtx, f *ldapfilter.Fi
 		limit = d.rules.Limits.MaxResultSize
 	}
 	for _, rq := range reqs {
-		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: rq.base, Scope: rq.scope, Filter: rq.filter, Attrs: withAttrs([]string{d.rules.RDNAttr, attrObjectGUID, d.identityAttr()}, d.keyAttrs()), SizeLimit: limit, OfBind: true})
+		r, err := d.up.Search(ctx, upstream.SearchRequest{Base: rq.base, Scope: rq.scope, Filter: rq.filter, Attrs: withAttrs([]string{d.rules.RDNAttr, attrObjectGUID, d.identityAttr()}, append(d.keyAttrs(), d.nameAttrs()...)), SizeLimit: limit, OfBind: true})
 		if err != nil {
 			res := d.bindError(b, fmt.Errorf("lookup: %w", err))
 			return nil, &res

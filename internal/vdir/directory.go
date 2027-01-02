@@ -132,6 +132,13 @@ type Options struct {
 	// person of another directory has too (SPEC §50.2, rule 6); nil: nobody
 	// shares one.
 	Repeated func(a *dirstate.Account) bool
+	// Names stops the accounts with a name that belonged to another entry
+	// (SPEC §50.3); nil for the own directory and where nothing is kept about
+	// people.
+	Names NameGuard
+	// LinkOnly reports an account key that gets a password and 2FA with a link
+	// of an administrator alone (SPEC §50.3); nil: nobody.
+	LinkOnly func(key string) bool
 }
 
 // Inactivity is the lock for inactivity (*inactivity.Tracker): Refusal is
@@ -958,7 +965,7 @@ func (d *Directory) renderUsers(sc *searchCtx, merged []upstream.Entry, traps in
 	}
 	out := make([]listener.Entry, 0, len(merged))
 	for i, e := range merged {
-		if i < traps && d.blockedEntry(e) {
+		if i < traps && d.hidesEntry(e) {
 			continue // an ALDAP block hides the account (SPEC §17.4)
 		}
 		collision := rdns[strings.ToLower(d.virtualRDN(e))] > 1

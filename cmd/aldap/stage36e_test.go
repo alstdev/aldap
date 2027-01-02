@@ -231,9 +231,7 @@ func TestStage36e_Lost(t *testing.T) {
 	})
 	// The block of an anonymised account goes only when the account left
 	// the directory: until then the person may use a profile without a copy.
-	if err := dirstate.SaveLost(v.st, keys["olga.owens"], dirstate.LostAccount{Upstream: "ad", Apps: true, State: dirstate.StateGone}); err != nil {
-		t.Fatal(err)
-	}
+	p.r.remove(t, "CN=Olga Owens,OU=Branch,DC=test,DC=aldap")
 	for name, stays := range map[string]bool{"kate.king": true, "olga.owens": false} {
 		if err := (eraser{v: v}).Anonymise(ctx, privacy.Planned{ID: keys[name], Account: name}); err != nil {
 			t.Fatal(err)

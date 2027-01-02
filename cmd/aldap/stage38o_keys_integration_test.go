@@ -109,7 +109,10 @@ func TestStage38o_WithoutIdentifier(t *testing.T) {
 			if err := p.r.plainBind(t, "alice.adams", "alice.adams-pass"); err != nil {
 				t.Errorf("somebody else: %v", err)
 			}
-			if told := p.r.recordAlerts(); len(told) != 1 || told[0].Reason != api.RecordsNoKey || told[0].Object != "ad" || told[0].Accounts != 2 || len(told[0].Names) != 0 || told[0].Since.IsZero() || !told[0].Since.Equal(p.r.recordAlerts()[0].Since) {
+			// frank.foster is the one administrator: a member of the group
+			// without an identifier (rule 8).
+			if told := p.r.recordAlerts(); len(told) != 2 || told[0].Reason != api.RecordsNoKey || told[0].Object != "ad" || told[0].Accounts != 2 || len(told[0].Names) != 0 || told[0].Since.IsZero() || !told[0].Since.Equal(p.r.recordAlerts()[0].Since) ||
+				told[1].Reason != api.RecordsAdmins || told[1].Accounts != 1 || told[1].Since.IsZero() {
 				t.Errorf("alerts: %+v", told)
 			}
 			if !hasKey(t, p.r.d.state.vault.st, store.BucketPasswords, key) {

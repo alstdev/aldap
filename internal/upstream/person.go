@@ -32,9 +32,14 @@ type Person struct {
 	// Attrs are the attributes Refuse looks at.
 	Attrs []string
 	// Refuse looks at the entry as it is now, before the password is sent;
-	// its error ends the sign-in. nil refuses nothing.
-	Refuse func(Entry) error
+	// its error ends the sign-in. has asks the server that told the entry
+	// about another one. nil refuses nothing.
+	Refuse func(e Entry, has Has) error
 }
+
+// Has reports whether a server that has the entry of the person has the one
+// with the identifier id too.
+type Has func(id string) (bool, error)
 
 // Is reports whether e is the entry of the person.
 func (p *Person) Is(e Entry) bool {
@@ -68,7 +73,7 @@ func (u *Upstream) BindPerson(ctx context.Context, p Person, password string) (E
 		return Entry{}, ErrNotThere
 	}
 	var out Entry
-	err := u.do(ctx, "bind", true, func(ctx context.Context, s *server) error {
+	err := u.do(ctx, "bind", func(ctx context.Context, s *server) error {
 		e := Entry{DN: p.DN}
 		if p.Server == "" || p.Server != s.url.String() {
 			var err error
@@ -76,7 +81,8 @@ func (u *Upstream) BindPerson(ctx context.Context, p Person, password string) (E
 				return err
 			}
 			if p.Refuse != nil {
-				if err := p.Refuse(e); err != nil {
+				has := func(id string) (bool, error) { return u.hasOn(ctx, s, &p, id) }
+				if err := p.Refuse(e, has); err != nil {
 					return err
 				}
 			}
@@ -90,10 +96,60 @@ func (u *Upstream) BindPerson(ctx context.Context, p Person, password string) (E
 	return out, err
 }
 
+// ReadPerson reads the entry of a person wherever it lies now; ErrNotThere: the
+// directory has none.
+func (u *Upstream) ReadPerson(ctx context.Context, p Person) (Entry, error) {
+	var out Entry
+	err := u.do(ctx, "search", func(ctx context.Context, s *server) error {
+		e, err := u.personOn(ctx, s, &p)
+		out = e
+		return err
+	})
+	return out, err
+}
+
+// Has reports whether the directory has the entry with the identifier id. Only
+// a server that has the entry of p can tell: another one may be behind, and
+// would have a deleted entry still. ErrNotThere: the server asked does not have
+// the entry of p.
+func (u *Upstream) Has(ctx context.Context, p Person, id string) (bool, error) {
+	there := false
+	err := u.do(ctx, "search", func(ctx context.Context, s *server) error {
+		_, err := u.personOn(ctx, s, &p)
+		if err == nil {
+			there, err = u.hasOn(ctx, s, &p, id)
+		}
+		return err
+	})
+	return there, err
+}
+
+// hasOn is Has on a server that has the entry of p.
+func (u *Upstream) hasOn(ctx context.Context, s *server, p *Person, id string) (bool, error) {
+	o := Person{Scheme: p.Scheme, ID: id, Bases: p.Bases}
+	for _, req := range o.lookups() {
+		es, err := u.entriesOn(ctx, s, &o, req)
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(es, o.Is) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // personOn reads the entry of a person on one server.
 func (u *Upstream) personOn(ctx context.Context, s *server, p *Person) (Entry, error) {
+	return p.Find(func(req SearchRequest) ([]Entry, error) { return u.entriesOn(ctx, s, p, req) })
+}
+
+// Find is the entry of a person among those read tells: the one at DN or,
+// when another one or none is there, the only one with the identifier. The
+// model of the rules (SPEC §50.7) calls it with directories of its own.
+func (p *Person) Find(read func(SearchRequest) ([]Entry, error)) (Entry, error) {
 	if p.DN != "" {
-		es, err := u.entriesOn(ctx, s, p, SearchRequest{Base: p.DN, Scope: ScopeBase, Filter: ldapfilter.True()})
+		es, err := read(SearchRequest{Base: p.DN, Scope: ScopeBase, Filter: ldapfilter.True()})
 		if err != nil {
 			return Entry{}, err
 		}
@@ -103,7 +159,7 @@ func (u *Upstream) personOn(ctx context.Context, s *server, p *Person) (Entry, e
 	}
 	var found []Entry
 	for _, req := range p.lookups() {
-		es, err := u.entriesOn(ctx, s, p, req)
+		es, err := read(req)
 		if err != nil {
 			return Entry{}, err
 		}

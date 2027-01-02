@@ -45,6 +45,13 @@ const (
 	ActionSettings        = "settings_change"
 	ActionSyncApprove     = "sync_approve"
 	ActionSyncReject      = "sync_reject"
+	// ActionNameSame and ActionNameOther decide whether an account with a name
+	// that belonged to another entry is the same person (SPEC §50.3).
+	ActionNameSame  = "name_same"
+	ActionNameOther = "name_other"
+	// ActionRoleLossConfirm confirms that an account lost its role after a
+	// reading of the role groups that was not complete (SPEC §50.2, rule 8).
+	ActionRoleLossConfirm = "role_loss_confirm"
 	ActionUpstreamCheck   = "upstream_check"
 	// ActionAppPasswordRevoke revokes one or every password of
 	// applications of an account (SPEC §31.5).
@@ -198,6 +205,11 @@ type Panel interface {
 	// LostAdmins lists the accounts that lost their role with traces of
 	// activity (SPEC §32.3).
 	LostAdmins() ([]LostAdmin, error)
+	// ConfirmLost confirms the loss of a role that waits (SPEC §50.2, rule 8).
+	ConfirmLost(ctx context.Context, keys []string, by string) ([]string, error)
+	// HeldNames lists the accounts that wait for a decision about their name
+	// (SPEC §50.3), DecideNames takes it.
+	api.HeldNames
 	// AdminLink creates the link an administrator from the directory
 	// connects 2FA with.
 	AdminLink(ctx context.Context, account, by string) (api.UserLink, error)
@@ -641,6 +653,15 @@ type Admin = api.Admin
 // LostAdmin is an account that lost its role (SPEC §32.3).
 type LostAdmin = api.LostAdmin
 
+// HeldName is an account that waits for a decision about its name (SPEC §50.3).
+type HeldName = api.HeldName
+
+// NameDecision is the decision about such accounts.
+type NameDecision = api.NameDecision
+
+// NamesDecided is what became of it.
+type NamesDecided = api.NamesDecided
+
 // Settings are the values the panel may change (api.Settings): the same
 // set aldapctl settings reads and changes through /v1/settings.
 type Settings = api.Settings
@@ -688,13 +709,25 @@ func nameConflict(err error) string {
 	return ""
 }
 
+// notWaiting is the code of a decision about what does not wait for one; ""
+// for any other error.
+func notWaiting(err error) string {
+	switch {
+	case errors.Is(err, api.ErrNotHeld), errors.Is(err, api.ErrNotWaiting):
+		return "not_held"
+	case errors.Is(err, api.ErrLossKnown):
+		return "not_waiting"
+	}
+	return ""
+}
+
 // panelError maps the errors of a Panel to answers, like the API does.
 func (s *Server) panelError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, api.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
-	case errors.Is(err, api.ErrNotHeld):
-		writeError(w, http.StatusNotFound, "not_held", err.Error())
+	case notWaiting(err) != "":
+		writeError(w, http.StatusNotFound, notWaiting(err), err.Error())
 	case errors.Is(err, api.ErrHeldChanged):
 		writeError(w, http.StatusConflict, "held_changed", err.Error())
 	case errors.Is(err, api.ErrNotReplica):
@@ -1327,6 +1360,74 @@ func (s *Server) handleLostAdmins(w http.ResponseWriter, _ *http.Request, _ *cal
 	}
 	if out == nil {
 		out = []LostAdmin{}
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleConfirmLost(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	var req api.LossConfirm
+	if !decode(w, r, &req) {
+		return
+	}
+	if text := req.Check(); text != "" {
+		writeError(w, http.StatusBadRequest, "bad_request", text)
+		return
+	}
+	out, err := p.ConfirmLost(r.Context(), req.Keys, c.sess.account)
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	for _, name := range out {
+		s.action(c, ActionRoleLossConfirm, name)
+	}
+	writeJSON(w, api.LossConfirmed{Confirmed: out})
+}
+
+func (s *Server) handleHeldNames(w http.ResponseWriter, _ *http.Request, _ *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	out, err := p.HeldNames()
+	if err != nil {
+		s.panelError(w, err)
+		return
+	}
+	if out == nil {
+		out = []HeldName{}
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleDecideNames(w http.ResponseWriter, r *http.Request, c *call) {
+	p, ok := s.panel(w)
+	if !ok {
+		return
+	}
+	var req NameDecision
+	if !decode(w, r, &req) {
+		return
+	}
+	if text := req.Check(); text != "" {
+		writeError(w, http.StatusBadRequest, "bad_request", text)
+		return
+	}
+	out, err := p.DecideNames(r.Context(), req, c.sess.account, api.BlockSourcePanel)
+	action := ActionNameOther
+	if req.As == api.NameSame {
+		action = ActionNameSame
+	}
+	for _, n := range out.Decided {
+		s.action(c, action, n.Account)
+	}
+	if err != nil {
+		s.panelError(w, err)
+		return
 	}
 	writeJSON(w, out)
 }

@@ -355,7 +355,7 @@ func (c *controller) ProfileUsers(ctx context.Context, name string, q api.People
 	out := api.PeoplePage{People: make([]api.Person, 0, len(page.Users)), Total: page.Total, Page: page.Page, PerPage: page.PerPage}
 	for i := range page.Users {
 		u := &page.Users[i]
-		pr := api.Person{Account: u.Account, Key: u.Key, DN: u.DN, UPN: u.UPN, Access: u.Access, Blocked: u.Blocked, NoTOTP: u.NoTOTP && asksCode(p), Fields: u.Fields}
+		pr := api.Person{Account: u.Account, Key: u.Key, DN: u.DN, UPN: u.UPN, Access: u.Access, Blocked: u.Blocked, Held: u.Held, NoTOTP: u.NoTOTP && asksCode(p), Fields: u.Fields}
 		for _, a := range u.Apps {
 			if a.Profile == name {
 				pr.Via, pr.ViaDN = a.Via, a.ViaDN

@@ -32,7 +32,7 @@ type plannedRow struct {
 	When string
 	ISO  string
 	// State says why a step that is due has not run: it is held, or the
-	// pass could not run it.
+	// pass could not run it. It says too that a step waits, due or not.
 	State   string
 	Name    string
 	Account string
@@ -111,11 +111,14 @@ func (p *panelPage) plannedRow(s *core.Planned, held bool) plannedRow {
 	cat := p.Catalog()
 	row := plannedRow{ISO: ui.ISO(s.At), Name: plannedName(s), Account: s.Account, Href: postponeHref(s.ID)}
 	row.When = p.T("time.day_time", "day", cat.DayYear(s.At), "time", cat.Clock(s.At))
-	if !s.At.After(p.Now) {
+	switch {
+	case s.Waits:
+		row.State = p.T("planned.waits")
+	case s.At.After(p.Now):
+	case held:
+		row.State = p.T("planned.held_row")
+	default:
 		row.State = p.T("planned.not_run")
-		if held {
-			row.State = p.T("planned.held_row")
-		}
 	}
 	row.What = p.T("planned.step." + s.Step)
 	row.Why = p.plannedWhy(s)

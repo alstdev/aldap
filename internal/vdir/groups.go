@@ -503,10 +503,10 @@ func (d *Directory) groupEntry(gd *groupData) *entry {
 	}
 	// An ALDAP block removes the account from every group (SPEC §17.4).
 	members := gd.members
-	if d.blocksActive() {
+	if d.blocksActive() || d.o.Names != nil {
 		members = make([]member, 0, len(gd.members))
 		for _, mb := range gd.members {
-			if !d.o.Blocks.BlockedAccount(&mb.acct) {
+			if !d.hides(&mb.acct) {
 				members = append(members, mb)
 			}
 		}

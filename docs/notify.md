@@ -45,6 +45,8 @@ Before any template runs, the record passes `scrub` (`internal/notify/privacy.go
 | `store_locked`, `store_unlocked` | `reason` |
 | `local_block_set` | `until`, `source` |
 | `local_block_removed` | `source` |
+| `account_held` | `upstream`, `reason`, `accounts` |
+| `account_admitted` | `upstream`, `as` |
 | `sync_held`, `sync_approved`, `sync_rejected` | `profile`, `before`, `lost`, `percent` |
 | `sync_expiry_warning` | `profile`, `before`, `changed`, `percent`, `earliest` |
 | `store_keys_migrated` | `upstream`, `moved`, `left` |

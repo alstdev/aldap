@@ -58,6 +58,7 @@ var subjects = map[string]subject{
 
 	events.UpstreamDown: only(ofUpstream, "server"), events.UpstreamUp: only(ofUpstream, "server"), events.UpstreamServiceBindSuspended: by("server"),
 	events.ReplicaSynced: plain, events.ReplicaSyncFailed: plain,
+	events.AccountHeld: by("upstream", "reason"), events.AccountAdmitted: plain,
 	events.SyncHeld: by("profile"), events.SyncApproved: by("profile"), events.SyncRejected: by("profile"), events.SyncExpiryWarning: by("profile"),
 	events.CertExpiring: only(ofProfile, "subject"), events.CertRenewed: only(ofProfile, "subject"),
 

@@ -84,6 +84,15 @@ func TestPrivacyPlannedCommands(t *testing.T) {
 	if out := run(0, "privacy", "planned"); !strings.Contains(out, "postponed by") || !strings.Contains(out, "A dispute") {
 		t.Fatalf("planned after postponing: %s", out)
 	}
+	if out := run(0, "privacy", "planned"); strings.Contains(out, "waits") {
+		t.Fatalf("a step waits: %s", out)
+	}
+	if _, _, err := p.s.Track([]privacy.Lost{{Key: "k-petro", Cause: privacy.CauseAccess, Waits: true}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if out := run(0, "privacy", "planned"); !strings.Contains(out, "waits: the directory does not tell whether the account is gone") || !strings.Contains(out, "p.shevchenko (Petro Shevchenko)") {
+		t.Fatalf("planned while it waits: %s", out)
+	}
 
 	// A held pass: three accounts due, mass_guard 2.
 	if _, _, err := p.s.Track([]privacy.Lost{

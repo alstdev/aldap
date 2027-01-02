@@ -665,6 +665,48 @@ func (t *Tracker) Restore(key, profile string) (Lock, error) {
 	return lock, nil
 }
 
+// Copy locks the account to for inactivity where the account from is locked,
+// with the same date and limit: they are one person (SPEC §50.3). What to is
+// locked from already stays as it is.
+func (t *Tracker) Copy(from, to string) error {
+	if t == nil || from == "" || to == "" || from == to {
+		return nil
+	}
+	t.op.Lock()
+	defer t.op.Unlock()
+	t.mu.RLock()
+	add, pending := map[string]Lock{}, t.pending
+	for k, l := range t.locks {
+		if key, profile := splitLock(k); key == from {
+			if _, ok := t.locks[lockKey(to, profile)]; !ok {
+				add[lockKey(to, profile)] = l
+			}
+		}
+	}
+	t.mu.RUnlock()
+	if len(add) == 0 {
+		return nil
+	}
+	if pending {
+		return fmt.Errorf("inactivity: %w", store.ErrLocked)
+	}
+	puts := map[string][]byte{}
+	for k, l := range add {
+		raw, err := json.Marshal(l)
+		if err != nil {
+			return fmt.Errorf("inactivity: %w", err)
+		}
+		puts[k] = raw
+	}
+	if err := t.st.Update(store.BucketInactivity, puts, nil); err != nil {
+		return fmt.Errorf("inactivity: %w", err)
+	}
+	t.mu.Lock()
+	maps.Copy(t.locks, add)
+	t.mu.Unlock()
+	return nil
+}
+
 // Forget deletes every record of the account key: its data are deleted
 // (SPEC §27.5).
 func (t *Tracker) Forget(key string) error {

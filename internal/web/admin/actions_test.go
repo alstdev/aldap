@@ -56,8 +56,10 @@ var actionForms = []struct {
 	{pathRequireChange, url.Values{"account": {dnKoval}, "kind": {core.AgeKindMain}}, "require-change ", core.RoleOperator},
 	{pathUnlock, url.Values{"target": {core.TargetAccount}, "key": {"o.koval"}}, "unlock ", core.RoleOperator},
 	{pathSync, url.Values{"app": {"chat"}, "id": {"h1"}, "decision": {core.DecisionApprove}}, "decide ", core.RoleAdmin},
+	{pathHeld, url.Values{"as": {core.NameSame}, "names": {"k-new:k-old"}}, "names ", core.RoleAdmin},
 	{pathTransition, url.Values{"app": {"chat"}, "until": {"2027-02-01"}}, "transition ", core.RoleAdmin},
 	{pathAdminLink, url.Values{"account": {"m.bondar"}}, "admin-link ", core.RoleAdmin},
+	{pathAdminLost, url.Values{"account": {"k-waits"}}, "confirm lost ", core.RoleAdmin},
 	{pathCheck, url.Values{}, "check-upstreams", core.RoleAdmin},
 	{pathLock, url.Values{"target": {core.TargetIP}, "key": {"198.51.100.7"}, "for": {"1h0m0s"}, "reason": {"ticket 42"}}, "lock ", core.RoleOperator},
 	{pathApprovalCancel, url.Values{"id": {sampleRequest}}, "approval-cancel ", core.RoleOperator},
@@ -106,6 +108,7 @@ func actionEnv(t *testing.T, role string) *env {
 	e.core.overview.Store.Backup = &core.StoreBackup{Every: "24h0m0s", Keep: 7, Last: ptr(day(12, 10, 3, 0))}
 	withBreached(e)
 	e.core.approvals = sampleApprovals()
+	e.core.lostAdmins = []core.LostAdmin{{Account: "p.waits", Key: "k-waits", Role: core.RoleAdmin, Waiting: true, Since: day(12, 10, 3, 0)}}
 	e.signIn()
 	return e
 }
@@ -151,7 +154,7 @@ func TestActions_RequireSessionAndToken(t *testing.T) {
 			}
 
 			// The action needs a POST request.
-			if a.path != pathSync && a.path != pathSettings {
+			if a.path != pathSync && a.path != pathSettings && a.path != pathHeld { // these have a page
 				if r := e.get(a.path + "?" + a.form.Encode()); r.Code != http.StatusMethodNotAllowed && r.Code != http.StatusNotFound {
 					t.Errorf("GET %s: %d", a.path, r.Code)
 				}
@@ -216,7 +219,7 @@ func TestActions_Offered(t *testing.T) {
 		core.RoleViewer:   nil,
 		core.RoleOperator: {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock, pathLock, pathSyncNow, pathApprovalCancel},
 		core.RoleAdmin: {pathBlock, pathUnblock, pathUserLink, pathLinkRevoke, pathTOTPReset, pathUnlock, pathSync, pathTransition, pathAdminLink, pathSettings, pathCheck,
-			pathLock, pathLockdown, pathLearn, pathSyncNow, pathAppTest, pathBreachedUpdate, pathAdminLinkRevoke, pathReload, pathBackupNow, pathApprovalCancel},
+			pathLock, pathLockdown, pathLearn, pathSyncNow, pathAppTest, pathBreachedUpdate, pathAdminLinkRevoke, pathAdminLost, pathReload, pathBackupNow, pathApprovalCancel},
 	}
 	for role, forms := range want {
 		e := actionEnv(t, role)
@@ -305,6 +308,8 @@ func TestActions_Done(t *testing.T) {
 		{"transition back", pathTransition, url.Values{"app": {"chat"}, "until": {"2027-02-01"}, "reset": {"1"}}, "transition chat -", appHref("chat") + "&notice=transition", "done.transition"},
 		{"settings", pathSettings, settingsValues(), "settings-put", "/settings?notice=saved", "done.saved"},
 		{"cancel an admin panel link", pathAdminLinkRevoke, url.Values{"account": {"m.bondar"}}, "admin-link-revoke m.bondar", "/admins?notice=admin-link-canceled", "done.admin_link_canceled"},
+		{"confirm a lost role", pathAdminLost, url.Values{"account": {"k-waits"}}, "confirm lost [k-waits]", "/admins?notice=role-lost", "done.role_lost"},
+		{"a lost role confirmed already", pathAdminLost, url.Values{"account": {"k-gone"}}, "confirm lost [k-gone]", "/admins?notice=changed", "done.changed"},
 		{"reload", pathReload, url.Values{}, "reload", "/settings?notice=reloaded", "done.reloaded"},
 		{"copy now", pathBackupNow, url.Values{}, "backup-now", "/?notice=backup-made", "done.backup_made"},
 	}
@@ -437,6 +442,7 @@ func TestActions_BadForms(t *testing.T) {
 		{pathLinkRevoke, url.Values{}},
 		{pathTOTPReset, url.Values{}},
 		{pathAdminLink, url.Values{}},
+		{pathAdminLost, url.Values{}},
 		{pathUnlock, url.Values{"target": {"user"}, "key": {"o.koval"}}},
 		{pathUnlock, url.Values{"target": {core.TargetAccount}}},
 		{pathUnlock, url.Values{"target": {core.TargetIP}, "key": {strings.Repeat("1", maxAccountLen+1)}}},

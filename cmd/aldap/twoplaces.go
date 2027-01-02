@@ -18,6 +18,7 @@ import (
 	"aldap/internal/cache"
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
+	"aldap/internal/events"
 	"aldap/internal/vdir"
 )
 
@@ -96,7 +97,7 @@ func copyHolder(up string, data any) keyHolder {
 func adminHolder(up string, admins []dirstate.Admin) keyHolder {
 	byKey := make(map[string]*dirstate.Admin, len(admins))
 	for i := range admins {
-		if key := admins[i].Account.OwnKey(); key != "" {
+		if key := admins[i].Account.OwnKey(); key != "" && admins[i].Role != "" { // without a role it was not read
 			byKey[key] = &admins[i]
 		}
 	}
@@ -111,7 +112,7 @@ func adminHolder(up string, admins []dirstate.Admin) keyHolder {
 	}, shared: func() []dirstate.Account {
 		var out []dirstate.Account
 		for i := range admins {
-			if admins[i].Account.Shared {
+			if admins[i].Account.Shared && admins[i].Role != "" {
 				out = append(out, admins[i].Account)
 			}
 		}
@@ -245,6 +246,7 @@ func (s *keyWatch) publisher(up string) func(data any, set func(data any)) {
 		return nil
 	}
 	return func(data any, set func(data any)) {
+		s.v.names.sweep(up, vdir.ReplicaAccounts(data))
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		st := s.state.Load()
@@ -260,11 +262,46 @@ func (s *keyWatch) publisher(up string) func(data any, set func(data any)) {
 	}
 }
 
+// checkNames looks at the people of the copies and of the selection that were
+// read while the store was locked.
+func (s *keyWatch) checkNames() {
+	if s == nil {
+		return
+	}
+	st := s.state.Load()
+	if st == nil {
+		return
+	}
+	for _, c := range st.copies {
+		if data, _, ok := c.rep.Current(); ok {
+			s.v.names.sweep(c.upstream, vdir.ReplicaAccounts(data))
+		}
+	}
+	if admins, err := s.v.fullSelection(); err == nil && st.adminUp != "" && !s.formerAdmins.Load() {
+		s.v.names.sweep(st.adminUp, adminAccounts(admins))
+	}
+}
+
+// adminAccounts are the accounts of a selection that were read from the
+// directory: an account whose role waits for a confirmation was not.
+func adminAccounts(admins []dirstate.Admin) []dirstate.Account {
+	out := make([]dirstate.Account, 0, len(admins))
+	for i := range admins {
+		if admins[i].Role != "" {
+			out = append(out, admins[i].Account)
+		}
+	}
+	return out
+}
+
 // publishAdmins gives set the selection to serve, with the accounts marked
 // that share their keys, and returns it.
 func (s *keyWatch) publishAdmins(admins []dirstate.Admin, set func([]dirstate.Admin) error) ([]dirstate.Admin, error) {
 	if s == nil {
 		return admins, set(admins)
+	}
+	if st := s.state.Load(); st != nil && st.adminUp != "" {
+		s.v.names.sweep(st.adminUp, adminAccounts(admins))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -441,6 +478,8 @@ func (s *keyWatch) note(st *keyPlaces) {
 	s.found = next
 	s.foundMu.Unlock()
 	for pair, n := range fresh {
+		s.v.ev.Emit(events.Event{Event: events.AccountHeld, Level: events.LevelMedium,
+			Data: map[string]any{"upstream": placesText(pair), "reason": events.HeldKey, "accounts": n}})
 		s.v.logger().Warn("the same record key stands in two places: these people have no access until it stands in one", "upstreams", placesText(pair), "keys", n)
 	}
 }
@@ -499,14 +538,16 @@ func (s *keyWatch) alerts() []api.Alert {
 	return out
 }
 
-// recordAlerts are the alerts about the identifiers of people: those that
-// stand in two places, and the accounts without one (SPEC §50.2).
+// recordAlerts are the alerts about what tells people apart: the names and the
+// identifiers of others, the accounts without one, the groups of the
+// administrators not read in full, and the copies that lack many accounts
+// (SPEC §50.2, §50.3, §17.3).
 func (d *daemon) recordAlerts() []api.Alert {
 	v := d.state.vault
 	if v == nil {
 		return nil
 	}
-	return append(v.places.alerts(), d.noKeyAlerts()...)
+	return slices.Concat(v.names.alerts(), v.places.alerts(), d.noKeyAlerts(), v.selectionAlerts(), v.lossAlerts())
 }
 
 // noKeyAlerts count the accounts of the copies of every directory without an

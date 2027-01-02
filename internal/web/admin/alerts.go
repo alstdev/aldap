@@ -96,6 +96,23 @@ var reasonTexts = map[string]map[string]string{
 // recordReasons say what is wrong with the records of accounts.
 var recordReasons = map[string]string{
 	"two_directories": "overview.alert.records_two_directories", "no_key": "overview.alert.records_no_key",
+	recordsNameHeld: "overview.alert.records_name_held", recordsAdmins: "overview.alert.records_admins_partial",
+	recordsCopyLoss: "overview.alert.records_copy_loss",
+}
+
+// Reasons of the alert about records with a page of their own.
+const (
+	recordsNameHeld = "name_held"
+	recordsAdmins   = "admins_partial"
+	recordsCopyLoss = "copy_loss"
+)
+
+// recordCauses are the reasons of the alert about records that have a title and
+// a page of their own.
+var recordCauses = map[string]alertCause{
+	recordsNameHeld: {"overview.alert.records_name_held_title", pathHeld, "overview.alert.records_name_held_open"},
+	recordsAdmins:   {"overview.alert.records_admins_partial_title", pathAdmins, "overview.alert.records_admins_partial_open"},
+	recordsCopyLoss: {"overview.alert.records_copy_loss_title", pathApps, "overview.alert.records_copy_loss_open"},
 }
 
 // nameReasons say what an administrator has to look at in the names of the
@@ -153,6 +170,9 @@ func (h *Handler) alertViews(r *http.Request, p *overviewPage, ov core.Overview)
 		if a.Cause == core.AlertBackup && a.Reason == backupAhead {
 			cause.title = "overview.alert.backup_ahead"
 		}
+		if own, ok := recordCauses[a.Reason]; ok && a.Cause == core.AlertRecords {
+			cause = own
+		}
 		v := alertView{Index: len(out), Title: p.T(cause.title)}
 		if !a.Since.IsZero() {
 			v.Since = p.T("overview.alert.since", "time", p.Catalog().ClockOrDay(a.Since, p.Now))
@@ -201,7 +221,7 @@ func (h *Handler) alertDetail(r *http.Request, p *overviewPage, ov core.Overview
 		}
 	case core.AlertRecords, core.AlertNames:
 		if key := countReasons[a.Cause][a.Reason]; key != "" {
-			v.Text = p.T(key, "accounts", a.Object, "directory", a.Object, "group", a.Object, "names", cmp.Or(strings.Join(a.Names, ", "), a.Object), "count", strconv.Itoa(a.Accounts))
+			v.Text = p.T(key, "app", a.Object, "directory", a.Object, "group", a.Object, "names", cmp.Or(strings.Join(a.Names, ", "), a.Object), "count", strconv.Itoa(a.Accounts))
 		}
 	case core.AlertTerms:
 		p.termDetail(a, v)

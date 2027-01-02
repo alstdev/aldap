@@ -140,8 +140,10 @@ type vaultState struct {
 	adminMu      sync.Mutex
 	admins       []dirstate.Admin
 	adminsLoaded bool
-	// places marks the accounts whose record key stands in two places.
+	// places marks the accounts whose record key stands in two places; names
+	// stops those with a name that belonged to another entry.
 	places *keyWatch
+	names  *nameWatch
 
 	// pwMu guards the [vault] settings of a reload between prepare and
 	// commit, and the breached list in memory.
@@ -203,6 +205,12 @@ type vaultState struct {
 	// adminGroups its role groups (role → DN); guarded by adminMu.
 	adminUp     string
 	adminGroups map[string]string
+	// adminUnclear are the role groups the last reading did not show in
+	// full; guarded by adminMu.
+	adminUnclear []dirstate.RoleGroup
+	// selMu lets one change of the selection, with what goes with a lost
+	// role, go at a time.
+	selMu sync.Mutex
 	// apps keeps the applications of the console and the values the
 	// console sets over applications of the file (SPEC §32.11);
 	// onUnlock, set by the controller, applies them once the store opens.
@@ -236,7 +244,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	}
 	v := &vaultState{ev: ev, secrets: secrets, now: vaultClock, st: st, log: log, cfg: cfg.Store, mode: cfg.Server.Mode, adminKick: make(chan struct{}, 1), ntKick: make(chan struct{}, 1),
 		lostKick: make(chan struct{}, 1), lockedAt: vaultClock()}
-	v.places = &keyWatch{v: v}
+	v.places, v.names = &keyWatch{v: v}, newNameWatch(v, cfg)
 	v.ended = newEndedAccess(v, cfg.Privacy.SealDir)
 	v.ctx, v.cancel = context.WithCancel(context.Background())
 	v.blocks = dirstate.New(st, dirstate.Options{Events: ev, Logger: log, Changed: v.ended.wake})
@@ -287,7 +295,7 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	if err != nil {
 		return fail(err)
 	}
-	if v.twofa, err = vault.New(vault.Options{Store: st, Events: ev, Logger: log, Now: vaultClock, Changed: v.noteSecret}, vc); err != nil {
+	if v.twofa, err = vault.New(vault.Options{Store: st, Events: ev, Logger: log, Now: vaultClock, Changed: v.noteSecret, LinkUsed: v.linkUsed}, vc); err != nil {
 		return fail(err)
 	}
 	if cfg.Server.Mode == "vault" || cfg.Server.Mode == "standalone" {
@@ -298,11 +306,13 @@ func openVault(cfg *config.Config, log *slog.Logger, ev events.Sink, secrets sec
 	}
 	v.loadInactive()
 	v.loadLogins()
+	v.names.load()
 	v.startLog()
 	if err := v.ended.open(); errors.Is(err, directory.ErrAdopt) {
 		return fail(err)
 	}
 	if !st.Locked() {
+		v.names.start()
 		v.mergeTOTP()
 		v.rebuildLost()
 	}
@@ -600,14 +610,17 @@ func (v *vaultState) unlocked() {
 	log := v.log
 	v.mu.Unlock()
 	v.loadLogins()
+	v.names.load()
 	v.startLog()
 	v.ev.Emit(events.Event{Event: events.StoreUnlocked, Level: events.LevelLow, Data: map[string]any{"reason": reasonUnlocked}})
 	log.Info("store unlocked")
 	_ = v.ended.open() //nolint:errcheck // logged; the directory stays unavailable
+	v.names.start()
 	v.mergeTOTP()
 	v.rebuildLost()
 	v.loadReplicas()
 	v.places.check()
+	v.places.checkNames()
 	v.loadInactive()
 	v.rereadBreached()
 	v.noteAges()
@@ -797,6 +810,7 @@ func (v *vaultState) commit(cfg *config.Config, log *slog.Logger) {
 	v.configureBreached(cfg)
 	v.configureAges(cfg)
 	v.configureInactive(cfg)
+	v.names.cfg.Store(cfg)
 	v.configureSignins(cfg)
 	v.configureBrowsers(cfg)
 	v.configureApprovals(cfg)
@@ -890,6 +904,7 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 		up := p.Upstream
 		o.Elsewhere = func(key string) []string { return v.places.elsewhere(name, up, key) }
 		o.Repeated = func(a *dirstate.Account) bool { return v.places.repeated(up, a) }
+		o.Names, o.LinkOnly = v.names.guard(up), v.names.links.Has
 		v.inactiveOptions(p, &o)
 		switch {
 		case v.own != nil:
@@ -897,7 +912,7 @@ func (d *daemon) withStore(name string, p *config.Profile, o vdir.Options) vdir.
 			// period applies (SPEC §25.7).
 			// A user moved from the server of [migration] is checked there
 			// until migration.capture_until (SPEC §26.3).
-			o.Access, o.Elsewhere, o.Repeated = &vdir.AccessOptions{Own: true}, nil, nil
+			o.Access, o.Elsewhere, o.Repeated, o.Names, o.LinkOnly = &vdir.AccessOptions{Own: true}, nil, nil, nil, nil
 			o.Approvals = d.approvalsOf(p)
 			o.Local = &vdir.LocalOptions{Passwords: v.pw, Transition: func() time.Time { return time.Time{} }, Capture: d.capturer(), Change: d.passwordChanger(),
 				Activity: func(key string) { v.touch(key, false) }, Expired: v.passwordExpired, MustChange: v.passwordRequired,

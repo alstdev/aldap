@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -179,6 +180,46 @@ func TestHandler_HeadersOnEveryAnswer(t *testing.T) {
 			if w.Body.Len() != 0 {
 				t.Errorf("%s: the server wrote a text of its own: %q", tc.name, w.Body.String())
 			}
+		}
+	}
+}
+
+// TestHandler_HeadersOnEveryConnection is TESTING.md 650 for what only a
+// connection shows: a request for a tunnel, an older version of HTTP and an
+// address of the browser that cannot be read get the same headers.
+func TestHandler_HeadersOnEveryConnection(t *testing.T) {
+	t.Parallel()
+	l := startLive(t, func(c *Config) { behindProxy(c); c.TrustedProxies = []string{"127.0.0.1"} })
+	const proxied = "Host: admin.example.org\r\nX-Forwarded-Proto: https\r\n"
+	for _, tc := range []struct {
+		name, line, more string
+		want             int
+	}{
+		{"CONNECT to the page", "CONNECT admin.example.org:443 HTTP/1.1", "X-Forwarded-For: 198.51.100.7\r\n", http.StatusMethodNotAllowed},
+		{"CONNECT to a path", "CONNECT / HTTP/1.1", "X-Forwarded-For: 198.51.100.7\r\n", http.StatusMethodNotAllowed},
+		{"HTTP/1.0", "GET / HTTP/1.0", "X-Forwarded-For: 198.51.100.7\r\n", http.StatusOK},
+		{"an address that is none", "GET / HTTP/1.1", "X-Forwarded-For: nobody\r\n", http.StatusBadRequest},
+	} {
+		conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(t.Context(), "tcp", l.addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(conn, tc.line+"\r\n"+proxied+tc.more+"\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		answer, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if answer.StatusCode != tc.want {
+			t.Errorf("%s: status %d, want %d", tc.name, answer.StatusCode, tc.want)
+		}
+		checkHeaders(t, answer.Header, ruleBelow)
+		if err := errors.Join(answer.Body.Close(), conn.Close()); err != nil {
+			t.Error(err)
 		}
 	}
 }

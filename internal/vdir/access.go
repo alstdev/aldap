@@ -32,20 +32,19 @@ const (
 // keeps (SPEC §17.1): its identifier, and for Active Directory the names and
 // the access state, lockoutTime only with directory.respect_lockout; for kind
 // = generic the names alone. A copy without the access state keeps the
-// identifier only.
+// identifier and the names.
 func (d *Directory) serviceAttrList() []string {
+	out := append(d.keyAttrs(), d.nameAttrs()...)
 	if d.o.Access == nil {
-		return d.keyAttrs()
+		return out
 	}
 	if d.rules.Kind != "ad" {
-		out := append([]string{attrUID, attrMail}, d.keyAttrs()...)
 		if d.o.Access.Own {
 			out = append(out, dirstate.AttrOwnDisabled, dirstate.AttrOwnExpires)
 		}
 		return out
 	}
-	out := append(d.keyAttrs(), dirstate.AttrSAMAccountName, dirstate.AttrUserPrincipalName,
-		dirstate.AttrUserAccountControl, dirstate.AttrAccountExpires)
+	out = append(out, dirstate.AttrUserAccountControl, dirstate.AttrAccountExpires)
 	if d.o.Access.RespectLockout {
 		out = append(out, dirstate.AttrLockoutTime)
 	}
@@ -99,14 +98,11 @@ func (d *Directory) serviceFields(e upstream.Entry) dirstate.Account {
 		return a
 	}
 	if d.rules.Kind != "ad" {
-		a.SAM, a.UPN = e.First(attrUID), e.First(attrMail)
 		if d.o.Access.Own {
 			a.SetOwnState(e.Get)
 		}
 		return a
 	}
-	a.SAM = e.First(dirstate.AttrSAMAccountName)
-	a.UPN = e.First(dirstate.AttrUserPrincipalName)
 	a.UAC = dirstate.ParseInt(e.First(dirstate.AttrUserAccountControl))
 	a.Expires = dirstate.ParseInt(e.First(dirstate.AttrAccountExpires))
 	if d.o.Access.RespectLockout {
@@ -116,10 +112,14 @@ func (d *Directory) serviceFields(e upstream.Entry) dirstate.Account {
 }
 
 // entryAccount is the account of an upstream entry by its identifier (SPEC
-// §50.2): NoID without a right one. The entry was read with keyAttrs.
+// §50.2): NoID without a right one. The entry was read with keyAttrs and, for
+// its names, with nameAttrs.
 func (d *Directory) entryAccount(e upstream.Entry) dirstate.Account {
 	a := dirstate.Account{DN: e.DN}
 	a.Identify(d.keys(), e.Get)
+	if attrs := d.nameAttrs(); len(attrs) > 0 {
+		a.SAM, a.UPN = e.First(attrs[0]), e.First(attrs[1])
+	}
 	return a
 }
 

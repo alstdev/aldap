@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
+	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
 	"aldap/internal/store"
@@ -77,28 +79,150 @@ func (v *vaultState) syncAdmins(ctx context.Context, src dirstate.AdminSource, g
 		return true
 	}
 	log := v.logger()
-	admins, err := src.Members(ctx, groups)
+	read, err := src.Members(ctx, groups)
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Warn("administrator selection not read: the stored one stays", "err", err)
 		}
 		return false
 	}
+	n, ok := v.follow(read, groups)
+	if !ok {
+		return false
+	}
+	v.departures()
+	log.Info("administrator selection synced", "accounts", n)
+	return true
+}
+
+// follow puts the selection that follows a reading of the role groups in
+// place of the present one, with what goes with a lost role (SPEC §50.2, rule
+// 8); it returns the accounts that were read.
+func (v *vaultState) follow(read dirstate.Reading, groups []dirstate.RoleGroup) (int, bool) {
+	v.selMu.Lock()
+	defer v.selMu.Unlock()
+	log := v.logger()
 	before, err := v.fullSelection()
-	if err != nil {
+	switch {
+	case err == nil:
+	case len(read.Unclear)+len(read.Empty) > 0:
+		// Nobody can say who had a role that a doubtful group does not show.
+		log.Warn("administrator groups not read in full, and the stored selection is not readable: it stays", "err", err)
+		return 0, false
+	default:
 		// The events of removed console passwords name the keys then.
 		log.Debug("administrator selection before the sync not read", "err", err)
 	}
+	admins, unclear := read.After(before, groups, v.now().UTC())
 	if admins, err = v.places.publishAdmins(admins, v.saveSelection); err != nil {
 		log.Warn("administrator selection not written", "err", err)
-		return false
+		return 0, false
+	}
+	if v.setUnclear(unclear) {
+		log.Warn("administrator groups not read in full: a group is missing, is empty or has a member without an identifier; the roles it does not show are taken, "+
+			"and the admin panel passwords and links of these accounts stay until an administrator confirms the loss", "groups", v.unclearGroups())
 	}
 	// The record of a lost role reads the console password first.
 	v.roleLoss(before, admins)
 	v.dropConsole(before, admins)
-	v.departures()
-	log.Info("administrator selection synced", "accounts", len(admins))
-	return true
+	return len(read.Admins), true
+}
+
+// setUnclear notes the role groups the last reading did not show in full;
+// true when there are some and they are others than before.
+func (v *vaultState) setUnclear(groups []dirstate.RoleGroup) bool {
+	v.adminMu.Lock()
+	defer v.adminMu.Unlock()
+	fresh := len(groups) > 0 && !slices.Equal(groups, v.adminUnclear)
+	v.adminUnclear = groups
+	return fresh
+}
+
+// unclearGroups are the DNs of these groups.
+func (v *vaultState) unclearGroups() []string {
+	v.adminMu.Lock()
+	defer v.adminMu.Unlock()
+	out := make([]string, 0, len(v.adminUnclear))
+	for _, g := range v.adminUnclear {
+		out = append(out, g.DN)
+	}
+	return out
+}
+
+// confirmLoss ends the wait of the accounts with the keys whose loss of a role
+// is not confirmed: they lose what goes with the role, as after a complete
+// reading. It returns them as they waited; an account that does not wait is left
+// out.
+func (v *vaultState) confirmLoss(keys []string) ([]dirstate.Admin, error) {
+	var done []dirstate.Admin
+	err := func() error {
+		v.selMu.Lock()
+		defer v.selMu.Unlock()
+		before, err := v.fullSelection()
+		if err != nil {
+			return err
+		}
+		after := make([]dirstate.Admin, 0, len(before))
+		for _, a := range before {
+			if a.Was != "" && slices.Contains(keys, a.Account.OwnKey()) {
+				done = append(done, a)
+				if a.Role == "" {
+					continue
+				}
+				a.Was, a.Since = "", time.Time{}
+			}
+			after = append(after, a)
+		}
+		if len(done) == 0 {
+			return nil
+		}
+		if after, err = v.places.publishAdmins(after, v.saveSelection); err != nil {
+			return err
+		}
+		v.roleLoss(before, after)
+		v.dropConsole(before, after)
+		return nil
+	}()
+	if err != nil {
+		return nil, err
+	}
+	if len(done) > 0 {
+		v.departures()
+	}
+	return done, nil
+}
+
+// waitingAdmins are the accounts of the selection whose loss of a role is not
+// confirmed.
+func waitingAdmins(admins []dirstate.Admin) []dirstate.Admin {
+	return slices.DeleteFunc(slices.Clone(admins), func(a dirstate.Admin) bool { return a.Was == "" })
+}
+
+// selectionAlerts tell of accounts that lost a role by a reading of the groups
+// that was not complete.
+func (v *vaultState) selectionAlerts() []api.Alert {
+	if v.st.Locked() {
+		return nil
+	}
+	admins, err := v.fullSelection()
+	wait := waitingAdmins(admins)
+	if err != nil || len(wait) == 0 {
+		return nil
+	}
+	groups := v.unclearGroups()
+	a := api.Alert{Reason: api.RecordsAdmins, Accounts: len(wait), Since: wait[0].Since}
+	v.adminMu.Lock()
+	for _, w := range wait {
+		if g := v.adminGroups[w.Was]; len(v.adminUnclear) == 0 && g != "" && !slices.Contains(groups, g) {
+			groups = append(groups, g) // not read since the start
+		}
+		if w.Since.Before(a.Since) {
+			a.Since = w.Since
+		}
+	}
+	v.adminMu.Unlock()
+	a.Object = strings.Join(groups, "; ")
+	return []api.Alert{a}
 }
 
 // clearAdmins empties the stored selection when no role group is
@@ -129,8 +253,9 @@ func (v *vaultState) clearAdmins(ctx context.Context) {
 }
 
 // dropConsole removes the console passwords and console links of the
-// accounts without a role in the selection now (SPEC §32.2): a role given
-// again later needs a new console link. before names the accounts of the
+// accounts that are not in the selection now (SPEC §32.2): a role given
+// again later needs a new console link. An account whose loss of the role is
+// not confirmed is in it still. before names the accounts of the
 // selection that the sync replaced.
 func (v *vaultState) dropConsole(before, now []dirstate.Admin) {
 	v.dropDrafts(now)
@@ -172,7 +297,7 @@ func (v *vaultState) dropDrafts(now []dirstate.Admin) {
 	admins, all := make(map[string]bool, len(now)), make(map[string]bool, len(now))
 	for i := range now {
 		all[now[i].Account.OwnKey()] = true
-		if now[i].Role == config.RoleAdmin {
+		if now[i].Had() == config.RoleAdmin {
 			admins[now[i].Account.OwnKey()] = true
 		}
 	}
@@ -205,16 +330,30 @@ func (v *vaultState) setSelection(admins []dirstate.Admin) {
 	v.adminMu.Unlock()
 }
 
-// selection returns the administrators: the accounts of fullSelection with
-// a record key of their own. One that shares its key with a person of
+// selection returns the administrators: the accounts of fullSelection with a
+// role and a record key of their own. One that shares its key with a person of
 // another directory, or with another member, has no role until the key is its
 // own (SPEC §50.2).
 func (v *vaultState) selection() ([]dirstate.Admin, error) {
 	admins, err := v.fullSelection()
-	if shares := func(a dirstate.Admin) bool { return a.Account.Shared }; slices.ContainsFunc(admins, shares) {
-		admins = slices.DeleteFunc(slices.Clone(admins), shares)
+	return without(admins, func(a dirstate.Admin) bool { return a.Account.Shared || a.Role == "" }), err
+}
+
+// guarded returns the accounts that the limits of a person with a role apply
+// to: those of selection, and those that lost a role by a reading of the groups
+// that was not complete (SPEC §50.2, rule 8). Their role is Admin.Had.
+func (v *vaultState) guarded() ([]dirstate.Admin, error) {
+	admins, err := v.fullSelection()
+	return without(admins, func(a dirstate.Admin) bool { return a.Account.Shared }), err
+}
+
+// without returns admins but for those out takes, the same slice when it takes
+// nobody.
+func without(admins []dirstate.Admin, out func(dirstate.Admin) bool) []dirstate.Admin {
+	if slices.ContainsFunc(admins, out) {
+		return slices.DeleteFunc(slices.Clone(admins), out)
 	}
-	return admins, err
+	return admins
 }
 
 // fullSelection returns the administrator selection: the one of the last

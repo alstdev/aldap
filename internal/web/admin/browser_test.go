@@ -10,6 +10,7 @@ package admin
 import (
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -501,4 +502,39 @@ func TestBrowser_PasswordWarning(t *testing.T) {
 	steps(pathAppEdit+"?name=wiki", fPassword, true, choices)
 	choices[" main "], choices["mai"], choices[""] = true, false, false
 	steps(editHref(key), "value", false, choices)
+}
+
+// TestBrowser_HeldNames is TESTING 680 in a browser: nobody chosen asks for a
+// choice, the chosen row alone is decided, two presses ask the core once, and
+// the page says what became of it.
+func TestBrowser_HeldNames(t *testing.T) {
+	e, base, spki := consoleSite(t)
+	e.core.realKeys(60)
+	e.core.set(func(f *fakeCore) { f.role, f.heldNames = core.RoleAdmin, sampleNames() })
+	b := webtest.StartBrowser(t, testHost, spki)
+	b.Open(base + pathSignIn)
+	fillSignIn(b)
+	b.Submit("otp")
+	press := func(as string, times int) {
+		t.Helper()
+		b.Loaded(func() {
+			b.Eval(`(function(){var k=document.querySelector('button[name="as"][value="` + as + `"]');for(var i=0;i<` + strconv.Itoa(times) + `;i++)k.click();return ''})()`)
+		})
+	}
+	b.Open(base + pathHeld)
+	press("same", 1)
+	if !shows(t, b, e.text("held.choose")) || e.core.called("names ") != 0 {
+		t.Fatalf("nobody chosen: calls %v\n%s", e.core.calls, b.Eval(`document.body.innerText`))
+	}
+	b.Eval(`(function(){document.querySelector('input[name="names"][value="k-new:k-old"]').click();return ''})()`)
+	press("same", 2)
+	if got := b.Eval(`location.pathname+location.search`); got != pathHeld+"?notice=held-same" || !shows(t, b, e.text(doneKeys["held-same"])) {
+		t.Errorf("after the decision: %s\n%s", got, b.Eval(`document.body.innerText`))
+	}
+	if n := e.core.called("names same [{k-new k-old}]"); n != 1 || e.core.called("names ") != 1 {
+		t.Errorf("the core was asked %d times; calls: %v", n, e.core.calls)
+	}
+	if got := b.Eval(`[].map.call(document.querySelectorAll('input[name="names"]'),function(c){return c.value}).join(' ')`); got != "k-new2:k-old2 k-new2:k-old3" {
+		t.Errorf("accounts that still wait: %s", got)
+	}
 }

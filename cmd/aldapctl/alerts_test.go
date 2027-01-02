@@ -67,6 +67,9 @@ func TestAlertText(t *testing.T) {
 		{alertView{Cause: api.AlertSeal, Reason: api.SealUnavailable}, "the seal of the logs is not written: check the volume of privacy.seal_dir"},
 		{alertView{Cause: api.AlertNames, Object: "ou=\uff53ales", Reason: api.NamesLookAlike, Accounts: 3}, "names of the own directory hold letters LDAP reads as others, 3 in all: ou="},
 		{alertView{Cause: api.AlertRecords, Object: "corp, plant", Names: []string{"ann", "bob\x1b[2J"}, Reason: api.RecordsTwoDirectories, Accounts: 4}, "several people have the same identifier (directories: \"corp, plant\"), 4 identifiers in all, \"ann, bob\\x1b[2J\" among these people"},
+		{alertView{Cause: api.AlertRecords, Object: "corp", Names: []string{"ann", "bob\x1b[2J"}, Reason: api.RecordsNameHeld, Accounts: 7}, "directory corp: 7 accounts have a name that belonged to another entry, \"ann, bob\\x1b[2J\" among them"},
+		{alertView{Cause: api.AlertRecords, Object: "cn=admins", Reason: api.RecordsAdmins, Accounts: 2}, "the groups of the administrators were not read in full (cn=admins): 2 accounts lost their role"},
+		{alertView{Cause: api.AlertRecords, Object: "chat", Reason: api.RecordsCopyLoss, Accounts: 45}, "application chat: the first copy of the directory after a change of settings lacks 45 accounts"},
 		{alertView{Cause: api.AlertTerms, Object: "2026-12-21T00:00:00Z", Reason: api.TermsBreaches, Accounts: 1}, "data breaches whose 72 hours end soon or are over: 1; the earliest end: 2026-12-21T00:00:00Z"},
 		{alertView{Cause: "newer", Object: "x\x1b[2J"}, "newer "},
 	} {

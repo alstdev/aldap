@@ -194,6 +194,8 @@ type BlockRequest struct {
 const (
 	BlockSourceAPI = "api"
 	BlockSourceCLI = "cli"
+	// BlockSourcePanel: the admin panel.
+	BlockSourcePanel = "panel"
 )
 
 // vaultError maps the Vault sentinels to HTTP answers.

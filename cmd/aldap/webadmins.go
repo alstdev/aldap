@@ -148,9 +148,9 @@ func (v *vaultState) findAdmin(name string) (dirstate.Admin, bool, error) {
 }
 
 // adminAllowed reports whether the directory and the blocks here let the
-// administrator in.
+// administrator in, who waits for no decision about the name (SPEC §50.3).
 func (d *daemon) adminAllowed(v *vaultState, a *dirstate.Account) bool {
-	return a.Refusal(v.now(), d.cfg.Directory.RespectLockout) == "" && !v.blocks.BlockedAccount(a)
+	return a.Refusal(v.now(), d.cfg.Directory.RespectLockout) == "" && !v.blocks.BlockedAccount(a) && !v.names.held(a.Key())
 }
 
 // AdminsEnabled implements webapi.Directory.
@@ -199,7 +199,7 @@ func (c *controller) AdminSignIn(ctx context.Context, name, password, code strin
 	}
 	acct := &adm.Account
 	if !d.adminAllowed(v, acct) {
-		return v.adminUnseen(ctx, password, webapi.ReasonNoAccess)
+		return v.adminUnseen(ctx, password, v.noAccessReason(acct))
 	}
 	linked, err := v.linkedTOTP(acct.Key())
 	if err != nil {
@@ -414,7 +414,8 @@ func (c *controller) AdminRole(key string) string {
 // panelRole returns the role an account of the directory copy has in the
 // panel by the groups of the directory ("" for none), whatever its access
 // state: a blocked or disabled administrator gets the role back with its
-// access.
+// access. A role whose loss is not confirmed still counts: the limits of the
+// account go by it.
 func (d *daemon) panelRole(a *dirstate.Account) (string, error) {
 	roles, err := d.panelRoles()
 	return roles[a.Key()], err
@@ -431,13 +432,13 @@ func (d *daemon) panelRoles() (map[string]string, error) {
 	if v.Locked() {
 		return nil, api.ErrStoreLocked
 	}
-	admins, err := v.selection()
+	admins, err := v.guarded()
 	if err != nil {
 		return nil, vaultAPIError(err)
 	}
 	roles := make(map[string]string, len(admins))
 	for i := range admins {
-		roles[admins[i].Account.Key()] = admins[i].Role
+		roles[admins[i].Account.Key()] = admins[i].Had()
 	}
 	return roles, nil
 }

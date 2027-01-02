@@ -30,6 +30,9 @@ const (
 	// ReasonNoID: the entry of the account has no identifier of its own its
 	// records are found by, so for Insigno it does not exist (SPEC §50.2).
 	ReasonNoID = "no_id"
+	// ReasonNameHeld: the account has a name that belonged to another entry and
+	// waits for a decision of an administrator (SPEC §50.3).
+	ReasonNameHeld = "name_held"
 	// ReasonEntryGone: the directory has no entry with the identifier of the
 	// account now; the password was not sent (SPEC §50.2, rule 5).
 	ReasonEntryGone = "entry_gone"

@@ -72,6 +72,12 @@ func TestClient_PanelCalls(t *testing.T) {
 			func(c *Client) (any, error) { return c.AdminApps(ctx, browser) },
 			[]App{{Name: "chat", Mode: ModeVault, Transport: "ldaps", Listen: []string{":6636"}, VirtualBase: "dc=chat", Bases: []string{}, Cache: "replica",
 				Auth: "local", SecondFactor: "none", LoginsToday: 3}}},
+		{"accounts that wait", "/v1/web/admin/held-names",
+			`[{"account":"b.brown","key":"k2","dn":"CN=Bob Brown,DC=example,DC=org","upstream":"corp","since":"2026-12-10T10:46:00Z",` +
+				`"former":[{"key":"k1","account":"bob","unasked":true,"password":true,"totp":true}]}]`,
+			func(c *Client) (any, error) { return c.AdminHeldNames(ctx, browser) },
+			[]HeldName{{Account: "b.brown", Key: "k2", DN: "CN=Bob Brown,DC=example,DC=org", Upstream: "corp", Since: until,
+				Former: []FormerEntry{{Key: "k1", Account: "bob", Unasked: true, Password: true, TOTP: true}}}}},
 		{"admins", "/v1/web/admin/admins",
 			`[{"account":"m.bondar","key":"k2","role":"operator","access":"ok","blocked":false,"totp":true,"totp_origin":"self",` +
 				`"console_password":"2026-12-10T10:46:00Z","console_password_applies":true,` +
@@ -122,14 +128,20 @@ func TestClient_PanelRefusals(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":"no store is configured","code":"no_store"}`))
 	})
 	calls := map[string]func() error{
-		"users":    func() error { _, err := c.AdminUsers(ctx, browser, UserQuery{}); return err },
-		"user":     func() error { _, err := c.AdminUser(ctx, browser, "x"); return err },
-		"locks":    func() error { _, err := c.AdminLocks(ctx, browser); return err },
-		"blocks":   func() error { _, err := c.AdminBlocks(ctx, browser); return err },
-		"events":   func() error { _, err := c.AdminEvents(ctx, browser, EventQuery{}); return err },
-		"apps":     func() error { _, err := c.AdminApps(ctx, browser); return err },
-		"admins":   func() error { _, err := c.AdminAdmins(ctx, browser); return err },
-		"lost":     func() error { _, err := c.AdminLostAdmins(ctx, browser); return err },
+		"users":   func() error { _, err := c.AdminUsers(ctx, browser, UserQuery{}); return err },
+		"user":    func() error { _, err := c.AdminUser(ctx, browser, "x"); return err },
+		"locks":   func() error { _, err := c.AdminLocks(ctx, browser); return err },
+		"blocks":  func() error { _, err := c.AdminBlocks(ctx, browser); return err },
+		"events":  func() error { _, err := c.AdminEvents(ctx, browser, EventQuery{}); return err },
+		"apps":    func() error { _, err := c.AdminApps(ctx, browser); return err },
+		"admins":  func() error { _, err := c.AdminAdmins(ctx, browser); return err },
+		"lost":    func() error { _, err := c.AdminLostAdmins(ctx, browser); return err },
+		"confirm": func() error { _, err := c.AdminConfirmLost(ctx, browser, []string{"k1"}); return err },
+		"names":   func() error { _, err := c.AdminHeldNames(ctx, browser); return err },
+		"decide": func() error {
+			_, err := c.AdminDecideNames(ctx, browser, NameSame, []NamePair{{Key: "k2", Former: "k1"}})
+			return err
+		},
 		"settings": func() error { _, err := c.AdminSettings(ctx, browser); return err },
 	}
 	for name, call := range calls {
@@ -170,5 +182,38 @@ func TestClient_SigninExport(t *testing.T) {
 	}
 	if _, err := c.AdminSigninExport(ctx, browser, SigninQuery{}, "000000"); !errors.Is(err, ErrCode) {
 		t.Errorf("a refused code: %v", err)
+	}
+}
+
+// TestClient_Decisions: a decision sends the accounts by their keys in the
+// body and returns what was decided.
+func TestClient_Decisions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, want, body, answer string
+		call                     func(c *Client) (any, error)
+		out                      any
+	}{
+		{"names", "/v1/web/admin/held-names", `{"as":"other","names":[{"key":"k2","former":"k1"},{"key":"k3"}]}`,
+			`{"as":"other","decided":[{"account":"b.brown","key":"k2","former":"k1"}],"waiting":["k2"],"links":["k3"]}`,
+			func(c *Client) (any, error) {
+				return c.AdminDecideNames(context.Background(), browser, NameOther, []NamePair{{Key: "k2", Former: "k1"}, {Key: "k3"}})
+			},
+			NamesDecided{As: NameOther, Decided: []NameDecided{{Account: "b.brown", Key: "k2", Former: "k1"}}, Waiting: []string{"k2"}, Links: []string{"k3"}}},
+		{"lost roles", "/v1/web/admin/admins/lost", `{"keys":["k1","k2"]}`, `{"confirmed":["bob"]}`,
+			func(c *Client) (any, error) {
+				return c.AdminConfirmLost(context.Background(), browser, []string{"k1", "k2"})
+			}, []string{"bob"}},
+	} {
+		var method, path, body string
+		_, c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			method, path, body = r.Method, r.URL.Path, strings.TrimSpace(string(raw))
+			_, _ = w.Write([]byte(tc.answer))
+		})
+		got, err := tc.call(c)
+		if err != nil || method != http.MethodPost || path != tc.want || body != tc.body || !reflect.DeepEqual(got, tc.out) {
+			t.Errorf("%s: %s %s %s: %+v, %v", tc.name, method, path, body, got, err)
+		}
 	}
 }

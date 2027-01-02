@@ -153,6 +153,8 @@ SPEC §23.4 (docs/vault.md).
 | `sync_held` | high | `profile`, `before`, `lost`, `percent`: a sync was held by the sync guard (docs/vault.md); emitted when a hold starts or its numbers change |
 | `sync_approved`, `sync_rejected` | medium | `profile`, `before`, `lost`, `percent`, `by` |
 | `sync_expiry_warning` | high | `profile`, `before`, `changed`, `percent`, `earliest` (RFC 3339): an applied sync set an end date, or moved one earlier, for more than `directory.guard_percent` of at least `directory.guard_min_users` accounts; the sync is not held, `earliest` is the nearest new date |
+| `account_held` | medium | `upstream`, `reason`, `accounts`: accounts nobody signs in with until an administrator looks at them. `name_held`: an account has a name that belonged to another entry of the directory and waits for a decision (SPEC §50.3); the account is in the envelope, one event for each. `key_repeated`: an identifier stands in two places (SPEC §50.2); `upstream` names the directories, `accounts` is the number of identifiers (docs/vault.md, «Record keys») |
+| `account_admitted` | medium | `upstream`, `as` (`same`: the same person; `other`: another one), `by`: an administrator decided about an account that waited; the account is in the envelope |
 | `store_keys_migrated` | medium | is not sent any more. The name stays, so that a channel or a webhook that lists it starts |
 | `store_backup_done` | low | `file` (the name of the copy in `[store.backup] dir`), `bytes`, `keep` (how many copies `[store.backup] keep` keeps): a scheduled copy, or one asked for at once (`aldapctl store backup-now`, the admin panel), was written, checked and renamed (SPEC §16.1, §33.3) |
 | `store_backup_failed` | high | `reason`: `dir` (the directory of copies is missing or not a directory), `write` (the copy was not written or did not pass the check; nothing is left of it), `rotate` (the copy was made, an older one was not removed). The copies already there stay |
@@ -193,6 +195,10 @@ account or the address.
 (docs/vault.md, «Record keys»). The client gets the answer for an unknown name, and the attempt counts
 like one.
 
+`name_held` refuses an account with a name that belonged to another entry of the directory, until an
+administrator decides whether it is the same person (docs/vault.md, «A name of another account»). The
+password is sent nowhere; the client gets the answer for an unknown name, and the attempt counts like one.
+
 `entry_gone` refuses a person whom a copy of the directory or the list of administrators knows, and whose
 entry the directory does not find by its identifier when the password is to be checked there: it was
 deleted, or it left `base_dn` and the subtrees of the applications (docs/vault.md, «Whose password the
@@ -229,9 +235,9 @@ SPEC §25.8, §29.1 (docs/standalone.md).
 A change that changes nothing sends no event. The schema also lists `field` for `kind` and
 `restore` for `action`, which the own directory does not send yet.
 
-`store_locked`, `local_block_set`, `sync_held`, `sync_expiry_warning`, `store_backup_failed`,
-`ended_access_repeated`, `ended_access_failed`, `breached_list_failed` and `upstream_service_bind_suspended` are in the default `events` of
-`[[notify.channel]]`.
+`store_locked`, `local_block_set`, `sync_held`, `sync_expiry_warning`, `account_held`,
+`store_backup_failed`, `ended_access_repeated`, `ended_access_failed`, `breached_list_failed` and
+`upstream_service_bind_suspended` are in the default `events` of `[[notify.channel]]`.
 
 ## Own-password events
 
@@ -331,7 +337,7 @@ password, 2FA code, session identifier or token is ever part of an event.
 | `event` | level | `data` |
 |---|---|---|
 | `web_login_ok` | low | `app` (`admin`, `portal`), `kind` (`emergency`, `directory`, `user`) |
-| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `totp_neighbor` (the right 2FA code of the 30 seconds before or after, refused with `[totp] tolerance = 0`; not counted as a failure), `totp_replayed` (user page: the code typed with the password of the directory was used already), `console_role` (user page in `vault`: a person with a role in the admin panel typed the password of the directory; such people sign in with their Insigno password only, SPEC §35.7), `blocked`, `unavailable` (this kind of account cannot sign in here, or the directory or the store could not be asked), `step_up_invalid` (a wrong code for a sensitive action), `totp_not_enrolled` (an administrator from the directory without the 2FA of the admin panel; user page: an account that signs in with the password of the directory has no 2FA and the window of `[web.portal] self_enroll_until` is closed to it), `no_access` (disabled or expired in the directory, or blocked here), `no_id` (the entry of the name has no identifier of its own, `docs/vault.md` «Record keys»), `entry_gone` (the directory has no entry with the identifier of the person any more, so the password was sent nowhere, `docs/vault.md` «Whose password the directory checks»), `link_invalid` (a wrong name or code of a link: for connecting the 2FA of the admin panel, or for setting a password on the user page), `no_local_password` (user page: the account has no Insigno password and no transition period runs), `no_console_password` (admin panel in `vault` and `standalone`: the administrator has no admin panel password yet), `totp_required` (user page: the password was right, but an account with a role in the admin panel has no 2FA connected with a link; not counted as a failure), `service_refused` (the directory refuses the service account of Insigno: on the user page for every name, in the admin panel in `vault` and `standalone` after a right admin panel password and code; not counted as a failure), `no_session_key` (admin panel: the browser sent no key of the session; not counted as a failure) |
+| `web_login_fail` | medium | `app`, `kind`; envelope `reason`: `invalid_credentials`, `totp_invalid`, `totp_neighbor` (the right 2FA code of the 30 seconds before or after, refused with `[totp] tolerance = 0`; not counted as a failure), `totp_replayed` (user page: the code typed with the password of the directory was used already), `console_role` (user page in `vault`: a person with a role in the admin panel typed the password of the directory; such people sign in with their Insigno password only, SPEC §35.7), `blocked`, `unavailable` (this kind of account cannot sign in here, or the directory or the store could not be asked), `step_up_invalid` (a wrong code for a sensitive action), `totp_not_enrolled` (an administrator from the directory without the 2FA of the admin panel; user page: an account that signs in with the password of the directory has no 2FA and the window of `[web.portal] self_enroll_until` is closed to it), `no_access` (disabled or expired in the directory, or blocked here), `no_id` (the entry of the name has no identifier of its own, `docs/vault.md` «Record keys»), `name_held` (the name of the account belonged to another entry of the directory, and no administrator decided yet whether it is the same person, `docs/vault.md` «A name of another account»), `entry_gone` (the directory has no entry with the identifier of the person any more, so the password was sent nowhere, `docs/vault.md` «Whose password the directory checks»), `link_invalid` (a wrong name or code of a link: for connecting the 2FA of the admin panel, or for setting a password on the user page), `no_local_password` (user page: the account has no Insigno password and no transition period runs), `no_console_password` (admin panel in `vault` and `standalone`: the administrator has no admin panel password yet), `totp_required` (user page: the password was right, but an account with a role in the admin panel has no 2FA connected with a link; not counted as a failure), `service_refused` (the directory refuses the service account of Insigno: on the user page for every name, in the admin panel in `vault` and `standalone` after a right admin panel password and code; not counted as a failure), `no_session_key` (admin panel: the browser sent no key of the session; not counted as a failure) |
 | `web_blocked` | medium | `app`, `target` (`ip`, `account`), `key` (for `ip`: the address; an IPv6 address as its `/64` network; for `account`: `name/key` — the account name and the account key — when the typed name denotes an account, otherwise the name as typed), `until` (RFC 3339) |
 
 A sign-in to the user page with 2FA emits `web_login_ok` after the code, not after the password.
@@ -420,7 +426,10 @@ canceled, SPEC §35.4), `password_remove` (the Insigno password of an account re
 `app_password_revoke` (passwords of applications of an account revoked in the admin panel; the
 event `app_password_revoked` names each), `require_change` (a new password of an account asked
 for before its next use; the event `password_must_change` names the kind), `unlock`, `transition_set`, `transition_reset`, `admin_link_create`, `settings_change`, `sync_approve`,
-`sync_reject`, and for the own directory (`server.mode = standalone`) `dir_create`, `dir_update`,
+`sync_reject`, `name_same` and `name_other` (whether an account with a name that belonged to another
+entry of the directory is the same person, SPEC §50.3), `role_loss_confirm` (the loss of a role of
+the admin panel confirmed, which a reading of the role groups that was not complete left open, SPEC
+§50.2), and for the own directory (`server.mode = standalone`) `dir_create`, `dir_update`,
 `dir_delete`, `dir_restore`, `dir_bulk`, `dir_import`, `dir_capture_set`, `dir_capture_reset`,
 and for personal data (`server.mode = vault` or `standalone`) `notice_draft` (the draft of the data
 processing notice saved), `acks_export` (the records of acknowledgement exported),

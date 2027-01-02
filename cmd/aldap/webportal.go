@@ -201,13 +201,22 @@ func (d *daemon) ownPortalUser(a dirstate.Account, ok bool) *portalUser {
 
 // portalAllowed reports whether the directory, the blocks and the lock
 // for inactivity here let the account use the page (SPEC §17.2, §22.2,
-// §34.1).
+// §34.1), and it waits for no decision about its name (SPEC §50.3).
 func (d *daemon) portalAllowed(v *vaultState, a *dirstate.Account) bool {
-	if a.Refusal(v.now(), d.cfg.Directory.RespectLockout) != "" || v.blocks.BlockedAccount(a) {
+	if a.Refusal(v.now(), d.cfg.Directory.RespectLockout) != "" || v.blocks.BlockedAccount(a) || v.names.held(a.Key()) {
 		return false
 	}
 	_, inactive := v.inactive.AccountLocked(a.Key())
 	return !inactive
+}
+
+// noAccessReason tells the event why an account that portalAllowed or
+// adminAllowed refuses has no access. The person gets the same answer.
+func (v *vaultState) noAccessReason(a *dirstate.Account) string {
+	if v.names.held(a.Key()) {
+		return webapi.ReasonNameHeld
+	}
+	return webapi.ReasonNoAccess
 }
 
 // directoryPage reports whether a person without an own password signs in
@@ -295,9 +304,10 @@ func (v *vaultState) transitionApplies(p *config.Profile) bool {
 // transitionOf returns the first profile of the account whose transition
 // period opens the page to set the first own password (SPEC §18.2); nil
 // when none does. Where the page takes the password of the directory with
-// a code, no transition period concerns it (SPEC §35.7).
+// a code, no transition period concerns it (SPEC §35.7), nor one that starts
+// with a link alone (SPEC §50.3).
 func (u *portalUser) transitionOf(v *vaultState) *servedProfile {
-	if v.pw == nil || v.directoryPage() {
+	if v.pw == nil || v.directoryPage() || v.names.linkOnly(u.acct.Key()) {
 		return nil
 	}
 	now := v.now()
@@ -466,7 +476,7 @@ func (c *controller) portalSignIn(ctx context.Context, in webapi.UserCredentials
 		try.Failed(false)
 		return refuse(webapi.ReasonInvalid)
 	case !d.portalAllowed(v, &u.acct):
-		return refuse(webapi.ReasonNoAccess)
+		return refuse(v.noAccessReason(&u.acct))
 	}
 	if !try.Resolve(ratelimit.AccountKey(u.acct.Name())) {
 		return refuse(webapi.ReasonBlocked)
@@ -556,7 +566,7 @@ func portalSignedIn(v *vaultState, user webapi.PortalUser, must bool, then strin
 // whether its 2FA is connected with a link (SPEC §32.1). A selection that
 // cannot be read is an error, never "no role".
 func (v *vaultState) consoleTOTP(key string) (role, linked bool, err error) {
-	admins, err := v.selection()
+	admins, err := v.guarded()
 	if err != nil {
 		return false, false, err
 	}

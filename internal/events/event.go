@@ -57,6 +57,14 @@ const (
 	SyncRejected                 = "sync_rejected"
 	SyncExpiryWarning            = "sync_expiry_warning"
 	StoreKeysMigrated            = "store_keys_migrated"
+	// AccountHeld reports accounts nobody signs in with until an administrator
+	// looks at them: one has a name that belonged to another entry of the
+	// directory (HeldName, SPEC §50.3), or a record key stands in two places
+	// (HeldKey, SPEC §50.2).
+	AccountHeld = "account_held"
+	// AccountAdmitted reports the decision about a name: who made it, and
+	// whether it is the same person or another one.
+	AccountAdmitted = "account_admitted"
 	// StoreBackupDone reports a scheduled copy of the store (SPEC §16.1):
 	// its file name and size.
 	StoreBackupDone = "store_backup_done"
@@ -279,6 +287,18 @@ const (
 	// BreachReminder warns that less than 24 hours are left of the 72-hour
 	// countdown of an open data breach: its id and when it ends.
 	BreachReminder = "breach_reminder"
+)
+
+// Reasons of account_held (data.reason).
+const (
+	HeldName = "name_held"
+	HeldKey  = "key_repeated"
+)
+
+// Decisions of account_admitted (data.as).
+const (
+	AdmittedSame  = "same"
+	AdmittedOther = "other"
 )
 
 // Levels.

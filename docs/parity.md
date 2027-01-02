@@ -56,6 +56,8 @@ or adds a row with the reason.
 | List the Insigno blocks | 1 | `GET /v1/blocks`, `GET /v1/web/admin/blocks` | `GET /users` | `blocks` | — |
 | Block an account here | 2 | `POST /v1/blocks`, `POST /v1/web/admin/users/{account}/block` | `POST /users/block` | `user block` | — |
 | Remove an Insigno block | 2 | `DELETE /v1/blocks/{account}`, `DELETE /v1/web/admin/users/{account}/block` | `POST /users/unblock` | `user unblock` | — |
+| Accounts with a name that belonged to another entry of the directory, with what is kept of that entry: they wait for a decision (SPEC §50.3) | 1 | `GET /v1/held-names`, `GET /v1/web/admin/held-names` | `GET /users/held` | `user held` | — |
+| Decide about such accounts: the same person or another one (SPEC §50.3) | 2 | `POST /v1/held-names`, `POST /v1/web/admin/held-names` | `POST /users/held` | `user admit` | — |
 | Accounts and accesses to applications locked for inactivity or that lose access soon, by kind and state; every coming lock of one account (SPEC §34.3) | 1 | `GET /v1/inactivity`, `GET /v1/web/admin/inactivity` | `GET /users/inactivity` | `inactivity` | — |
 | Give back an account locked for inactivity or its access to one application (of an account with a role in the admin panel: in the admin panel by the role `admin` only; SPEC §34.4) | 2 | `POST /v1/users/{account}/restore-access`, `POST /v1/web/admin/users/{account}/restore-access` | `POST /users/restore-access` | `user restore-access` | — |
 
@@ -96,6 +98,7 @@ or adds a row with the reason.
 | Close the notice of the values saved in the admin panel that do not apply | 1 | `POST /v1/web/admin/console/notice/close` | `POST /console/notice/close` | — | The admin panel only (SPEC §32.11): the notice is pinned on the pages of the admin panel; the CLI shows the same values with `settings` and `profile show` |
 | List the administrators of the admin panel: role, access, admin panel password, authenticator app, valid link, last sign-in | 1 | `GET /v1/admins`, `GET /v1/web/admin/admins` | `GET /admins` | `admins` | — |
 | List the accounts that lost their role and keep data here (SPEC §32.3) | 1 | `GET /v1/admins/lost`, `GET /v1/web/admin/admins/lost` | `GET /admins` | `admins lost` | — |
+| Confirm that an account lost its role after the role groups were not read in full (SPEC §50.2) | 2 | `POST /v1/admins/lost`, `POST /v1/web/admin/admins/lost` | `POST /admins/lost` | `admins confirm-loss` | — |
 | Create a link to sign in to the admin panel (admin panel password and authenticator app) | 2 | `POST /v1/admins/{account}/link`, `POST /v1/web/admin/admins/{account}/link` | `POST /admins/link` | `admin link` | — |
 | Revoke the link to sign in to the admin panel | 2 | `DELETE /v1/admins/{account}/link`, `DELETE /v1/web/admin/admins/{account}/link` | `POST /admins/link/revoke` | `admin link-revoke` | — |
 | Settings of the admin panel: password policy, age of passwords, lock for inactivity, sign-in with a breached password, generator, link lifetime, user page with its look, the name of the password of the directory, the hint under the user name and the offer to install it | 2 | `GET /v1/settings`, `PUT /v1/settings`, `GET /v1/web/admin/settings`, `PUT /v1/web/admin/settings` | `GET /settings`, `POST /settings` | `settings`, `settings set` | — |

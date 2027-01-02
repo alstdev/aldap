@@ -2,9 +2,13 @@ package main
 
 import (
 	"errors"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
+	"aldap/internal/api"
 	"aldap/internal/cache"
 	"aldap/internal/config"
 	"aldap/internal/dirstate"
@@ -38,7 +42,21 @@ type replicaDisk struct {
 	mu      sync.Mutex
 	pending *cache.Snapshot // applied before the copy on disk was read
 	read    bool            // load read the copy on disk or found none usable
+	// former are the accounts of the copy on disk that was made for other
+	// settings; loss is what the first copies for the new ones lack of them.
+	former []dirstate.Account
+	loss   atomic.Pointer[copyLoss]
 }
+
+// copyLoss is a copy that could not be held, since nothing else would serve
+// the application, and that lacks more accounts than directory.guard_percent.
+type copyLoss struct {
+	at   time.Time
+	diff dirstate.Diff
+}
+
+// lossShown is how long the alert about a copyLoss is shown.
+const lossShown = 24 * time.Hour
 
 // save is cache.ReplicaOptions.OnApply. A copy applied before the copy on
 // disk was read waits for load; a copy that load held for review against
@@ -67,6 +85,7 @@ func (p *replicaDisk) write(s *cache.Snapshot) {
 	if d == nil {
 		return
 	}
+	p.compareFormer(s.Data)
 	log := p.v.logger()
 	data, err := d.EncodeReplica(s.Data)
 	if err == nil {
@@ -80,12 +99,51 @@ func (p *replicaDisk) write(s *cache.Snapshot) {
 	p.follow(s.Data)
 }
 
+// compareFormer compares a copy with the last one for other settings (SPEC
+// §17.3): what it lacks is told, not held. The caller holds mu.
+func (p *replicaDisk) compareFormer(data any) {
+	g := p.v.guardCfg.Load()
+	if p.former == nil || g == nil {
+		return
+	}
+	now, was := p.v.now(), p.loss.Load()
+	d := dirstate.Compare(p.former, vdir.ReplicaAccounts(data), now, g.RespectLockout)
+	if !g.Holds(d) || was != nil && now.Sub(was.at) >= lossShown {
+		p.former = nil
+		p.loss.Store(nil)
+		return
+	}
+	next := &copyLoss{at: now, diff: d}
+	if was != nil {
+		next.at = was.at
+	} else {
+		p.v.logger().Warn("the first directory copy for the new settings lacks many accounts of the copy before: it is in use, check the settings of the application and the directory",
+			"profile", p.profile, "upstream", p.upstream, "before", d.Before, "lost", d.Lost, "percent", d.Percent)
+	}
+	p.loss.Store(next)
+}
+
+// lossAlerts are the alerts about copies that lack many accounts of those
+// before them.
+func (v *vaultState) lossAlerts() []api.Alert {
+	v.repMu.Lock()
+	disks := slices.Clone(v.replicas)
+	v.repMu.Unlock()
+	var out []api.Alert
+	for _, p := range disks {
+		if l := p.loss.Load(); l != nil && v.now().Sub(l.at) < lossShown {
+			out = append(out, api.Alert{Reason: api.RecordsCopyLoss, Object: p.profile, Accounts: l.diff.Lost, Since: l.at})
+		}
+	}
+	slices.SortFunc(out, func(a, b api.Alert) int { return strings.Compare(a.Object, b.Object) })
+	return out
+}
+
 // follow records the accounts that appear in the copy and those that left
 // every copy (SPEC §27.6, §32.3).
 func (p *replicaDisk) follow(data any) {
 	accts := vdir.ReplicaAccounts(data)
 	p.v.collectCopy(accts)
-	p.v.noteLogins(accts)
 	p.v.departures()
 }
 
@@ -138,6 +196,7 @@ func (p *replicaDisk) readDisk(d *vdir.Directory) *cache.Snapshot {
 	switch {
 	case errors.Is(err, dirstate.ErrNoCopy):
 		log.Info("no directory copy on disk for this profile configuration", "profile", p.profile)
+		p.readFormer()
 		return nil
 	case err != nil:
 		log.Warn("directory copy on disk not read", "profile", p.profile, "err", err)
@@ -149,6 +208,22 @@ func (p *replicaDisk) readDisk(d *vdir.Directory) *cache.Snapshot {
 		return nil
 	}
 	return &cache.Snapshot{Data: data, Entries: n, At: rec.At}
+}
+
+// readFormer reads the accounts of the copy on disk for other settings of the
+// profile or its directory. The applications do not get it; the next copy is
+// compared with it.
+func (p *replicaDisk) readFormer() {
+	rec, err := dirstate.LastReplica(p.v.st, p.profile)
+	if errors.Is(err, dirstate.ErrNoCopy) {
+		return
+	}
+	if err == nil {
+		p.former, err = vdir.LastAccounts(rec.Data)
+	}
+	if err != nil {
+		p.v.logger().Warn("directory copy for other settings not read: the next copy is compared with none", "profile", p.profile, "err", err)
+	}
 }
 
 // guard is cache.ReplicaOptions.Guard: the [directory] settings in force.

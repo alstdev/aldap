@@ -75,7 +75,9 @@ type User struct {
 	// its card is for reading only.
 	Left *time.Time `json:"left,omitempty"`
 	// Blocked reports a block set here.
-	Blocked     bool      `json:"blocked"`
+	Blocked bool `json:"blocked"`
+	// Held: the account waits for a decision about its name.
+	Held        bool      `json:"held"`
 	OwnPassword bool      `json:"own_password"`
 	TOTP        bool      `json:"totp"`
 	Link        *LinkInfo `json:"link,omitempty"`
@@ -271,6 +273,8 @@ type Admin struct {
 	// Access is the state in the directory.
 	Access  string `json:"access"`
 	Blocked bool   `json:"blocked"`
+	// Held: the account waits for a decision about its name.
+	Held bool `json:"held"`
 	// TOTP reports a connected authenticator app, TOTPOrigin how it was
 	// connected: link (the only one the console accepts) or self.
 	TOTP       bool   `json:"totp"`
@@ -301,10 +305,66 @@ type LostAdmin struct {
 	Key     string     `json:"key"`
 	Role    string     `json:"role"`
 	Group   string     `json:"group,omitempty"`
+	Waiting bool       `json:"waiting"`
 	State   string     `json:"state,omitempty"`
 	Since   time.Time  `json:"since"`
 	Checked *time.Time `json:"checked,omitempty"`
 	Deletes *time.Time `json:"deletes,omitempty"`
+}
+
+// HeldName is an account with a name that belonged to another entry of the
+// directory: it waits for a decision.
+type HeldName struct {
+	Account  string        `json:"account"`
+	Key      string        `json:"key"`
+	DN       string        `json:"dn"`
+	Upstream string        `json:"upstream"`
+	Since    time.Time     `json:"since"`
+	Former   []FormerEntry `json:"former"`
+}
+
+// FormerEntry is the entry the name belonged to, with what is kept of it.
+type FormerEntry struct {
+	Key      string     `json:"key"`
+	Account  string     `json:"account,omitempty"`
+	Unasked  bool       `json:"unasked"`
+	Blocked  bool       `json:"blocked"`
+	Reason   string     `json:"reason,omitempty"`
+	Until    *time.Time `json:"until,omitempty"`
+	Inactive bool       `json:"inactive"`
+	Password bool       `json:"password"`
+	TOTP     bool       `json:"totp"`
+	Erased   bool       `json:"erased"`
+	Role     string     `json:"role,omitempty"`
+}
+
+// Decisions about a name.
+const (
+	NameSame  = "same"
+	NameOther = "other"
+)
+
+// NamePair is an account that waits and the entry it is compared with.
+type NamePair struct {
+	Key    string `json:"key"`
+	Former string `json:"former,omitempty"`
+}
+
+// NamesDecided is the result of a decision about names.
+type NamesDecided struct {
+	As      string        `json:"as"`
+	Decided []NameDecided `json:"decided"`
+	// Waiting are the keys of the accounts that still wait, Links of those
+	// that start with a link.
+	Waiting []string `json:"waiting"`
+	Links   []string `json:"links"`
+}
+
+// NameDecided is a pair the decision was made about.
+type NameDecided struct {
+	Account string `json:"account"`
+	Key     string `json:"key"`
+	Former  string `json:"former"`
 }
 
 // Policy is the password policy.
@@ -722,6 +782,36 @@ func (c *Client) AdminAdmins(ctx context.Context, who Caller) ([]Admin, error) {
 func (c *Client) AdminLostAdmins(ctx context.Context, who Caller) ([]LostAdmin, error) {
 	var out []LostAdmin
 	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"admins/lost", nil, &out)
+}
+
+// AdminConfirmLost confirms that the accounts with the keys lost their role and
+// returns the names of those that waited for it.
+func (c *Client) AdminConfirmLost(ctx context.Context, who Caller, keys []string) ([]string, error) {
+	in := struct {
+		Keys []string `json:"keys"`
+	}{keys}
+	var out struct {
+		Confirmed []string `json:"confirmed"`
+	}
+	err := c.do(ctx, who, http.MethodPost, adminPrefix+"admins/lost", in, &out)
+	return out.Confirmed, err
+}
+
+// AdminHeldNames returns the accounts that wait for a decision about their
+// name.
+func (c *Client) AdminHeldNames(ctx context.Context, who Caller) ([]HeldName, error) {
+	var out []HeldName
+	return out, c.do(ctx, who, http.MethodGet, adminPrefix+"held-names", nil, &out)
+}
+
+// AdminDecideNames decides about accounts that wait: NameSame or NameOther.
+func (c *Client) AdminDecideNames(ctx context.Context, who Caller, as string, names []NamePair) (NamesDecided, error) {
+	in := struct {
+		As    string     `json:"as"`
+		Names []NamePair `json:"names"`
+	}{as, names}
+	var out NamesDecided
+	return out, c.do(ctx, who, http.MethodPost, adminPrefix+"held-names", in, &out)
 }
 
 // AdminSettings returns the settings kept in the storage.

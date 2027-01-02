@@ -26,6 +26,8 @@ Commands:
   blocks                         Insigno blocks (accounts blocked here in every profile)
   user list                      accounts of the directory copies: access state, Insigno password, 2FA (vault mode)
   user show <account>            one account of the directory copies
+  user held                      accounts with a name that belonged to another entry of the directory: they sign in nowhere until an administrator decides; what is kept of the earlier account
+  user admit <account|key>...    decide about accounts of user held: --as same (the same person: a block and a lock for inactivity of the earlier account apply, an Insigno password and 2FA do not pass) or --as other (another person: nothing passes) *
   user link <account>            create the link code for setting an Insigno password; shown once *
   user totp-link <account>       create the link code for connecting 2FA to an account that signs in with the password of the directory; shown once *
   user totp-link-revoke <account> revoke the valid link code for connecting 2FA of an account *
@@ -40,6 +42,7 @@ Commands:
   user unblock <account|key>     remove the Insigno block of an account, named as it is called now or by the key of the block *
   admins                         administrators of the admin panel from the directory: role, access, admin panel password, 2FA, last sign-in
   admins lost                    accounts that lost their role in the admin panel and keep data here
+  admins confirm-loss <account|key>... confirm that accounts lost their role in the admin panel after the role groups were not read in full: their admin panel password and link are deleted *
   lockdown on|off                switch the global lockdown *
   events                         the newest events, or the sign-ins selected by --account, --address, --app, --result, --since or --until; --follow streams new ones
   indicators                     suspicious IPs and accounts with scores
@@ -170,6 +173,7 @@ Command flags:
   --app-password-max-age DURATION app set, auth = "local": the age of the passwords of the application, 0 = no limit, otherwise 24h or more
   --app-password-mode MODE app set, auth = "local": how the password of the application is set: generated or own
   --apply                import after the check is confirmed (default: only the check)
+  --as WHO               user admit: same (the same person) or other (another person)
   --attr NAME=VALUE      set an attribute of the entry; repeat for more; an empty value clears it
   --attrs LIST           attributes, comma separated; app: those the application sees
   --authority DECISION   the authority: undecided, notified or not_notified
@@ -193,6 +197,7 @@ Command flags:
   --for DURATION         duration, e.g. 30m, 1h, 24h
   --force                overwrite an existing output file
   --format FMT           table (default), json, stix-lite or plain
+  --former KEY           user admit: decide only about the earlier entry with this key
   --found TIME           when you learned of it, local time YYYY-MM-DD HH:MM (default: now); the 72-hour countdown runs from it
   --group DN             app: the directory group the people must be members of; empty: none
   --inactive-after DURATION app set, mode = "proxy": lock the access of a person who has not signed in to the application for DURATION (24h-87600h); off: no lock; empty: vault.policy.app_inactive_after

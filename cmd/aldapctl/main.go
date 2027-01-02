@@ -87,17 +87,19 @@ func (e abortedError) Error() string { return e.msg }
 type opts struct {
 	conn connOpts
 
-	yes     bool
-	json    bool
-	help    bool
-	forDur  time.Duration
-	reason  string
-	account bool
-	follow  bool
-	types   string
-	after   uint64
-	limit   int
-	before  string
+	yes    bool
+	json   bool
+	help   bool
+	forDur time.Duration
+	reason string
+	// as and former are of user admit.
+	as, former string
+	account    bool
+	follow     bool
+	types      string
+	after      uint64
+	limit      int
+	before     string
 	// The selection of sign-ins (events, SPEC §38.5); --account takes a
 	// name there.
 	accountName string
@@ -225,6 +227,8 @@ var optFlagDocs = map[string]flagDoc{
 	"before":               {"before", "ID", "config changes: the records before this one, by the id the last page printed"},
 	"since":                {"since", "TIME", "events: sign-ins from this time, RFC 3339 or a duration back from now (30m, 24h, 7d)"},
 	"until":                {"until", "TIME", "events: sign-ins before this time, RFC 3339 or a duration back from now"},
+	"as":                   {"as", "WHO", "user admit: same (the same person) or other (another person)"},
+	"former":               {"former", "KEY", "user admit: decide only about the earlier entry with this key"},
 	"address":              {"address", "IP", "events: sign-ins from this IP address or network (CIDR)"},
 	"app":                  {"app", "NAME", "events: sign-ins to this application (profile)"},
 	"result":               {"result", "RESULT", "events: sign-ins with this result: ok, fail, blocked, lock or unlock"},
@@ -335,6 +339,8 @@ var commands = []command{
 	{name: "blocks", summary: "Insigno blocks (accounts blocked here in every profile)", flags: []string{"json"}, run: cmdBlocks},
 	{name: "user list", summary: "accounts of the directory copies: access state, Insigno password, 2FA (vault mode)", flags: []string{"json"}, run: cmdUserList},
 	{name: "user show", args: "<account>", summary: "one account of the directory copies", flags: []string{"json"}, min: 1, max: 1, run: cmdUserShow},
+	{name: "user held", summary: "accounts with a name that belonged to another entry of the directory: they sign in nowhere until an administrator decides; what is kept of the earlier account", flags: []string{"json"}, run: cmdUserHeld},
+	{name: "user admit", args: "<account|key>...", summary: "decide about accounts of user held: --as same (the same person: a block and a lock for inactivity of the earlier account apply, an Insigno password and 2FA do not pass) or --as other (another person: nothing passes)", mutating: true, flags: []string{"as", "former"}, min: 1, max: 200, run: cmdUserAdmit},
 	{name: "user link", args: "<account>", summary: "create the link code for setting an Insigno password; shown once", mutating: true, min: 1, max: 1, run: cmdUserLink},
 	{name: "user totp-link", args: "<account>", summary: "create the link code for connecting 2FA to an account that signs in with the password of the directory; shown once", mutating: true, min: 1, max: 1, run: cmdUserTOTPLink},
 	{name: "user totp-link-revoke", args: "<account>", summary: "revoke the valid link code for connecting 2FA of an account", mutating: true, min: 1, max: 1, run: cmdUserTOTPLinkRevoke},
@@ -349,6 +355,7 @@ var commands = []command{
 	{name: "user unblock", args: "<account|key>", summary: "remove the Insigno block of an account, named as it is called now or by the key of the block", mutating: true, min: 1, max: 1, run: cmdUserUnblock},
 	{name: "admins", summary: "administrators of the admin panel from the directory: role, access, admin panel password, 2FA, last sign-in", flags: []string{"json"}, run: cmdAdmins},
 	{name: "admins lost", summary: "accounts that lost their role in the admin panel and keep data here", flags: []string{"json"}, run: cmdAdminsLost},
+	{name: "admins confirm-loss", args: "<account|key>...", summary: "confirm that accounts lost their role in the admin panel after the role groups were not read in full: their admin panel password and link are deleted", mutating: true, min: 1, max: 200, run: cmdAdminsConfirmLoss},
 	{name: "lockdown", args: "on|off", summary: "switch the global lockdown", mutating: true, min: 1, max: 1, run: cmdLockdown},
 	{name: "events", summary: "the newest events, or the sign-ins selected by --account, --address, --app, --result, --since or --until; --follow streams new ones", flags: []string{"follow", "types", "after", "limit", "account", "address", "app", "result", "since", "until", "json"}, run: cmdEvents},
 	{name: "indicators", summary: "suspicious IPs and accounts with scores", flags: []string{"format", "min-score", "json"}, run: cmdIndicators},
@@ -575,6 +582,8 @@ func flagSet(o *opts, events bool) *flag.FlagSet {
 	fs.BoolVar(&o.help, "h", false, "")
 	fs.DurationVar(&o.forDur, "for", 0, "")
 	fs.StringVar(&o.reason, "reason", "", "")
+	fs.StringVar(&o.as, "as", "", "")
+	fs.StringVar(&o.former, "former", "", "")
 	if events {
 		fs.StringVar(&o.accountName, "account", "", "")
 	} else {

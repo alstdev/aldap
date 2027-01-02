@@ -31,6 +31,7 @@ func (h *Handler) serviceRoutes() {
 	h.mux.HandleFunc("POST "+pathBackupNow, h.backupNow)
 	h.mux.HandleFunc("POST "+pathStoreUnlock, h.storeUnlock)
 	h.mux.HandleFunc("POST "+pathAdminLinkRevoke, h.adminLinkRevoke)
+	h.mux.HandleFunc("POST "+pathAdminLost, h.adminLost)
 	h.mux.HandleFunc("POST "+pathDiagnostics, h.diagnostics)
 }
 
@@ -105,6 +106,32 @@ func (h *Handler) storeUnlock(w http.ResponseWriter, r *http.Request) {
 		return nil
 	}) == done {
 		web.Redirect(w, withNotice(pathHome, notice))
+	}
+}
+
+// adminLost confirms that an account lost its role after a reading of the role
+// groups that was not complete (SPEC §50.2, rule 8).
+func (h *Handler) adminLost(w http.ResponseWriter, r *http.Request) {
+	p, ok := h.action(w, r, "admins.title")
+	if !ok {
+		return
+	}
+	key, ok := accountField(r)
+	if !ok {
+		h.Fail(w, r, http.StatusBadRequest)
+		return
+	}
+	notice := "role-lost"
+	if h.run(w, r, p, pathAdmins, func() error {
+		_, err := h.core.AdminConfirmLost(r.Context(), p.who, []string{key})
+		var refusal *core.Error
+		if errors.As(err, &refusal) && refusal.Code == "not_waiting" {
+			notice = "changed" // somebody else confirmed it, or the groups were read
+			return nil
+		}
+		return err
+	}) == done {
+		web.Redirect(w, withNotice(pathAdmins, notice))
 	}
 }
 

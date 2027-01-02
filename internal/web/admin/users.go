@@ -106,10 +106,10 @@ func usersHref(q, filter, app string, page int) string {
 	return pathUsers + "?" + v.Encode()
 }
 
-// cardHref writes the address of the card of an account. The account is
-// named by its DN: an account name may exist in two directories.
-func cardHref(dn string) string {
-	return pathUser + "?" + url.Values{"account": {dn}}.Encode()
+// cardHref writes the address of the card of an account, named by its DN or
+// its key: an account name may exist in two directories.
+func cardHref(account string) string {
+	return pathUser + "?" + url.Values{"account": {account}}.Encode()
 }
 
 // userQuery reads the search, the filter and the page of the list from
@@ -305,12 +305,14 @@ var accessKeys = map[string]string{
 	core.AccessLeft:     "users.access.left",
 }
 
-// accessChip says whether an account can sign in: a block here first,
-// then the state in the directory, then a temporary lock.
+// accessChip says whether an account can sign in: a block here first, then a
+// decision it waits for, the state in the directory and a temporary lock.
 func accessChip(cat *ui.Catalog, u *core.User, now time.Time) ui.Chip {
 	switch {
 	case u.Blocked:
 		return ui.Chip{Kind: "bad", Text: cat.T("users.access.blocked")}
+	case u.Held:
+		return ui.Chip{Kind: "bad", Text: cat.T("users.access.held")}
 	case u.Access != core.AccessOK:
 		key, ok := accessKeys[u.Access]
 		if !ok {
@@ -485,7 +487,9 @@ type userPage struct {
 	Checked     string
 	Here        string
 	BlockNote   string
-	Blocked     bool
+	// Held: the account waits for a decision about its name.
+	Held    bool
+	Blocked bool
 	// BlockRefused says why an operator does not block or unblock the
 	// account: it has a role in the console, or an administrator set the
 	// block (SPEC §43.11). Empty for whoever may.
@@ -686,7 +690,7 @@ func (p *userPage) account(card *core.UserCard) {
 	u := &card.User
 	cat := p.Catalog()
 	p.Blocked, p.DirectoryOK, p.Connected, p.Today = u.Blocked, u.Access == core.AccessOK, u.TOTP, dateValue(p.Now)
-	p.Left = u.Left != nil
+	p.Left, p.Held = u.Left != nil, u.Held
 	p.Here = p.T("user.here.free")
 	if u.Blocked {
 		p.Here = p.T("user.here.blocked")

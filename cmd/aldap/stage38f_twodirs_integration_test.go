@@ -484,17 +484,24 @@ func TestStage38f_TwoDirectories_Administrator(t *testing.T) {
 	}
 }
 
-// TestStage38o_DirectoriesChange is TESTING.md 670: whatever happens to the
-// directories of the configuration while the core runs, a person has the own
-// records and nobody else's, and has them again as soon as the directory of
-// the person is back.
+// TestStage38o_DirectoriesChange is TESTING.md 670 and 685: whatever happens to
+// the directories of the configuration, by a reload, by a restart or together
+// with a former copy of the store, a person has the own records and nobody
+// else's, and has them again as soon as the directory of the person is back.
 func TestStage38o_DirectoriesChange(t *testing.T) {
 	const nobody = ""
+	// The configuration is read again by the running core or by a new one,
+	// which may have a copy of the store made before every change.
+	const byReload, byRestart, byRestore = "reload", "restart", "restore"
+	ways := []struct{ how, kind string }{{byReload, "ad"}, {byReload, "generic"}, {byRestart, "generic"}, {byRestore, "ad"}}
 	type step struct {
 		name string
 		edit func(d *twoDirs, s string) string
 		env  string // ALDAP_PROFILE_PLAIN_UPSTREAM
 		want string
+		// waits: the third directory brought two people with names that have
+		// records, and an administrator decides about them (SPEC §50.3).
+		waits bool
 	}
 	withoutTwo := func(_ *twoDirs, s string) string {
 		before, after, ok := strings.Cut(s, "[upstream.two]")
@@ -509,43 +516,43 @@ func TestStage38o_DirectoriesChange(t *testing.T) {
 	}
 	for name, steps := range map[string][]step{
 		"the second one is removed and comes back": {
-			{"removed", withoutTwo, "ad", bobSignsIn + ", bob.brown in plain with bob's"},
-			{"back", func(d *twoDirs, s string) string { return s + secondUpstream(d.kind, d.two.dc.URL()) }, "two", bothSignIn},
+			{"removed", withoutTwo, "ad", bobSignsIn + ", bob.brown in plain with bob's", false},
+			{"back", func(d *twoDirs, s string) string { return s + secondUpstream(d.kind, d.two.dc.URL()) }, "two", bothSignIn, false},
 		},
 		"both change their names": {
-			{"changed", func(d *twoDirs, s string) string { return swap(d.dc.URL(), d.two.dc.URL())(s) }, "two", "petro.new in app with petro's, bob.brown in plain with bob's"},
-			{"changed back", func(d *twoDirs, s string) string { return swap(d.dc.URL(), d.two.dc.URL())(s) }, "two", bothSignIn},
+			{"changed", func(d *twoDirs, s string) string { return swap(d.dc.URL(), d.two.dc.URL())(s) }, "two", "petro.new in app with petro's, bob.brown in plain with bob's", false},
+			{"changed back", func(d *twoDirs, s string) string { return swap(d.dc.URL(), d.two.dc.URL())(s) }, "two", bothSignIn, false},
 		},
 		"the name goes to the other one": {
 			{"first one removed, its name given", func(d *twoDirs, s string) string {
 				return strings.Replace(withoutTwo(d, s), d.dc.URL(), d.two.dc.URL(), 1)
-			}, "ad", "petro.new in app with petro's, " + petroSignsIn},
+			}, "ad", "petro.new in app with petro's, " + petroSignsIn, false},
 			{"back", func(d *twoDirs, s string) string {
 				return strings.Replace(s, d.two.dc.URL(), d.dc.URL(), 1) + secondUpstream(d.kind, d.two.dc.URL())
-			}, "two", bothSignIn},
+			}, "two", bothSignIn, false},
 		},
 		"another one takes the place": {
 			{"replaced", func(d *twoDirs, s string) string {
 				return strings.Replace(s, d.two.dc.URL(), os.Getenv("TEST_THIRD_URL"), 1)
-			}, "two", bobSignsIn},
-			{"both replaced", func(d *twoDirs, s string) string { return strings.Replace(s, d.dc.URL(), d.two.dc.URL(), 1) }, "two", "petro.new in app with petro's"},
+			}, "two", bobSignsIn, true},
+			{"both replaced", func(d *twoDirs, s string) string { return strings.Replace(s, d.dc.URL(), d.two.dc.URL(), 1) }, "two", "petro.new in app with petro's", true},
 			{"back", func(d *twoDirs, s string) string {
 				return strings.NewReplacer(d.two.dc.URL(), d.dc.URL(), os.Getenv("TEST_THIRD_URL"), d.two.dc.URL()).Replace(s)
-			}, "two", bothSignIn},
+			}, "two", bothSignIn, true},
 		},
 		"the first one is not there": {
 			{"replaced", func(d *twoDirs, s string) string {
 				return strings.Replace(s, d.dc.URL(), os.Getenv("TEST_THIRD_URL"), 1)
-			}, "two", petroSignsIn},
-			{"restarted", nil, "two", petroSignsIn},
+			}, "two", petroSignsIn, true},
+			{"restarted", nil, "two", petroSignsIn, true},
 			{"back", func(d *twoDirs, s string) string {
 				return strings.Replace(s, os.Getenv("TEST_THIRD_URL"), d.dc.URL(), 1)
-			}, "two", bothSignIn},
+			}, "two", bothSignIn, true},
 		},
 	} {
-		for _, kind := range bothKinds {
-			t.Run(name+"/"+kind, func(t *testing.T) {
-				d := startTwoDirs(t, kind)
+		for _, w := range ways {
+			t.Run(name+"/"+w.how+"/"+w.kind, func(t *testing.T) {
+				d := startTwoDirs(t, w.kind)
 				third := otherPeople(t, "third") // has a petro.new of its own
 				t.Setenv("TEST_THIRD_URL", third.dc.URL())
 				d.setOwnPassword(t, "bob.brown", bobsOwn)
@@ -553,24 +560,40 @@ func TestStage38o_DirectoriesChange(t *testing.T) {
 				if got := d.signIns(t); got != bothSignIn {
 					t.Fatalf("before: %s", got)
 				}
+				var backup []byte
+				if w.how == byRestore {
+					backup = backupOf(t, d.running).Bytes()
+				}
 				for _, s := range steps {
 					t.Setenv("ALDAP_PROFILE_PLAIN_UPSTREAM", s.env)
-					if s.edit == nil {
-						d.stopDaemon()
-						d.running = d.back(t)
-					} else {
+					if w.how == byReload && s.edit != nil {
 						d.reloadWith(t, func(toml string) string { return s.edit(d, toml) })
+					} else {
+						d.stopDaemon()
+						if s.edit != nil {
+							d.rewrite(t, func(toml string) string { return s.edit(d, toml) })
+						}
+						if w.how == byRestore {
+							d.restoreStore(t, backup)
+						}
+						d.running = d.back(t)
 					}
 					d.sync(t)
 					if got := d.signIns(t); got != s.want || got == nobody {
 						t.Errorf("%s: %q, want %q", s.name, got, s.want)
 					}
-					if told := d.recordAlerts(); len(told) != 0 {
+					// The former copy knows nothing of a third directory that is
+					// not there any more.
+					waits := s.waits && (w.how != byRestore || s.name != "back")
+					// The copies of another directory lack everybody of the one
+					// before, which is an alert of its own (SPEC §17.3).
+					if told := slices.DeleteFunc(d.recordAlerts(), func(a api.Alert) bool { return a.Reason == api.RecordsCopyLoss }); len(told) != 0 && !waits ||
+						waits && (len(told) != 1 || told[0].Reason != api.RecordsNameHeld || !slices.Equal(told[0].Names, []string{"petro.new", "third.bob.brown"})) {
 						t.Errorf("%s: alerts %+v", s.name, told)
 					}
 				}
 				list, err := d.d.state.vault.st.Keys(store.BucketPasswords)
-				want := []string{d.bobKey(t), d.two.keyOf(t, kind, petroDN)}
+				want := []string{d.bobKey(t), d.two.keyOf(t, w.kind, petroDN)}
 				slices.Sort(list)
 				slices.Sort(want)
 				if err != nil || !slices.Equal(list, want) {

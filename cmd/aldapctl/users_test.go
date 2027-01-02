@@ -341,7 +341,7 @@ func TestAdmins_List(t *testing.T) {
 		t.Fatalf("admins: %+v", r)
 	}
 	lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
-	if len(lines) != 3 || !strings.HasPrefix(lines[0], "ACCOUNT") || !strings.Contains(lines[0], "CONSOLE PASSWORD") {
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "ACCOUNT") || !strings.Contains(lines[0], "ADMIN PANEL PASSWORD") {
 		t.Fatalf("admins: %q", r.stdout)
 	}
 	if f := strings.Fields(lines[1]); len(f) != 9 || f[0] != "alice.adams" || f[1] != "admin" || f[2] != "ok" || f[3] != "no" || f[4] != "set" || !strings.HasPrefix(f[5], "2026-10-01") || f[6] != "link" || f[7] != "-" ||

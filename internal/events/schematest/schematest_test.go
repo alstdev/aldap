@@ -38,6 +38,8 @@ func TestSchema_EveryKindValidates(t *testing.T) {
 		events.LocalBlockSet:                {"by": "admin", "reason": "left the company", "until": nil, "source": "cli"},
 		events.LocalBlockRemoved:            {"by": "", "reason": "left the company", "until": "2026-10-19T10:00:00Z", "source": "expiry"},
 		events.SyncHeld:                     {"profile": "p", "before": 40, "lost": 10, "percent": 25.0},
+		events.AccountHeld:                  {"upstream": "ad", "reason": events.HeldName},
+		events.AccountAdmitted:              {"upstream": "ad", "as": events.AdmittedSame, "by": "dana.dixon"},
 		events.SyncApproved:                 {"profile": "p", "before": 40, "lost": 10, "percent": 25.0, "by": "admin"},
 		events.SyncRejected:                 {"profile": "p", "before": 40, "lost": 10, "percent": 25.0, "by": "admin"},
 		events.SyncExpiryWarning:            {"profile": "p", "before": 40, "changed": 10, "percent": 25.0, "earliest": "2027-03-01T00:00:00Z"},

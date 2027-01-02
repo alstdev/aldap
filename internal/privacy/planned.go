@@ -135,6 +135,10 @@ type Lost struct {
 	Since time.Time
 	// Secrets reports that the account has secrets to delete.
 	Secrets bool
+	// Waits: it is not known whether the account lost its access (SPEC
+	// §50.2, rule 9). No count starts; one that runs goes on, and its
+	// steps wait.
+	Waits bool
 }
 
 // Postponement is a step put off by an administrator.
@@ -153,6 +157,7 @@ type lostRecord struct {
 	Cause     string        `json:"cause"`
 	Since     time.Time     `json:"since"`
 	Secrets   bool          `json:"secrets,omitempty"`
+	Waits     bool          `json:"waits,omitempty"`
 	Postponed *Postponement `json:"postponed,omitempty"`
 }
 
@@ -179,8 +184,12 @@ type Planned struct {
 	Rule string `json:"rule"`
 	// Due is when the term ends (or the postponement); At is the pass
 	// that runs the step.
-	Due       time.Time     `json:"due"`
-	At        time.Time     `json:"at"`
+	Due time.Time `json:"due"`
+	At  time.Time `json:"at"`
+	// Waits: an entry with a name of the account has no identifier, or its
+	// own stands in two directories. The step waits until it is known
+	// whether the account is gone.
+	Waits     bool          `json:"waits,omitempty"`
 	Postponed *Postponement `json:"postponed,omitempty"`
 }
 
@@ -356,7 +365,7 @@ func trackOne(r lostRecord, ok bool, l *Lost, now, floor time.Time) lostRecord {
 	if l.DirID != "" {
 		next.DirID = l.DirID
 	}
-	next.Secrets = l.Secrets
+	next.Secrets, next.Waits = l.Secrets, false
 	return next
 }
 
@@ -372,8 +381,9 @@ func (s *Service) putLost(key string, r *lostRecord) error {
 // count at l.Since or now; a known one keeps its start unless the caller
 // knows the time or the cause changed. With complete, the caller lists
 // every account without access, and an account it no longer lists got
-// its access back: its count ends and nothing is deleted. It returns how
-// many counts started and ended.
+// its access back: its count ends and nothing is deleted. An account that
+// Waits keeps its record as it is. It returns how many counts started and
+// ended.
 func (s *Service) Track(lost []Lost, complete bool) (started, ended int, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -397,10 +407,16 @@ func (s *Service) Track(lost []Lost, complete bool) (started, ended int, err err
 		}
 		seen[l.Key] = true
 		r, ok := recs[l.Key]
-		if !ok {
+		switch {
+		case l.Waits && (!ok || r.Waits):
+			continue
+		case !ok:
 			started++
 		}
-		next := trackOne(r, ok, l, now, floor)
+		next := r
+		if next.Waits = true; !l.Waits {
+			next = trackOne(r, ok, l, now, floor)
+		}
 		if ok && sameLost(&r, &next) {
 			continue
 		}
@@ -414,26 +430,34 @@ func (s *Service) Track(lost []Lost, complete bool) (started, ended int, err err
 	if err := s.putTime(keyTracked, now); err != nil {
 		return started, ended, err
 	}
+	ended, err = s.endCounts(recs, seen)
+	return started, ended, err
+}
+
+// endCounts ends the count of every account without a place in the list: its
+// access is back. It returns how many ended.
+func (s *Service) endCounts(recs map[string]lostRecord, seen map[string]bool) (int, error) {
+	n := 0
 	for k := range recs {
 		if seen[k] {
 			continue
 		}
 		if err := s.st.Delete(store.BucketPlannedDeletion, k); err != nil && !errors.Is(err, store.ErrNotFound) {
-			return started, ended, err
+			return n, err
 		}
-		ended++
+		n++
 	}
-	return started, ended, nil
+	return n, nil
 }
 
 func sameLost(a, b *lostRecord) bool {
 	return a.Account == b.Account && a.Name == b.Name && a.DirID == b.DirID && a.Cause == b.Cause &&
-		a.Since.Equal(b.Since) && a.Secrets == b.Secrets && a.Postponed == b.Postponed
+		a.Since.Equal(b.Since) && a.Secrets == b.Secrets && a.Waits == b.Waits && a.Postponed == b.Postponed
 }
 
 // step returns the next step of an account.
 func step(key string, r *lostRecord, grace, anonymise int) Planned {
-	p := Planned{ID: key, Account: r.Account, Name: r.Name, DirID: r.DirID, Cause: r.Cause, Since: r.Since, Postponed: r.Postponed}
+	p := Planned{ID: key, Account: r.Account, Name: r.Name, DirID: r.DirID, Cause: r.Cause, Since: r.Since, Waits: r.Waits, Postponed: r.Postponed}
 	switch {
 	case r.Cause == CauseMarked:
 		p.Step, p.Days, p.Rule = StepAnonymise, grace, RuleGrace
@@ -478,11 +502,12 @@ func (s *Service) plan() ([]Planned, error) {
 	return out, nil
 }
 
-// dueSteps returns the steps a pass at now runs.
+// dueSteps returns the steps a pass at now runs: none of an account that
+// waits.
 func dueSteps(all []Planned, now time.Time) []Planned {
 	var out []Planned
 	for _, p := range all {
-		if !p.At.After(now) {
+		if !p.At.After(now) && !p.Waits {
 			out = append(out, p)
 		}
 	}

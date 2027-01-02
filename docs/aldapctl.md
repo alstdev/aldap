@@ -67,6 +67,8 @@ usage error.
 | `user block <account> --reason TEXT [--for 24h]` * | `POST /v1/blocks` |
 | `user restore-access <account> [<profile>]` * | `POST /v1/users/{account}/restore-access`: gives back an account locked for inactivity or, with a profile, its access to that application (SPEC §34.4); the time of inactivity counts again from now; `404` when it is not locked for inactivity, `403` for an account with a role in the admin panel and the role `operator` |
 | `user unblock <account\|key>` * | `DELETE /v1/blocks/{account}`: the account is named by the name or the DN it has now, or the block by its key (`blocks`); `409 by_key` lists the keys when only a block shows the name |
+| `user held [--json]` | `GET /v1/held-names`: accounts with a name that belonged to another entry of the directory, with the key of each and what is kept of the earlier account (SPEC §50.3); scope `admin` |
+| `user admit <account\|key>... --as same\|other [--former KEY]` * | shows the accounts, asks, then `POST /v1/held-names`: `same` — the same person: a block and a lock for inactivity of the earlier account apply to the new one, an Insigno password and 2FA do not pass, and the person starts with a link; `other` — another person: nothing passes. Without `--former` the decision is about every earlier account; `404 not_held` when nobody named waits any more |
 | `user list [--json]` | `GET /v1/users` |
 | `user show <account> [--json]` | `GET /v1/users/{account}` |
 | `user link <account>` * | `POST /v1/users/{account}/link`; prints the code once, and the link as a full address when the daemon knows the address of the user page (`[web.portal] base_url`) |
@@ -80,6 +82,7 @@ usage error.
 | `user app-password-revoke <account> <profile>\|--all` * | `DELETE /v1/users/{account}/app-passwords/{profile}`, with `--all` `DELETE /v1/users/{account}/app-passwords` (prints how many were revoked); sign-in with a revoked password stops at once. Exactly one of the profile and `--all` is required: neither or both is a usage error, so a forgotten profile never revokes every password; `404` when the account has no password for the profile |
 | `admins [--json]` | `GET /v1/admins`: the administrators of the admin panel from the directory with role, access, block, when the admin panel password was set (`vault`, `standalone`), the authenticator app and how it was connected (`link`, `self`), and the valid admin panel link |
 | `admins lost [--json]` | `GET /v1/admins/lost`: the accounts that lost their role and keep data here, with the role, the state in the directory, since when and when their data are deleted |
+| `admins confirm-loss <account\|key>...` * | `POST /v1/admins/lost`: the accounts that `admins lost` shows as waiting for a confirmation lost their role: their admin panel password and link are deleted |
 | `admin link <account>` * | `POST /v1/admins/{account}/link`, IPC socket only: the code to sign in to the admin panel the first time, printed once with how to use it |
 | `admin link-revoke <account>` * | `DELETE /v1/admins/{account}/link`, IPC socket only: the code stops working |
 | `store status [--json]` | `GET /v1/store` |

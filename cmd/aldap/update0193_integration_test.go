@@ -30,6 +30,7 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 
+	"aldap/internal/api"
 	"aldap/internal/config"
 	"aldap/internal/testdir"
 	"aldap/internal/totp"
@@ -195,6 +196,13 @@ func TestUpdate0193_Followed(t *testing.T) {
 	blocks, err := r.ctl.Blocks()
 	if err != nil || len(blocks) != 1 || blocks[0].Account != "dave.davis" || blocks[0].Reason != "left for a while" {
 		t.Errorf("blocks: %+v, %v", blocks, err)
+	}
+
+	// Nobody waits for a decision about a name. The application app of this
+	// test serves fewer subtrees than that of the deployment, and the five
+	// people it lacks are told; wiki has those of before.
+	if told := r.r.recordAlerts(); len(told) != 1 || told[0].Reason != api.RecordsCopyLoss || told[0].Object != "app" || told[0].Accounts != 5 {
+		t.Errorf("alerts about records: %+v", told)
 	}
 
 	// The user page: a code where the person has an app, the one of the admin

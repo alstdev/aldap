@@ -161,13 +161,21 @@ func TestStage38d_FormerLoginOfDirectory(t *testing.T) {
 	waitFor(t, func() bool { return copySynced(r.controller(), "app") })
 	check("restarted", key)
 
-	// An account that leaves the copies without traces takes its names
-	// along, and so does the anonymisation of one with traces.
+	// The names of an account that leaves the copies without traces stay for
+	// the term of a lost account: whoever gets one of them next is told from it
+	// by them (SPEC §50.3). Anonymisation deletes those of one with traces.
 	v := r.d.state.vault
 	bob := r.ownAccount(t, "bob.brown").Key
 	r.setDirAttr(t, "CN=Bob Brown,OU=Office,DC=test,DC=aldap", "userAccountControl", "514")
 	r.syncCopy(t)
-	eventually(t, "the names of an account that left the copies are forgotten", func() bool { return len(v.logins.Of(bob)) == 0 })
+	left := vaultClock()
+	eventually(t, "the account left the copies", func() bool { return strings.Contains(r.logs.String(), "accounts without traces left the copies") })
+	if err := v.pruneNames(left.AddDate(0, 0, v.graceDays()-1)); err != nil || !slices.Contains(v.logins.Of(bob), "bob.brown") {
+		t.Errorf("the names within the term: %q, %v", v.logins.Of(bob), err)
+	}
+	if err := v.pruneNames(left.AddDate(0, 0, v.graceDays()+1)); err != nil || len(v.logins.Of(bob)) != 0 {
+		t.Errorf("the names past the term: %q, %v", v.logins.Of(bob), err)
+	}
 	if err := v.forgetLost(key); err != nil || len(v.logins.Of(key)) != 0 {
 		t.Errorf("the names of an anonymised account: %q, %v", v.logins.Of(key), err)
 	}
@@ -179,8 +187,10 @@ func TestStage38d_FormerLoginOfDirectory(t *testing.T) {
 	if n, err := v.pruneSignins(vaultClock()); err != nil {
 		t.Fatalf("%d, %v", n, err)
 	}
-	if keys, err := v.st.Keys(store.BucketLogins); err != nil || len(keys) != 0 {
-		t.Errorf("names kept without a history: %v, %v", keys, err)
+	// The names of the people of a directory are kept without a history too:
+	// whoever gets one of them next is told from them by it (SPEC §50.3).
+	if dan := r.ownAccount(t, "dan.davis").Key; !slices.Contains(v.logins.Of(dan), "dan.davis") || len(v.logins.Of(bob)) != 0 {
+		t.Errorf("without a history the names are %q of dan.davis and %q of bob.brown", v.logins.Of(dan), v.logins.Of(bob))
 	}
 	check("without a history", "")
 }

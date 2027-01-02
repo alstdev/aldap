@@ -117,6 +117,10 @@ type fakeCore struct {
 	admins    []core.Admin
 	// lostAdmins are the accounts that lost their role.
 	lostAdmins []core.LostAdmin
+	// heldNames are the accounts that wait for a decision about their name;
+	// heldLinks tells that a decision left them with a link alone.
+	heldNames []core.HeldName
+	heldLinks bool
 	// guard and indicators are the protection of the sign-ins.
 	guard      core.Guard
 	indicators []core.Indicator
@@ -846,6 +850,70 @@ func (f *fakeCore) AdminLostAdmins(_ context.Context, who core.Caller) ([]core.L
 		return []core.LostAdmin{}, nil
 	}
 	return f.lostAdmins, nil
+}
+
+func (f *fakeCore) AdminConfirmLost(_ context.Context, who core.Caller, keys []string) ([]string, error) {
+	if err := f.act(who, fmt.Sprintf("confirm lost %v", keys), core.RoleAdmin, true); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	f.lostAdmins = slices.DeleteFunc(slices.Clone(f.lostAdmins), func(l core.LostAdmin) bool {
+		if gone := l.Waiting && slices.Contains(keys, l.Key); gone {
+			out = append(out, l.Account)
+			return true
+		}
+		return false
+	})
+	if len(out) == 0 {
+		return nil, &core.Error{Status: http.StatusNotFound, Code: "not_waiting"}
+	}
+	return out, nil
+}
+
+func (f *fakeCore) AdminHeldNames(_ context.Context, who core.Caller) ([]core.HeldName, error) {
+	if err := f.readAdmin(who, "held-names"); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.heldNames), nil
+}
+
+func (f *fakeCore) AdminDecideNames(_ context.Context, who core.Caller, as string, names []core.NamePair) (core.NamesDecided, error) {
+	if err := f.act(who, fmt.Sprintf("names %s %v", as, names), core.RoleAdmin, true); err != nil {
+		return core.NamesDecided{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := core.NamesDecided{As: as}
+	for _, n := range names {
+		i := slices.IndexFunc(f.heldNames, func(h core.HeldName) bool { return h.Key == n.Key })
+		if i < 0 {
+			continue
+		}
+		h := &f.heldNames[i]
+		rest := slices.DeleteFunc(slices.Clone(h.Former), func(e core.FormerEntry) bool { return e.Key == n.Former })
+		if len(rest) == len(h.Former) {
+			continue
+		}
+		h.Former = rest
+		out.Decided = append(out.Decided, core.NameDecided{Account: h.Account, Key: n.Key, Former: n.Former})
+		if f.heldLinks && as == core.NameSame {
+			out.Links = append(out.Links, n.Key)
+		}
+	}
+	f.heldNames = slices.DeleteFunc(f.heldNames, func(h core.HeldName) bool { return len(h.Former) == 0 })
+	for _, h := range f.heldNames {
+		if slices.ContainsFunc(out.Decided, func(d core.NameDecided) bool { return d.Key == h.Key }) {
+			out.Waiting = append(out.Waiting, h.Key)
+		}
+	}
+	if len(out.Decided) == 0 {
+		return out, coreError(http.StatusNotFound, "not_held")
+	}
+	return out, nil
 }
 
 func (f *fakeCore) AdminSettings(_ context.Context, who core.Caller) (core.Settings, error) {
@@ -1690,6 +1758,10 @@ type env struct {
 	// step is how far the clock goes before every request: with a minute the
 	// log leaves no line out, so a test can look for what it must not hold.
 	step time.Duration
+	// last is the time of the last request; still: a request came no minute
+	// after the one before it.
+	last  time.Time
+	still bool
 }
 
 func newEnv(t *testing.T) *env {
@@ -1775,6 +1847,7 @@ func (e *env) send(method, target, contentType string, body io.Reader) resp {
 		r.AddCookie(&http.Cookie{Name: name, Value: value})
 	}
 	e.now = e.now.Add(e.step)
+	e.still, e.last = e.still || e.now.Sub(e.last) < time.Minute, e.now
 	w := httptest.NewRecorder()
 	e.srv.ServeHTTP(w, r)
 	webtest.CheckForbidden(e.t, "admin", r.URL.Path, w.Header())
@@ -1793,7 +1866,7 @@ func (e *env) send(method, target, contentType string, body io.Reader) resp {
 func (e *env) wholeLog() string {
 	e.t.Helper()
 	logs := e.logs.String()
-	if e.step < time.Minute || strings.Contains(logs, "suppressed=") {
+	if e.still || strings.Contains(logs, "suppressed=") {
 		e.t.Fatalf("lines were left out of the log:\n%s", logs)
 	}
 	return logs

@@ -110,7 +110,7 @@ func (d *daemon) addSelection(byKey map[string]*copyAccount) {
 	if v == nil || v.section() == nil || v.Locked() || len(d.cfg.Web.Admin.Groups()) == 0 {
 		return
 	}
-	admins, err := v.selection()
+	admins, err := v.guarded()
 	if err != nil {
 		return
 	}
@@ -269,7 +269,7 @@ func linkInfo(links map[string]vault.LinkInfo, key string) *api.UserLinkInfo {
 func (d *daemon) userView(v *vaultState, ca copyAccount, rec userRecords) api.User {
 	a := ca.acct
 	u := api.User{Account: a.Name(), Key: a.Key(), DN: a.DN, UPN: a.UPN, Profiles: ca.profiles, Access: api.AccessOK,
-		Blocked: v.blocks.BlockedAccount(&a), OwnPassword: rec.passwords[a.Key()], TOTP: rec.totps[a.Key()],
+		Blocked: v.blocks.BlockedAccount(&a), Held: v.names.held(a.Key()), OwnPassword: rec.passwords[a.Key()], TOTP: rec.totps[a.Key()],
 		Link: linkInfo(rec.links, a.Key()), TOTPLink: linkInfo(rec.totpLinks, a.Key())}
 	if r := a.Refusal(v.now(), d.cfg.Directory.RespectLockout); r != "" {
 		u.Access = r

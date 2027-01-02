@@ -204,9 +204,9 @@ func TestStage38o_PageOutsideBaseDN(t *testing.T) {
 }
 
 // TestStage38o_PageBlockOfTheEntry: the entry of a person lies now where a
-// block of somebody else says. The pages refuse it before the password is
-// sent, like an application (rule 5: blocks are checked with the entry that
-// was read).
+// block of somebody who is gone says. The pages refuse it before the password
+// is sent, like an application, until an administrator says whether it is the
+// same person (rule 5: the name is checked with the entry that was read).
 func TestStage38o_PageBlockOfTheEntry(t *testing.T) {
 	p := startPage(t, stage35aTransition())
 	if _, err := p.ctl.BlockSet(t.Context(), api.BlockRequest{Account: "carol.clark", Reason: "left"}, "admin", api.BlockSourceAPI, "admin"); err != nil {
@@ -216,7 +216,7 @@ func TestStage38o_PageBlockOfTheEntry(t *testing.T) {
 	p.r.move(t, bobDN, carolDN, false)
 	p.r.dc.ResetCalls()
 	status, body, _ := p.pageLogin(t, "bob.brown", "bob.brown-pass")
-	p.pageRefused(t, "the page", "bob.brown", status, body, webapi.ReasonNoAccess)
+	p.pageRefused(t, "the page", "bob.brown", status, body, webapi.ReasonNameHeld)
 	p.r.wentTo(t, false, "")
 }
 

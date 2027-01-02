@@ -27,6 +27,7 @@ type plannedItem struct {
 	Rule      string    `json:"rule"`
 	Due       time.Time `json:"due"`
 	At        time.Time `json:"at"`
+	Waits     bool      `json:"waits,omitempty"`
 	Postponed *struct {
 		Until  time.Time `json:"until"`
 		Reason string    `json:"reason"`
@@ -87,6 +88,9 @@ func why(p *plannedItem) string {
 		fmt.Fprintf(&b, "; anonymised after %d days", p.Days)
 	} else {
 		fmt.Fprintf(&b, "; grace period %d days", p.Days)
+	}
+	if p.Waits {
+		b.WriteString("; waits: the directory does not tell whether the account is gone")
 	}
 	if p.Postponed != nil {
 		fmt.Fprintf(&b, "; postponed by %s: %s", p.Postponed.By, oneLine(p.Postponed.Reason))

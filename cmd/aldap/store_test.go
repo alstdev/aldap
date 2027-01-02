@@ -167,8 +167,8 @@ func copySynced(ctl *controller, profile string) bool {
 	return false
 }
 
-// reloadWith rewrites the configuration file with edit and reloads.
-func (r *running) reloadWith(t *testing.T, edit func(string) string) {
+// rewrite changes the configuration file with edit.
+func (r *running) rewrite(t *testing.T, edit func(string) string) {
 	t.Helper()
 	b, err := os.ReadFile(r.path)
 	if err != nil {
@@ -177,6 +177,12 @@ func (r *running) reloadWith(t *testing.T, edit func(string) string) {
 	if err := os.WriteFile(r.path, []byte(edit(string(b))), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// reloadWith rewrites the configuration file with edit and reloads.
+func (r *running) reloadWith(t *testing.T, edit func(string) string) {
+	t.Helper()
+	r.rewrite(t, edit)
 	o := r.d.opts
 	o.State = r.d.state
 	next, err := reload(context.Background(), r.d, r.path, true, o, nil)

@@ -12,7 +12,7 @@ import (
 // person; the others are in plainTargets.
 var personActions = []string{"block", "unblock", "link_create", "link_revoke", "totp_reset", "password_remove", "totp_link_create", "totp_link_revoke",
 	"lock", "unlock", "approval_cancel", "admin_link_create", "admin_link_revoke", "dir_create", "dir_update", "dir_delete", "dir_restore",
-	"acks_export", "signin_export", "deletion_postpone", "app_password_revoke", "require_change", "draft_delete", "restore_access"}
+	"acks_export", "signin_export", "deletion_postpone", "app_password_revoke", "require_change", "draft_delete", "restore_access", "name_same", "name_other", "role_loss_confirm"}
 
 // fieldsOfData are the free texts of data in docs/events.schema.json: true
 // when hideNames looks at the field, false when it never names a person.

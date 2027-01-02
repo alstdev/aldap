@@ -14,7 +14,10 @@ package main
 // copyFresh.
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -24,6 +27,7 @@ import (
 	"aldap/internal/identity"
 	"aldap/internal/privacy"
 	"aldap/internal/store"
+	"aldap/internal/upstream"
 	"aldap/internal/webapi"
 )
 
@@ -33,6 +37,10 @@ const plannedTicker = time.Hour
 
 // copyFresh bounds the age of the copies the deletion decides on.
 const copyFresh = 24 * time.Hour
+
+// blocksTimeout bounds the questions of a pass to the directories about the
+// entries of blocked accounts. Those it did not reach wait for the next pass.
+const blocksTimeout = 30 * time.Second
 
 // plannedHooks are what the deletion reads of the running generation; the
 // controller sets them.
@@ -45,6 +53,9 @@ type plannedHooks struct {
 	account func(key string) resolvedAccount
 	// named are the keys of the accounts that have a name now.
 	named func(name string) []string
+	// there asks the directories whether one of them has the entry with the
+	// key.
+	there func(ctx context.Context, key string) (bool, error)
 	// web is the web API of the core, nil without [web].
 	web func() *webapi.Server
 }
@@ -134,7 +145,9 @@ func (v *vaultState) trackLost(p *privacy.Service, h *plannedHooks, now time.Tim
 // runPass runs a pass of deletion. The caller holds passMu.
 func (v *vaultState) runPass(ctx context.Context, p *privacy.Service, h *plannedHooks, now time.Time) {
 	log := v.logger()
-	res, err := p.Pass(ctx, eraser{v: v, web: h.web})
+	ask, cancel := context.WithTimeout(ctx, blocksTimeout)
+	defer cancel()
+	res, err := p.Pass(ask, eraser{v: v, web: h.web})
 	if err != nil {
 		log.Warn("planned deletion: pass not run", "err", err)
 		return
@@ -213,8 +226,14 @@ func (e eraser) LostAccess(_ context.Context, p privacy.Planned) (bool, error) {
 // DeleteSecrets deletes the own password with its history and NT hash,
 // the 2FA secrets of the account and of the panel, the links, the trusted
 // browsers, the connected systems, the web sessions and the sign-in
-// counters.
+// counters. Whoever had a password or 2FA starts with a link if they come back
+// (SPEC §50.3): noted before anything is deleted.
 func (e eraser) DeleteSecrets(_ context.Context, p privacy.Planned) error {
+	if e.v.own == nil {
+		if err := e.v.markErased(p.ID); err != nil {
+			return err
+		}
+	}
 	if _, err := e.v.twofa.DeleteSecrets(p.ID, adminKeyPrefix+p.ID); err != nil {
 		return err
 	}
@@ -232,14 +251,28 @@ func (e eraser) DeleteSecrets(_ context.Context, p privacy.Planned) error {
 	return nil
 }
 
+// markErased notes that an account loses its password of Insigno or 2FA.
+func (v *vaultState) markErased(key string) error {
+	had, err := v.hadSecrets(key)
+	if err != nil || !had {
+		return err
+	}
+	return v.names.links.Add(key)
+}
+
 // Anonymise deletes the secrets and the block of the account and, in
 // standalone, its entry of the own directory, last: until then the next
-// pass finds the user again.
+// pass finds the user again. Nothing is deleted while a directory does not say
+// whether the block stays.
 func (e eraser) Anonymise(ctx context.Context, p privacy.Planned) error {
+	stays, err := e.v.blockStays(ctx, p.ID)
+	if err != nil {
+		return err
+	}
 	if err := e.DeleteSecrets(ctx, p); err != nil {
 		return err
 	}
-	if e.v.blocks != nil && e.v.forgetsBlock(p.ID) {
+	if e.v.blocks != nil && !stays {
 		if _, err := e.v.blocks.Forget(p.ID); err != nil {
 			return err
 		}
@@ -247,6 +280,11 @@ func (e eraser) Anonymise(ctx context.Context, p privacy.Planned) error {
 	// The sign-in history names the account (SPEC §38.5); the record of
 	// lost access still holds the names of the records without a key.
 	if err := e.v.forgetSignins(p.ID, e.v.signinNames(p)); err != nil {
+		return err
+	}
+	// Nothing says any more that the account had secrets or waited for a
+	// decision (SPEC §50.3).
+	if err := e.v.names.forget(p.ID); err != nil {
 		return err
 	}
 	// The record of lost access and the mark of activity name the
@@ -264,15 +302,60 @@ func (e eraser) Anonymise(ctx context.Context, p privacy.Planned) error {
 	return nil
 }
 
-// forgetsBlock reports whether the block of an anonymised account goes
-// with its other records. In proxy mode the person may still use a profile
-// without a copy: the block stays until the account left the directory.
-func (v *vaultState) forgetsBlock(key string) bool {
-	if v.pw != nil {
-		return true
+// blockStays reports whether the block of an anonymised account outlives its
+// other records: as long as a directory has the entry, whoever has access to
+// it is refused (SPEC §50.2, rule 9).
+func (v *vaultState) blockStays(ctx context.Context, key string) (bool, error) {
+	if v.blocks == nil || v.own != nil {
+		return false, nil
 	}
-	rec, ok, err := dirstate.LoadLost(v.st, key)
-	return err == nil && ok && rec.State == dirstate.StateGone
+	if _, ok := v.blocks.Find(key); !ok {
+		return false, nil
+	}
+	h := v.planned.Load()
+	if h == nil || h.there == nil {
+		return false, errNoSource
+	}
+	there, err := h.there(ctx, key)
+	if err != nil {
+		return false, fmt.Errorf("the entry of a blocked account not looked up: %w", err)
+	}
+	return there, nil
+}
+
+// entryThere asks every directory whether it has the entry with the key. An
+// entry nothing says how to look for counts as there.
+func (d *daemon) entryThere(ctx context.Context, key string) (bool, error) {
+	v := d.state.vault
+	rec, lost, err := dirstate.LoadLost(v.st, key)
+	if err != nil {
+		return false, err
+	}
+	blk, _ := v.blocks.Find(key)
+	var failed error
+	for _, name := range sortedKeys(d.upstreams) {
+		p := upstream.Person{DN: cmp.Or(rec.Account.DN, blk.DN), Scheme: identity.Of(d.cfg.Upstreams[name].Kind), Bases: d.entryBases(name)}
+		id, ok, known := v.logins.Identifier(p.Scheme, key)
+		if !known && lost {
+			_, id = rec.Account.Identifier()
+			known = id != ""
+		}
+		switch {
+		case !ok:
+			continue // no entry of this directory has such a key
+		case !known:
+			return true, nil
+		}
+		p.ID = id
+		_, err := d.upstreams[name].ReadPerson(ctx, p)
+		switch {
+		case err == nil:
+			return true, nil
+		case !errors.Is(err, upstream.ErrNotThere):
+			failed = cmp.Or(failed, err)
+		}
+	}
+	return false, failed
 }
 
 // secretKeys returns the keys with secrets, the panel 2FA under the key of
@@ -386,6 +469,7 @@ func (d *daemon) lostVault(v *vaultState, now time.Time, secrets map[string]bool
 		v.logger().Warn("planned deletion: records not read", "err", err)
 		return nil, false
 	}
+	unsure := v.unsure()
 	inCopy := map[string]dirstate.Account{}
 	names := map[string]string{}
 	for _, ca := range d.copyAccounts() {
@@ -406,7 +490,7 @@ func (d *daemon) lostVault(v *vaultState, now time.Time, secrets map[string]bool
 	v.lastNames = names
 	out := make([]privacy.Lost, 0)
 	for k := range known {
-		l := privacy.Lost{Key: k, Cause: privacy.CauseAccess, Secrets: secrets[k], Account: names[k]}
+		l := privacy.Lost{Key: k, Cause: privacy.CauseAccess, Secrets: secrets[k], Account: names[k], Waits: unsure[k]}
 		if a, ok := inCopy[k]; ok {
 			if !lostInCopy(&l, a, now) {
 				continue
@@ -483,7 +567,9 @@ func (c *controller) ConfirmHeldDeletion(ctx context.Context, token, by string) 
 	if h := v.planned.Load(); h == nil || !v.trackLost(p, h, v.now()) {
 		return api.HeldResult{}, privacy.ErrCopiesStale
 	}
-	res, err := p.ConfirmHeld(ctx, token, eraser{v: v, web: d.state.web.Load})
+	ask, cancel := context.WithTimeout(ctx, blocksTimeout)
+	defer cancel()
+	res, err := p.ConfirmHeld(ask, token, eraser{v: v, web: d.state.web.Load})
 	if err != nil {
 		return api.HeldResult{}, privacyAPIError(err)
 	}

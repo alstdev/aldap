@@ -203,6 +203,8 @@ type Options struct {
 	// AdminLinks serves /v1/admins/{account}/link on the IPC socket
 	// (nil = 404 no_store).
 	AdminLinks AdminLinks
+	// Names serves /v1/held-names (nil = 404 no_store).
+	Names HeldNames
 	// Requests answers the requests of the admin console for a
 	// permission of the server on the IPC socket (nil = 404).
 	Requests ServerRequests
@@ -305,6 +307,9 @@ var routeTable = []route{
 	{Route{"POST", "/v1/baseline/{profile}/learn", ScopeAdmin}, (*Server).handleLearn},
 	{Route{"GET", "/v1/admins", ScopeAdmin}, (*Server).handleAdmins},
 	{Route{"GET", "/v1/admins/lost", ScopeAdmin}, (*Server).handleLostAdmins},
+	{Route{"POST", "/v1/admins/lost", ScopeAdmin}, (*Server).handleConfirmLost},
+	{Route{"GET", "/v1/held-names", ScopeAdmin}, (*Server).handleHeldNames},
+	{Route{"POST", "/v1/held-names", ScopeAdmin}, (*Server).handleDecideNames},
 	{Route{"POST", "/v1/admins/{account}/link", ScopeIPC}, (*Server).handleAdminLink},
 	{Route{"DELETE", "/v1/admins/{account}/link", ScopeIPC}, (*Server).handleAdminLinkRevoke},
 	{Route{"GET", "/v1/settings", ScopeAdmin}, (*Server).handleSettings},

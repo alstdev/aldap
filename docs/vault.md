@@ -46,7 +46,8 @@ checks:
   log of values in the bucket `change_values`, schema 20 the chain of the log of actions with personal
   data in the bucket `privacy_chain`, schema 21 the chains of the sign-in history and of the log of
   values in the buckets `signin_chain` and `values_chain`, schema 22 the names accounts signed in with
-  in the bucket `logins`); a migration only adds.
+  in the bucket `logins`, schema 23 the accounts that wait for a decision in the bucket `name_held` and
+  those that start with a link in the bucket `link_only`); a migration only adds.
 
 A damaged `replica.db` is never replaced: aldap does not start and names the file. Move it aside;
 the copies are rebuilt from the directory by the next syncs.
@@ -625,10 +626,18 @@ switching it keeps the copy on disk and in memory.
 
 A sync that removes or disables more than `directory.guard_percent` (default 20) of the accounts of
 the copy in force is held when that copy has at least `directory.guard_min_users` (default 20)
-accounts (SPEC §17.3). The copy in force keeps serving; the first sync of a profile is never held.
-`guard_percent = 0` holds any loss. An account counts as disabled for every reason of the access
-state above: the new copy refuses it (disabled, `accountExpires` passed, or `lockoutTime` set with
-`directory.respect_lockout = true`) and the copy in force did not.
+accounts (SPEC §17.3). The copy in force keeps serving. `guard_percent = 0` holds any loss. Only an
+account that had access in the copy in force can be lost: the new copy does not have its record key any
+more, or refuses it for any reason of the access state above (disabled, `accountExpires` passed, or
+`lockoutTime` set with `directory.respect_lockout = true`). An entry with the same DN and another
+identifier is one account lost and one added.
+
+The first sync of a profile has nothing to compare with and is never held. Nor is the first one after a
+change of the settings of the application or of its directory: the copy made for the former settings is
+served to nobody, so without the new one nobody would sign in. The new copy is compared with it all the
+same, and when more than `guard_percent` of the accounts are missing, the alert «Many accounts disappeared
+after a change of settings» names the application and their number, for a day or until they are back.
+People with new record keys wait where a name of theirs has records («A name of another account»).
 
 | | API (scope `admin`) | CLI |
 |---|---|---|
@@ -723,13 +732,69 @@ in, by any form of the name: a person of another domain of the forest or of a tr
 ### Renamed entries
 
 Everything stays with a person whose entry the directory renames or moves, blocks included. Somebody who
-gets the former login or DN gets none of the records. An entry deleted and created again is a new person
-for the directory and for Insigno, also with the same name: send a link to set a password and connect 2FA
-again.
+gets the former login or DN gets none of the records, and an Insigno block of the former holder of a name
+does not apply to the new one. An entry deleted and created again has a new identifier, so it has none of
+the records either: what happens then is the next section.
 
-An Insigno block shows the name and the DN the person had when it was set, and refuses whoever has that DN
-too: an entry created again with it, and somebody who gets it after a rename. If that is another person,
-lift the block and set it again for the person it was meant for.
+### A name of another account
+
+An entry that was deleted and created again, and an entry that got the name of somebody who left, look
+the same to Insigno: a name it knows, with another identifier. If it simply let the account in, a block
+or 2FA would be gone by deleting and creating an entry. So the account **waits for a decision** (SPEC
+§50.3) when all of this is so:
+
+- its login, its `userPrincipalName` or its DN is or was the name of another record key;
+- under that key there is, or was until its term ended, an Insigno password, 2FA, an Insigno block or a
+  lock for inactivity;
+- the directory of the account, asked for the entry with that other key, answers that there is none. A
+  disabled entry is one. When the directory does not answer, a new copy makes the account wait until the
+  next one, which asks again; a bind is answered `unavailable`.
+
+Nobody waits whose namesake is in the same directory: they are two people. Nobody waits whom Insigno
+knows by this name already: a directory that is taken out, added or given another name stops nobody it had
+before. An account that is looked at once and has no such namesake is known from then on. The names are
+looked at with every copy of a directory and, in an application without a copy, before the password goes
+to the directory. In `standalone` nobody waits: a name of the own directory changes no identifier.
+
+While an account waits, every sign-in to an application, to the user page and to the admin panel is refused
+like one with an unknown name (`name_held`), its password is not sent to the directory, and the searches do
+not show it. The state is kept in the store under the new key. It does not end by itself: not with the
+term of the former records, not when they are deleted, not with a restart. It is in force while the store is
+locked too; new names are not looked at then.
+
+An administrator with the role `admin` decides in the admin panel («Waiting for a decision», from the alert
+or from the list of users) or with the CLI; a fresh 2FA code is needed in the admin panel. Both show what is
+kept of the earlier account: a block with its reason and its end, a lock for inactivity, an Insigno
+password, 2FA, a role. **The name does not tell who it is:** ask the person, or look at the history of the
+entry in the directory.
+
+| Decision | What happens |
+|---|---|
+| `same`: the same person | the block and the locks for inactivity apply to the new account too, with the same reason and end, and come back after the restore of an older copy of the store ([privacy.md](privacy.md) «Deleted and blocked people after a restore»). An Insigno password and 2FA do not pass: create a link on the card of the account. Until the person uses it, the password of the directory opens no application with `auth = "local"` in a transition period, sets no Insigno password and connects no 2FA |
+| `other`: another person | the account signs in as a new one. What is kept of the earlier account stays under its own key and is deleted when its term ends |
+
+🟢
+
+```sh
+aldapctl user held
+```
+
+🟠 The decision applies at once. `--former KEY` decides about one earlier account only.
+
+```sh
+aldapctl user admit ACCOUNT --as same
+```
+
+The decision holds for this pair of record keys. Events: `account_held`, `account_admitted`
+([events.md](events.md)).
+
+- **A rebuilt directory gives everybody a new identifier.** After a change of the settings its copy is
+  applied, and everybody with records waits. Decide about many accounts at once: 200 rows at a time on the
+  page, any number of names in one command.
+- **Whoever lost 2FA or an Insigno password with the term of planned deletion** starts with a link too when
+  the access comes back: the password of the directory alone does not replace what was there.
+- **At the first start of a version with this rule** the people of the kept copies are known and do not
+  wait. Only an account whose name stands in an Insigno block of another key waits.
 
 ### A store of an earlier version
 
@@ -751,8 +816,19 @@ member search the directory cut at its size limit) keeps the stored selection an
 rule; other directories: `member`/`uniqueMember` up to 10 levels). An account in several groups has
 the highest role. In `standalone` the groups are groups of the own directory, and only the role
 `admin` changes them, the groups nested in them and the entries of their members (SPEC §21.1).
-Each account is stored with its service fields (the access state above). Without
-role groups the stored selection is emptied. `aldapctl store status` shows the number of selected accounts.
+Each account is stored with its service fields (the access state above).
+
+**A reading that is not complete takes roles and deletes nothing** (SPEC §50.2). It is one where a role
+group is not found, a member has no identifier the service account can read, or a group is empty
+while somebody had its role. Whoever it does not show has no role from then on and does not sign in to the
+admin panel. The admin panel password and the admin panel link stay, and so do the limits of an account with
+a role on the user page. The alert «The groups of the administrators were not read completely» names the
+groups. Once the groups are read in full, whoever is in them signs in as before, and whoever is not loses
+the role for good. When the loss is right already, confirm it on «Administrators» («Lost access») or with
+`aldapctl admins confirm-loss`: the admin panel password and the link are deleted then. An AD group all of
+whose members are disabled is not empty.
+
+Without role groups the stored selection is emptied. `aldapctl store status` shows the number of selected accounts.
 
 The selection decides who signs in to the admin panel and with which role; the sign-in
 and the admin panel link are described in `docs/web-api.md`.
@@ -775,7 +851,8 @@ SPEC §32.1, §32.2.
   Insigno password equal to the admin panel password is refused too). Event `console_password_set`.
 - An account that leaves the role groups loses its admin panel password and its admin panel link at the
   sync of the selection that no longer has it (`console_password_removed`, `password_link_revoked`
-  with reason `role`); a role given again needs a new admin panel link. Without role groups every
+  with reason `role`), once the groups were read in full or an administrator confirmed the loss; a role
+  given again needs a new admin panel link. Without role groups every
   admin panel password goes.
   Erasing the secrets of a person (SPEC §27) removes it with the 2FA secret, the Insigno password and
   both kinds of links.
@@ -829,6 +906,7 @@ the reason:
 | the store is locked → `unavailable` | `store_locked` | no |
 | the profile has no copy yet → `unavailable` | `upstream_error` | no |
 | the name denotes no account of the copy | `unknown_account` | address and account |
+| the account has a name of another one and waits for a decision | `name_held` | address and account |
 | Insigno block | `blocked_local` | address |
 | access state (disabled, expired, locked out with `respect_lockout`) | `disabled`, `expired`, `locked_in_ad` | address and account |
 | `second_factor = "totp"`: no 2FA connected | `totp_not_enrolled` | address |
@@ -898,8 +976,9 @@ the directory and nowhere else. An account **with** an Insigno password signs in
 directory password is refused without asking the directory. After the time, and without the key,
 an account without an Insigno password is refused (`no_local_password`).
 
-A value kept in the store wins over the configuration (`internal/vault`: `SetTransition`,
-`ResetTransition`; the admin panel sets it). While the settings of the store cannot be read there is no
+A value set in the admin panel (`internal/vault`: `SetTransition`, `ResetTransition`) applies while the
+configuration file has no `transition_until`, or permits the admin panel to change the application
+([web.md](web.md)). While the settings of the store cannot be read there is no
 transition period. With `second_factor = "totp"` the transition period does not apply: a bind
 without a code is never accepted (`aldap check` warns). With `[web.portal] password = "directory"` it
 applies with a code, and to a profile with `password = "per_profile"` too
@@ -1138,8 +1217,9 @@ offline check then warn. `deploy/compose/vault.yml` starts that way, so that the
 without third-party data.
 
 Each value can be overridden in the store (`internal/vault`: `SetPolicyOverride`, `ResetPolicy`; the
-admin panel sets it): a stored value wins over the configuration, the others follow the file, and a reset
-returns to the configuration. An override that would make the policy invalid is refused, and so
+admin panel sets it): a stored value applies where the file has no such key, or permits the admin panel to
+change the policy ([web.md](web.md)); the others follow the file, and a reset returns to the
+configuration. An override that would make the policy invalid is refused, and so
 is a reload whose `[vault.policy]` would make it invalid together with the stored values; the
 settings in force stay.
 
@@ -1321,7 +1401,7 @@ state of accounts into its copy, so `[directory] respect_lockout` applies to it.
 | Step | `bind_fail` reason | Counted by the rate limiter |
 |---|---|---|
 | no store or no copy yet → `unavailable` | `store_locked`, `upstream_error` | no |
-| the name denotes no account of the copy; its entry has no identifier | `unknown_account`; `no_id` | address and account |
+| the name denotes no account of the copy; its entry has no identifier; it waits for a decision | `unknown_account`; `no_id`; `name_held` | address and account |
 | no 2FA connected | `totp_not_enrolled` | address |
 | the string has no code or no password, or the code is wrong | `totp_invalid` | address and account |
 | the right code of the 30 seconds before or after (`[totp] tolerance = 0`) | `totp_neighbor` | no |
@@ -1515,7 +1595,8 @@ of their admin panel link.
 | `"directory"` | signs in with the password of the directory and a code, whatever profile the account is in; the page offers an Insigno password and never asks for one |
 
 The key is a setting of the admin panel (group `portal`) and of `aldapctl settings set --set
-web.portal.password=…`; the value kept there wins over the file. `aldap check` refuses `"directory"`
+web.portal.password=…`; the value kept there applies while the file has no such key, or permits the admin
+panel to change the group. `aldap check` refuses `"directory"`
 outside `vault`.
 
 With `"directory"`:

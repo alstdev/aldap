@@ -405,12 +405,12 @@ func (u *Upstream) candidates() []*server {
 }
 
 // do runs fn against the candidate servers until one answers. A server
-// failure (connection error) is recorded against the server and, when retry
-// is set, the next candidate is tried, unless the password of a user was
-// sent already (sent); any other error is returned as is.
+// failure (connection error) is recorded against the server and the next
+// candidate is tried, unless the password of a user was sent already (sent);
+// any other error is returned as is.
 // While the directory refuses the service account nothing is sent: every
 // operation, user binds included, gets the refusal (SPEC §32.4).
-func (u *Upstream) do(ctx context.Context, op string, retry bool, fn func(ctx context.Context, s *server) error) error {
+func (u *Upstream) do(ctx context.Context, op string, fn func(ctx context.Context, s *server) error) error {
 	if u.closed.Load() {
 		return ErrClosed
 	}
@@ -450,7 +450,7 @@ func (u *Upstream) do(ctx context.Context, op string, retry bool, fn func(ctx co
 		u.metrics.Upstream(u.name, s.url.String(), op, "conn_error", d)
 		u.observe(s, begun, false, err, d)
 		last = err
-		if ctx.Err() != nil || !retry || errors.Is(err, ErrNoAnswer) || errors.Is(err, errSent) {
+		if ctx.Err() != nil || errors.Is(err, ErrNoAnswer) || errors.Is(err, errSent) {
 			break
 		}
 	}
@@ -590,7 +590,7 @@ func (u *Upstream) Search(ctx context.Context, req SearchRequest) (*Result, erro
 		return nil, err
 	}
 	var res *Result
-	err = u.do(ctx, "search", true, func(ctx context.Context, s *server) error {
+	err = u.do(ctx, "search", func(ctx context.Context, s *server) error {
 		start := u.now()
 		r, err := u.searchOn(ctx, s, req, filter)
 		if err != nil {
@@ -753,7 +753,7 @@ func (u *Upstream) UserBind(ctx context.Context, dn, password string) error {
 	if dn == "" {
 		return &BindError{Reason: ReasonUnknownAccount, Err: errors.New("empty bind name")}
 	}
-	return u.do(ctx, "bind", true, func(ctx context.Context, s *server) error { return u.bindOn(ctx, s, dn, password) })
+	return u.do(ctx, "bind", func(ctx context.Context, s *server) error { return u.bindOn(ctx, s, dn, password) })
 }
 
 // bindOn sends the password to one server.

@@ -52,6 +52,9 @@ type User struct {
 	Expires *time.Time `json:"expires,omitempty"`
 	// Blocked reports an ALDAP block.
 	Blocked bool `json:"blocked"`
+	// Held: the name belonged to another entry of the directory, and the account
+	// waits for the decision of an administrator (SPEC §50.3).
+	Held bool `json:"held"`
 	// OwnPassword and TOTP report whether an own password is set and 2FA
 	// connected.
 	OwnPassword bool `json:"own_password"`

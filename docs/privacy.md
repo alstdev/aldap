@@ -36,8 +36,7 @@ connecting 2FA, the sign-in history — and the user page works, so the whole se
   its access: after `grace_days` its 2FA goes, after `anonymise_after_days` the rest. The
   deletion waits while one of these copies is older than a day. The copies stay in memory: an
   account that left the directory while the core was stopped is found by its records and has no
-  name on the list of planned deletion. A block stays while the account exists in the directory,
-  because the person may use a profile without a 2FA code;
+  name on the list of planned deletion;
 - when no profile checks a 2FA code any more, the section closes with the reload of the
   configuration and nothing is deleted: the core writes a warning, and the section with its
   records is back when a profile checks a code again ([limitations.md](limitations.md)).
@@ -380,6 +379,16 @@ identifies the person goes; the `entryUUID` and the numbers stay. The tab «Plan
 shows the next seven days; «Postpone» puts a step off with a reason. A pass that touches more
 than `mass_guard` accounts waits for a confirmation with a 2FA code. Every deletion emits
 `data_deleted` or `data_anonymised`, and the store files are rewritten after it.
+
+In `vault` and `proxy` the directory decides who is gone:
+
+- While an entry of a copy without an identifier has the login, the UPN or the DN of a person, or the
+  identifier of the person stands in two directories, it is not known whether the person is gone. No
+  term starts, and the steps already planned wait. The tab says so, and the overview names the
+  directory. Everybody else's data go on time.
+- A block of Insigno does not end with the term: before the block goes, the core asks every directory
+  for the entry with the key of the person, and the block stays as long as one has it. A directory
+  that does not answer leaves the whole step for the next pass.
 
 The events in the store, the sign-in history among them, are kept for `signin_history_days` (default
 `365`; `0`: none); the same pass deletes the records past the term, and anonymisation removes the names

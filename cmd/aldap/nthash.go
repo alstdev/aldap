@@ -92,11 +92,11 @@ func (d *daemon) ntReader(group string) (ntReader, bool) {
 	}
 	return func(ctx context.Context) (map[string]struct{}, error) {
 		src := dirstate.AdminSource{Up: up, Kind: ucfg.Kind, BaseDN: ucfg.BaseDN, RespectLockout: d.cfg.Directory.RespectLockout}
-		members, err := src.Members(ctx, []dirstate.RoleGroup{{Role: ntRole, DN: group}})
+		read, err := src.Members(ctx, []dirstate.RoleGroup{{Role: ntRole, DN: group}})
 		if err != nil {
 			return nil, err
 		}
-		return ntMembers(members), nil
+		return ntMembers(read.Admins), nil
 	}, true
 }
 

@@ -168,6 +168,27 @@ func TestGuard(t *testing.T) {
 	if d := Compare(dis, dis, time.Now(), false); d.Lost != 0 {
 		t.Fatalf("already disabled counted: %+v", d)
 	}
+	// Nor when it is gone now, whatever refused it (SPEC §17.3): a first sync
+	// after an update drops people without access, and nobody is shut out.
+	now := time.Now()
+	old := accounts(40, "o")
+	for i := range 30 {
+		switch i % 3 {
+		case 0:
+			old[i].UAC |= uacAccountDisable
+		case 1:
+			old[i].Expires = 1
+		default:
+			old[i].Lockout = 1
+		}
+	}
+	if d := Compare(old, old[30:], now, true); d.Lost != 0 || d.Before != 40 || g.Holds(d) {
+		t.Errorf("accounts without access that are gone: %+v", d)
+	}
+	// A lockout of the directory refuses only where the settings say so.
+	if d := Compare(old, old[30:], now, false); d.Lost != 10 {
+		t.Errorf("locked out in the directory, without respect_lockout: %d lost", d.Lost)
+	}
 }
 
 // TestReplicaRecord covers SPEC §17.1: the copy is written sealed, read

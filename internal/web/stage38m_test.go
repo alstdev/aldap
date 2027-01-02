@@ -224,13 +224,35 @@ func TestLog_EveryLine(t *testing.T) {
 	t.Parallel()
 	first := map[string]int{"Debug": 0, "Info": 0, "Warn": 0, "Error": 0, "DebugContext": 1, "InfoContext": 1, "WarnContext": 1, "ErrorContext": 1, "Log": 2, "LogAttrs": 2}
 	limited, other := map[string]bool{}, map[string]bool{}
+	errorLogs, logs := 0, 0
 	sources(t, func(name string, set *gotoken.FileSet, file *ast.File) {
+		// Only the command itself knows the streams of the process.
+		command := strings.Contains(filepath.ToSlash(name), "cmd/aldap-web/")
 		for _, imp := range file.Imports {
 			if imp.Path.Value == `"log"` {
 				t.Errorf("%s writes past the log of the container", name)
 			}
 		}
 		ast.Inspect(file, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.SelectorExpr:
+				if s := types.ExprString(x); !command && (s == "os.Stderr" || s == "os.Stdout") {
+					t.Errorf("%s: %s is past the log of the container", set.Position(x.Pos()), s)
+				}
+			case *ast.CompositeLit:
+				// Without an ErrorLog net/http writes the address of every
+				// failed connection to the standard error.
+				if types.ExprString(x.Type) != "http.Server" {
+					break
+				}
+				errorLogs++
+				if !slices.ContainsFunc(x.Elts, func(e ast.Expr) bool {
+					kv, ok := e.(*ast.KeyValueExpr)
+					return ok && types.ExprString(kv.Key) == "ErrorLog" && types.ExprString(kv.Value) == "slog.NewLogLogger(s.log.Handler(), slog.LevelDebug)"
+				}) {
+					t.Errorf("%s: the messages of net/http go past the log of the container", set.Position(x.Pos()))
+				}
+			}
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
 				return true
@@ -251,6 +273,12 @@ func TestLog_EveryLine(t *testing.T) {
 			case from == "ui" && sel.Sel.Name == "NewRenderer":
 				if got := types.ExprString(call.Args[2]); got != "h.quiet" {
 					t.Errorf("%s: the pages get the log %s, which has no limit", at, got)
+				}
+			case from == "applog" && sel.Sel.Name == "New":
+				// With the level debug those messages are written.
+				logs++
+				if set, ok := call.Args[1].(*ast.CompositeLit); !ok || len(set.Elts) != 1 || types.ExprString(set.Elts[0].(*ast.KeyValueExpr).Key) != "JSON" { //nolint:forcetypeassert // a literal of a struct with names
+					t.Errorf("%s: the log of the container has settings of its own", at)
 				}
 			}
 			i, ok := first[sel.Sel.Name]
@@ -295,6 +323,9 @@ func TestLog_EveryLine(t *testing.T) {
 			return true
 		})
 	})
+	if errorLogs != 1 || logs != 1 {
+		t.Errorf("%d servers and %d logs, want one of each", errorLogs, logs)
+	}
 	for _, text := range limitedLines {
 		if !limited[text] {
 			t.Errorf("no line %q goes through the limit", text)
@@ -358,6 +389,7 @@ func TestLibraryAnswers(t *testing.T) {
 		{"headers over the limit", "GET" + head + "X-Large: " + strings.Repeat("a", 64<<10) + "\r\n\r\n", "HTTP/1.1 431 ", behind},
 		{"an unknown coding of the body", "POST" + head + "Transfer-Encoding: other\r\n\r\n", "HTTP/1.1 501 ", behind},
 		{"an unknown expectation", "GET" + head + "Expect: other\r\n\r\n", "HTTP/1.1 417 ", behind},
+		{"an unknown version of HTTP", "GET / HTTP/3.0\r\nHost: admin.example.org\r\n\r\n", "HTTP/1.1 505 ", behind},
 		{"HTTP to the port of TLS", "GET" + head + "\r\n", "HTTP/1.0 400 ", own},
 	} {
 		conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(t.Context(), "tcp", tc.to.addr)

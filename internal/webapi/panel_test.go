@@ -45,6 +45,8 @@ var spec211 = map[string]roleRule{
 	// Give back after a lock for inactivity (SPEC §34.4).
 	"POST users/{account}/restore-access": {operator, true},
 	"POST sync/{profile}/held":            {admin, true},
+	"POST held-names":                     {admin, true},
+	"POST admins/lost":                    {admin, true},
 	"PUT settings":                        {admin, true},
 	"PUT apps/{profile}/transition":       {admin, true},
 	"DELETE apps/{profile}/transition":    {admin, true},
@@ -103,6 +105,10 @@ func bodyOf(e *env, rt Route) any {
 		return TransitionRequest{Until: &until}
 	case strings.HasSuffix(rt.Path, "/held"):
 		return HeldDecision{Decision: api.DecisionApprove}
+	case strings.HasSuffix(rt.Path, "/admins/lost"):
+		return api.LossConfirm{Keys: []string{"k-lost"}}
+	case strings.HasSuffix(rt.Path, "/held-names"):
+		return NameDecision{As: api.NameSame, Names: []api.NamePair{{Key: "k2", Former: "k1"}}}
 	case rt.Path == adminPrefix+"locks" && rt.Method == http.MethodPost:
 		return LockRequest{Target: TargetIP, Key: "203.0.113.9", Duration: "1h"}
 	case rt.Path == adminPrefix+"lockdown" && rt.Method == http.MethodPost:
@@ -244,7 +250,7 @@ func TestRouteTable_UserLog(t *testing.T) {
 // makes them (SPEC §42.1). Every role makes the others.
 var serverViews = map[string]bool{"GET guard": true, "GET indicators": true, "GET apps": true, "GET apps/{profile}": true, "GET apps/{profile}/toml": true,
 	"GET logins": true, "GET console/app-form": true, "GET admins": true, "GET admins/lost": true, "GET settings": true, "GET breached": true,
-	"GET sync/{profile}/held": true, "GET log-check": true}
+	"GET sync/{profile}/held": true, "GET held-names": true, "GET log-check": true}
 
 // TestRouteTable_SPEC211 pins the roles and the sensitive actions of the
 // route table to the table of SPEC §21.1.
